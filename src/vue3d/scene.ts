@@ -19,6 +19,8 @@ import type { Cible } from './paroles'
 import { foulee, modelerOutil, OUTILS, poseDe, type Tache } from './travail'
 import { Obstacles } from './obstacles'
 import { Regard } from './regard'
+import * as B from './plantes'
+import * as G from './personnages'
 import * as T from './terrain'
 
 type Etat = ReturnType<typeof useGame.getState>
@@ -94,14 +96,14 @@ export class Scene3D {
 
   constructor(canvas: HTMLCanvasElement) {
     this.m = new Moteur(canvas)
-    for (const g of ['civil', 'drape', 'ancien'] as const) this.m.grouper(g, T.personnage(g))
+    for (const g of ['civil', 'drape', 'ancien'] as const) this.m.grouper(g, G.personnage(g))
     for (const [k, f, ombre] of MODELES) this.m.grouper(k, f(), ombre)
-    this.m.grouper('mouton', T.mouton())
-    this.m.grouper('mouette', T.mouette(), false)
+    this.m.grouper('mouton', G.mouton())
+    this.m.grouper('mouette', G.mouette(), false)
     this.m.grouper('navire', navire())
-    this.m.grouper('rocher', T.rocher())
-    this.m.grouper('touffe', T.touffe(false), false)
-    this.m.grouper('ble', T.touffe(true))
+    this.m.grouper('rocher', B.rocher())
+    this.m.grouper('touffe', B.touffe(false), false)
+    this.m.grouper('ble', B.touffe(true))
     for (const o of OUTILS) this.m.grouper(`o-${o}`, modelerOutil(o))
     for (const k of ['chef', ...OUTILS.map((o) => `o-${o}`), 'civil', 'drape', 'ancien', ...MODELES.map(([k]) => k), 'mouton', 'mouette', 'navire']) this.files[k] = new File12()
     this.m.poserEau('mer', ...T.maillerMer())
@@ -128,8 +130,8 @@ export class Scene3D {
     if (change('sol', JSON.stringify([niv, s.saison]))) {
       const sol = T.dessinerSol(niv)
       this.m.poserSol(sol.px, T.SOL_PX)
-      if (change('saison', s.saison)) for (const e of T.ESSENCES) this.m.grouper(e, T.plante(e, s.saison))
-      for (const [k, v] of Object.entries(T.semer(niv, s.saison, sol))) this.m.repartir(k, v, v.length / 12, true)
+      if (change('saison', s.saison)) for (const e of B.ESSENCES) this.m.grouper(e, B.plante(e, s.saison))
+      for (const [k, v] of Object.entries(B.semer(niv, s.saison, sol))) this.m.repartir(k, v, v.length / 12, true)
     }
     for (const b of BUILDING_IDS) {
       const e = s.buildings[b]
@@ -184,7 +186,7 @@ export class Scene3D {
     }
     const al = this.essai ?? assainirAllure(s.dynastie.allure)
     if (change('chef', JSON.stringify(al))) {
-      this.m.grouper('chef', T.habiller(al))
+      this.m.grouper('chef', G.habiller(al))
       this.teinteChef = hex(al.tunique).map((v) => v / 255)
     }
     // dehors : les sans-emploi, et ceux pour qui l'atelier n'a pas de place dessinée

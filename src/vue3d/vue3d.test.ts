@@ -14,7 +14,9 @@ import { ALLURE_DEFAUT, assainirAllure } from '../game/allure'
 import { GESTE, modelerOutil, OUTILS, poseDe, type Tache } from './travail'
 import { Regard } from './regard'
 import { useGame } from '../game/store'
-import { habiller, hauteur, lit, LIEUX, PONT, semer, versRoute, Y_DOUVE, maillerDouve, maillerMer, plante, ESSENCES, R_MUR, versMonde } from './terrain'
+import { habiller } from './personnages'
+import { semer, plante, ESSENCES } from './plantes'
+import { hauteur, lit, LIEUX, PONT, versRoute, Y_DOUVE, maillerDouve, maillerMer, R_MUR, versMonde } from './terrain'
 
 /** un maillage sain : des positions finies, des normales non nulles, des indices valides */
 function sain(m: Maillage) {

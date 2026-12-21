@@ -1,7 +1,7 @@
 import type { Allure } from '../game/allure'
 import { C, hex, MAT, Maillage, PAS, type Teinte } from './maillage'
 import type { V3 } from './maths'
-import * as T from './terrain'
+import * as G from './personnages'
 
 /*
  * L'ATTIRAIL DE GUERRE. Les corps viennent du tailleur (terrain.ts) ; ici on les
@@ -28,7 +28,7 @@ const MG: V3 = [-0.212, 0.516, 0.085]
 const BOUC: V3 = [-0.27, 0.62, 0.06]
 
 const nu = (al: Partial<Allure>): Maillage =>
-  T.habiller({ silhouette: 'tunique', carrure: 'moyenne', coiffure: 'rase', barbe: 'courte', parure: 'aucune', peau: '#c99568', poil: '#3b281b', tunique: '#ffffff', cape: null, ...al })
+  G.habiller({ silhouette: 'tunique', carrure: 'moyenne', coiffure: 'rase', barbe: 'courte', parure: 'aucune', peau: '#c99568', poil: '#3b281b', tunique: '#ffffff', cape: null, ...al })
 
 /** inscrit une valeur 0..1 dans les sommets posés par `f`, que le shader relit */
 function marquer(m: Maillage, v: number, f: () => void): void {

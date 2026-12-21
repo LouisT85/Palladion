@@ -1,0 +1,310 @@
+.v3d {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #0e1a24;
+}
+.v3d > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.v3d > canvas:active {
+  cursor: grabbing;
+}
+.v3d-barre {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 16;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+}
+.v3d-aide {
+  margin: 0;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #0d1722b8;
+  color: var(--texte);
+  font-size: 12px;
+}
+.v3d-groupe {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid #35526d;
+  border-radius: 10px;
+  background: #14273ae0;
+}
+.v3d-groupe button {
+  border-color: transparent;
+  background: transparent;
+}
+.v3d-groupe button[aria-pressed='true'] {
+  background: var(--gold);
+  color: #2a1f08;
+  font-weight: 600;
+}
+.v3d-barre select {
+  padding: 7px 8px;
+  border: 1px solid #35526d;
+  border-radius: 8px;
+  background: #14273a;
+  color: var(--texte);
+  font: inherit;
+}
+.v3d-nom {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  padding: 3px 9px;
+  border: 1px solid #e0bc5c66;
+  border-radius: 8px;
+  background: #0d1722d9;
+  color: #f0e8d8;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.v3d-nom.libre {
+  border-style: dashed;
+  color: var(--gold);
+}
+/* la leçon : le domaine entier devient la cible, pas seulement son nom */
+.v3d-nom.montre {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  width: 260px;
+  height: 190px;
+  margin-top: 130px;
+  border-width: 2px;
+  background: none;
+  text-shadow: 0 1px 4px #000, 0 0 10px #000;
+}
+.v3d-nom.manque {
+  border-color: #e8a45e;
+  color: #f2bd86;
+}
+.v3d-panne {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  background: #0e1a24;
+  text-align: center;
+}
+.v3d-pan {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 6;
+  padding: 4px 10px 10px;
+  border-radius: 8px;
+  /* la jauge est un fond : rien à mettre en page à chaque image */
+  background:
+    linear-gradient(var(--ok), var(--ok)) 0 100% / var(--part) 4px no-repeat,
+    #0d1722e0;
+  overflow: hidden;
+  color: #f0e8d8;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.v3d-pan.faible {
+  --ok: var(--danger);
+}
+/* le panneau d'un bâtiment occupe la droite : la barre s'écarte */
+.scene:has(> .panneau) .v3d-barre {
+  right: 352px;
+  max-width: calc(100% - 364px);
+}
+@media (max-width: 1100px) {
+  .v3d-aide {
+    display: none;
+  }
+  .scene:has(> .panneau) .v3d-barre {
+    right: calc(min(300px, 64vw) + 16px);
+    max-width: calc(100% - min(300px, 64vw) - 24px);
+  }
+}
+@media (max-width: 760px) {
+  /* plus de place à côté : le panneau passe devant, il se referme pour rejouer */
+  .scene:has(> .panneau) .v3d-barre {
+    display: none;
+  }
+}
+/* ── dans la peau d'un habitant ── */
+.v3d-appel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 7;
+  padding: 6px 12px;
+  border-color: var(--gold-sombre);
+  background: #0d1722e8;
+  color: #f0e8d8;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.v3d-appel kbd {
+  margin-right: 8px;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--gold);
+  color: #2a1f08;
+  font: inherit;
+}
+.v3d-echange {
+  position: absolute;
+  left: 50%;
+  bottom: 68px;
+  z-index: 17;
+  width: min(560px, calc(100% - 24px));
+  padding: 14px 18px 16px;
+  transform: translateX(-50%);
+  border: 1px solid var(--gold-sombre);
+  border-radius: 12px;
+  background: #101f2ef5;
+  color: #f0e8d8;
+}
+.v3d-echange h3 {
+  margin: 0;
+  color: var(--gold);
+  font-size: 19px;
+}
+.v3d-echange p {
+  margin: 0 0 12px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+.v3d-echange .qui {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.v3d-echange div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 1100px) {
+  .v3d-echange {
+    bottom: 104px;
+  }
+}
+.v3d-barre[hidden] {
+  display: none;
+}
+/* ── l'écran de création : un volet à droite, le chef à gauche ── */
+.v3d-creation {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 18;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(400px, calc(100% - 20px));
+  padding: 18px 20px 0;
+  overflow-y: auto;
+  border: 1px solid var(--gold-sombre);
+  border-radius: 14px;
+  background: #101f2ef5;
+  color: #f0e8d8;
+}
+.v3d-creation h2,
+.v3d-creation p {
+  margin: 0;
+}
+.v3d-creation h2 {
+  color: var(--gold);
+}
+.v3d-creation p {
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.v3d-creation label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.v3d-creation input {
+  padding: 9px 11px;
+  border: 1px solid #35526d;
+  border-radius: 8px;
+  background: #0d1722;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+}
+.v3d-creation fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.v3d-creation legend {
+  margin-bottom: 5px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.v3d-creation fieldset div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.v3d-creation fieldset button {
+  min-height: 32px;
+}
+.v3d-creation [aria-pressed='true'] {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold);
+}
+.v3d-creation .teinte {
+  width: 32px;
+  padding: 0;
+  border-radius: 50%;
+}
+.v3d-creation .teinte[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px #101f2e, 0 0 0 4px var(--gold);
+}
+.v3d-creation footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin: auto -20px 0;
+  padding: 12px 20px;
+  background: #101f2e;
+}
+.v3d-creation .principal {
+  background: var(--gold);
+  color: #2a1f08;
+  font-weight: 700;
+}
+@media (max-width: 760px) {
+  .v3d-creation {
+    top: auto;
+    left: 10px;
+    width: auto;
+    height: 56%;
+  }
+}

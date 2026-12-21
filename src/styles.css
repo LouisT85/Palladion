@@ -5447,3 +5447,21 @@ button.plan-jeton.hero.vide:disabled {
     animation: none;
   }
 }
+
+/* ── l'entrée de la vue 3D (le reste de ses styles arrive avec elle) ───────── */
+.v3d-entrer {
+  position: absolute;
+  right: 12px;
+  bottom: 60px;
+  z-index: 16;
+  border-color: var(--gold-sombre);
+  color: var(--gold);
+  font-weight: 600;
+}
+.v3d-attente {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  color: var(--muted);
+}

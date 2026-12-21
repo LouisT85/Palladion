@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { TICK_MS } from './game/data'
 import { HERO_IDS } from './game/heros'
 import { missionsActives } from './game/missions'
@@ -47,7 +47,34 @@ import {
 } from './components/ui/Modales'
 import { PanneauAnnales } from './components/ui/Annales'
 
+/**
+ * On joue en 3D d'emblée ; la carte reste à portée de bouton, et sert de repli
+ * là où la carte graphique ne suit pas. Le mode test, lui, garde la carte : les
+ * parcours de bout en bout y cliquent des emplacements.
+ */
+const CLE_VUE = 'palladion-vue'
+function vueInitiale(): boolean {
+  if (typeof WebGL2RenderingContext === 'undefined' || import.meta.env.MODE === 'test') return false
+  try {
+    return localStorage.getItem(CLE_VUE) !== 'carte'
+  } catch {
+    return true
+  }
+}
+const Vue3D = lazy(() => import('./vue3d/Vue3D'))
+
 export default function App() {
+  const [en3D, retenirVue] = useState(vueInitiale)
+  const setEn3D = (v: boolean) => {
+    retenirVue(v)
+    try {
+      localStorage.setItem(CLE_VUE, v ? '3d' : 'carte')
+    } catch {
+      // stockage refusé : on choisira de nouveau la prochaine fois
+    }
+  }
+  const lecon = useGame((s) => s.tutoriel !== null)
+  const vue3D = en3D
   const init = useGame((s) => s.init)
   const panel = useGame((s) => s.panel)
   const expedition = useGame((s) => s.expedition)
@@ -223,7 +250,20 @@ export default function App() {
        * horloges reprennent où elles étaient au retour.
        */}
       <main className={`scene${expedition ? ' scene-derriere' : ''}`}>
-        <VillageMap />
+        {vue3D ? (
+          <Suspense fallback={<div className="v3d-attente">On taille la pierre…</div>}>
+            <Vue3D quitter={() => setEn3D(false)} enPause={expedition !== null} />
+          </Suspense>
+        ) : (
+          <>
+            <VillageMap />
+            {!lecon && (
+              <button className="v3d-entrer" onClick={() => setEn3D(true)} aria-label="Voir la cité en 3D">
+                <Picto id="oeil" /> Vue 3D
+              </button>
+            )}
+          </>
+        )}
         <BandeauAlerte />
         {/* le siège tient son propre compte à rebours : il rend null hors du mode */}
         <BandeauSiege />

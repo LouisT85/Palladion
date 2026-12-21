@@ -1,3 +1,4 @@
+import type { Allure } from './allure'
 import { METIERS, NOMS_VILLAGEOIS } from './data'
 import { AGE_ADULTE, AGE_ANCIEN, AGE_FRAGILE, ageDe, ligneeLibre, risqueDeMort } from './lignees'
 import type { BuildingId, GodId, Villageois } from './types'
@@ -256,6 +257,8 @@ export interface Chef {
   traits: string[]
   /** son métier d'avant, s'il fut un habitant - le fondateur n'en a pas */
   metier?: BuildingId
+  /** le joueur lui a donné son nom et son visage */
+  faconne?: boolean
 }
 
 /** un chef passé, pour la chronique et pour le prestige du règne */
@@ -269,6 +272,8 @@ export interface ChefPasse {
 }
 
 export interface Dynastie {
+  /** le visage du joueur. Il survit au chef : pendant l'interrègne, c'est encore lui qui marche */
+  allure?: Allure
   chef: Chef | null
   /**
    * Le trône est vide depuis cette journée. Les CANDIDATS n'y sont pas : ils se

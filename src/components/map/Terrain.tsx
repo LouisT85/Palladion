@@ -360,38 +360,31 @@ function HabitsSaison({ saison }: { saison: SaisonId }) {
   if (saison === 'hiver') {
     return (
       <g pointerEvents="none">
-        {/* congères : neige tassée, ourlée d'une ombre bleutée au sud-est pour
-            qu'elle se lise comme un relief et non comme une tache pâle */}
+        <defs>
+          <linearGradient id="ter-neige" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#d5e1ea" />
+            <stop offset="0.35" stopColor="#eef4f8" />
+            <stop offset="1" stopColor="#dbe6ee" />
+          </linearGradient>
+        </defs>
+        {/* le manteau : toute la plaine et les croupes, d'un seul tenant */}
+        <path
+          d={`M0,${HORIZON} Q80,190 160,206 Q260,186 360,208 Q470,192 580,210 Q700,194 820,208 Q930,190 1040,206 Q1120,196 1200,208 L1200,${MAP.h} L0,${MAP.h} Z`}
+          fill="url(#ter-neige)"
+          opacity={0.9}
+        />
+        {/* ce que le vent a dégagé : l'herbe couchée affleure, sans contour */}
         {CONGERES.map((t, i) => (
-          <g key={i}>
-            <ellipse
-              cx={t.x + t.rx * 0.1}
-              cy={t.y + t.ry * 0.5}
-              rx={t.rx * 1.02}
-              ry={t.ry * 0.9}
-              transform={`rotate(${t.r} ${t.x} ${t.y})`}
-              fill="#9db6cf"
-              opacity={0.3}
-            />
-            <ellipse
-              cx={t.x}
-              cy={t.y}
-              rx={t.rx}
-              ry={t.ry}
-              transform={`rotate(${t.r} ${t.x} ${t.y})`}
-              fill="#f4f9fc"
-              opacity={0.92 - (t.y - 235) / 3200}
-            />
-            <ellipse
-              cx={t.x - t.rx * 0.18}
-              cy={t.y - t.ry * 0.34}
-              rx={t.rx * 0.6}
-              ry={t.ry * 0.55}
-              transform={`rotate(${t.r} ${t.x} ${t.y})`}
-              fill="#ffffff"
-              opacity={0.75}
-            />
-          </g>
+          <ellipse
+            key={i}
+            cx={t.x}
+            cy={t.y}
+            rx={t.rx * 1.5}
+            ry={t.ry * 1.2}
+            transform={`rotate(${t.r} ${t.x} ${t.y})`}
+            fill={`url(#ter-nap-${i % 3 ? 'olive' : 'ocre'})`}
+            opacity={0.4}
+          />
         ))}
         {/* la neige a pris jusque sur les croupes et le bas des versants */}
         <path

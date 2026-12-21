@@ -1,3 +1,4 @@
+import { assainirAllure, type Allure } from './allure'
 import { create } from 'zustand'
 import { immer } from 'zustand/middleware/immer'
 import {
@@ -921,6 +922,8 @@ export interface GameState {
    * moins, et son métier avec lui. C'est l'arbitrage du panneau, pas un détail.
    */
   couronner: (villageoisId: string) => void
+  /** donner au chef son nom et son visage : aucun effet sur les règles */
+  faconnerChef: (nom: string, allure: Allure) => void
   /**
    * Fonder une colonie : des habitants qui partent POUR DE BON avec leurs métiers,
    * une nef retenue à vie, et des soldats laissés sur place qui ne défendent plus
@@ -2331,6 +2334,7 @@ type ActionsOnly = {
   leverBlocus: unknown
   donnerAssautBlocus: unknown
   couronner: unknown
+  faconnerChef: unknown
   fonderColonie: unknown
   reorienterColonie: unknown
   renforcerColonie: unknown
@@ -5661,6 +5665,17 @@ if (s.blocus) {
      *
      * Enfin le trône se referme et la vacance s'éteint.
      */
+    faconnerChef: (nom, allure) => {
+      set((s) => {
+        s.dynastie.allure = assainirAllure(allure)
+        const chef = s.dynastie.chef
+        if (!chef) return
+        chef.nom = nom.replace(/\s+/g, ' ').trim().slice(0, 24) || chef.nom
+        chef.faconne = true
+      })
+      get().save()
+    },
+
     couronner: (villageoisId) => {
       set((s) => {
         if (s.dynastie.vacanceDepuis === null) return

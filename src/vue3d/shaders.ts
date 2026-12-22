@@ -454,11 +454,13 @@ const lire = (c: keyof typeof ETENDUE) => `vec4 a${c}=texture(uMatA,vec3(W*${f1(
 export const FS_SOL = /* glsl */ `#version 300 es
 precision highp float; precision highp sampler2DShadow; precision highp sampler2DArray;
 in vec3 vP; in vec3 vN;
+in vec4 vC; in vec2 vUv; // ce que l'horizon sait de lui-même (creux, forêt, neige, 1) et ce qui lui cache le soleil : voir lointains.ts
 out vec4 o;
 uniform vec3 uOeil, uHerbeA, uHerbeB;
 uniform float uNeige, uMouille, uBrume, uSec, uPlage; // uPlage : cote du rivage
 uniform sampler2D uSol;        // r terre, g dallage, b ornières, a labours
 uniform sampler2D uGuide;      // vers le centre de la dalle, hasard, distance au joint
+uniform sampler2D uPays;       // hors de la plaine : r blés, g terre nue, b ombre des arbres
 uniform sampler2DArray uMatA, uMatN;
 ${GLSL_COUCHES}
 ${BRUIT}
@@ -482,8 +484,14 @@ void main(){
   vec2 W2=vec2(W.x*.76+W.y*.65,W.y*.76-W.x*.65); vec4 h2=texture(uMatA,vec3(W2*.151,C_HERBE),3.5), t2=texture(uMatA,vec3(W2*.087,C_TERRE)), t3=texture(uMatN,vec3(W2*.087,C_TERRE));
   vec2 qr=abs(Ng.x)>abs(Ng.z)?vP.zy:vP.xy; vec2 mr=Ng.y>.8?W:qr; vec2 mx=Ng.y>.8?dFdx(W):dFdx(vP.xy)*step(abs(Ng.x),abs(Ng.z))+dFdx(vP.zy)*step(abs(Ng.z),abs(Ng.x)), my=Ng.y>.8?dFdy(W):dFdy(vP.xy)*step(abs(Ng.x),abs(Ng.z))+dFdy(vP.zy)*step(abs(Ng.z),abs(Ng.x));
   // les bancs de la montagne plongent et ondulent : droits, ils rayeraient tout l'horizon
-  mr.y+=Ng.y>.8?0.:mr.x*.27+(fbm(W*.035)-.5)*22.;
-  vec4 ro=textureGrad(uMatA,vec3(mr*.07,C_ROCHE),mx*.07,my*.07), rl=textureGrad(uMatA,vec3(mr*.011,C_ROCHE),mx*.011,my*.011), rn=textureGrad(uMatN,vec3(mr*.07,C_ROCHE),mx*.07,my*.07);
+  // la plaine n'a ni roche ni cadastre : elle ne paie pas leurs lectures
+  vec4 ro=vec4(.5), rl=ro, rn=vec4(.5,.5,1.,1.), rm=rn; vec3 pa=vec3(0.); vec2 wx=dFdx(W)/520., wy=dFdy(W)/520.;
+  if(vP.y-uPlage>.8){
+    mr.y+=Ng.y>.8?0.:mr.x*.27+(fbm(W*.035)-.5)*mix(22.,9.,vC.a);
+    ro=textureGrad(uMatA,vec3(mr*.07,C_ROCHE),mx*.07,my*.07); rl=textureGrad(uMatA,vec3(mr*.011,C_ROCHE),mx*.011,my*.011); rn=textureGrad(uMatN,vec3(mr*.07,C_ROCHE),mx*.07,my*.07);
+    if(vC.a>0.) rm=textureGrad(uMatN,vec3(mr*.019,C_ROCHE),mx*.019,my*.019);
+  }
+  if(vC.a>0.) pa=textureGrad(uPays,W/520.+.5,wx,wy).rgb;
 
   vec2 q=W/170.+.5; bool plan=all(greaterThan(q,vec2(.003)))&&all(lessThan(q,vec2(.997)));
   float niv=clamp(log2(dist*.02),0.,5.);
@@ -519,18 +527,34 @@ void main(){
   A=mix(A,cD,pave); pente=mix(pente,nDALLE.xy*2.-1.,mix(loin,posee,pres)); creux=mix(creux,nDALLE.w,mix(loin,posee,pres)); rug=mix(rug,nDALLE.z,pave);
   creux*=1.-.4*smoothstep(.12,.0,abs(pc-.34-(gu.z-.5)*.5))*(1.-posee)*pres;
 
-  // ── hors les murs : roche des pentes, sable du rivage, forêts, neiges de l'Ida
-  float inc=1.-Ng.y; float roc=smoothstep(.1,.3,inc+(n2-.5)*.16+(rl.a-.4)*.16)*smoothstep(.8,4.5,vP.y-uPlage);
-  vec3 cR=mix(vec3(.2,.185,.16),vec3(.33,.3,.25),n1)*mix(vec3(1),ro.rgb*2.,.7)*mix(vec3(1),rl.rgb*2.,.8)*.95; A=mix(A,cR,roc); pente=mix(pente,(rn.xy*2.-1.)*1.5,roc); creux=mix(creux,rn.w,roc);
-  float greve=smoothstep(.05,-.45,vP.y-uPlage+(n2-.5)*.35); A=mix(A,mix(vec3(.5,.39,.25),aGRAVIER.rgb*2.,smoothstep(.5,.7,n3)*.55)*(.8+.35*n2),greve); A*=mix(1.,.45,smoothstep(-.42,-.7,vP.y-uPlage));
-  float bois=smoothstep(2.5,10.,vP.y)*(1.-smoothstep(24.,38.,vP.y+n1*12.)); float cime=bruit(W*.42)*.6+bruit(W*1.1)*.4;
-  bois*=smoothstep(.42,.5,fbm(W*.035+7.)+cime*.12); A=mix(A,uHerbeA*vec3(.42,.56,.4)*(.3+1.1*cime),bois*(1.-roc*.8)*.92); creux=mix(creux,.55+.45*cime,bois);
-  float nv=smoothstep(40.,52.,vP.y+n2*16.+(rl.a-.45)*34.+(ro.a-.45)*12.-inc*(46.+max(vP.y,0.)*1.1)); A=mix(A,vec3(.84,.88,.95),nv); pente*=1.-nv*.7;
+  // ── la campagne : blés verts, puis d'or, puis chaumes ; guérets, pistes, et l'ombre au pied des arbres
+  float lo=vC.a, cav=mix(.5,vC.r,lo);
+  float avril=smoothstep(.42,.28,uSec); vec3 cB=mix(mix(vec3(.15,.22,.045),vec3(.4,.35,.085),smoothstep(.52,.84,pa.r)),mix(vec3(.62,.44,.15),vec3(.42,.32,.17),smoothstep(.95,.7,uSec)),smoothstep(.3,.6,uSec))*(.78+.3*n3+.22*n2);
+  cB=mix(cB,vec3(.5,.07,.03),smoothstep(.54,.7,n3+(aGRAVIER.a-.5)*.3)*smoothstep(.44,.6,n2)*avril*.7); A=mix(A,cB,smoothstep(.0,.55,pa.r));
+  A=mix(A,mix(cT*vec3(.8,.72,.6),dot(cT,vec3(.4,.4,.2))*vec3(1.24,1.,.7),smoothstep(.7,.95,pa.g))*(.8+.35*n2),pa.g); A*=1.-pa.b*.6;
 
-  vec3 N=normalize(Ng+vec3(pente.x,0.,pente.y)*mix(1.,.55,smoothstep(20.,90.,dist))*1.15);
+  // ── hors les murs : roche des pentes, sable du rivage, forêts, neiges de l'Ida
+  float inc=1.-Ng.y; float roc=smoothstep(.1,.3,inc+(n2-.5)*.16+(rl.a-.4)*.16+lo*((cav-.5)*.3-(rm.y-.5)*.55*smoothstep(.17,.26,inc)-.05-.12*smoothstep(66.,22.,vP.y)))*smoothstep(.8,4.5,vP.y-uPlage);
+  vec3 cR=mix(vec3(.2,.185,.16),vec3(.33,.3,.25),n1)*mix(vec3(1),ro.rgb*2.,.7)*mix(vec3(1),rl.rgb*2.,.8)*.95;
+  // le calcaire de l'Ida : plus gris que nos rochers, et rayé de haut en bas par ce que l'eau y a laissé
+  if(lo>0.&&roc>0.){ float ru=bruit(vec2(qr.x*.3+n2*1.8,vP.y*.03))*.6+bruit(vec2(qr.x*.85+n2*2.4,vP.y*.06+9.))*.4; cR=mix(cR,mix(vec3(.25,.25,.24),vec3(.42,.4,.36),n1)*mix(vec3(1),ro.rgb*2.,.6)*mix(vec3(1),rl.rgb*2.,.5)*mix(1.,.38+1.2*ru,smoothstep(.2,.42,inc)),lo); }
+  A=mix(A,cR,roc); pente=mix(pente,(rn.xy*2.-1.)*1.5+(rm.xy*2.-1.)*2.2*lo,roc); creux=mix(creux,rn.w*mix(1.,rm.w,lo),roc);
+  float greve=smoothstep(.05,-.45,vP.y-uPlage+(n2-.5)*.35); A=mix(A,mix(vec3(.5,.39,.25),aGRAVIER.rgb*2.,smoothstep(.5,.7,n3)*.55)*(.8+.35*n2),greve); A*=mix(1.,.45,smoothstep(-.42,-.7,vP.y-uPlage));
+  float bois=smoothstep(2.5,10.,vP.y)*(1.-smoothstep(24.,38.,vP.y+n1*12.)), cime=.5;
+  if(lo>0.||bois>0.){ cime=bruit(W*.42)*.6+bruit(W*1.1)*.4; bois=mix(bois*smoothstep(.42,.5,fbm(W*.035+7.)+cime*.12),smoothstep(.3,.62,vC.g+(cime-.5)*.5)*(1.-max(pa.r,pa.g)),lo); }
+  // chaque houppier a son côté du soleil : sans cela, une forêt n'est qu'une mousse
+  float jour=0.; if(lo>0.&&bois>0.){ vec2 v=W+normalize(uSoleil.xz)*1.3; jour=(cime-bruit(v*.42)*.6-bruit(v*1.1)*.4)*1.7*smoothstep(560.,200.,dist); }
+  A=mix(A,uHerbeA*mix(vec3(.42,.56,.4),vec3(.47,.5,.42),lo)*max(.3+1.1*cime+jour*2.,.12),bois*(1.-roc*.8)*.92); creux=mix(creux,.55+.45*cime,bois);
+  // les genêts d'avril, en nappes sur les pentes
+  A=mix(A,vec3(.58,.41,.03)*(.35+1.1*n3),lo*avril*smoothstep(.45,.62,n1*.55+n2*.45)*smoothstep(.5,.6,cime*.4+n3*.6+(aHERBE.a-.5)*.12)*(1.-bois)*(1.-roc)*(1.-max(pa.r,pa.g))*smoothstep(1.5,5.,vP.y)*.85);
+  float nv=mix(smoothstep(40.,52.,vP.y+n2*16.+(rl.a-.45)*34.+(ro.a-.45)*12.-inc*(46.+max(vP.y,0.)*1.1)),smoothstep(.42,.56,vC.b+(rl.a-.45)*.55+(ro.a-.45)*.3+(n2-.5)*.2)*smoothstep(.04,.24,vC.b),lo); A=mix(A,vec3(.84,.88,.95),nv); pente*=1.-nv*.7;
+
+  // sur une paroi, le relief de la roche se lit debout : les vires au jour, leurs dessous à l'ombre
+  vec3 dn=lo>.5&&Ng.y<=.8?(abs(Ng.x)>abs(Ng.z)?vec3(0.,pente.y,pente.x):vec3(pente.x,pente.y,0.)):vec3(pente.x,0.,pente.y);
+  vec3 N=normalize(Ng+dn*mix(1.,.55,smoothstep(20.,90.,dist))*1.15);
   float flaque=0.;
   if(uNeige>0.&&vP.y-uPlage>-.25){
-    float nq=fbm(W*.32+5.); float nn=smoothstep(.0,.3,Ng.y-.42+(nq-.55)*.9)*uNeige; nn*=1.-.8*smoothstep(.35,.75,s.r+(n3-.5)*.5)*step(abs(W.x),84.); nn*=1.-smoothstep(.3,.9,abri); nn*=smoothstep(.1,.5,nn+(1.-hau)*.3);
+    float nq=fbm(W*.32+5.); float nn=smoothstep(.0,.3,Ng.y-.42+(nq-.55)*.9)*uNeige; nn*=1.-max(pa.g*.55,pa.r*.25)-bois*lo*.45*smoothstep(.35,.6,cime); nn*=1.-.8*smoothstep(.35,.75,s.r+(n3-.5)*.5)*step(abs(W.x),84.); nn*=1.-smoothstep(.3,.9,abri); nn*=smoothstep(.1,.5,nn+(1.-hau)*.3);
     A=mix(A,vec3(.8,.85,.94)*(.9+.14*nq),nn); creux=mix(creux,1.,nn*.8); N=normalize(mix(N,Ng+vec3(n3-.5,0.,n2-.5)*.12,nn*.8)); rug=mix(rug,.7,nn);
   }
   if(uMouille>0.){
@@ -538,7 +562,7 @@ void main(){
     flaque=mo*smoothstep(.45,.53,fbm(W*.5+13.)+s.b*.16+(.45-hau)*.16)*smoothstep(.25,.6,max(s.r,pave*.8))*step(Ng.y,1.1)*smoothstep(.97,.995,Ng.y); // l'eau tient dans les creux des chemins
     N=normalize(mix(N,vec3(0,1,0)+vec3(sin(bruit(W*9.+uT*3.)*12.),0.,cos(bruit(W*9.-uT*3.)*12.))*.03,flaque)); A*=1.-flaque*.5; rug=mix(rug,.06,flaque); creux=mix(creux,1.,flaque);
   }
-  vec3 L=uSoleil; float nl=dot(N,L); float om=ombre(vP,Ng); vec3 dir=uSoleilCol*om; float ao=vou*mix(1.,creux,.85);
+  vec3 L=uSoleil; float nl=dot(N,L); float om=ombre(vP,Ng); float az=uSoleil.x/max(length(uSoleil.xz),.01), hz=mix(vUv.y,vUv.x,az*.5+.5); om*=mix(1.,smoothstep(-.04,.14,uSoleil.y/max(length(uSoleil.xz),.01)-hz),lo); vec3 dir=uSoleilCol*om; float ao=vou*mix(1.,creux,.85)*mix(1.,.5+cav,lo);
   vec3 col=A*(dir*max(nl,0.)*mix(1.,creux,.5)+ambiante(N)*ao);
   if(dedans) col+=A*rebond(vP,N,0.)*creux;
   float fr=pow(1.-max(dot(N,V),0.),5.)*(1.-rug), F=.025+.975*fr*.7; col+=dir*max(nl,0.)*F*reflet(N,V,L,rug);
@@ -702,7 +726,7 @@ precision highp float;
 precision highp sampler2DShadow;
 in vec3 vP; in float vF; out vec4 o;
 uniform vec3 uOeil; uniform float uT, uBrume;
-uniform vec3 uAmbHaut; uniform int uNbFeux; uniform vec4 uFeux[24]; uniform float uDort; // uDort : l'eau d'un fossé, et non la mer
+uniform vec3 uAmbHaut; uniform int uNbFeux; uniform vec4 uFeux[24]; uniform float uDort; // 0 la mer, 1 l'eau d'un fossé, 2 un fleuve
 ${BRUIT}
 ${PLAGE}
 ${CIEL}
@@ -737,18 +761,29 @@ vec4 dormante(vec3 V, float dist){
   c+=uSoleilCol*pow(max(dot(N,normalize(uSoleil+V)),0.),700.)*1.6*s*(1.-mur)*(1.-uCouvert*.9)*(1.-al);
   return vec4(c+braises(V,N,vec3(420.,2.6,.06)),mix(.5,.97,smoothstep(0.,.75,vF)));
 }
+/** l'eau vive du Scamandre : des graviers blonds au bord, le vert des fonds, et tout le ciel par-dessus */
+vec4 vive(vec3 V, float dist){
+  vec2 p=vP.xz; float e=.06+dist*.003, k=.11/(1.+dist*.018), h=ride(p*.8); vec3 N=normalize(vec3(-(ride((p+vec2(e,0))*.8)-h)/e*k,1.,-(ride((p+vec2(0,e))*.8)-h)/e*k));
+  float s=ombre(vP,vec3(0,1,0)), pr=1.-exp(-max(vF,0.)*1.9); vec3 ec=uSoleilCol*max(uSoleil.y,.06)*(.4+.6*s)+uAmbHaut;
+  vec3 c=mix(vec3(.3,.26,.16),vec3(.035,.17,.15),pr)*(.8+.4*bruit(p*.6))*ec*.75; vec3 R=reflect(-V,N); R.y=abs(R.y)+.02;
+  c=mix(c,cielBase(R)*1.08,.16+.84*pow(1.-max(dot(N,V),0.),4.)); c+=uSoleilCol*pow(max(dot(N,normalize(uSoleil+V)),0.),160.)*2.6*s*(1.-uCouvert*.9);
+  return vec4(c,mix(.25,.97,smoothstep(0.,.5,vF)));
+}
 void main(){
   if(vF<-.02) discard;
   vec3 V=uOeil-vP; float dist=length(V); V/=dist; vec2 p=vP.xz;
+  if(uDort>1.5){ vec4 d=vive(V,dist); o=vec4(serrer(voiler(d.rgb,V,dist,uBrume)),d.a); return; }
   if(uDort>.5){ vec4 d=dormante(V,dist); o=vec4(serrer(voiler(d.rgb,V,dist,uBrume)),d.a); return; }
-  float e=.06+dist*.0035; float k=.22/(1.+dist*.012);
+  // les risées : au large, le vent ne ride pas partout pareil, et l'eau change de couleur avec lui
+  float ris=bruit(p*vec2(.013,.024)+uT*.012)*.62+bruit(p*.061-uT*.02)*.38;
+  float e=.06+dist*.0035; float k=.22/(1.+dist*.012)*mix(1.,mix(.4,1.5,ris),smoothstep(30.,140.,dist));
   float h=houle(p), hx=houle(p+vec2(e,0)), hz=houle(p+vec2(0,e));
   vec3 N=normalize(vec3(-(hx-h)/e*k,1.,-(hz-h)/e*k));
   float s=ombre(vP+vec3(N.x,0.,N.z)*.2,vec3(0,1,0));
   float jour=clamp(dot(uSoleilCol,vec3(.33)),0.,3.);
   vec3 ec=uSoleilCol*max(uSoleil.y,.06)*(.45+.55*s)+uAmbHaut;
   float pr=1.-exp(-vF*1.15);
-  vec3 fond=mix(vec3(.10,.27,.25),vec3(.006,.052,.098),pr)*ec*.5;
+  vec3 fond=mix(vec3(.10,.27,.25),mix(vec3(.006,.052,.098),vec3(.012,.105,.13),exp(-vF*.17)*.8+(ris-.5)*.35),pr)*ec*.5;
   fond+=vec3(.01,.07,.07)*ec*h*.35*(1.-pr*.6);
   float fr=.02+.98*pow(1.-max(dot(N,V),0.),5.);
   vec3 R=reflect(-V,N); R.y=abs(R.y); vec3 col=mix(fond,cielBase(R),fr*.85);

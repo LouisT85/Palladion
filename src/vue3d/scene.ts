@@ -41,6 +41,7 @@ import { Cadreur, Relief } from './suivi'
 import * as B from './plantes'
 import * as G from './personnages'
 import * as T from './terrain'
+import * as L from './lointains'
 
 const TAU = Math.PI * 2
 const PARLER = 20 + OEUVRE.PARLER
@@ -179,6 +180,7 @@ export class Scene3D {
     for (const [k, f, ombre] of PIECES_DEFENSE) this.m.grouper(k, f(), ombre)
     for (const k of [...PIECES_DEFENSE.map(([k]) => k), ...VANTAUX, 'd-poterne', ...PIECES_SEUIL]) this.files[k] = new File12()
     this.m.poserEau('mer', ...T.maillerMer())
+    this.m.poserEau('fleuve', ...L.maillerFleuve())
     this.defense = new Defense({ files: this.files, gerbe: (...a) => this.gerbe(...a), oeil: () => this.cam?.oeil ?? null })
     this.divin = new Divin(this.m)
     this.divin.installer({ rayon: T.R_MUR, hauteur: (x, z) => T.hauteur(x, z, this.regard.douve), versMonde: T.versMonde })
@@ -232,6 +234,16 @@ export class Scene3D {
       else this.m.poserEau('douve', null)
     }
     yield
+    // l'horizon et sa campagne ne dépendent de rien : on les dresse une fois
+    if (change('horizon', '')) {
+      let i = 0
+      for (const m of L.maillerHorizon()) {
+        if (m) this.m.poser(`horizon${i++}`, m)
+        yield
+      }
+      for (const [k, m] of Object.entries(L.batirCampagne())) this.m.poser(k, m)
+      yield
+    }
     // ce qui habite entre les édifices grandit avec la cité tout entière
     if (change('vie', `${rangDe(niv)}/${s.saison}`)) {
       this.vie = vivre(niv, s.saison)
@@ -247,12 +259,24 @@ export class Scene3D {
       if (change('saison', s.saison)) {
         for (const e of B.ESSENCES) {
           yield
-          const deux = (B.FLEURIS as readonly string[]).includes(e)
-          this.m.grouper(e, B.plante(e, s.saison), true, undefined, deux ? [0, LISIERE] : undefined)
-          if (deux) this.m.grouper(`${e}~`, B.planteLoin(e as (typeof B.FLEURIS)[number], s.saison), true, undefined, [LISIERE, 1e9])
+          const fleuri = B.FLEURIS.find((f) => f === e)
+          const loin = L.LOINTAINS.find((f) => f === e)
+          const relais = fleuri ? LISIERE : L.RELAIS_ARBRE
+          this.m.grouper(e, B.plante(e, s.saison), true, undefined, fleuri || loin ? [0, relais] : undefined)
+          const m = fleuri ? B.planteLoin(fleuri, s.saison) : loin && L.arbreLoin(loin, s.saison, true)
+          if (m) this.m.grouper(`${e}~`, m, true, undefined, [relais, 1e9])
+          // ceux des coteaux ne portent pas d'ombre : la leur est peinte à leur pied
+          if (loin) this.m.grouper(L.nomLoin(loin), L.arbreLoin(loin, s.saison), false, undefined, [0, L.PORTEE_ARBRE])
         }
       }
-      this.semis = B.semer(niv, s.saison, sol, this.vie?.plantes)
+      const venus = B.semer(niv, s.saison, sol, this.vie?.plantes)
+      yield
+      // au-delà de la plaine, on fait place aux champs et l'on plante ce que des mains ont planté
+      const v = L.reboiser(venus)
+      this.semis = v.semis
+      for (const e of L.LOINTAINS) this.m.repartir(L.nomLoin(e), v.loin[e], v.loin[e].length / 12, true)
+      yield
+      this.m.poserPays(L.peindrePays(v.pieds))
     }
     yield
     if (change('semis', `${this.cles.sol}/${creuse}`)) {
@@ -889,6 +913,16 @@ export class Scene3D {
         }
       })
     }
+    // les foyers des hameaux : un fil de fumée, droit et lent, qui dit de loin qu'on y vit
+    L.FOYERS.forEach(([x, y, z], i) => {
+      const k = `hameau${i}`
+      this.debit[k] = (this.debit[k] ?? this.R()) + dt * 1.7
+      if (this.debit[k] < 1) return
+      this.debit[k]--
+      if (this.volants.length > 480) return
+      const g = 0.6 + this.R() * 0.16
+      this.volants.push({ x, y, z, taille: 0.4, r: g, v: g * 0.98, b: g * 0.96, a: 0, a0: 0.34, graine: this.R() + 0.01, vx: 0.3 + this.R() * 0.2, vy: 1 + this.R() * 0.35, vz: (this.R() - 0.5) * 0.2, vie: 0, max: 7 + this.R() * 3, grossit: 0.42 })
+    })
     const v = this.amb.vent
     this.volants = this.volants.filter((p) => (p.vie += dt) < p.max)
     for (const p of this.volants) {

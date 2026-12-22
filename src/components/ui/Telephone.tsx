@@ -5,7 +5,7 @@ import { paliersColere } from '../../game/colere'
 import { HERO_IDS } from '../../game/heros'
 import { missionsActives } from '../../game/missions'
 import { METEOS, SAISONS } from '../../game/saisons'
-import { armeeTotale, etatActe, herosDisponible, popCap, tauxParMinute, totalEtoiles, useGame } from '../../game/store'
+import { armeeTotale, enrolables, etatActe, herosDisponible, popCap, tauxParMinute, totalEtoiles, useGame } from '../../game/store'
 import { ETAPES } from '../../game/tutoriel'
 import type { ResourceId } from '../../game/types'
 import { SuiviActe } from './Campagne'
@@ -93,7 +93,7 @@ export function BarreTelephone() {
   const s = useGame()
   const { ouverte, ouvrir } = useVolet()
   const taux = tauxParMinute(s)
-  const libres = s.villageois.filter((v) => v.poste === null).length
+  const libres = enrolables(s).length
   const mission = useMission()
   const presse = usePresse()
   const herosPrets = HERO_IDS.some((h) => herosDisponible(s, h))

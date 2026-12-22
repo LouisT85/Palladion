@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { BUILDING_IDS, BUILDINGS, GOD_IDS, SECTEURS } from '../game/data'
-import { postesPourvus, postesTotal, useGame } from '../game/store'
+import { candidatsPour, postesPourvus, postesTotal, useGame } from '../game/store'
 import { ETAPES } from '../game/tutoriel'
 import type { BuildingId } from '../game/types'
 import { useTelephone, useVolet } from '../components/ui/feuille'
@@ -309,7 +309,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     }
     if (c.genre === 'lieu' && g === 'embaucher') {
       // les gens du métier d'abord, puis qui veut
-      const libres = jeu.villageois.filter((x) => x.poste === null).sort((x, y) => Number(y.metier === c.id) - Number(x.metier === c.id))
+      const libres = candidatsPour(jeu, c.id)
       const noms: string[] = []
       for (const x of libres) {
         if (!placeLibre(useGame.getState(), c.id)) break

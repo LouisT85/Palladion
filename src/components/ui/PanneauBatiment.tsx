@@ -180,7 +180,7 @@ function BlocOuvriers({ id, onVoirHabitants }: { id: BuildingId; onVoirHabitants
 function BlocHabitants({ onVoirHabitants }: { onVoirHabitants: () => void }) {
   const s = useGame()
   const cap = popCap(s)
-  const libres = oisifs(s)
+  const libres = enrolables(s)
   return (
     <div className="bloc">
       <h3>Habitants - {s.pop}/{cap}</h3>
@@ -194,8 +194,8 @@ function BlocHabitants({ onVoirHabitants }: { onVoirHabitants: () => void }) {
       </div>
       <div className="desc" style={{ fontSize: 12, color: '#93a7b4' }}>
         {libres.length > 0
-          ? `${libres.length} villageois sans emploi - à placer dans un atelier ou à enrôler à la caserne.`
-          : 'Tous les habitants ont un métier : aucun bras libre pour l’enrôlement.'}
+          ? `${libres.length} adulte${libres.length > 1 ? 's' : ''} sans emploi - à placer dans un atelier ou à enrôler à la caserne.`
+          : 'Tous les adultes ont un métier : aucun bras libre pour l’enrôlement.'}
       </div>
       <button style={{ width: '100%', marginTop: 7 }} onClick={onVoirHabitants}>
         Voir les habitants

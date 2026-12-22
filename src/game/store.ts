@@ -1071,10 +1071,11 @@ export function rendement(
   return Math.min(1, force / total)
 }
 /** villageois de ce métier qui ne sont affectés nulle part - les meilleurs candidats */
-export function candidatsPour(s: Pick<GameState, 'villageois'>, b: BuildingId): Villageois[] {
-  const libres = s.villageois.filter((v) => v.poste === null)
-  // le bon métier d'abord, les bonnes volontés ensuite
-  return [...libres].sort((x, y) => Number(y.metier === b) - Number(x.metier === b))
+export function candidatsPour(s: Pick<GameState, 'villageois'> & Partial<Pick<GameState, 'lastSeen' | 'createdAt'>>, b: BuildingId): Villageois[] {
+  const jour = s.lastSeen !== undefined && s.createdAt !== undefined ? jourDe({ lastSeen: s.lastSeen, createdAt: s.createdAt }) : 9999
+  // les adultes avant les enfants, et parmi eux le bon métier avant les bonnes volontés
+  const rang = (v: Villageois) => Number(estAdulte(v, jour)) * 2 + Number(v.metier === b)
+  return s.villageois.filter((v) => v.poste === null).sort((x, y) => rang(y) - rang(x))
 }
 /** villageois sans emploi - ceux qu'on peut enrôler ou affecter */
 export function oisifs(s: Pick<GameState, 'villageois'>): Villageois[] {

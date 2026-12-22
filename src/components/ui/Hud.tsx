@@ -16,6 +16,7 @@ import {
   tauxParMinute,
   merFermee,
   useGame,
+  enrolables,
 } from '../../game/store'
 import { METEOS, SAISONS } from '../../game/saisons'
 import { VILLAGES_PAR_ID } from '../../game/expeditions'
@@ -180,7 +181,8 @@ export function BarreRessources() {
   const taux = tauxParMinute(s)
   const stock = stockageMax(s)
   const cap = popCap(s)
-  const sansEmploi = s.villageois.filter((v) => v.poste === null).length
+  const sansEmploi = enrolables(s).length
+  const enfants = s.villageois.filter((v) => v.poste === null).length - sansEmploi
   // postes ouverts par les ateliers mais que personne ne tient
   const postesVides = BATIMENTS_A_POSTES.reduce((a, b) => a + Math.max(0, postesTotal(s, b) - postesPourvus(s, b)), 0)
 
@@ -286,10 +288,11 @@ export function BarreRessources() {
             { label: 'Population', valeur: `${s.pop} / ${cap}`, fort: true },
             { label: 'Habitations', valeur: `niveau ${s.buildings.maisons.level}` },
             {
-              label: 'Sans emploi',
+              label: 'Adultes sans emploi',
               valeur: sansEmploi,
               couleur: sansEmploi === 0 ? '#93a7b4' : '#e8c04a',
             },
+            { label: 'Enfants', valeur: enfants },
             { label: 'Postes non tenus', valeur: postesVides, couleur: postesVides > 0 ? '#d98a4e' : '#7fc79b' },
           ]}
           note={

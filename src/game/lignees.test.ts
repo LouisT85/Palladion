@@ -20,7 +20,7 @@ import {
   saisonDeVie,
   trouverParti,
 } from './lignees'
-import { efficaciteDe, enrolables, jourDe, popCap, useGame } from './store'
+import { candidatsPour, efficaciteDe, enrolables, jourDe, popCap, useGame } from './store'
 import type { BuildingId, Villageois } from './types'
 
 /*
@@ -304,5 +304,13 @@ describe('le village vivant, dans le store', () => {
       if (!v.conjoint) continue
       expect(restants.some((x) => x.id === v.conjoint), `${v.nom} marié à un absent`).toBe(true)
     }
+  })
+})
+
+describe('qui l’on propose pour un poste', () => {
+  it('un adulte d’un autre métier passe avant un enfant du métier', () => {
+    const v = (id: string, metier: 'ferme' | 'scierie', neLe: number) => ({ id, nom: id, metier, poste: null, neLe })
+    const s = { createdAt: 0, lastSeen: 20 * 8 * 60_000, villageois: [v('enfant', 'ferme', 18), v('adulte', 'scierie', 2), v('paysan', 'ferme', 2)] }
+    expect(candidatsPour(s, 'ferme').map((x) => x.id)).toEqual(['paysan', 'adulte', 'enfant'])
   })
 })

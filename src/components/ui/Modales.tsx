@@ -129,7 +129,8 @@ export function ModaleRapportBataille() {
     const id = window.setTimeout(() => setVu(r), 3500)
     return () => clearTimeout(id)
   }, [r, relief])
-  if (!r || (relief && vu !== r)) return null
+  // la fanfare d'abord, le rapport ensuite : l'un sur l'autre, aucun des deux ne se lisait
+  if (!r || s.victoire || (relief && vu !== r)) return null
   return (
     <div className="voile">
       <div className="modale">

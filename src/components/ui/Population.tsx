@@ -81,7 +81,7 @@ function LigneRecap({ b }: { b: BuildingId }) {
             resume={`${candidat.nom} est ${libellePoste(b).toLowerCase()} de son métier : à ce poste, il rendra pleinement. Un clic et il y va.`}
           >
             <button
-              style={{ padding: '2px 7px', fontSize: 11.5, marginLeft: 6 }}
+              style={{ padding: '2px 7px', fontSize: 11.5, marginLeft: 6, minHeight: 24 }}
               onClick={() => s.affecter(candidat.id, b)}
             >
               + {candidat.nom}

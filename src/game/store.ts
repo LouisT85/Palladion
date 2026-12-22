@@ -1979,6 +1979,12 @@ export function peutPayer(
 }
 
 function pushToast(s: GameState, emoji: string, msg: string): void {
+  // le même message répété ne s'empile pas : il reste affiché un peu plus longtemps
+  const deja = s.toasts.find((t) => t.msg === msg)
+  if (deja) {
+    deja.until = Date.now() + 6000
+    return
+  }
   s.toasts.push({ id: uid('t'), emoji, msg, until: Date.now() + 6000 })
   if (s.toasts.length > 5) s.toasts.shift()
 }
@@ -2938,6 +2944,8 @@ function verifierAlliances(s: GameState, now: number): void {
  */
 function tirerAppelSecours(s: GameState, now: number): void {
   if (s.appelSecours || s.expedition || s.battle || !s.tutorialDone) return
+  // assiégé, personne ne sort : on n'appelle pas à l'aide qui ne peut pas venir, et Zeus n'a rien à reprocher
+  if (s.mode === 'siege') return
   if (now < s.prochainAppelAt) return
   // seuls les villages ni alliés ni fraîchement pillés appellent le voisin
   const pool = VILLAGES_CIBLES.filter(

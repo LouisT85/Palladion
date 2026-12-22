@@ -5600,3 +5600,19 @@ button.plan-jeton.hero.vide:disabled {
     gap: 6px;
   }
 }
+
+/* deux annonces à la fois (la vague et un appel au secours, le défi et l'alerte) : l'une sous l'autre */
+.scene > .bandeau:not(.assaut) ~ .bandeau:not(.assaut) {
+  top: 150px;
+}
+/* sur un écran bas, la fenêtre défile : son bouton de décision reste toujours visible */
+.voile > .modale:not(.modale-chassis) > button.principal:last-child {
+  position: sticky;
+  bottom: 0;
+  box-shadow: 0 -10px 18px 6px #0006;
+}
+/* une cible trop petite se rate, au doigt comme à la souris */
+.zoom-controles .zoom-recentrer,
+button.plan-poser {
+  min-height: 24px;
+}

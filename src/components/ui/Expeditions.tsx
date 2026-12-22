@@ -676,7 +676,7 @@ function CarteExpedition({ reprendre }: { reprendre?: () => void }) {
           ref={svgRef}
           viewBox="0 0 900 560"
           className="carte-exp"
-          style={{ height: 'min(58vh, 56vw)', width: 'auto', maxWidth: '100%', margin: '0 auto' }}
+          style={{ height: 'min(58vh, 86vh - 290px, 56vw)', width: 'auto', maxWidth: '100%', margin: '0 auto' }}
           role="img"
           aria-label={`Assaut sur ${v.nom}`}
         >

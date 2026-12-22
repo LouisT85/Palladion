@@ -467,7 +467,7 @@ export function DieuxRapides() {
                     : undefined
               }
             >
-              <button disabled={faveur < cout || cd > 0} onClick={() => benir(g)}>
+              <button aria-label={`${dieu.nom}, ${dieu.benediction.nom} : ${cd > 0 ? `prêt dans ${Math.ceil(cd / 1000)} s` : `${cout} de faveur`}`} disabled={faveur < cout || cd > 0} onClick={() => benir(g)}>
                 <Icone id={g} taille={16} />{' '}
                 {cd > 0 ? `${Math.ceil(cd / 1000)}s` : <Montant n={cout} id="faveur" taille={13} />}
               </button>

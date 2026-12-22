@@ -66,6 +66,27 @@ describe('ce que le mode interdit', () => {
     })
     expect(useGame.getState().expedition).toBeNull()
   })
+
+  it('n’appelle pas au secours quelqu’un qui ne peut pas sortir', () => {
+    const armee = { lancier: 12, archer: 8, hoplite: 8, frondeur: 0, peltaste: 0, belier: 0, char: 0 }
+    const appel = (mode: 'siege' | 'bac-a-sable') => {
+      neuf()
+      useGame.getState().choisirMode(mode)
+      useGame.setState({ army: armee, tutorialDone: true, tutoriel: null, prochainAppelAt: Date.now() - 1 })
+      useGame.getState().tick()
+      return useGame.getState().appelSecours
+    }
+    // le témoin : la même armée, hors siège, est bien appelée
+    expect(appel('bac-a-sable')).not.toBeNull()
+    expect(appel('siege')).toBeNull()
+  })
+
+  it('redire la même chose ne remplit pas l’écran de messages identiques', () => {
+    useGame.getState().choisirMode('siege')
+    useGame.setState({ toasts: [] })
+    for (let i = 0; i < 4; i++) useGame.getState().lancerExpedition('camp-pillards', { lancier: 1, archer: 0, hoplite: 0, frondeur: 0, peltaste: 0, belier: 0, char: 0 })
+    expect(useGame.getState().toasts).toHaveLength(1)
+  })
 })
 
 describe('le record traverse les règnes', () => {

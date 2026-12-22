@@ -1,7 +1,8 @@
 import { DOUVE, PONT, Y_DOUVE } from '../terrain'
 import { C, hex, MAT, type Teinte } from '../maillage'
 import type { V3 } from '../maths'
-import { cos, sin, PI, type Atelier } from './commun'
+import { cos, nuancer, P, sin, PI, type Atelier } from './commun'
+import { de, PIERRES } from './macon'
 
 const FOND = -2.1
 /** nus intérieurs des culées : l'eau passe entre les deux */
@@ -13,7 +14,7 @@ const MI = (A + B) / 2
 export function pont(a: Atelier, n: number): void {
   if (n < 3) return
   const { m } = a
-  const t = n >= 4 ? hex('#cfc3a6') : C.pierreClaire
+  const t = PIERRES[n].t
   const pave = (x0: number, x1: number, y0: number, y1: number, d: number, z = 0, c: Teinte = t, mat: number = MAT.PIERRE) => m.boite((x0 + x1) / 2, y0, z, x1 - x0, y1 - y0, d, mat, c)
   // les culées et leurs ailes, assez larges côté ville pour porter un brasero
   const dessous = n >= 4 ? -0.02 : -0.12
@@ -30,13 +31,18 @@ export function pont(a: Atelier, n: number): void {
   pave(PONT.x1 - 0.12, PONT.x1 + 0.3, -0.3, 0.02, 3.9, 0, C.pierre)
   if (n >= 4) arche(a, t)
   else travee(a)
+  // des roseaux et de la vase contre les culées
+  for (let i = 0; i < 10; i++) {
+    const [x, z] = [i % 2 ? A + 0.12 : B - 0.12, (de(i, 1) - 0.5) * 3.6]
+    m.poutre([x, Y_DOUVE - 0.1, z], [x + (de(i, 2) - 0.5) * 0.2, Y_DOUVE + 0.35 + de(i, 3) * 0.35, z], 0.012, MAT.UNI, [98, 112, 58], 3, 0.004)
+  }
 }
 
 function travee(a: Atelier): void {
   const { m } = a
   // la pile et ses becs, qui fendent l'eau
-  m.boite(MI, FOND, 0, 0.62, 1.55, 3.5, MAT.PIERRE, C.pierreClaire)
-  for (const s of [-1, 1]) a.dans(MI, FOND, s * 1.75, PI / 4, () => m.boite(0, 0, 0, 0.44, 1.45, 0.44, MAT.PIERRE, C.pierreClaire))
+  m.boite(MI, FOND, 0, 0.62, 1.55, 3.5, MAT.PIERRE, PIERRES[3].t)
+  for (const s of [-1, 1]) a.dans(MI, FOND, s * 1.75, PI / 4, () => m.boite(0, 0, 0, 0.44, 1.45, 0.44, MAT.PIERRE, PIERRES[3].t))
   m.boite(MI, FOND + 1.55, 0, 0.78, 0.13, 3.8, MAT.PIERRE, C.pierre, true)
   for (const z of [-1.7, -0.85, 0, 0.85, 1.7]) {
     m.poutre([A - 0.35, -0.21, z], [B + 0.35, -0.21, z], 0.13, MAT.BOIS, C.bois, 8)
@@ -50,6 +56,20 @@ function travee(a: Atelier): void {
     const d = 0.02 * m.rnd()
     m.boite(PONT.x0 + (i + 0.5) * l, PONT.y - 0.12, (m.rnd() - 0.5) * 0.08, l - 0.025, 0.12 - d * 0.6, 4.1, MAT.BOIS, [C.bois, C.boisClair, hex('#987650')][Math.floor(m.rnd() * 3)], true)
   }
+  // à l'entrée, un portique peint : ses deux mâts, sa traverse, les boucliers de la garde
+  for (const s of [-1, 1]) {
+    const [x, z] = [PONT.x1 + 0.12, s * 2.3]
+    m.boite(x, -0.3, z, 0.5, 0.75, 0.5, MAT.ENDUIT, PIERRES[3].clair)
+    m.boite(x, 0.45, z, 0.6, 0.09, 0.6, MAT.ENDUIT, PIERRES[3].clair, true)
+    m.poutre([x, 0.5, z], [x, 3.25, z], 0.13, MAT.BOIS, P.rouge, 10, 0.105)
+    m.boite(x, 3.05, z, 0.36, 0.16, 0.36, MAT.BOIS, P.bleu, true)
+    m.poutre([x, 2.45, z], [x, 3.12, z - s * 0.6], 0.05, MAT.BOIS, C.boisSombre, 5)
+    m.poutre([x + 0.13, 1.75, z], [x + 0.17, 1.75, z], 0.3, MAT.BRONZE, C.bronze, 16, 0.24)
+    m.poutre([x + 0.17, 1.75, z], [x + 0.21, 1.75, z], 0.2, MAT.ENDUIT, P.bleu, 14, 0.08)
+  }
+  m.boite(PONT.x1 + 0.12, 3.2, 0, 0.22, 0.24, 5.5, MAT.BOIS, C.bois, true)
+  m.boite(PONT.x1 + 0.12, 3.44, 0, 0.42, 0.07, 5.8, MAT.BOIS, nuancer(C.toit, 0.9), true)
+  for (let i = -4; i <= 4; i++) m.poutre([PONT.x1 + 0.22, 3.32, i * 0.55], [PONT.x1 + 0.255, 3.32, i * 0.55], 0.075, MAT.BRONZE, C.bronze, 9, 0.04)
   // le garde-corps : poteaux, lisses et croix de Saint-André
   const X = [PONT.x0 + 0.12, 36.05, MI, 38.2, PONT.x1 - 0.22]
   for (const s of [-1, 1]) {
@@ -85,12 +105,12 @@ function arche(a: Atelier, t: Teinte): void {
     const u0 = -w + (2 * w * i) / K
     const u1 = -w + (2 * w * (i + 1)) / K
     const p = (u: number, q: number, z: number): V3 => [MI + sin(u) * q, yc + cos(u) * q, z]
-    m.quad(p(u0, r, -L), p(u1, r, -L), p(u1, r, L), p(u0, r, L), MAT.PIERRE, i % 2 ? t : C.pierreClaire)
+    m.quad(p(u0, r, -L), p(u1, r, -L), p(u1, r, L), p(u0, r, L), MAT.PIERRE, i % 2 ? t : nuancer(t, 1.06))
     for (const s of [-1, 1]) {
       const cle = i === (K - 1) / 2
       const z = s * (L + (cle ? 0.09 : 0.05))
       const e = r + E + (cle ? 0.06 : 0)
-      face(s, p(u0, r, z), p(u1, r, z), p(u1, e, z), p(u0, e, z), cle ? C.marbre : i % 2 ? t : C.pierre)
+      face(s, p(u0, r, z), p(u1, r, z), p(u1, e, z), p(u0, e, z), cle ? P.marbre : i % 2 ? t : C.pierre)
       // le chant des claveaux, puis le tympan jusqu'au bandeau
       m.quad(...(s > 0 ? [p(u0, r, s * L), p(u1, r, s * L), p(u1, r, z), p(u0, r, z)] : [p(u0, r, z), p(u1, r, z), p(u1, r, s * L), p(u0, r, s * L)]) as [V3, V3, V3, V3], MAT.PIERRE, C.pierre)
       const h = (v: V3): V3 => [v[0], 0, s * L]
@@ -119,7 +139,7 @@ function arche(a: Atelier, t: Teinte): void {
   const x1 = PONT.x1 - 0.2
   const haut = (u: number) => 0.56 + 0.26 * sin(u * PI)
   for (const s of [-1, 1]) {
-    m.boite((x0 + x1) / 2, -0.06, s * 1.93, x1 - x0, 0.12, 0.42, MAT.MARBRE, C.marbre, true)
+    m.boite((x0 + x1) / 2, -0.06, s * 1.93, x1 - x0, 0.12, 0.42, MAT.MARBRE, P.marbre, true)
     for (let i = 0; i < N; i++) {
       const [u, v] = [i / N, (i + 1) / N]
       const [xa, xb] = [x0 + (x1 - x0) * u, x0 + (x1 - x0) * v]
@@ -133,12 +153,17 @@ function arche(a: Atelier, t: Teinte): void {
         m.quad([xa, y1(u), s * 1.92 + e], [xb, y1(v), s * 1.92 + e], [xb, y1(v), s * 1.92 - e], [xa, y1(u), s * 1.92 - e], mat, c)
       }
       bande(0.12, () => 0.05, haut, MAT.PIERRE, t)
-      bande(0.17, haut, (k) => haut(k) + 0.09, MAT.MARBRE, C.marbre)
+      // des boucliers de bronze scellés au parapet, un pan sur deux
+      if (i % 2) {
+        const [x, y] = [(xa + xb) / 2, 0.08 + haut((u + v) / 2) * 0.5]
+        for (const c2 of [-1, 1]) m.poutre([x, y, s * 1.92 + c2 * 0.12], [x, y, s * 1.92 + c2 * 0.155], 0.16, MAT.BRONZE, C.bronze, 12, 0.09)
+      }
+      bande(0.17, haut, (k) => haut(k) + 0.09, MAT.MARBRE, P.marbre)
     }
     // les dés d'about et leurs pommes de bronze
     for (const x of [x0 + 0.12, x1 - 0.02]) {
       m.boite(x, -0.1, s * 1.92, 0.42, 0.95, 0.42, MAT.PIERRE, t)
-      m.boite(x, 0.85, s * 1.92, 0.52, 0.09, 0.52, MAT.MARBRE, C.marbre, true)
+      m.boite(x, 0.85, s * 1.92, 0.52, 0.09, 0.52, MAT.MARBRE, P.marbre, true)
       m.tour(x, 0.94, s * 1.92, [[0.13, 0], [0.06, 0.06], [0.06, 0.09]], 14, MAT.BRONZE, C.bronze)
       m.sphere(x, 1.14, s * 1.92, 0.13, MAT.BRONZE, C.bronze, 14)
     }

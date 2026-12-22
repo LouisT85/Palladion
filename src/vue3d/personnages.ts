@@ -1,181 +1,1192 @@
 import { type Allure } from '../game/allure'
-import { C, hex, MAT, Maillage, OS } from './maillage'
-import { type V3 } from './maths'
+import { SQUELETTE } from './animation'
+import { C, hex, MAT, Maillage, OS, PAS, type Teinte } from './maillage'
+import { borne, cross, lisse, mix, norm, sub, type V3 } from './maths'
 
-// ── Ceux qui bougent ─────────────────────────────────────────────────────────
+/*
+ * LE TAILLEUR D'HOMMES. Un corps de 1,2 unité, face à +Z, sept têtes et quart de
+ * haut. Rien n'est emboîté : la tête, les membres et les étoffes sont des nappes
+ * continues, tendues sur des profils anatomiques, que le squelette d'animation.ts
+ * plie en douceur. Les creux des plis et de la peau sont assombris à la taille.
+ *
+ * On modèle « face à soi » : +X est la droite du personnage, le shader le retourne.
+ */
 
-/** un homme haut de 1,2 unité, face à +Z ; la tunique prend la teinte de l'instance */
-export interface Habit {
-  arme: 'aucune' | 'soldat' | 'archer'
-  long: boolean
-  drape: boolean
-  coiffure: Allure['coiffure']
+// ── La finesse : le même corps se taille pour le portrait ou pour le lointain ──
+/** 0 au loin, 1 dans la mêlée, 2 de près, 3 devant le miroir */
+export type Finesse = 0 | 1 | 2 | 3
+let fin: Finesse = 2
+export function avecFinesse<T>(q: Finesse, f: () => T): T {
+  const avant = fin
+  fin = q
+  try {
+    return f()
+  } finally {
+    fin = avant
+  }
+}
+const nb = (loin: number, melee: number, pres: number, portrait: number): number => [loin, melee, pres, portrait][fin]
+
+// ── Les briques ─────────────────────────────────────────────────────────────
+const { PI, sin, cos, abs, exp, max, min, floor, round, sqrt } = Math
+const TAU = PI * 2
+const mel = (a: Teinte, b: Teinte, t: number): Teinte => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)]
+const teinter = (t: Teinte, k: number): Teinte => [min(255, t[0] * k), min(255, t[1] * k), min(255, t[2] * k)]
+const hasard = (n: number): number => {
+  const s = sin(n * 127.1 + 11.7) * 43758.5453
+  return s - floor(s)
+}
+const cloche = (x: number, l: number): number => exp(-((x / l) ** 2))
+
+/** courbe douce passant par des nœuds [x, valeurs…] rangés par x croissant */
+export function courbe(n: number[][]): (x: number) => number[] {
+  const d = n[0].length - 1
+  const pente = n.map((_, i) => {
+    const [a, b] = [n[max(0, i - 1)], n[min(n.length - 1, i + 1)]]
+    return Array.from({ length: d }, (_, k) => (b[k + 1] - a[k + 1]) / (b[0] - a[0] || 1))
+  })
+  return (x) => {
+    let i = 0
+    while (i < n.length - 2 && x > n[i + 1][0]) i++
+    const [a, b] = [n[i], n[i + 1]]
+    const h = b[0] - a[0]
+    const t = borne((x - a[0]) / h, 0, 1)
+    const [t2, t3] = [t * t, t * t * t]
+    return Array.from({ length: d }, (_, k) => (2 * t3 - 3 * t2 + 1) * a[k + 1] + (t3 - 2 * t2 + t) * h * pente[i][k] + (3 * t2 - 2 * t3) * b[k + 1] + (t3 - t2) * h * pente[i + 1][k])
+  }
+}
+
+export interface Tissage {
+  mat: number
+  t: Teinte | ((u: number, v: number, p: V3) => Teinte)
+  /** u revient à son point de départ */
+  boucle?: boolean
+  envers?: boolean
+  /** étendue de la matière, en unités */
+  uv?: [number, number]
+}
+/** une surface continue : f(u, v) en grille, normales prises sur la forme elle-même */
+export function nappe(m: Maillage, nu: number, nv: number, f: (u: number, v: number, i: number, j: number) => V3, o: Tissage): void {
+  const l = nu + 1
+  const p: V3[] = []
+  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) p.push(f(i / nu, j / nv, i, j))
+  const de = m.n
+  const n: V3[] = p.map((_, k) => {
+    const i = k % l
+    const j = floor(k / l)
+    const g = o.boucle && i === 0 ? nu - 1 : max(0, i - 1)
+    const d = o.boucle && i === nu ? 1 : min(nu, i + 1)
+    let c: V3 = [0, 0, 0]
+    // au pôle d'un crâne ou au bout d'un doigt la grille se pince : on prend la normale du rang voisin
+    for (const jj of [j, j > 0 ? j - 1 : j + 1]) {
+      const h = min(nv, jj + 1)
+      const b = max(0, jj - 1)
+      c = cross(sub(p[jj * l + d], p[jj * l + g]), sub(p[h * l + i], p[b * l + i]))
+      if (Math.hypot(...c) > 1e-9) break
+    }
+    const q = norm(c)
+    return o.envers ? [-q[0], -q[1], -q[2]] : q
+  })
+  // un fil de tunique est bien plus fin que celui d'un vélum
+  const fil = o.mat === MAT.TISSU || o.mat === MAT.TEINTE ? 9 : 1
+  const [U, V] = (o.uv ?? [0.6, 0.6]).map((x) => x * fil)
+  p.forEach((q, k) => {
+    const u = (k % l) / nu
+    const v = floor(k / l) / nv
+    m.sommet(q, n[k], typeof o.t === 'function' ? o.t(u, v, q) : o.t, u * U, v * V, o.mat)
+  })
+  for (let j = 0; j < nv; j++)
+    for (let i = 0; i < nu; i++) {
+      const k = de + j * l + i
+      if (o.envers) m.idx.push(k, k + l + 1, k + 1, k, k + l, k + l + 1)
+      else m.idx.push(k, k + 1, k + l + 1, k, k + l + 1, k + l)
+    }
+}
+
+/** un boudin souple le long de points, au rayon variable, bouts arrondis ; `plat` l'écrase */
+export function tube(m: Maillage, pts: V3[], r: (u: number) => number, seg: number, pas: number, mat: number, t: Tissage['t'], plat = 1, haut: V3 = [0, 1, 0]): void {
+  const c = courbe(pts.map((p, i) => [i / (pts.length - 1), ...p]))
+  nappe(
+    m, seg, pas + 2,
+    (u, _, __, j) => {
+      const s = borne((j - 1) / pas, 0, 1)
+      const p = c(s)
+      const d = norm(sub(c(min(1, s + 0.04)) as V3, c(max(0, s - 0.04)) as V3))
+      const x = norm(cross(abs(d[0] * haut[0] + d[1] * haut[1] + d[2] * haut[2]) > 0.95 ? [haut[1], haut[2], haut[0]] : haut, d))
+      const y = cross(d, x)
+      const k = j === 0 || j === pas + 2 ? 0 : r(s)
+      const a = -u * TAU
+      return [0, 1, 2].map((q) => p[q] + (x[q] * cos(a) + y[q] * sin(a) * plat) * k) as V3
+    },
+    { mat, t, boucle: true, envers: true },
+  )
+}
+
+/** une coupe de membre : hauteur, centre x et z, demi-largeur, épaisseur devant et derrière */
+type Coupe = [y: number, cx: number, cz: number, a: number, av: number, ar: number]
+const autour = (k: number[], y: number, a: number, d = 0): V3 => {
+  const [s, c] = [sin(a), cos(a)]
+  return [k[0] + s * (k[2] + d), y, k[1] + c * ((c > 0 ? k[3] : k[4]) + d)]
+}
+/** un membre ou un buste : des coupes empilées ; `relief` gonfle la peau en (angle, hauteur) */
+function colonne(m: Maillage, coupes: Coupe[], seg: number, rangs: number, o: Tissage, relief?: (a: number, y: number) => number): void {
+  const k = courbe(coupes)
+  const [y0, y1] = [coupes[0][0], coupes[coupes.length - 1][0]]
+  nappe(m, seg, rangs, (u, v) => {
+    const y = mix(y0, y1, v)
+    const a = u * TAU
+    return autour(k(y), y, a, relief?.(a, y) ?? 0)
+  }, { ...o, boucle: true })
+}
+
+/** des plis irréguliers autour du corps : -1 au creux, 1 sur l'arête */
+function plis(n: number, g: number): (a: number) => number {
+  return (a) => {
+    const t = (a / TAU) * n + 0.32 * sin(3 * a + g) + 0.22 * sin(5 * a + g * 2.3)
+    const k = floor(t)
+    return (2 * sin(PI * (t - k)) ** 0.75 - 1) * (0.5 + 0.5 * hasard((((k % n) + n) % n) + g * 7))
+  }
+}
+
+// ── Le visage ───────────────────────────────────────────────────────────────
+/** ce qui distingue un visage d'un autre ; 0 partout est un homme de trente ans */
+export interface Traits {
+  /** longueur et busqué du nez */
+  nez: number
+  busque: number
+  machoire: number
+  joues: number
+  levres: number
+  arcade: number
+  yeux: number
+  age: number
+  femme: boolean
+  enfant: boolean
+  iris: Teinte
+}
+const TRAITS: Traits = { nez: 0, busque: 0, machoire: 0, joues: 0, levres: 0, arcade: 0, yeux: 0, age: 0.3, femme: false, enfant: false, iris: [84, 56, 34] }
+const MENTON = 1.036
+const HT = 0.164
+const YEUX: V3 = [0.0225, 1.1185, 0]
+
+interface Crane {
+  /** le point de la peau à l'angle a (0 devant), à la hauteur y */
+  peau: (a: number, y: number) => V3
+  /** la profondeur du visage en (x, y), sans ses traits */
+  masque: (x: number, y: number) => number
+  traits: (x: number, y: number) => number
+}
+function crane(v: Traits): Crane {
+  const j = v.machoire * 0.004 - (v.femme ? 0.0035 : 0) - (v.enfant ? 0.002 : 0)
+  // demi-largeur, avancée du visage, recul de la nuque, selon la hauteur dans la tête
+  const prof = courbe([
+    [0, 0.021 + j, 0.0575, 0.012],
+    [0.1, 0.034 + j, 0.0615, 0.026],
+    [0.22, 0.0435 + j, 0.0605, 0.041],
+    [0.34, 0.0495 + j * 0.6 + v.joues * 0.002, 0.059, 0.055],
+    [0.48, 0.0545, 0.0585, 0.068],
+    [0.62, 0.0575, 0.0615, 0.0765],
+    [0.8, 0.0585, 0.063, 0.0785],
+    [1, 0.0585, 0.063, 0.0785],
+  ])
+  const k = (y: number) => {
+    const h = borne((y - MENTON) / HT, 0, 1)
+    const c = sqrt(max(0, 1 - max(0, (h - 0.6) / 0.4) ** 2.15))
+    const [w, f, b] = prof(h)
+    return [w * c, f * c, b * c, -0.012 * lisse(0.5, 1, h)]
+  }
+  const N = 2.25
+  const masque = (x: number, y: number) => {
+    const [w, f, , z] = k(y)
+    return z + f * max(0, 1 - min(1, abs(x) / w) ** N) ** (1 / N)
+  }
+  const doux = v.femme || v.enfant ? 0.45 : 1
+  const l = 1 + v.nez * 0.22 - (v.enfant ? 0.38 : v.femme ? 0.14 : 0)
+  const nez = courbe([[1.0795, 0], [1.084, 0.0062], [1.088, 0.0132 * l], [1.093, 0.0172 * l], [1.099, 0.0148 * l + v.busque * 0.0012], [1.108, 0.0106 * l + v.busque * 0.0026], [1.12, 0.0068 * l + v.busque * 0.0014], [1.131, 0.0036], [1.142, 0.0006], [1.15, 0]])
+  const large = courbe([[1.08, 0.0082], [1.088, 0.0084], [1.096, 0.0066], [1.11, 0.0048], [1.13, 0.0062], [1.15, 0.009]])
+  const traits = (x: number, y: number) => {
+    const s = abs(x)
+    let z = 0
+    z -= 0.0098 * exp(-(((s - YEUX[0]) / 0.0135) ** 2) - ((y - YEUX[1]) / 0.0092) ** 2)
+    z -= 0.002 * cloche(s - 0.009, 0.005) * cloche(y - 1.121, 0.008)
+    z += (0.0042 * doux + v.arcade * 0.002) * exp(-(((s - 0.0185) / 0.0155) ** 2) - ((y - 1.1345) / 0.0062) ** 2)
+    if (y > 1.0795 && y < 1.15) z += nez(y)[0] * cloche(x, large(y)[0])
+    z += 0.0058 * (v.enfant ? 0.7 : 1) * cloche(s - 0.0088, 0.0042) * cloche(y - 1.0878, 0.0046)
+    z -= 0.0016 * cloche(s - 0.0142, 0.0026) * cloche(y - 1.087, 0.007)
+    // la bouche : deux lèvres, le sillon, l'ombre dessous
+    const b = 0.0158 + v.levres * 0.0012 - (v.enfant ? 0.003 : 0)
+    const e = 1 + v.levres * 0.4 + (v.femme ? 0.3 : 0)
+    z += 0.004 * cloche(s, 0.026) * cloche(y - 1.067, 0.014)
+    z += 0.0036 * e * cloche(s, b) * cloche(y - 1.0708 + s * 0.05, 0.0031) - 0.0009 * cloche(x, 0.0025) * cloche(y - 1.0755, 0.004)
+    z += 0.0044 * e * cloche(s, b * 0.86) * cloche(y - 1.0622 - s * 0.05, 0.0036)
+    z -= 0.0042 * cloche(s, b * 1.25) * cloche(y - 1.0667, 0.0014)
+    z -= 0.0032 * cloche(s, 0.013) * cloche(y - 1.0552, 0.0035)
+    z += 0.0052 * (1 + v.machoire * 0.4) * cloche(s - 0.004, 0.0115) * cloche(y - 1.0455, 0.0085)
+    z += (0.0042 + v.joues * 0.0022) * cloche(s - 0.0345, 0.0115) * cloche(y - 1.1035, 0.0095)
+    z -= (0.0024 - v.joues * 0.002) * cloche(s - 0.034, 0.011) * cloche(y - 1.0765, 0.014)
+    if (v.age > 0.5) {
+      const a = v.age - 0.4
+      z -= 0.0034 * a * cloche(s - 0.0185 - (1.088 - y) * 0.32, 0.0028) * cloche(y - 1.077, 0.013)
+      z -= 0.0026 * a * cloche(s - 0.024, 0.012) * cloche(y - 1.1045, 0.0028)
+      for (const h of [1.147, 1.156, 1.165]) z -= 0.0013 * a * cloche(s, 0.03) * cloche(y - h - 0.0015 * cos(x * 160), 0.0017)
+      z -= 0.004 * a * cloche(s - 0.036, 0.012) * cloche(y - 1.082, 0.014)
+    }
+    return z
+  }
+  return {
+    masque,
+    traits,
+    peau: (a, y0) => {
+      const h = borne((y0 - MENTON) / HT, 0, 1)
+      // la mâchoire remonte vers l'oreille, puis vers la nuque
+      const y = y0 + 0.06 * sin(a / 2) ** 2 * (1 - min(1, h / 0.62)) ** 2
+      const [w, f, b, z] = k(y)
+      const [s, c] = [sin(a), cos(a)]
+      const x = w * Math.sign(s) * abs(s) ** (2 / N)
+      if (c <= 0) return [x, y, z - b * abs(c) ** (2 / N)]
+      return [x, y, z + f * c ** (2 / N) + traits(x, y) * lisse(0.05, 0.4, c)]
+    },
+  }
+}
+
+function tete(m: Maillage, v: Traits, peau: Teinte, poil: Teinte, rase: boolean): Crane {
+  const k = crane(v)
+  m.os = OS.TETE
+  const rouge: Teinte = [min(255, peau[0] * 1.02), peau[1] * 0.78, peau[2] * 0.76]
+  const levre: Teinte = mel(peau, v.femme ? [150, 52, 50] : [140, 66, 56], v.enfant ? 0.3 : (v.femme ? 0.62 : 0.42) * (fin < 2 ? 0.6 : 1))
+  const NU = nb(14, 30, 48, 88)
+  const NV = nb(9, 24, 42, 74)
+  const bas = 2
+  nappe(m, NU, NV + bas, (u, _, __, j) => {
+    // trois colonnes sur cinq pour le visage
+    const w = u * 2 - 1
+    const a = PI * (w * 0.52 + 0.48 * w ** 3)
+    if (j < bas) {
+      const p = k.peau(a, MENTON)
+      const q = j ? 0.82 : 0.2
+      return [p[0] * q, mix(1.058, p[1], j ? 0.75 : 0), p[2] * q + (1 - q) * 0.004]
+    }
+    const t = (j - bas) / NV
+    // les rangs se serrent sur le bas du visage, là où tout se joue
+    return k.peau(a, MENTON + HT * (t < 0.72 ? (t / 0.72) * 0.66 : 0.66 + 0.34 * sin(((t - 0.72) / 0.28) * (PI / 2))))
+  }, {
+    mat: MAT.UNI, boucle: true, uv: [0.35, 0.25],
+    t: (_, __, p) => {
+      const s = abs(p[0])
+      const y = p[1]
+      if (p[2] < 0.012) return rase && y > 1.09 ? mel(peau, poil, 0.5) : teinter(peau, y < 1.06 ? 0.78 : 1)
+      let c: Teinte = peau
+      c = mel(c, rouge, 0.3 * cloche(s - 0.033, 0.014) * cloche(y - 1.096, 0.013) + (fin < 2 ? 0.08 : 0.2) * cloche(s, 0.009) * cloche(y - 1.091, 0.007))
+      c = teinter(c, 1 - 0.26 * cloche(s - YEUX[0], 0.0145) * cloche(y - 1.1215, 0.0085) * (1 + v.age * 0.3))
+      c = teinter(c, 1 - 0.3 * cloche(s - 0.0055, 0.0032) * cloche(y - 1.0818, 0.0022))
+      c = teinter(c, 1 - 0.14 * cloche(s, 0.016) * cloche(y - 1.0553, 0.004))
+      const b = 0.0165 + v.levres * 0.001
+      c = mel(c, levre, borne(1.5 * cloche(s, b * 0.95) * (cloche(y - 1.0702 + s * 0.05, 0.0034) + cloche(y - 1.0624 - s * 0.04, 0.0036)), 0, 1))
+      c = teinter(c, 1 - 0.5 * cloche(s, b * 1.05) * cloche(y - 1.0667, 0.0013))
+      if (y < 1.052) c = teinter(c, 0.9)
+      if (!v.femme && !v.enfant) c = mel(c, poil, 0.13 * lisse(1.092, 1.07, y) * lisse(0.004, 0.02, s + abs(y - 1.066)))
+      if (rase) c = mel(c, poil, 0.5 * lisse(1.168, 1.178, y + s * 0.25))
+      return c
+    },
+  })
+  if (fin === 0) {
+    // de loin, deux ombres et un trait de sourcils font un visage
+    for (const s of [-1, 1]) m.panneau([[s * 0.0225 - 0.01, 1.114, 0.056], [s * 0.0225 + 0.01, 1.114, 0.056], [s * 0.0225 + 0.011, 1.126, 0.057], [s * 0.0225 - 0.011, 1.126, 0.057]], [[0, 0], [0.02, 0], [0.02, 0.02], [0, 0.02]], [0, 0, 1], MAT.UNI, teinter(poil, 0.7))
+    return k
+  }
+  const R = 0.0104 * (1 + v.yeux * 0.06 + (v.femme ? 0.05 : 0) + (v.enfant ? 0.1 : 0))
+  for (const s of [-1, 1]) {
+    const x0 = s * YEUX[0]
+    const z0 = k.masque(x0, YEUX[1]) - 0.0042 - R
+    const gris = v.age > 0.7 ? 0.35 : 0
+    // l'œil : un globe, l'iris cerclé de sombre, la pupille ; il converge un peu
+    const anneaux = [0, 0.19, 0.2, 0.36, 0.47, 0.5, 0.75, 1.1, 1.5]
+    nappe(m, nb(6, 10, 14, 24), anneaux.length - 1, (u, _, __, j) => {
+      const a = anneaux[j]
+      const b = u * TAU
+      const d: V3 = [sin(a) * cos(b), sin(a) * sin(b), cos(a)]
+      return [x0 + R * (d[0] - s * 0.07 * d[2]), YEUX[1] + R * (d[1] - 0.03 * d[2]), z0 + R * d[2]]
+    }, {
+      mat: MAT.UNI, boucle: true, envers: true,
+      t: (u, w) => {
+        const j = round(w * (anneaux.length - 1))
+        return j < 2 ? [14, 11, 10] : j < 4 ? mel(teinter(v.iris, j === 2 ? 0.75 : 1.25 - 0.25 * hasard(round(u * 24))), [150, 160, 165], gris) : j === 4 ? teinter(v.iris, 0.4) : j < 7 ? [226, 218, 206] : [206, 176, 160]
+      },
+    })
+    if (fin > 1) m.panneau([[x0 - 0.0031, YEUX[1] + 0.0017, z0 + R + 0.0002], [x0 - 0.0013, YEUX[1] + 0.0017, z0 + R + 0.0003], [x0 - 0.0013, YEUX[1] + 0.0033, z0 + R - 0.0001], [x0 - 0.0031, YEUX[1] + 0.0033, z0 + R - 0.0002]], [[0, 0], [0.01, 0], [0.01, 0.01], [0, 0.01]], [0, 0.3, 0.95], MAT.UNI, [255, 255, 255])
+    // les paupières : deux coques qui laissent une amande
+    for (const h of [1, -1]) {
+      const lourd = v.age > 0.6 ? 0.07 : 0
+      nappe(m, nb(6, 8, 12, 20), nb(2, 3, 4, 6), (u, w) => {
+        const b = (u * 2 - 1) * 1.32
+        const e0 = h > 0 ? 0.29 * cos(b * 1.12) - lourd - 0.02 * s * b : -0.33 * cos(b * 1.12)
+        const e = mix(e0, h * 1.35, w)
+        const r = R + 0.0011 + 0.0007 * sin(w * PI)
+        return [x0 + r * sin(b) * cos(e), YEUX[1] + r * sin(e) - s * b * 0.0002, z0 + r * cos(b) * cos(e)]
+      }, { mat: MAT.UNI, envers: h < 0, t: (_, w) => (w < 0.01 ? (h > 0 ? mel(teinter(poil, 0.45), peau, v.femme ? 0 : 0.2) : teinter(rouge, 0.72)) : teinter(peau, h > 0 ? 0.9 : 0.94)) })
+    }
+    // le sourcil : une crête de poils couchés
+    nappe(m, nb(4, 6, 10, 18), 3, (u, w) => {
+      const x = mix(0.0075, 0.0365, u)
+      const e = (v.femme || v.enfant ? 0.0017 : 0.0027) * (1 - u * 0.55) * (0.65 + 0.35 * sin(min(1, u * 5) * (PI / 2)))
+      const y = 1.1335 - 0.0022 * (1 - u) ** 2 + 0.0052 * sin(u * 2.3) - 0.0032 * u * u + (w * 2 - 1) * e + 0.0004 * sin(u * 60)
+      return [s * x, y, k.masque(x, y) + k.traits(x, y) + 0.0002 + 0.0015 * sin(w * PI)]
+    }, { mat: MAT.UNI, envers: s < 0, t: (u) => mel(teinter(poil, 0.8 + 0.15 * sin(u * 50)), peau, v.femme ? 0.2 : 0.1) })
+    // l'oreille : la conque, l'ourlet, le lobe
+    nappe(m, nb(6, 10, 14, 22), 5, (u, w) => {
+      const b = u * TAU
+      const [q, d] = [[0, -0.0045], [0.45, -0.0022], [0.74, 0.0035], [0.92, 0.0062], [1.02, 0.0035], [0.86, -0.006]][round(w * 5)]
+      const lob = sin(b) < 0 ? 0.78 : 1
+      return [s * (0.0575 + d + 0.0035 * cos(b + PI) * q), 1.1055 + sin(b) * 0.0205 * q, -0.0055 + cos(b) * 0.0125 * q * lob - sin(b) * 0.003 * q]
+    }, { mat: MAT.UNI, boucle: true, envers: s > 0, t: (_, w) => (w < 0.3 ? teinter(rouge, 0.72) : mel(peau, rouge, 0.35)) })
+  }
+  return k
+}
+
+// ── Cheveux et barbes ───────────────────────────────────────────────────────
+type Coupe2 = Allure['coiffure'] | 'voile'
+/** la lisière des cheveux, du front (0) à la nuque (180°) */
+const LISIERE = courbe([[0, 1.1765], [22, 1.177], [42, 1.169], [58, 1.15], [72, 1.128], [84, 1.108], [96, 1.112], [112, 1.108], [135, 1.09], [180, 1.076]])
+const gonfler = (p: V3, d: number): V3 => {
+  const q = norm([p[0], (p[1] - 1.115) * 0.85, p[2] + 0.006])
+  return [p[0] + q[0] * d, p[1] + q[1] * d, p[2] + q[2] * d]
+}
+/** des germes de boucles semés sur le crâne */
+const GERMES = Array.from({ length: 96 }, (_, i): V3 => {
+  const y = 1 - ((i + 0.5) / 96) * 1.55
+  const r = sqrt(max(0, 1 - y * y))
+  return [sin(i * 2.39996) * r, y, cos(i * 2.39996) * r]
+})
+function chevelure(m: Maillage, k: Crane, c: Coupe2, poil: Teinte, v: Traits, sousCasque: boolean): void {
+  if (c === 'rase' || (sousCasque && c !== 'long')) return
+  m.os = OS.TETE
+  const degarni = v.femme ? 0 : max(0, v.age - 0.55) * 0.05
+  const NU = nb(12, 32, 60, 120)
+  const NV = nb(5, 12, 20, 40)
+  const ep = c === 'boucles' ? 0.0135 : c === 'chignon' ? 0.0085 : c === 'long' ? 0.011 : 0.0095
+  const creux = new Map<number, number>()
+  nappe(m, NU, NV, (u, w, i, j) => {
+    const a = (u * 2 - 1) * PI
+    const d = abs(a) * (180 / PI)
+    const l = LISIERE(d)[0] + (d < 62 ? degarni * cos((d / 62) * 1.57) : 0) + (c === 'court' || c === 'boucles' ? 0.0028 * sin(a * 23) * lisse(0, 0.1, 1 - w) : 0)
+    const y = mix(l, 1.2, sin((w * PI) / 2) ** 0.92)
+    const p = k.peau(a, y - 0.06 * sin(a / 2) ** 2 * (1 - min(1, borne((y - MENTON) / HT, 0, 1) / 0.62)) ** 2)
+    let e = ep * lisse(-0.02, 0.22, w)
+    let o = 0
+    if (c === 'boucles') {
+      const q = norm([p[0] / 0.058, (p[1] - 1.12) / 0.08, (p[2] + 0.008) / 0.07])
+      let pr = 9
+      let g = 0
+      GERMES.forEach((h, n) => {
+        const t = (h[0] - q[0]) ** 2 + (h[1] - q[1]) ** 2 + (h[2] - q[2]) ** 2
+        if (t < pr) { pr = t; g = n }
+      })
+      const r = sqrt(pr) / 0.23
+      const h = GERMES[g]
+      const b = Math.atan2(q[1] - h[1], q[0] * h[2] - q[2] * h[0])
+      const spire = sin(r * 11 - b)
+      o = 0.5 + 0.5 * spire * lisse(1.1, 0.5, r)
+      e = ep * lisse(-0.05, 0.18, w) * (0.5 + 0.75 * sqrt(max(0, 1 - min(1, r) ** 2))) + 0.0016 * spire
+    } else {
+      // des mèches qui partent du sommet, s'enroulent et se chevauchent
+      const vrille = c === 'chignon' ? 0 : c === 'long' ? 0.25 : 1.1
+      const t = c === 'chignon' ? (p[1] - 1.12) * 170 + abs(a) * 2 : a * (c === 'long' ? 13 : 9) + vrille * w * 5 + 0.6 * sin(a * 5 + w * 4)
+      const s1 = sin(t)
+      const s2 = sin(t * 2.7 + 1.3 + w * 3)
+      o = 0.5 + 0.32 * s1 + 0.18 * s2
+      e += (0.0022 * s1 + 0.0011 * s2) * lisse(0, 0.25, w) * lisse(1.02, 0.8, w) * (c === 'chignon' ? 0.6 : 1.25)
+    }
+    creux.set(j * 1000 + i, o)
+    return gonfler(p, e)
+  }, { mat: MAT.UNI, boucle: true, uv: [0.3, 0.2], t: (u, w) => teinter(poil, (0.62 + 0.62 * (creux.get(round(w * NV) * 1000 + round(u * NU)) ?? 0.5)) * (w < 0.06 ? 0.85 : 1)) })
+  if (fin === 0) {
+    if (c === 'long') tube(m, [[0, 1.13, -0.07], [0, 1.04, -0.095], [0, 0.92, -0.105]], (u) => 0.05 - 0.02 * u, 7, 3, MAT.UNI, teinter(poil, 0.85), 0.5)
+    if (c === 'chignon') m.sphere(0, 1.128, -0.103, 0.03, MAT.UNI, poil, 6)
+    return
+  }
+  /** une mèche qui pend, ondulée, plus fine au bout */
+  const meche = (p: V3[], r: number, g: number, onde = 0.004) => {
+    const q = p.map((x, i): V3 => [x[0] + onde * sin(i * 2.1 + g) * (i ? 1 : 0), x[1], x[2] + onde * 0.6 * cos(i * 2.1 + g) * (i ? 1 : 0)])
+    tube(m, q, (u) => r * (1 - 0.72 * u ** 2.4) * (0.8 + 0.2 * sin(min(1, u * 6) * 1.57)), nb(4, 4, 5, 8), nb(3, 5, 8, 16), MAT.UNI, (u, w) => teinter(poil, 0.72 + 0.42 * abs(sin(u * PI * 2 + w * 7 + g))), 0.62, [0, 0, 1])
+  }
+  if (c === 'boucles') {
+    const n = nb(0, 10, 18, 30)
+    for (let i = 0; i < n; i++) {
+      const a = PI * (0.3 + (1.4 * (i + 0.5)) / n)
+      const p = gonfler(k.peau(a, LISIERE(abs(((a + PI) % TAU) - PI) * (180 / PI))[0] + 0.006), 0.007)
+      tube(m, [0, 1, 2, 3, 4, 5, 6].map((j): V3 => [p[0] + 0.0045 * cos(j * 1.75 + i), p[1] - j * 0.0042, p[2] + 0.0045 * sin(j * 1.75 + i)]), (u) => 0.0052 * (1 - 0.5 * u), nb(4, 4, 5, 6), nb(4, 6, 9, 18), MAT.UNI, teinter(poil, 0.8 + 0.3 * hasard(i)))
+    }
+  }
+  if (c === 'long') {
+    // deux couches : la nappe du dos, et les mèches qui s'en détachent devant l'épaule
+    m.os = OS.TRONC
+    const n = nb(0, 9, 13, 23)
+    for (let i = 0; i < n; i++) {
+      const u = (i / (n - 1)) * 2 - 1
+      const a = PI + u * 1.75
+      const h = 1.125 + 0.012 * hasard(i)
+      const p = gonfler(k.peau(a, h), 0.004)
+      const x = sin(a)
+      const bas = 0.9 + 0.035 * hasard(i * 3) + 0.03 * u * u
+      meche([p, [p[0] * 1.08, 1.075, p[2] * 1.06 - 0.004], [x * 0.062, 1.025, -0.074 + 0.045 * u * u], [x * 0.078, 0.975, -0.092 + 0.05 * u * u], [x * 0.084, bas, -0.104 + 0.04 * u * u]], 0.0165 - 0.003 * abs(u), i * 1.7)
+    }
+    if (!sousCasque) for (const s of [-1, 1]) for (let i = 0; i < nb(0, 1, 2, 3); i++) meche([gonfler(k.peau(s * (1.32 + i * 0.1), 1.135), 0.005), [s * (0.066 + i * 0.002), 1.085, 0.004 - i * 0.012], [s * (0.07 + i * 0.006), 1.03, 0.006 - i * 0.012], [s * (0.078 - i * 0.012), 0.975, 0.052 - i * 0.01], [s * (0.072 - i * 0.014), 0.91 + i * 0.012, 0.09 - i * 0.004]], 0.0085, i + s * 2, 0.005)
+    m.os = OS.TETE
+  }
+  if (c === 'chignon') {
+    // la torsade roulée derrière la tête, tenue d'un ruban
+    const K: V3 = [0, 1.133, -0.101]
+    for (let i = 0; i < 2; i++) tube(m, Array.from({ length: 13 }, (_, j): V3 => {
+      const a = (j / 12) * TAU * 1.3 + i * PI
+      const r = 0.0215 * (1 - 0.055 * j)
+      return [K[0] + cos(a) * r, K[1] + sin(a) * r, K[2] - 0.0012 * j - 0.004]
+    }), () => 0.0125, nb(5, 6, 8, 12), nb(8, 12, 18, 34), MAT.UNI, (u, w) => teinter(poil, 0.72 + 0.42 * abs(sin(u * PI * 3 + w * 24))))
+    m.sphere(K[0], K[1], K[2] - 0.008, 0.014, MAT.UNI, teinter(poil, 0.8), nb(5, 6, 8, 12))
+  }
+}
+
+function pilosite(m: Maillage, k: Crane, b: Allure['barbe'], poil: Teinte, age: number): void {
+  if (b === 'aucune') return
+  m.os = OS.TETE
+  const longue = b === 'longue'
+  const ligne = courbe([[0, 1.0565], [12, 1.057], [21, 1.0635], [27, 1.0725], [40, 1.0835], [56, 1.0955], [70, 1.114], [84, 1.128]])
+  const ecume = longue ? 0.0095 : 0.0058
+  const strie = (a: number, y: number) => 0.5 + 0.32 * sin(a * 31 + y * 160 + 2 * sin(y * 210)) + 0.18 * sin(a * 67 - y * 240)
+  nappe(m, nb(8, 18, 30, 60), nb(3, 7, 11, 20), (u, w) => {
+    const a = (u * 2 - 1) * 1.47
+    const h = ligne(abs(a) * (180 / PI))[0] + 0.0012 * sin(a * 40)
+    const w2 = w / 0.86
+    if (w2 > 1) {
+      // sous la mâchoire, la barbe rejoint la gorge
+      const p = k.peau(a, MENTON)
+      const q = (w2 - 1) / 0.163
+      return [p[0] * (1 - 0.45 * q), p[1] - 0.004 + 0.012 * q, p[2] * (1 - 0.45 * q)]
+    }
+    const p = k.peau(a, mix(h, MENTON, w2) - 0.06 * sin(a / 2) ** 2 * (1 - min(1, borne((h - MENTON) / HT, 0, 1) / 0.62)) ** 2 * (1 - w2))
+    return gonfler(p, ecume * lisse(-0.08, 0.35, w) * lisse(1.55, 1.15, abs(a)) * (0.82 + 0.36 * strie(a, p[1])))
+  }, { mat: MAT.UNI, uv: [0.2, 0.1], envers: true, t: (_, w, p) => teinter(poil, (0.66 + 0.5 * strie(Math.atan2(p[0], p[2]), p[1])) * (w > 0.86 ? 0.7 : 1)) })
+  for (const s of [-1, 1])
+    nappe(m, nb(3, 6, 10, 20), 4, (u, w) => {
+      const x = -0.0012 + 0.0257 * u
+      const y = 1.0762 - 0.0012 * u - 0.0125 * u ** 2.2 + (w * 2 - 1) * 0.0042 * (1 - 0.45 * u)
+      return [s * x, y, k.masque(x, y) + k.traits(x, y) + 0.0004 + (0.0036 + (longue ? 0.0016 : 0)) * sin(w * PI) * (1 - 0.35 * u) + 0.0004 * sin(u * 45 + w * 5)]
+    }, { mat: MAT.UNI, envers: s < 0, t: (u, w) => teinter(poil, 0.78 + 0.32 * abs(sin(u * 26 + w * 4))) })
+  if (!longue) return
+  // des mèches ondulées, en trois rangs, qui se rejoignent en pointe
+  const rangs = fin === 0 ? [[3, 0.95, 0.05]] : [[nb(0, 5, 7, 11), 0.948, 0.0465], [nb(0, 5, 6, 10), 0.963, 0.055], [nb(0, 3, 5, 8), 0.985, 0.061]]
+  rangs.forEach(([n, bas, z], r) => {
+    for (let i = 0; i < n; i++) {
+      const u = n > 1 ? (i / (n - 1)) * 2 - 1 : 0
+      const a = u * (1.05 - r * 0.14)
+      const p = gonfler(k.peau(a, MENTON + 0.004), 0.003)
+      const y = bas + abs(u) * 0.034 + 0.008 * hasard(i + r * 9 + age)
+      tube(m, [p, [p[0] * 0.92, mix(p[1], y, 0.3), mix(p[2], z + 0.012, 0.4)], [p[0] * 0.66 + 0.003 * sin(i * 2), mix(p[1], y, 0.65), z + 0.013 - abs(u) * 0.012], [p[0] * 0.4 - 0.002 * sin(i * 2), y, z + 0.006 - abs(u) * 0.01]], (w) => 0.0115 * (1 - 0.7 * w ** 1.6), nb(5, 5, 6, 9), nb(3, 6, 9, 18), MAT.UNI, (w, h) => teinter(poil, 0.66 + 0.5 * abs(sin(w * TAU + h * 9 + i))), 0.75, [0, 0, 1])
+    }
+  })
+}
+
+// ── Parures ─────────────────────────────────────────────────────────────────
+/** l'anneau où se pose ce qui ceint la tête */
+const ceint = (k: Crane, a: number, y: number, d: number): V3 => gonfler(k.peau(a, y), d)
+function laurier(m: Maillage, k: Crane, e: number): void {
+  m.os = OS.TETE
+  const y = (a: number) => 1.156 + 0.013 * cos(a)
+  tube(m, Array.from({ length: 25 }, (_, i) => ceint(k, (i / 24) * TAU, y((i / 24) * TAU), e)), () => 0.0016, 4, nb(12, 24, 48, 90), MAT.BRONZE, C.or)
+  const n = nb(8, 12, 16, 22)
+  for (const s of [-1, 1])
+    for (let i = 0; i < n; i++)
+      for (const r of fin === 0 ? [0] : [-1, 1]) {
+        // deux feuilles par nœud, l'une au-dessus, l'autre dessous, pointées vers le front
+        const a = s * (0.16 + ((i + (r > 0 ? 0 : 0.5)) / n) * 2.75)
+        const p = ceint(k, a, y(a), e + 0.001)
+        const q = ceint(k, a - s * 0.27, y(a) + r * 0.0125 + 0.002, e + 0.0065)
+        const d = sub(q, p)
+        const h = norm(cross(d, norm([p[0], 0, p[2] + 0.006])))
+        nappe(m, 2, nb(2, 3, 4, 7), (u, w) => {
+          const l = 0.0044 * sin(PI * min(1, w * 1.02) ** 0.8) * (u * 2 - 1)
+          const b = 0.0022 * sin(w * PI) - 0.0009 * (1 - abs(u * 2 - 1))
+          const o = norm([p[0], 0, p[2] + 0.006])
+          return [0, 1, 2].map((x) => p[x] + d[x] * w + h[x] * l + o[x] * b) as V3
+        }, { mat: MAT.BRONZE, t: teinter(C.or, 0.85 + 0.25 * hasard(i * 3 + r)) })
+      }
+}
+function bandeau(m: Maillage, k: Crane, e: number, t: Teinte, mat: number): void {
+  m.os = OS.TETE
+  nappe(m, nb(12, 24, 40, 72), 4, (u, w) => {
+    const a = u * TAU
+    return ceint(k, a, 1.157 + 0.011 * cos(a) + (w * 2 - 1) * 0.0068, e + 0.0022 * sin(w * PI) ** 0.5)
+  }, { mat, boucle: true, t: (_, w) => teinter(t, abs(w - 0.5) > 0.4 ? 0.7 : 1) })
+  if (fin === 0) return
+  // le nœud, et ses deux pans qui tombent sur la nuque
+  const p = ceint(k, PI, 1.146, e + 0.002)
+  m.sphere(p[0], p[1], p[2] - 0.002, 0.0065, mat, t, nb(4, 5, 7, 10))
+  for (const s of [-1, 1]) tube(m, [p, [s * 0.008, 1.12, p[2] - 0.008], [s * 0.011, 1.085, p[2] - 0.002], [s * 0.017, 1.05, p[2] - 0.004]], (u) => 0.0055 + 0.0025 * u, nb(4, 4, 6, 8), nb(3, 5, 7, 14), mat, teinter(t, 0.9), 0.25, [1, 0, 0])
+}
+export interface Heaume {
+  mat?: number
+  t?: Teinte
+  /** la crinière : null pour un casque nu ; TEINTE prend la couleur du camp */
+  crin?: { mat: number; t: Teinte; haut?: number } | null
+  /** le casque fermé, à nasal et longues paragnathides */
+  ferme?: boolean
+}
+/** un casque de bronze martelé, au tour de la tête ; à poser sur un crâne sans cheveux ou à cheveux longs */
+export function casque(m: Maillage, h: Heaume = {}, v: Traits = TRAITS): void {
+  const { mat = MAT.BRONZE, t = C.bronze, crin = { mat: MAT.UNI, t: C.rouge }, ferme = true } = h
+  const k = crane(v)
+  const os = m.os
+  m.os = OS.TETE
+  const bord = courbe([[0, 1.146], [18, 1.142], [40, 1.139], [75, 1.13], [100, 1.118], [130, 1.09], [180, 1.062]])
+  nappe(m, nb(12, 26, 44, 80), nb(5, 9, 15, 26), (u, w) => {
+    const a = (u * 2 - 1) * PI
+    const y0 = bord(abs(a) * (180 / PI))[0]
+    const y = mix(y0, 1.2, sin((w * PI) / 2))
+    const p = k.peau(a, y - 0.06 * sin(a / 2) ** 2 * (1 - min(1, borne((y - MENTON) / HT, 0, 1) / 0.62)) ** 2)
+    // la carène court du front à la nuque ; le bord s'évase en couvre-nuque
+    const evase = 0.011 * (1 - w) ** 5 * lisse(1.6, 2.8, abs(a))
+    return gonfler(p, 0.0125 + 0.0025 * (w < 0.07 ? 1 : 0) + evase + 0.004 * cloche(p[0], 0.009) * w)
+  }, { mat, boucle: true, t: (_, w) => teinter(t, w < 0.07 ? 1.18 : 0.97) })
+  // les paragnathides épousent la joue
+  for (const s of [-1, 1])
+    nappe(m, nb(2, 5, 8, 14), nb(3, 5, 8, 14), (u, w) => {
+      const a = s * mix(ferme ? 0.62 : 0.85, 1.5, u)
+      const y = mix(1.142, (ferme ? 1.045 : 1.06) + 0.03 * lisse(0.25, 1, u), w)
+      const p = k.peau(a, y)
+      const q = k.masque(p[0], p[1])
+      return gonfler([p[0], p[1], p[2] > 0 ? max(p[2], q - 0.002) : p[2]], 0.0105 + 0.002 * sin(u * PI) - 0.002 * w)
+    }, { mat, envers: s > 0, t: (u, w) => teinter(t, u < 0.08 || w > 0.93 ? 1.18 : 0.94) })
+  if (ferme) tube(m, [[0, 1.152, 0.074], [0, 1.125, 0.0785], [0, 1.1, 0.0855]], (u) => 0.0058 - 0.0008 * u, nb(4, 5, 6, 8), nb(2, 3, 5, 10), mat, teinter(t, 1.08), 0.5, [1, 0, 0])
+  if (crin) {
+    const H = crin.haut ?? 0.062
+    const n = nb(7, 14, 24, 44)
+    const dos = (u: number): [number, number] => {
+      const a = mix(1.15, -2.05, u)
+      return [1.118 + cos(a) * 0.1, -0.012 + sin(a) * 0.097]
+    }
+    // le porte-cimier, puis la brosse de crin, peignée en éventail, qui retombe en queue
+    tube(m, Array.from({ length: 9 }, (_, i): V3 => [0, ...dos(i / 8)]), () => 0.0062, nb(4, 5, 6, 8), nb(6, 10, 16, 30), mat, teinter(t, 1.1))
+    nappe(m, nb(4, 6, 8, 10), n, (u, w) => {
+      const a = mix(1.15, -2.05, w)
+      const [y, z] = dos(w)
+      const b = u * TAU
+      const r = H * (0.72 + 0.5 * sin(min(1, w * 1.25) * PI) ** 0.7) * (w < 0.06 ? w / 0.06 : 1) * (1 + 0.05 * sin(w * 90))
+      const h = 0.5 - 0.5 * cos(b)
+      const e = 0.0105 * sin(b) * (0.72 + 0.5 * h)
+      const queue = lisse(0.72, 1, w)
+      return [e, y + cos(a - 0.12) * r * h - queue * 0.055, z + sin(a - 0.12) * r * h * (1 - 0.35 * queue)]
+    }, { mat: crin.mat, boucle: true, t: (u, w) => teinter(crin.t, 0.62 + 0.3 * abs(sin(w * n * 0.9)) + 0.18 * (0.5 - 0.5 * cos(u * TAU))) })
+  }
+  m.os = os
+}
+
+// ── Le corps ────────────────────────────────────────────────────────────────
+interface Chair {
+  femme: boolean
+  /** embonpoint et muscle : 1 pour un homme fait */
+  K: number
+  age: number
+}
+/** les coupes du buste, du bassin à la gorge ; l'étoffe s'y mesure aussi */
+function buste(c: Chair): Coupe[] {
+  const f = c.femme
+  const K = c.K
+  const g = 1 + (K - 1) * 0.6 + (c.age > 0.7 ? 0.05 : 0)
+  return [
+    [0.56, 0, 0, (f ? 0.127 : 0.12) * g, 0.076 * g, 0.09 * g],
+    [0.62, 0, 0, (f ? 0.13 : 0.12) * g, 0.077 * g, 0.088 * g],
+    [0.67, 0, 0, (f ? 0.112 : 0.112) * g, 0.075 * g, 0.075 * g],
+    [0.71, 0, 0, (f ? 0.093 : 0.104) * g, 0.071 * g, 0.066 * g],
+    [0.76, 0, 0, (f ? 0.095 : 0.108) * K, 0.073 * K, 0.066 * K],
+    [0.82, 0, 0, (f ? 0.104 : 0.119) * K, 0.079 * K, 0.073 * K],
+    [0.87, 0, 0, (f ? 0.11 : 0.127) * K, 0.081 * K, 0.079 * K],
+    [0.91, 0, -0.002, (f ? 0.113 : 0.129) * K, 0.074 * K, 0.08 * K],
+    [0.94, 0, -0.004, (f ? 0.11 : 0.125) * K, 0.062 * K, 0.075 * K],
+    [0.962, 0, -0.007, (f ? 0.092 : 0.11) * K, 0.05, 0.066],
+    [0.98, 0, -0.011, (f ? 0.068 : 0.084) * sqrt(K), 0.043, 0.056],
+    [1.0, 0, -0.011, (f ? 0.043 : 0.062) * sqrt(K), 0.038, 0.049],
+    [1.025, 0, -0.009, (f ? 0.036 : 0.048) * sqrt(K), 0.036, 0.044],
+    [1.055, 0, -0.005, (f ? 0.036 : 0.0445) * sqrt(K), 0.036, 0.044],
+    [1.085, 0, -0.004, (f ? 0.034 : 0.042) * sqrt(K), 0.03, 0.045],
+  ]
+}
+/** pectoraux, sternum, dos : ce que la peau et la cuirasse montrent */
+const galbeBuste = (c: Chair, k = 1) => (a: number, y: number): number => {
+  const x = sin(a) * 0.12
+  const s = abs(x)
+  if (cos(a) > 0) {
+    if (c.femme) return 0.028 * cloche(s - 0.046, 0.03) * cloche(y - 0.866, 0.03)
+    return k * (0.0085 * cloche(s - 0.05, 0.036) * cloche(y - 0.89, 0.026) - 0.004 * cloche(s, 0.008) * lisse(0.72, 0.8, y) * lisse(0.95, 0.9, y) + (k > 1 ? 0.0034 * cloche(s - 0.024, 0.017) * (cloche(y - 0.826, 0.016) + cloche(y - 0.786, 0.016) + cloche(y - 0.745, 0.018)) : 0.002 * cloche(s - 0.025, 0.02) * cloche(y - 0.8, 0.05))) + 0.003 * cloche(y - 0.958 + s * 0.05, 0.006) * lisse(0.01, 0.03, s)
+  }
+  return k * (0.005 * cloche(s - 0.055, 0.035) * cloche(y - 0.91, 0.04) - 0.005 * cloche(s, 0.012) * lisse(0.7, 0.78, y) * lisse(0.98, 0.92, y))
+}
+/** `couvert` : jusqu'où monte la peau de chaque bras, sous la manche */
+function bras(m: Maillage, c: Chair, peau: Teinte, couvert: (s: number) => number = () => 1): void {
+  const K = (c.femme ? 0.84 : 1) * (0.55 + 0.45 * c.K) * (c.age > 0.7 ? 0.9 : 1)
+  const d = c.femme ? -0.006 : 0.004 * (c.K - 1) * 10 * 0.4
+  for (const s of [-1, 1]) {
+    m.os = s > 0 ? OS.HUMERUS_D : OS.HUMERUS_G
+    const l = (y: number, cx: number, cz: number, a: number, av: number, ar: number): Coupe => [y, s * (cx + d * lisse(0.6, 0.9, y)), cz, a * K, av * K, ar * K]
+    colonne(m, [
+      l(0.538, 0.2115, 0.0715, 0.0125, 0.021, 0.02),
+      l(0.562, 0.2055, 0.0585, 0.0145, 0.018, 0.0175),
+      l(0.585, 0.201, 0.05, 0.0165, 0.018, 0.0175),
+      l(0.625, 0.1925, 0.033, 0.0235, 0.025, 0.0235),
+      l(0.665, 0.185, 0.0165, 0.0285, 0.0295, 0.0275),
+      l(0.7, 0.178, 0.0025, 0.029, 0.0285, 0.0285),
+      l(0.732, 0.172, -0.01, 0.0265, 0.0265, 0.0285),
+      l(0.765, 0.166, -0.01, 0.028, 0.0305, 0.031),
+      l(0.81, 0.158, -0.009, 0.0325, 0.0375, 0.0355),
+      l(0.85, 0.15, -0.009, 0.0345, 0.0375, 0.0375),
+      l(0.89, 0.142, -0.009, 0.0395, 0.041, 0.041),
+      l(0.925, 0.135, -0.008, 0.042, 0.043, 0.043),
+      l(0.952, 0.128, -0.008, 0.0375, 0.038, 0.038),
+      l(0.97, 0.121, -0.008, 0.024, 0.025, 0.025),
+      l(0.977, 0.118, -0.008, 0.002, 0.002, 0.002),
+    ].filter((q) => q[0] <= couvert(s)), nb(6, 10, 15, 26), nb(7, 14, 22, 40), { mat: MAT.UNI, uv: [0.2, 0.45], t: (u, _, p) => teinter(peau, (1 - 0.2 * lisse(0.88, 0.93, p[1]) * (sin(u * TAU) * s < -0.2 ? 1 : 0)) * (1 - 0.1 * cloche(p[1] - 0.732, 0.012))) })
+    main(m, s, K, peau)
+  }
+}
+function marquer(m: Maillage, u: number, f: () => void): void {
+  const de = m.n
+  f()
+  const b = new Float32Array(m.tampon().buffer)
+  for (let i = de; i < m.n; i++) b[i * (PAS / 4) + 5] += u
+}
+/** la main, à demi fermée sur ce qu'elle tient : quatre doigts, le pouce par-dessus */
+export function main(m: Maillage, s: number, K: number, peau: Teinte): void {
+  const k = 0.35 + 0.65 * K
+  const [X, Y, Z] = SQUELETTE.main
+  const q = (x: number, y: number, z: number): V3 => [s * (X + x), Y + y, Z + z]
+  // la paume, plate, du poignet aux jointures
+  colonne(m, [
+    [Y - 0.024, s * (X + 0.0215), Z + 0.006, 0.0035, 0.026 * k, 0.026 * k],
+    [Y - 0.016, s * (X + 0.021), Z + 0.005, 0.0098, 0.032 * k, 0.031 * k],
+    [Y + 0.002, s * (X + 0.0165), Z, 0.0115, 0.0325 * k, 0.03 * k],
+    [Y + 0.022, s * (X + 0.008), Z - 0.009, 0.0125, 0.028 * k, 0.026 * k],
+    [Y + 0.046, s * (X - 0.0065), Z - 0.0265, 0.0145 * k, 0.0185 * k, 0.018 * k],
+  ], nb(5, 8, 12, 20), nb(3, 5, 7, 12), { mat: MAT.UNI, t: teinter(peau, 0.97) })
+  // les doigts et le pouce se reconnaissent à leur matière : le shader les détend quand la main est vide
+  const doigt = (p: V3[], r: number, marque = 8) => marquer(m, marque, () => tube(m, p, (u) => r * (1 - 0.24 * u), nb(4, 5, 6, 10), nb(2, 4, 6, 14), MAT.UNI, (_, w) => teinter(peau, w > 0.86 ? 1.06 : 0.92 + 0.07 * cos(w * 14)), 1, [0, 0, 1]))
+  if (fin === 0) return doigt([q(0.021, -0.014, 0.004), q(0.004, -0.032, 0.004), q(-0.014, -0.012, 0.004)], 0.012)
+  const G = 0.0178
+  for (let i = 0; i < 4; i++) {
+    const z = 0.0265 - i * 0.0162
+    const l = [0.92, 1, 0.96, 0.8][i]
+    const r = [0.0079, 0.0082, 0.0078, 0.0068][i] * k
+    const g = G * (i === 3 ? 0.92 : 1)
+    // l'arc des phalanges autour du manche
+    doigt([24, -26, -84, -140, -150 - 50 * l].map((d): V3 => {
+      const a = (d * PI) / 180
+      return q(cos(a) * g, sin(a) * g * 1.06 - 0.001, z * k + 0.002)
+    }), r)
+  }
+  doigt([q(0.006, 0.026, 0.01), q(0.004, 0.02, 0.029), q(-0.006, 0.006, 0.0385), q(-0.011, -0.013, 0.0385)], 0.0092 * k, 16)
+}
+function jambes(m: Maillage, c: Chair, peau: Teinte, haut: number, jambiere: { mat: number; t: Teinte } | null): void {
+  const K = (c.femme ? 0.95 : 1) * (0.6 + 0.4 * c.K) * (c.age > 0.7 ? 0.93 : 1)
+  for (const s of [-1, 1]) {
+    const l = (y: number, cx: number, cz: number, a: number, av: number, ar: number, e = 0): Coupe => [y, s * cx, cz, a * K + e, av * K + e, ar * K + e]
+    const coupes = (e = 0): Coupe[] => [
+      l(0.036, 0.0695, -0.004, 0.022, 0.026, 0.028, e),
+      l(0.062, 0.0695, -0.003, 0.0245, 0.0245, 0.0265, e),
+      l(0.09, 0.0695, -0.004, 0.0215, 0.0225, 0.0235, e),
+      l(0.14, 0.0705, -0.005, 0.0265, 0.0255, 0.031, e),
+      l(0.2, 0.072, -0.005, 0.0355, 0.0295, 0.0415, e),
+      l(0.245, 0.0725, -0.004, 0.038, 0.0315, 0.0435, e),
+      l(0.295, 0.0715, -0.001, 0.035, 0.0345, 0.0375, e),
+      l(0.335, 0.0705, 0.002, 0.0365, 0.039, 0.0345, e),
+      l(0.375, 0.0695, 0.002, 0.039, 0.0405, 0.0395, e),
+      l(0.44, 0.0685, 0.001, 0.0465, 0.0475, 0.0465, e),
+      l(0.52, 0.068, 0, 0.0545, 0.0565, 0.056, e),
+      l(0.6, 0.066, 0, 0.0585, 0.063, 0.07, e),
+    ]
+    m.os = s > 0 ? OS.CUISSE_D : OS.CUISSE_G
+    const relief = (a: number, y: number) => 0.0042 * max(0, cos(a)) ** 4 * cloche(y - 0.341, 0.014) - 0.0025 * cloche(abs(sin(a)) - 0.75, 0.2) * max(0, cos(a)) * cloche(y - 0.338, 0.02) + 0.0045 * abs(sin(a)) ** 6 * cloche(y - 0.062, 0.009) + 0.002 * max(0, cos(a)) ** 8 * lisse(0.1, 0.14, y) * lisse(0.31, 0.27, y)
+    const n = coupes().findIndex((q) => q[0] >= haut)
+    colonne(m, coupes().slice(0, n < 0 ? 99 : max(6, n + 1)), nb(6, 10, 15, 26), nb(7, 13, 22, 40), { mat: MAT.UNI, uv: [0.25, 0.5], t: (_, __, p) => teinter(peau, (1 - 0.1 * cloche(p[1] - 0.336, 0.018)) * (1 - 0.35 * lisse(haut - 0.06, haut + 0.02, p[1]))) }, relief)
+    if (jambiere) {
+      // la cnémide moule le mollet, ouverte derrière ; le genou reste libre
+      const k = courbe(coupes(0.0045))
+      nappe(m, nb(5, 10, 16, 28), nb(4, 7, 12, 22), (u, w) => {
+        const a = (u * 2 - 1) * 2.75
+        const y = mix(0.082, 0.318 + 0.035 * max(0, cos(a)) ** 2, w)
+        return autour(k(y), y, a, relief(a, y) + (w < 0.05 || w > 0.95 ? 0.0022 : 0) + 0.002 * cloche(abs(a) - 1.1, 0.2) * sin(w * PI))
+      }, { mat: jambiere.mat, t: (u, w) => teinter(jambiere.t, w < 0.05 || w > 0.95 || u < 0.03 || u > 0.97 ? 1.2 : 0.95) })
+    }
+    pied(m, s, K, peau)
+  }
+}
+function pied(m: Maillage, s: number, K: number, peau: Teinte): void {
+  m.os = s > 0 ? OS.PIED_D : OS.PIED_G
+  const k = 0.5 + 0.5 * K
+  // du talon aux orteils : axe, demi-largeur, hauteur
+  const f = courbe([[-0.052, 0.0695, 0.006, 0.014], [-0.044, 0.0695, 0.019, 0.032], [-0.02, 0.0695, 0.0245, 0.052], [0.008, 0.07, 0.0255, 0.064], [0.03, 0.071, 0.027, 0.0535], [0.055, 0.073, 0.0315, 0.037], [0.08, 0.0745, 0.0345, 0.0255], [0.1, 0.0745, 0.0325, 0.018], [0.113, 0.0735, 0.026, 0.0115]])
+  const S = 0.0095 // l'épaisseur de la semelle
+  const NZ = nb(5, 8, 14, 26)
+  const NA = nb(6, 9, 13, 22)
+  const dessus = (z: number, a: number, e = 0): V3 => {
+    const [cx, w, h] = f(z)
+    const c = cos(a)
+    return [s * cx + sin(a) * (w * k + e), S + max(0, c) ** 0.8 * (h * k + e - S * 0.4) + min(0, c) * 0.002, z]
+  }
+  nappe(m, NA, NZ, (u, w) => dessus(mix(-0.052, 0.112, w), u * TAU), { mat: MAT.UNI, boucle: true, envers: true, t: (u, w) => teinter(peau, abs(sin(u * TAU)) > 0.93 ? 0.72 : w > 0.75 && fin > 0 ? 0.9 : 1) })
+  if (fin > 0)
+    for (let i = 0; i < 5; i++) {
+      // le gros orteil est en dedans
+      const x = s * (0.0745 + (-0.0225 + [0, 0.0165, 0.0275, 0.037, 0.0455][i]) * k)
+      const r = [0.0098, 0.0072, 0.0066, 0.006, 0.0056][i] * k
+      const z = [0.121, 0.121, 0.115, 0.107, 0.097][i]
+      tube(m, [[x - s * 0.001, S + 0.0105, z - 0.03], [x, S + 0.0095, z - 0.012], [x, S + 0.0055, z]], (u) => r * (0.92 + 0.12 * sin(u * PI)), nb(4, 5, 6, 10), nb(2, 2, 4, 8), MAT.UNI, (_, w) => teinter(peau, w > 0.8 ? 1.08 : 0.96), 0.86)
+    }
+  // la semelle, au dessin du pied
+  const bord = (w: number, u: number, y: number): V3 => {
+    const z = mix(-0.058, 0.13, w)
+    const [cx, l] = f(borne(z, -0.05, 0.1))
+    const b = (l * k + 0.004) * sqrt(max(0, 1 - max(0, (w - 0.82) / 0.18) ** 2.4)) * sqrt(max(0, 1 - max(0, (0.14 - w) / 0.14) ** 2.2))
+    return [s * cx + (u * 2 - 1) * b, y, z]
+  }
+  const cuir: Teinte = [96, 64, 40]
+  nappe(m, 4, nb(5, 8, 12, 22), (u, w) => [bord(w, [0, 0, 1, 1, 0][round(u * 4)], 0)[0], [0, S, S, 0, 0][round(u * 4)], bord(w, 0, 0)[2]], { mat: MAT.UNI, envers: true, t: teinter(cuir, 0.8) })
+  if (fin === 0) return
+  // les lanières : sur les orteils, sur le cou-de-pied, autour de la cheville
+  const sangle = (z0: number, z1: number, l: number) =>
+    nappe(m, nb(4, 6, 10, 18), 2, (u, w) => {
+      const a = (u * 2 - 1) * 1.62
+      const z = mix(z0, z1, abs(u * 2 - 1)) + (w - 0.5) * l
+      return dessus(z, a, 0.0012 + 0.0018 * sin(w * PI))
+    }, { mat: MAT.UNI, t: cuir })
+  sangle(0.072, 0.066, 0.011)
+  sangle(0.046, 0.022, 0.0085)
+  sangle(0.02, -0.012, 0.0085)
+  tube(m, [0.078, 0.058, 0.036, 0.016].map((z) => dessus(z, 0, 0.0025)), () => 0.0036, 5, nb(3, 4, 6, 12), MAT.UNI, cuir, 0.5, [1, 0, 0])
+  nappe(m, nb(6, 8, 14, 24), 2, (u, w) => {
+    const a = u * TAU
+    return [s * 0.0695 + sin(a) * (0.0232 * k + 0.0028 * sin(w * PI)), 0.0785 + (w - 0.5) * 0.0085 - 0.007 * cos(a), -0.004 + cos(a) * (0.0238 * k + 0.0028 * sin(w * PI))]
+  }, { mat: MAT.UNI, boucle: true, t: cuir })
+}
+
+// ── Les étoffes ─────────────────────────────────────────────────────────────
+/** une étoffe à couleur propre, ou à la teinte de l'instance (seule sa clarté compte alors) */
+interface Drap {
+  mat: number
+  t: Teinte
+}
+const TEINT: Drap = { mat: MAT.TEINTE, t: [205, 205, 205] }
+const drap = (t: Teinte): Drap => ({ mat: MAT.TISSU, t })
+interface Patron {
+  /** hauteur de l'ourlet */
+  bas: number
+  /** demi-largeur, avant, arrière à l'ourlet */
+  hem: [number, number, number]
+  n: number
+  /** profondeur des plis à l'ourlet */
+  pli: number
+  /** où l'étoffe s'arrête en haut, selon l'angle */
+  col: (a: number) => number
+  aise?: number
+  graine?: number
+  /** galon tissé à l'ourlet */
+  galon?: number
+  /** ce que l'étoffe bouffe sur la ceinture ; presque rien sous un manteau */
+  bouffe?: number
+}
+const COL_CHITON = (a: number) => 0.945 + 0.034 * lisse(0.1, 0.95, abs(sin(a))) + (cos(a) < 0 ? 0.022 : 0) * abs(cos(a))
+/** l'épaule droite nue : la tunique passe sous le bras et s'agrafe à gauche */
+const COL_EXOMIDE = (a: number) => mix(0.98, 0.848, lisse(-0.62, 0.75, sin(a)))
+
+/** la tunique : jupe plissée, étoffe qui blouse sur la ceinture, drapé de la poitrine */
+function tunique(m: Maillage, c: Chair, d: Drap, p: Patron): void {
+  m.os = OS.ETOFFE
+  const { bas, hem, col, aise = 0, galon = 0, bouffe = 1 } = p
+  const f = plis(p.n, p.graine ?? 1)
+  const g = plis(p.n + 5, (p.graine ?? 1) + 3)
+  const b = courbe(buste(c))
+  const T = 0.7 // la ceinture
+  const h = b(0.62)
+  const e = 0.017 + aise
+  const jupe = courbe([[bas, ...hem], [mix(bas, 0.62, 0.55), mix(hem[0], h[2] + e, 0.5), mix(hem[1], h[3] + e, 0.5), mix(hem[2], h[4] + e, 0.5)], [0.625, h[2] + e, h[3] + e, h[4] + e], [0.665, b(0.665)[2] + 0.014, b(0.665)[3] + 0.013, b(0.665)[4] + 0.014], [T, b(T)[2] + 0.006, b(T)[3] + 0.006, b(T)[4] + 0.007]])
+  const relief = galbeBuste(c, 0.6)
+  const NV = nb(8, 18, 30, 52)
+  const J = round(NV * 0.52)
+  nappe(m, nb(18, 48, 84, 150), NV + 1, (u, _, __, j0) => {
+    const a = u * TAU
+    const j = max(0, j0 - 1)
+    // le premier rang rentre sous l'ourlet : l'étoffe a une épaisseur
+    const dedans = j0 === 0 ? 1 : 0
+    if (j <= J) {
+      const w = j / J
+      const y = mix(bas, T, w)
+      const r = p.pli * ((1 - w) ** 0.8 * 0.85 + 0.15) * mix(f(a), g(a), lisse(0.45, 0.95, w))
+      const [k0, k1, k2] = jupe(y)
+      return autour([0, 0, k0, k1, k2], y + dedans * 0.004 + 0.007 * (1 - w) * f(a) * lisse(0.25, 0, w), a, r - dedans * 0.008)
+    }
+    const w = (j - J) / (NV - J)
+    const y = mix(T + 0.002, col(a), w)
+    const k = b(y)
+    const haut = lisse(0.9, 0.97, y)
+    // l'étoffe tirée par la ceinture retombe en bourrelet, puis se tend vers les épaules
+    const blouse = bouffe * 0.021 * sin(PI * min(1, ((y - T) / 0.115) ** 0.55)) * (y < T + 0.115 ? 1 : 0)
+    const drape = cos(a) > 0 ? 0.0046 * sin((y + abs(sin(a)) * 0.13) * 84 + 2.2 * sin(a)) * lisse(0.78, 0.86, y) * lisse(0.98, 0.93, y) * cos(a) : 0
+    const r = 0.0065 + aise * 0.5 + blouse + drape + relief(a, y) + (0.0075 * (1 - haut) + 0.002) * g(a) - (w > 0.985 ? 0.005 : 0)
+    return autour(k, y, a, r)
+  }, {
+    mat: d.mat, boucle: true, uv: [1.1, 0.85],
+    t: (u, w0) => {
+      const a = u * TAU
+      const j = round(w0 * (NV + 1)) - 1
+      if (j < 0) return teinter(d.t, 0.45)
+      const w = j / J
+      const o = w < 1 ? mix(f(a), g(a), lisse(0.45, 0.95, w)) : g(a) * 0.7
+      const taille = 1 - 0.3 * exp(-abs(j - J) * 0.9)
+      return teinter(d.t, (0.86 + 0.24 * o) * taille * (galon && w > 0.03 && w < galon && o > -2 ? 0.45 : 1))
+    },
+  })
+}
+function manches(m: Maillage, c: Chair, d: Drap, bas: number, ample: number, cotes: number[] = [-1, 1]): void {
+  const K = 0.55 + 0.45 * c.K
+  const e = c.femme ? -0.005 : 0
+  const f = plis(9, 4)
+  for (const s of cotes) {
+    m.os = s > 0 ? OS.HUMERUS_D : OS.HUMERUS_G
+    const x = courbe([[0.7, 0.178, 0.0025], [0.732, 0.172, -0.01], [0.81, 0.158, -0.009], [0.89, 0.142, -0.009], [0.93, 0.133, -0.008], [0.985, 0.11, -0.009]])
+    const r = courbe([[bas, 0.043 + ample], [mix(bas, 0.93, 0.5), 0.0465 + ample * 0.45], [0.93, 0.0475], [0.958, 0.042], [0.976, 0.027], [0.986, 0.004]])
+    const NV = nb(4, 8, 12, 22)
+    nappe(m, nb(8, 16, 28, 48), NV + 1, (u, _, __, j0) => {
+      const a = u * TAU
+      const w = max(0, j0 - 1) / NV
+      const y = mix(bas, 0.986, w)
+      const [cx, cz] = x(y)
+      const q = r(y)[0] * K + (0.0065 + ample * 0.25) * (1 - w) * f(a) - (j0 === 0 ? 0.007 : 0)
+      return [s * (cx + e) + sin(a) * q, y + (1 - w) * 0.01 * sin(a) * s + (j0 ? 0 : 0.004), cz + cos(a) * q]
+    }, { mat: d.mat, boucle: true, uv: [0.4, 0.25], t: (u, w) => teinter(d.t, w < 0.01 ? 0.45 : 0.88 + 0.2 * f(u * TAU) * (1 - w)) })
+  }
+}
+function ceinture(m: Maillage, c: Chair, t: Teinte, mat: number, pans = true): void {
+  m.os = OS.ETOFFE
+  const [, , a0, av, ar] = courbe(buste(c))(0.7)
+  nappe(m, nb(12, 24, 40, 64), 4, (u, w) => autour([0, 0, a0, av, ar], 0.6885 + 0.023 * w, u * TAU, 0.0115 + 0.0042 * sin(w * PI) ** 0.5), { mat, boucle: true, uv: [0.7, 0.03], t: (_, w) => teinter(t, abs(w - 0.5) > 0.3 ? 0.75 : 1) })
+  if (!pans || fin === 0) return
+  const z = av + 0.02
+  m.sphere(-0.012, 0.7, z - 0.002, 0.0105, mat, t, nb(4, 6, 8, 12), 0.009)
+  for (const s of [-1, 1]) tube(m, [[-0.012, 0.7, z], [-0.012 + s * 0.008, 0.665, z + 0.012], [-0.012 + s * 0.011, 0.61, z + 0.021 + s * 0.002], [-0.012 + s * 0.017, 0.56 + s * 0.012, z + 0.027]], (u) => 0.0062 + 0.002 * u, nb(4, 4, 6, 8), nb(3, 4, 7, 14), mat, teinter(t, 0.92), 0.3, [1, 0, 0])
+}
+function fibule(m: Maillage, x: number, y: number, z: number, r = 0.0125): void {
+  m.dans(x, y, z, Math.atan2(x, z + 0.05) * 0.8, () => {
+    m.sphere(0, 0, 0, r, MAT.BRONZE, C.or, nb(5, 7, 10, 18), r)
+    if (fin > 1) tube(m, Array.from({ length: 9 }, (_, i): V3 => [cos((i / 8) * TAU) * r * 0.98, sin((i / 8) * TAU) * r * 0.98, r * 0.3]), () => 0.0022, 4, 16, MAT.BRONZE, teinter(C.or, 1.15))
+  })
+}
+/**
+ * L'himation : une seule pièce de laine qui couvre les jambes, monte en biais du
+ * flanc droit à l'épaule gauche, et dont le pan retombe dans le dos.
+ */
+function himation(m: Maillage, c: Chair, d: Drap, bas: number, hem: [number, number, number], galon: Teinte | null): void {
+  m.os = OS.ETOFFE
+  const b = courbe(buste(c))
+  const f = plis(11, 6)
+  // le bord du haut : au plus haut sur l'épaule gauche (-X), au plus bas sous le bras droit
+  const col = (a: number) => mix(0.984, 0.765, lisse(-0.8, 0.85, sin(a) + 0.12 * cos(a)))
+  const h = b(0.62)
+  const jupe = courbe([[bas, ...hem], [mix(bas, 0.6, 0.55), mix(hem[0], h[2] + 0.036, 0.55), mix(hem[1], h[3] + 0.034, 0.55), mix(hem[2], h[4] + 0.034, 0.55)], [0.6, h[2] + 0.034, h[3] + 0.034, h[4] + 0.032], [0.7, b(0.7)[2] + 0.034, b(0.7)[3] + 0.033, b(0.7)[4] + 0.032], ...[0.78, 0.86, 0.92, 0.95, 0.968, 0.985].map((y, i) => [y, b(y)[2] + [0.032, 0.027, 0.026, 0.023, 0.017, 0.013][i], b(y)[3] + [0.029, 0.024, 0.022, 0.018, 0.015, 0.012][i], b(y)[4] + [0.026, 0.023, 0.021, 0.018, 0.015, 0.012][i]])])
+  const relief = galbeBuste(c, 0.75)
+  // les plis naissent à l'épaule et tombent en écharpe vers la cheville droite
+  const onde = (a: number, y: number) => {
+    const t = lisse(0.3, 0.95, y)
+    const biais = (y - 0.2) * 34 + sin(a) * 9.5 + 1.5 * sin(a * 2 + 1)
+    const s = sin(biais + 0.8 * sin(biais * 0.37))
+    return mix(f(a + (y - bas) * 0.35), Math.sign(s) * abs(s) ** 0.8, t)
+  }
+  const NV = nb(9, 22, 38, 66)
+  nappe(m, nb(18, 44, 78, 140), NV + 1, (u, _, __, j0) => {
+    const a = u * TAU
+    const w = max(0, j0 - 1) / NV
+    const y = mix(bas, col(a), w)
+    const [k0, k1, k2] = jupe(y)
+    const r = (0.0125 * (1 - w) + 0.0062 * lisse(0, 0.3, w) * lisse(1.02, 0.9, w)) * onde(a, y) + relief(a, y) - (j0 === 0 ? 0.008 : 0) + 0.006 * cloche(w - 0.965, 0.03)
+    return autour([0, 0, k0, k1, k2], y + (j0 ? 0 : 0.005) + 0.012 * (1 - w) ** 3 * sin(a + 0.6), a, r)
+  }, {
+    mat: d.mat, boucle: true, uv: [1.2, 0.95],
+    t: (u, w0, p) => {
+      const w = max(0, w0 * (NV + 1) - 1) / NV
+      if (w0 < 0.001) return teinter(d.t, 0.45)
+      const o = 0.86 + 0.23 * onde(u * TAU, p[1])
+      if (w > 0.02 && w < 0.06 && fin > 0) return galon ? teinter(galon, o) : teinter(d.t, o * 0.45)
+      return teinter(d.t, o)
+    },
+  })
+  // le rouleau du bord : l'étoffe repliée sur elle-même
+  tube(m, Array.from({ length: 33 }, (_, i): V3 => {
+    const a = (i / 32) * TAU
+    const y = col(a) - 0.004
+    const [k0, k1, k2] = jupe(y)
+    return autour([0, 0, k0, k1, k2], y, a, 0.003 + relief(a, y))
+  }), () => 0.0105, nb(5, 6, 8, 12), nb(14, 32, 56, 110), d.mat, (u, w) => teinter(d.t, 0.8 + 0.22 * sin(w * 58 + u * TAU * 2)), 0.8)
+  // le pan rejeté sur l'épaule gauche, qui descend dans le dos en zigzag
+  const pan = (dos: number, y1: number) =>
+    nappe(m, nb(5, 10, 16, 30), nb(4, 9, 15, 28), (u, w) => {
+      const q = u * 2 - 1
+      const y = mix(0.985, y1 + 0.05 * u, w)
+      const [k0, k1, k2] = jupe(max(0.45, y))
+      const x = -0.085 + q * mix(0.03, 0.052, w)
+      const e = sqrt(max(0.05, 1 - (x / k0) ** 2)) * (dos < 0 ? k2 : k1)
+      return [x, y, dos * (e + 0.009 + 0.0095 * sin(q * 7.5 + 0.4) * lisse(0, 0.3, w))]
+    }, { mat: d.mat, envers: dos > 0, uv: [0.2, 0.5], t: (u, w) => (w > 0.94 && w < 0.985 ? (galon ? galon : teinter(d.t, 0.45)) : teinter(d.t, 0.86 + 0.2 * sin((u * 2 - 1) * 7.5 + 0.4))) })
+  pan(-1, 0.42)
+  manches(m, c, d, 0.755, 0.022, [-1])
+}
+export interface Cape {
+  mat?: number
+  t: Teinte
+  long?: number
+  galon?: Teinte | null
+}
+/** la chlamyde : elle couvre les épaules, s'agrafe devant, et tombe en grands plis */
+export function chlamyde(m: Maillage, o: Cape, K = 1): void {
+  const os = m.os
+  m.os = OS.CAPE
+  const mat = o.mat ?? MAT.TISSU
+  const bas = o.long ?? 0.2
+  // du col à l'ourlet : largeur, dos, ouverture angulaire
+  const r = courbe([[0, 0.058, 0.066, 1.95], [0.07, 0.104, 0.079, 1.98], [0.14, 0.164, 0.095, 1.92], [0.22, 0.194, 0.108, 1.76], [0.4, 0.2, 0.124, 1.52], [0.7, 0.212, 0.145, 1.4], [1, 0.222, 0.166, 1.34]])
+  const hauteur = courbe([[0, 0.994], [0.07, 0.984], [0.14, 0.966], [0.22, 0.918], [0.4, mix(0.9, bas, 0.24)], [0.7, mix(0.9, bas, 0.62)], [1, bas]])
+  // des godets profonds, aux crêtes rondes et aux creux serrés
+  const pli = (u: number, w: number) => (1.5 * abs(sin(u * 8.2 + 0.55 * sin(u * 5 + 1) + w * 0.5)) ** 0.8 - 0.85) * (0.8 + 0.2 * sin(u * 4))
+  nappe(m, nb(10, 26, 46, 84), nb(7, 16, 28, 50), (u, w) => {
+    const q = u * 2 - 1
+    const [a, d, ouv] = r(w)
+    const t = q * ouv
+    const e = (0.003 + 0.031 * lisse(0.14, 0.9, w)) * pli(q, w)
+    const devant = lisse(1.4, 1.95, abs(t))
+    const [s, c] = [sin(t), -cos(t)]
+    const y = hauteur(w)[0] - devant * 0.03 * lisse(0, 0.2, w) + 0.012 * w ** 4 * pli(q, w)
+    return [s * (a * (0.93 + 0.07 * K) + e), y, c * ((c < 0 ? d * (0.8 + 0.2 * K) : 0.085) + e) - 0.014 * (1 - w)]
+  }, {
+    mat, envers: true, uv: [0.9, 1],
+    t: (u, w) => {
+      const q = u * 2 - 1
+      if (o.galon && w > 0.955 && w < 0.985) return o.galon
+      return teinter(o.t, (0.9 + 0.24 * pli(q, w) * lisse(0.05, 0.4, w)) * (o.galon && w >= 0.985 ? 0.8 : 1))
+    },
+  })
+  // le rabat noué sur la gorge, d'une agrafe à l'autre
+  m.os = OS.TRONC
+  tube(m, [[-0.098 * K, 0.957, 0.05], [-0.05, 0.945, 0.071 * K], [0, 0.937, 0.078 * K], [0.05, 0.945, 0.071 * K], [0.098 * K, 0.957, 0.05]], (u) => 0.0125 - 0.003 * sin(u * PI), nb(5, 6, 8, 12), nb(5, 10, 16, 30), mat, (u, w) => teinter(o.t, 0.85 + 0.2 * sin(u * TAU * 2 + w * 9)), 0.7)
+  for (const s of [-1, 1]) fibule(m, s * 0.097 * K, 0.957, 0.058 * K)
+  m.os = os
+}
+/** la cuirasse musclée, ses épaulières et ses lambrequins ; à poser sur une tunique courte */
+export function cuirasse(m: Maillage, o: { mat?: number; t?: Teinte; cuir?: Drap; K?: number } = {}): void {
+  const { mat = MAT.BRONZE, t = C.bronze, cuir = { mat: MAT.UNI, t: [128, 82, 50] as Teinte }, K = 1 } = o
+  const os = m.os
+  const c: Chair = { femme: false, K, age: 0.3 }
+  const b = courbe(buste(c))
+  const g = galbeBuste(c, 1.9)
+  const col = (a: number) => 0.93 + 0.034 * lisse(0.25, 0.9, abs(sin(a))) - (abs(sin(a)) > 0.9 ? 0.035 * lisse(0.9, 1, abs(sin(a))) : 0) + (cos(a) < 0 ? 0.02 * abs(cos(a)) : 0)
+  m.os = OS.TRONC
+  nappe(m, nb(12, 26, 46, 84), nb(6, 13, 24, 42), (u, w) => {
+    const a = u * TAU
+    const bas = 0.672 - 0.016 * max(0, cos(a)) ** 3
+    const y = mix(bas, col(a), w)
+    const k = b(max(0.69, y))
+    const lis = w < 0.045 || w > 0.965 ? 0.0045 : 0
+    return autour(k, y, a, 0.0235 + g(a, y) * lisse(0, 0.1, w) + lis + 0.012 * lisse(0.12, 0, w))
+  }, { mat, boucle: true, t: (_, w) => teinter(t, w < 0.045 || w > 0.965 ? 1.22 : 1) })
+  for (const s of [-1, 1]) {
+    // les épaulières, bouclées sur la poitrine
+    nappe(m, 4, nb(4, 7, 12, 20), (u, w) => {
+      const y = courbe([[0, 0.908], [0.35, 0.955], [0.55, 0.982], [0.75, 0.97], [1, 0.925]])(w)[0]
+      const z = courbe([[0, 0.098 * K], [0.35, 0.064], [0.55, 0], [0.75, -0.062], [1, -0.09 * K]])(w)[0]
+      const q = u * 2 - 1
+      return [s * (0.078 + q * 0.021), y + 0.0035 * (1 - q * q), z]
+    }, { mat: cuir.mat, envers: s > 0, t: (u, w) => (u < 0.2 || u > 0.8 || w < 0.07 ? teinter(C.or, 0.85) : cuir.t) })
+    if (fin > 0) m.sphere(s * 0.078, 0.913, 0.1 * K, 0.007, MAT.BRONZE, C.or, nb(4, 5, 7, 12))
+  }
+  // deux rangs de lambrequins de cuir, frangés
+  m.os = OS.ETOFFE
+  const n = nb(0, 14, 20, 26)
+  for (const [r, y0, y1, e] of [[0, 0.672, 0.535, 0.028], [1, 0.682, 0.585, 0.036]] as const)
+    for (let i = 0; i < n; i++) {
+      const a = ((i + r * 0.5) / n) * TAU
+      const k0 = b(0.69)
+      nappe(m, 2, nb(1, 2, 4, 6), (u, w) => {
+        const p = autour(k0, mix(y0, y1, w), a + (u * 2 - 1) * ((PI / n) * 0.84), e + 0.028 * w + 0.002 * (1 - (u * 2 - 1) ** 2))
+        return p
+      }, { mat: cuir.mat, boucle: false, t: (_, w) => (w > 0.88 ? teinter(C.or, 0.9) : teinter(cuir.t, r ? 1 : 0.8)) })
+    }
+  // et deux aux épaules
+  for (const s of [-1, 1]) {
+    m.os = s > 0 ? OS.HUMERUS_D : OS.HUMERUS_G
+    for (let i = 0; i < nb(0, 5, 8, 11); i++) {
+      const a = s * mix(-0.35, PI + 0.35, i / (nb(1, 5, 8, 11) - 1))
+      nappe(m, 2, 3, (u, w) => {
+        const y = mix(0.955, 0.858, w)
+        const q = a + (u * 2 - 1) * 0.2
+        const d = mix(0.043, 0.0605, lisse(0, 0.5, w)) * (0.6 + 0.4 * K)
+        return [s * mix(0.128, 0.149, w) + sin(q) * d, y, -0.008 + cos(q) * d]
+      }, { mat: cuir.mat, t: (_, w) => (w > 0.8 ? teinter(C.or, 0.9) : cuir.t) })
+    }
+  }
+  m.os = os
+}
+
+// ── Les habitants ───────────────────────────────────────────────────────────
+interface Habit {
+  /** tunique courte, exomide, chiton long, péplos à rabat, manteau drapé */
+  mise: 'tunique' | 'exomide' | 'chiton' | 'peplos' | 'himation' | 'armure'
+  coiffure: Coupe2
   barbe: Allure['barbe']
   parure: Allure['parure']
-  baton?: boolean
-  peau: V3
-  poil: V3
-  cape: V3 | null
-  cuirasse: boolean
-}
-const HABITS: Record<'civil' | 'drape' | 'ancien' | 'soldat' | 'archer', Habit> = {
-  civil: { arme: 'aucune', long: false, drape: false, coiffure: 'court', barbe: 'aucune', parure: 'aucune', peau: [...C.peau], poil: [84, 54, 34], cape: null, cuirasse: false },
-  drape: { arme: 'aucune', long: true, drape: true, coiffure: 'chignon', barbe: 'aucune', parure: 'aucune', peau: [...C.peau], poil: [48, 32, 24], cape: null, cuirasse: false },
-  ancien: { arme: 'aucune', long: true, drape: true, coiffure: 'court', barbe: 'longue', parure: 'aucune', baton: true, peau: [...C.peau], poil: [214, 208, 196], cape: null, cuirasse: false },
-  soldat: { arme: 'soldat', long: false, drape: false, coiffure: 'rase', barbe: 'aucune', parure: 'casque', peau: [...C.peau], poil: [84, 54, 34], cape: null, cuirasse: true },
-  archer: { arme: 'archer', long: false, drape: false, coiffure: 'rase', barbe: 'aucune', parure: 'casque', peau: [...C.peau], poil: [84, 54, 34], cape: null, cuirasse: false },
+  peau: Teinte
+  poil: Teinte
+  cape: Teinte | null
+  K: number
+  traits: Partial<Traits>
+  /** la seconde étoffe : ceinture, dessous du manteau */
+  second?: Teinte
 }
 /** le chef, tel que le joueur l'a voulu */
 export function habiller(al: Allure): Maillage {
   const v = (h: string): V3 => [...hex(h)]
-  return corps({ arme: 'aucune', long: al.silhouette === 'drape', drape: al.silhouette === 'drape', coiffure: al.coiffure, barbe: al.barbe, parure: al.parure, peau: v(al.peau), poil: v(al.poil), cape: al.cape ? v(al.cape) : null, cuirasse: al.silhouette === 'armure' }, { fine: 0.9, moyenne: 1, forte: 1.14 }[al.carrure])
+  const K = { fine: 0.93, moyenne: 1.02, forte: 1.13 }[al.carrure]
+  return corps({
+    mise: al.silhouette === 'drape' ? 'himation' : al.silhouette, coiffure: al.coiffure, barbe: al.barbe, parure: al.parure, peau: v(al.peau), poil: v(al.poil), cape: al.cape ? v(al.cape) : null, K,
+    traits: { nez: 0.25, busque: 0.5, machoire: al.carrure === 'forte' ? 0.8 : 0.2, arcade: 0.3, age: 0.4, joues: al.carrure === 'fine' ? -0.4 : 0 },
+  })
 }
-export const personnage = (genre: keyof typeof HABITS): Maillage => corps(HABITS[genre])
+const BRUN: Teinte = [58, 38, 26]
+const NOIRAUD: Teinte = [32, 24, 20]
+const HABITS = {
+  civil: { mise: 'exomide', coiffure: 'court', barbe: 'aucune', parure: 'aucune', peau: hex('#c28d62'), poil: BRUN, cape: null, K: 1.03, traits: { nez: 0.3, machoire: 0.5 } },
+  civil2: { mise: 'tunique', coiffure: 'boucles', barbe: 'courte', parure: 'aucune', peau: hex('#a87548'), poil: NOIRAUD, cape: null, K: 1.08, traits: { nez: 0.7, busque: 1.2, joues: 0.5, levres: 0.6, age: 0.5, iris: [58, 38, 24] } },
+  civil3: { mise: 'tunique', coiffure: 'court', barbe: 'courte', parure: 'bandeau', peau: hex('#d3a37a'), poil: [122, 78, 44], cape: null, K: 0.95, traits: { nez: -0.2, machoire: -0.4, joues: -0.6, arcade: 0.6, age: 0.45, iris: [96, 108, 92] } },
+  citoyen: { mise: 'himation', coiffure: 'court', barbe: 'longue', parure: 'aucune', peau: hex('#c99a70'), poil: [70, 48, 34], cape: null, K: 1.05, second: hex('#e6dabd'), traits: { nez: 0.4, busque: 0.6, joues: 0.6, age: 0.62 } },
+  femme: { mise: 'peplos', coiffure: 'chignon', barbe: 'aucune', parure: 'aucune', peau: hex('#d8aa82'), poil: BRUN, cape: null, K: 0.96, second: hex('#b98a3a'), traits: { femme: true, levres: 0.3 } },
+  femme2: { mise: 'chiton', coiffure: 'long', barbe: 'aucune', parure: 'bandeau', peau: hex('#b98557'), poil: NOIRAUD, cape: null, K: 0.98, second: hex('#7a3b2c'), traits: { femme: true, levres: 0.8, joues: 0.5, nez: 0.3, iris: [62, 42, 26] } },
+  drape: { mise: 'himation', coiffure: 'chignon', barbe: 'aucune', parure: 'bandeau', peau: hex('#cf9f77'), poil: [106, 62, 34], cape: null, K: 1, second: hex('#e8ddc4'), traits: { femme: true, machoire: 0.4, joues: -0.3, age: 0.5, iris: [82, 98, 74] } },
+  ancien: { mise: 'himation', coiffure: 'court', barbe: 'longue', parure: 'aucune', peau: hex('#c4946c'), poil: [206, 201, 192], cape: null, K: 0.95, second: hex('#cbbf9f'), traits: { nez: 0.8, busque: 0.8, joues: -0.8, arcade: 0.8, age: 1, iris: [98, 92, 84] } },
+  ancienne: { mise: 'himation', coiffure: 'chignon', barbe: 'aucune', parure: 'aucune', peau: hex('#cda180'), poil: [188, 182, 174], cape: null, K: 0.98, second: hex('#8d8470'), traits: { femme: true, nez: 0.6, joues: -0.3, age: 0.95, iris: [92, 84, 70] } },
+  garcon: { mise: 'tunique', coiffure: 'court', barbe: 'aucune', parure: 'aucune', peau: hex('#c99669'), poil: BRUN, cape: null, K: 0.86, traits: { enfant: true, joues: 0.8 } },
+  fille: { mise: 'peplos', coiffure: 'long', barbe: 'aucune', parure: 'bandeau', peau: hex('#d6a680'), poil: [94, 58, 34], cape: null, K: 0.86, second: hex('#a8553f'), traits: { enfant: true, femme: true, joues: 0.8 } },
+} satisfies Record<string, Habit>
+export type Genre = keyof typeof HABITS
+export const GENRES = Object.keys(HABITS) as Genre[]
+export const personnage = (genre: Genre): Maillage => corps(HABITS[genre])
 
-/** un corps d'environ 1,2 de haut, face à +Z ; `K` élargit la carrure */
-function corps(h: Habit, K = 1): Maillage {
+const FEMMES = new Set(['Aglaé', 'Briséis', 'Chryséis', 'Danaé', 'Eurydice', 'Phyllis', 'Hélénè', 'Ismène', 'Kalliopé', 'Lysippé', 'Myrrhine', 'Nausicaa', 'Olympias', 'Penthéa', 'Rhodè', 'Sostraté', 'Théano', 'Xanthippé', 'Andromaque', 'Phrynè'])
+/** le modèle qui va à cet habitant : son nom dit son genre, son âge et le hasard font le reste */
+export function genreDe(nom: string, age: 'enfant' | 'adulte' | 'ancien', h: number): Genre {
+  const f = FEMMES.has(nom.split(' ')[0])
+  if (age === 'enfant') return f ? 'fille' : 'garcon'
+  if (age === 'ancien') return f ? 'ancienne' : 'ancien'
+  return f ? (['femme', 'femme2', 'drape'] as const)[h % 3] : (['civil', 'civil2', 'civil3', 'civil', 'citoyen', 'civil2', 'civil3'] as const)[h % 7]
+}
+
+function corps(h: Habit): Maillage {
   const m = new Maillage(3)
-  const B: [number, number, number] = [230, 230, 230]
-  const { long, peau, poil } = h
-  const arme = h.arme !== 'aucune' || h.cuirasse
-  const casque = h.parure === 'casque'
-  for (const [o, s] of (long ? [[OS.PAS_G, -1], [OS.PAS_D, 1]] : [[OS.JAMBE_G, -1], [OS.JAMBE_D, 1]]) as [number, number][]) {
-    m.os = o
-    if (!long) m.poutre([s * 0.068, 0.52, 0], [s * 0.072, 0.28, 0.008], 0.058, MAT.UNI, peau, 9, 0.041)
-    m.sphere(s * 0.072, 0.28, 0.01, 0.042, MAT.UNI, peau, 8)
-    m.poutre([s * 0.072, 0.28, 0.004], [s * 0.072, 0.17, -0.008], 0.04, arme ? MAT.BRONZE : MAT.UNI, arme ? C.bronze : peau, 9, 0.043)
-    m.poutre([s * 0.072, 0.17, -0.008], [s * 0.072, 0.045, 0], 0.043, arme ? MAT.BRONZE : MAT.UNI, arme ? C.bronze : peau, 9, 0.026)
-    m.poutre([s * 0.072, 0.036, -0.03], [s * 0.078, 0.03, 0.105], 0.032, MAT.UNI, peau, 8, 0.026)
-    m.boite(s * 0.076, 0, 0.035, 0.078, 0.014, 0.185, MAT.UNI, C.boisSombre)
-    m.poutre([s * 0.045, 0.045, 0.045], [s * 0.106, 0.045, 0.045], 0.014, MAT.UNI, C.boisSombre, 5)
+  const v: Traits = { ...TRAITS, ...h.traits }
+  const c: Chair = { femme: v.femme, K: h.K, age: v.age }
+  const { peau, poil, mise } = h
+  const long = mise === 'chiton' || mise === 'peplos' || mise === 'himation'
+  const casqueMis = h.parure === 'casque'
+  const petit = v.enfant ? 0.9 : 1
+
+  // la tête, et ce qui s'y pose
+  const de = m.n
+  const k = tete(m, v, peau, poil, h.coiffure === 'rase' || (casqueMis && h.coiffure !== 'long'))
+  chevelure(m, k, h.coiffure, poil, v, casqueMis)
+  pilosite(m, k, h.barbe, poil, v.age)
+  const gros = casqueMis || h.coiffure === 'rase' ? 0.0015 : h.coiffure === 'boucles' ? 0.0175 : h.coiffure === 'long' ? 0.013 : h.coiffure === 'chignon' ? 0.01 : 0.0125
+  if (h.parure === 'laurier') laurier(m, k, gros)
+  if (h.parure === 'bandeau') bandeau(m, k, gros, v.enfant || v.femme ? (h.second ?? C.rouge) : C.or, v.femme || v.enfant ? MAT.UNI : MAT.BRONZE)
+  if (casqueMis) casque(m, {}, v)
+  // un enfant a la tête grande pour son corps
+  if (v.enfant) {
+    const f = new Float32Array(m.tampon().buffer)
+    for (let i = de; i < m.n; i++) for (let q = 0; q < 3; q++) f[i * 8 + q] = (f[i * 8 + q] - [0, 1.03, -0.004][q]) * 1.27 + [0, 1.028, -0.004][q]
   }
+
+  // la peau : ce que l'étoffe couvre n'est pas taillé
+  m.os = OS.TRONC
+  const bas = mise === 'exomide' ? 0.72 : 0.925
+  const S = buste(c)
+  const peauNue = galbeBuste(c)
+  const ks = courbe(S)
+  colonne(m, [bas, ...S.map((q) => q[0]).filter((y) => y > bas + 0.01)].map((y): Coupe => [y, ...(ks(y) as [number, number, number, number, number])]), nb(8, 16, 26, 44), nb(4, 10, mise === 'exomide' ? 22 : 15, 36), {
+    mat: MAT.UNI, boucle: true, uv: [0.5, 0.4],
+    t: (_, __, p) => teinter(peau, (1 - 0.3 * lisse(1.0, 1.05, p[1]) * (p[2] > 0 ? 1 : 0.4)) * (1 - 0.12 * cloche(p[1] - 0.972, 0.008) * cloche(p[0], 0.02))),
+  }, mise === 'exomide' ? (a, y) => peauNue(a, y) + 0.013 * cloche(abs(sin(a)) - 0.86, 0.16) * cloche(y - 0.925, 0.038) - 0.007 * lisse(0, 0.02, COL_EXOMIDE(a) - y) : (a, y) => peauNue(a, y) - 0.012 * lisse(0.004, 0.02, COL_CHITON(a) - y))
+  const manche = mise === 'peplos' ? [1, 1] : mise === 'exomide' ? [0.93, 1] : mise === 'chiton' || (long && v.femme) ? [0.82, 0.82] : [0.87, 0.87]
+  bras(m, c, peau, (s) => manche[s > 0 ? 1 : 0])
+  jambes(m, c, peau, long ? 0.24 : 0.47, mise === 'armure' ? { mat: MAT.BRONZE, t: C.bronze } : null)
+
+  // l'étoffe
+  const cuir: Teinte = [92, 60, 38]
+  const court: Patron = { bas: 0.4, hem: [0.158 * petit, 0.132 * petit, 0.14 * petit], n: 15, pli: 0.0145, col: mise === 'exomide' ? COL_EXOMIDE : COL_CHITON, graine: h.K * 10, galon: mise === 'exomide' ? 0 : 0.11 }
+  const grand: Patron = { bas: 0.045, hem: [0.158 * petit, 0.137 * petit, 0.156 * petit], n: 17, pli: 0.0125, col: COL_CHITON, graine: 5, galon: 0.05 }
+  if (mise === 'tunique' || mise === 'exomide') {
+    tunique(m, c, TEINT, court)
+    ceinture(m, c, cuir, MAT.UNI)
+    if (mise === 'tunique') manches(m, c, TEINT, 0.832, 0.008)
+    else manches(m, c, TEINT, 0.905, 0.003, [-1])
+    fibule(m, -0.082, mise === 'exomide' ? 0.968 : 0.973, 0.036, 0.008)
+  } else if (mise === 'armure') {
+    tunique(m, c, TEINT, { ...court, aise: -0.005, bouffe: 0 })
+    manches(m, c, TEINT, 0.838, 0.004)
+    cuirasse(m, { K: h.K })
+    ceinture2(m, c)
+  } else if (mise === 'chiton') {
+    tunique(m, c, TEINT, grand)
+    ceinture(m, c, h.second ?? cuir, MAT.UNI)
+    manches(m, c, TEINT, 0.775, 0.02)
+    for (const s of [-1, 1]) fibule(m, s * 0.084, 0.972, 0.036, 0.007)
+  } else if (mise === 'peplos') {
+    tunique(m, c, TEINT, { ...grand, n: 14, pli: 0.0145 })
+    rabat(m, c, TEINT)
+    ceinture(m, c, h.second ?? cuir, MAT.UNI, false)
+    for (const s of [-1, 1]) fibule(m, s * 0.082, 0.974, 0.04, 0.0095)
+  } else {
+    const dessous = drap(h.second ?? C.creme)
+    tunique(m, c, dessous, { ...grand, bouffe: 0.15, aise: -0.004, ...(v.femme ? {} : { bas: 0.12, galon: 0 }) })
+    manches(m, c, dessous, v.femme ? 0.775 : 0.825, v.femme ? 0.018 : 0.008, [1])
+    himation(m, c, TEINT, v.femme ? 0.13 : 0.19, [0.176, 0.155, 0.172], null)
+  }
+  if (h.cape) chlamyde(m, { t: h.cape, galon: C.or }, 0.4 + 0.6 * h.K)
   m.os = 0
-  // la tunique : ourlet, taille serrée, poitrine, épaules
-  const bas: [number, number][] = long ? [[0.205, 0.08], [0.2, 0.1], [0.176, 0.4]] : [[0.196, 0.35], [0.192, 0.37], [0.172, 0.5]]
-  m.galbe(0, 0, 0, [...bas, [0.124 * K, 0.655], [0.15 * K, 0.82], [0.142 * K, 0.91], [0.075, 0.965], [0.04, 0.975]], 18, MAT.TEINTE, B, 0.7)
-  m.tour(0, bas[0][1], 0, [[0, 0.02], [bas[0][0] * 0.98, 0]], 18, MAT.UNI, C.noir, false, 0.7)
-  m.tour(0, 0.636, 0, [[0.13 * K, 0], [0.133 * K, 0.02], [0.13 * K, 0.04]], 16, MAT.UNI, C.boisSombre, false, 0.74)
-  // tête : crâne, mâchoire, visage
-  m.poutre([0, 0.94, -0.005], [0, 1.04, 0.005], 0.042, MAT.UNI, peau, 10, 0.038)
-  m.sphere(0, 1.1, 0, 0.088, MAT.UNI, peau, 14, 0.1)
-  m.sphere(0, 1.052, 0.022, 0.062, MAT.UNI, peau, 12, 0.056)
-  m.poutre([0, 1.115, 0.084], [0, 1.078, 0.108], 0.009, MAT.UNI, peau, 6, 0.016)
-  for (const s of [-1, 1]) {
-    m.sphere(s * 0.034, 1.108, 0.076, 0.0155, MAT.UNI, [238, 232, 220], 8, 0.011)
-    m.sphere(s * 0.034, 1.108, 0.0865, 0.0085, MAT.UNI, C.noir, 6)
-    m.poutre([s * 0.015, 1.131, 0.085], [s * 0.054, 1.13, 0.072], 0.0065, MAT.UNI, poil, 5, 0.004)
-    m.sphere(s * 0.088, 1.092, -0.004, 0.017, MAT.UNI, peau, 7, 0.025)
-  }
-  m.poutre([-0.02, 1.047, 0.082], [0.02, 1.047, 0.082], 0.006, MAT.UNI, [140, 78, 62], 5)
-  if (!casque && h.coiffure !== 'rase') {
-    m.sphere(0, 1.128, -0.02, 0.094, MAT.UNI, poil, 14, 0.09)
-    m.sphere(0, 1.085, -0.04, 0.074, MAT.UNI, poil, 12, 0.082)
-    const gros = h.coiffure === 'boucles'
-    for (let i = 0; i < 7; i++) m.sphere(Math.sin((i - 3) * 0.42) * 0.078, 1.172 - Math.abs(i - 3) * 0.009, Math.cos((i - 3) * 0.42) * 0.066 - 0.004, gros ? 0.027 : 0.021, MAT.UNI, poil, 6)
-    if (gros)
-      for (let i = 0; i < 40; i++) {
-        const u = i * 2.39996
-        const y = 1 - (i / 40) * 1.25
-        const q = Math.sqrt(1 - y * y)
-        const z = Math.cos(u) * q
-        if (z > 0.35 && y < 0.55) continue
-        m.sphere(Math.sin(u) * q * 0.096, 1.112 + y * 0.092, -0.018 + z * 0.094, 0.027, MAT.UNI, poil, 6)
-      }
-    if (h.coiffure === 'long') {
-      m.poutre([0, 1.12, -0.055], [0, 0.9, -0.09], 0.075, MAT.UNI, poil, 12, 0.055)
-      for (const s of [-1, 1]) m.poutre([s * 0.075, 1.1, -0.02], [s * 0.088, 0.93, -0.03], 0.032, MAT.UNI, poil, 8, 0.02)
-    }
-  }
-  if (h.coiffure === 'chignon' && !casque) m.sphere(0, 1.12, -0.112, 0.04, MAT.UNI, poil, 9)
-  if (casque) {
-    m.sphere(0, 1.125, -0.01, 0.104, MAT.BRONZE, C.bronze, 14, 0.102)
-    m.tour(0, 1.1, -0.008, [[0.108, 0], [0.108, 0.02]], 14, MAT.BRONZE, C.or)
-    for (const s of [-1, 1]) m.boite(s * 0.083, 1.03, 0.035, 0.012, 0.08, 0.05, MAT.BRONZE, C.bronze)
-    if (h.arme !== 'archer') for (let i = 0; i < 9; i++) m.boite(0, 1.185 + Math.sin(0.35 + i * 0.34) * 0.03 - Math.max(0, i - 5) * 0.024, 0.09 - i * 0.032, 0.028, 0.085, 0.036, h.arme === 'soldat' ? MAT.TEINTE : MAT.UNI, h.arme === 'soldat' ? B : C.rouge)
-  }
-  if (h.parure === 'bandeau') m.tour(0, 1.125, -0.006, [[0.1, 0], [0.103, 0.011], [0.1, 0.022]], 18, MAT.BRONZE, C.or)
-  if (h.parure === 'laurier')
-    for (const s of [-1, 1])
-      for (let i = 0; i < 9; i++) {
-        const u = s * (0.25 + i * 0.3)
-        // les feuilles se couchent le long du crâne et montent vers le front
-        const v = u - s * 0.3
-        const l = 0.02 + (i % 2) * 0.011
-        const q = 0.108
-        const a: V3 = [Math.sin(u) * q, 1.135, Math.cos(u) * q - 0.008]
-        const c: V3 = [Math.sin(v) * q, 1.135 + l, Math.cos(v) * q - 0.008]
-        const w: V3 = [(a[0] + c[0]) / 2 * 1.05, 1.135 + l / 2, (a[2] + c[2]) / 2 * 1.05]
-        m.poutre(a, w, 0.004, MAT.BRONZE, C.or, 5, 0.013)
-        m.poutre(w, c, 0.013, MAT.BRONZE, C.or, 5, 0.002)
-      }
-  if (h.drape) {
-    // le manteau : un pan jeté sur l'épaule gauche, qui passe sous le bras droit
-    const p = Array.from({ length: 19 }, (_, i): V3 => {
-      const a = (i / 18) * Math.PI * 2
-      return [Math.cos(a) * 0.142, 0.79 - Math.cos(a) * 0.125, Math.sin(a) * 0.108]
-    })
-    for (let i = 0; i < 18; i++) m.poutre(p[i], p[i + 1], 0.03, MAT.UNI, C.creme, 7)
-    m.poutre([-0.13, 0.92, -0.075], [-0.12, 0.42, -0.145], 0.04, MAT.UNI, C.creme, 8, 0.055)
-  }
-  if (h.barbe !== 'aucune') {
-    m.sphere(0, 1.026, 0.04, 0.054, MAT.UNI, poil, 11, 0.036)
-    for (const s of [-1, 1]) m.sphere(s * 0.055, 1.055, 0.018, 0.024, MAT.UNI, poil, 7, 0.04)
-    for (const s of [-1, 1]) m.poutre([0, 1.064, 0.084], [s * 0.034, 1.052, 0.07], 0.009, MAT.UNI, poil, 6, 0.004)
-  }
-  if (h.barbe === 'longue')
-    // des mèches, plus longues au milieu
-    for (let i = -2; i <= 2; i++) m.poutre([i * 0.017, 1.025, 0.06 - Math.abs(i) * 0.008], [i * 0.013, 0.925 + Math.abs(i) * 0.017, 0.084 - Math.abs(i) * 0.006], 0.021, MAT.UNI, poil, 7, 0.008)
-  if (h.cape) {
-    // la chlamyde : agrafée aux épaules, elle bat derrière
-    const N = 7
-    const q = (i: number, j: number): V3 => {
-      const u = (i / N) * 2 - 1
-      const v = j / N
-      const l = (0.135 + v * 0.07) * K
-      return [Math.sin(u * 1.35) * l, 0.94 - v * 0.7 - Math.abs(u) * 0.015, -Math.cos(u * 1.35) * (0.1 + v * 0.1) - 0.012 + Math.sin(i * 2.4) * 0.012 * v]
-    }
-    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) m.quad(q(i + 1, j + 1), q(i, j + 1), q(i, j), q(i + 1, j), MAT.UNI, h.cape)
-    // la doublure, un cheveu en dedans
-    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-      const p = [q(i, j + 1), q(i + 1, j + 1), q(i + 1, j), q(i, j)].map(([x, y, z]): V3 => [x * 0.97, y, z * 0.97])
-      m.quad(p[0], p[1], p[2], p[3], MAT.UNI, [h.cape[0] * 0.72, h.cape[1] * 0.72, h.cape[2] * 0.72])
-    }
-    for (const s of [-1, 1]) m.sphere(s * 0.105 * K, 0.93, 0.05, 0.017, MAT.BRONZE, C.or, 7)
-    m.poutre([-0.105 * K, 0.93, 0.05], [0.105 * K, 0.93, 0.05], 0.007, MAT.BRONZE, C.or, 5)
-  }
-  if (h.cuirasse) {
-    m.galbe(0, 0, 0, [[0.138 * K, 0.66], [0.142 * K, 0.7], [0.164 * K, 0.83], [0.15 * K, 0.91], [0.085, 0.96]], 16, MAT.BRONZE, C.bronze, 0.72)
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2
-      m.dans(Math.sin(a) * 0.15, 0.5, Math.cos(a) * 0.115, a, () => m.boite(0, 0, 0, 0.055, 0.15, 0.012, MAT.UNI, C.boisClair))
-    }
-  }
-  for (const [o, s] of [[OS.BRAS_G, -1], [OS.BRAS_D, 1]] as const) {
-    m.os = o
-    m.sphere(s * 0.148 * K, 0.885, 0, 0.052, MAT.TEINTE, B, 10)
-    m.poutre([s * 0.15, 0.885, 0], [s * 0.19, 0.755, 0.004], 0.05, MAT.TEINTE, B, 9, 0.052)
-    m.poutre([s * 0.186, 0.77, 0.004], [s * 0.205, 0.69, 0.012], 0.036, MAT.UNI, peau, 8, 0.032)
-    m.sphere(s * 0.205, 0.69, 0.012, 0.033, MAT.UNI, peau, 8)
-    m.poutre([s * 0.205, 0.69, 0.012], [s * 0.212, 0.54, 0.075], 0.034, MAT.UNI, peau, 8, 0.023)
-    m.sphere(s * 0.212, 0.516, 0.085, 0.024, MAT.UNI, peau, 8, 0.034)
-    m.poutre([s * 0.206, 0.525, 0.1], [s * 0.196, 0.497, 0.116], 0.011, MAT.UNI, peau, 5, 0.008)
-    if (h.arme === 'soldat' && s < 0) {
-      m.poutre([-0.27, 0.68, 0.1], [-0.32, 0.68, 0.13], 0.25, MAT.TEINTE, B, 20, 0.22)
-      m.poutre([-0.318, 0.68, 0.129], [-0.345, 0.68, 0.145], 0.07, MAT.BRONZE, C.bronze, 10)
-    }
-    if (h.arme === 'soldat' && s > 0) {
-      m.poutre([0.215, 0.02, 0.1], [0.215, 1.62, 0.1], 0.013, MAT.BOIS, C.bois, 6)
-      m.poutre([0.215, 1.6, 0.1], [0.215, 1.78, 0.1], 0.032, MAT.BRONZE, C.bronze, 6, 0.003)
-    }
-    if (h.baton && s > 0) m.poutre([0.225, 0.02, 0.1], [0.225, 1, 0.1], 0.013, MAT.BOIS, C.boisClair, 6)
-    if (h.arme === 'archer' && s < 0) {
-      const p: V3[] = [0, 1, 2, 3, 4].map((i) => [-0.225, 0.2 + i * 0.16, 0.1 + Math.sin((i / 4) * Math.PI) * 0.16])
-      for (let i = 0; i < 4; i++) m.poutre(p[i], p[i + 1], 0.012, MAT.BOIS, C.bois, 5)
-      m.poutre(p[0], p[4], 0.004, MAT.UNI, C.creme, 3)
-    }
-  }
-  m.os = 0
-  if (h.arme === 'archer') m.poutre([0.08, 0.6, -0.15], [-0.06, 1, -0.15], 0.045, MAT.BOIS, C.bois, 9)
+  return m
+}
+/** le rabat du péplos : une seconde nappe des épaules aux hanches, à l'ourlet en vagues */
+function rabat(m: Maillage, c: Chair, d: Drap): void {
+  m.os = OS.ETOFFE
+  const b = courbe(buste(c))
+  const f = plis(15, 8)
+  const relief = galbeBuste(c, 0.6)
+  const NV = nb(5, 10, 18, 32)
+  nappe(m, nb(18, 44, 78, 140), NV + 1, (u, _, __, j0) => {
+    const a = u * TAU
+    const w = max(0, j0 - 1) / NV
+    const y = mix(0.705 + 0.014 * f(a), COL_CHITON(a) + 0.002, w)
+    const e = 0.0175 + 0.02 * (1 - w) + relief(a, y) + (0.009 * (1 - w) + 0.002) * f(a) - (j0 ? 0 : 0.007) - 0.006 * lisse(0.85, 1, w)
+    return autour(b(y), y, a, e)
+  }, { mat: d.mat, boucle: true, uv: [1.1, 0.35], t: (u, w) => (w < 0.001 ? teinter(d.t, 0.45) : teinter(d.t, (0.86 + 0.24 * f(u * TAU) * (1 - w * 0.5)) * (w > 0.1 && w < 0.17 ? 0.5 : 1))) })
+}
+/** le ceinturon de la cuirasse : l'étoffe nouée du chef de guerre */
+function ceinture2(m: Maillage, c: Chair): void {
+  m.os = OS.TRONC
+  const k = courbe(buste(c))(0.73)
+  nappe(m, nb(12, 24, 40, 64), 4, (u, w) => autour(k, 0.722 + 0.026 * w, u * TAU, 0.0275 + 0.005 * sin(w * PI) ** 0.5 + 0.0012 * sin(w * 14)), { mat: MAT.TISSU, boucle: true, uv: [0.7, 0.03], t: (_, w) => teinter(C.rouge, 0.8 + 0.25 * sin(w * 14)) })
+  if (fin === 0) return
+  const z = k[3] + 0.034
+  for (const s of [-1, 1]) tube(m, [[0, 0.735, z], [s * 0.022, 0.752, z + 0.004], [s * 0.034, 0.738, z], [s * 0.02, 0.722, z + 0.004], [0, 0.735, z]], () => 0.0055, 5, nb(4, 6, 10, 18), MAT.TISSU, C.rouge, 0.6)
+}
+
+/** remet un modèle humain à l'endroit, et rend au corps ce qu'on lui a posé sans dire quel os le porte */
+export function incarner(m: Maillage, force = false): Maillage {
+  const b = m.tampon()
+  let vif = force
+  for (let i = 0; i < m.n && !vif; i++) vif = b[i * PAS + 29] >= OS.TRONC
+  if (!vif) return m
+  for (let i = 0; i < m.n; i++) if (b[i * PAS + 29] === 0) b[i * PAS + 29] = OS.TRONC
+  for (let i = 0; i < m.idx.length; i += 3) [m.idx[i + 1], m.idx[i + 2]] = [m.idx[i + 2], m.idx[i + 1]]
   return m
 }
 

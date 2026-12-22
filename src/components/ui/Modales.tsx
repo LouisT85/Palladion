@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { EVENTS_BY_ID } from '../../game/events'
 import { bonusHeros, peutPayer, useGame } from '../../game/store'
 import { Icone } from './Icones'
@@ -121,7 +121,15 @@ export function ModaleHorsLigne() {
 export function ModaleRapportBataille() {
   const s = useGame()
   const r = s.battleReport
-  if (!r) return null
+  // en relief, la garnison acclame parmi les corps : on laisse voir avant de raconter
+  const [vu, setVu] = useState<typeof r>(null)
+  const relief = !!r && !!document.querySelector('.v3d canvas')
+  useEffect(() => {
+    if (!r || !relief) return
+    const id = window.setTimeout(() => setVu(r), 3500)
+    return () => clearTimeout(id)
+  }, [r, relief])
+  if (!r || (relief && vu !== r)) return null
   return (
     <div className="voile">
       <div className="modale">

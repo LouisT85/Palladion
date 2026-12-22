@@ -33,7 +33,10 @@ export const MAT = {
 } as const
 
 /** membres articulés, lus par le shader de sommets */
-export const OS = { AUCUN: 0, JAMBE_G: 1, JAMBE_D: 2, BRAS_G: 3, BRAS_D: 4, AILE_G: 5, AILE_D: 6, PAS_G: 7, PAS_D: 8 } as const
+export const OS = { AUCUN: 0, JAMBE_G: 1, JAMBE_D: 2, BRAS_G: 3, BRAS_D: 4, AILE_G: 5, AILE_D: 6, PAS_G: 7, PAS_D: 8,
+  // le corps humain, voir animation.ts. ETOFFE suit la taille et les jambes ; MAIN est rigide au poing,
+  // OUTIL a sa propre course à l'ouvrage, CHARGE tient à deux bras, TRAINE reste au sol devant soi
+  CAPE: 14, TRONC: 20, CUISSE_G: 21, CUISSE_D: 22, HUMERUS_G: 23, HUMERUS_D: 24, OUTIL_G: 25, ETOFFE: 27, OUTIL: 28, CHARGE: 29, TRAINE: 30, TETE: 31, PIED_G: 32, PIED_D: 33 } as const
 
 /** couleur sRVB 0-255 */
 export type Teinte = readonly [number, number, number]
@@ -70,6 +73,9 @@ export const C = {
   olivier: hex('#7f8f5e'),
 } as const
 
+/** l'usure de l'enduit par niveau : le hameau s'écaille, la capitale vient d'être repeinte */
+export const USURE = [1, 1, 0.88, 0.4, 0.06] as const
+
 export const PAS = 32 // octets par sommet
 
 export class Maillage {
@@ -81,6 +87,7 @@ export class Maillage {
   idx: number[] = []
   /** os et teinte en cours, valables pour tout ce qui suit */
   os = 0
+  usure = 0.88
   private px = 0
   private py = 0
   private pz = 0
@@ -139,7 +146,7 @@ export class Maillage {
     this.b[o + 16] = c[0]
     this.b[o + 17] = c[1]
     this.b[o + 18] = c[2]
-    this.b[o + 19] = extra
+    this.b[o + 19] = mat === MAT.ENDUIT ? this.usure * 255 : extra
     this.f[i + 5] = u * this.k
     this.f[i + 6] = v * this.k
     this.b[o + 28] = mat

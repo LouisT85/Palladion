@@ -175,7 +175,7 @@ describe('incarner un habitant', () => {
   it('marche, saute et retombe', () => {
     const r = neuf()
     r.placer(6, 3)
-    marcher(r, 0, 1)
+    marcher(r, 0, 1.4)
     expect(r.pz).toBeLessThan(0)
     r.sauter()
     r.camera(1 / 60, 1.7)
@@ -224,7 +224,7 @@ describe('incarner un habitant', () => {
     const c = Math.cos(l.lacet)
     const n = Math.sin(l.lacet)
     r.placer(l.x + n * 11 + c * 2.6, l.z + c * 11 - n * 2.6)
-    marcher(r, -l.lacet, 1.4)
+    marcher(r, -l.lacet, 2)
     expect(r.py).toBeGreaterThan(0.3)
     expect(o.libre(60, 60, 0)).toBe(true)
   })

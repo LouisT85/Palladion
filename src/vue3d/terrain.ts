@@ -178,7 +178,7 @@ export function maillerDouve(): [Float32Array, Uint32Array] {
 
 // ── Le plan du sol ───────────────────────────────────────────────────────────
 
-export const SOL_PX = 640
+export const SOL_PX = 1024
 export const SOL_U = 170
 
 /** parcelles de la ferme, en repère du monde : centre, dimensions, lacet */
@@ -259,30 +259,40 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
     g.restore()
   }
   const ids = (Object.keys(LIEUX) as BuildingId[]).filter((b) => b !== 'remparts')
+  // les flous sont en pixels du canvas : on les pense en unités du monde
+  const flou = (u: number) => `blur(${((u * SOL_PX) / SOL_U).toFixed(1)}px)`
+  const bati = ids.reduce((n, b) => n + Math.min(1, niv[b]), 0) / ids.length
+  // la rue mène à la porte et s'use à mesure qu'on y passe : large en ville, piste au dehors
   const chemins = calque((g) => {
-    g.filter = 'blur(4px)'
+    // le sol foulé de la ville : l'herbe n'y tient que par îlots
+    const gris = Math.round(55 + 50 * bati)
+    g.filter = flou(3)
+    g.fillStyle = `rgb(${gris},${gris},${gris})`
+    if (niv.remparts > 0 || bati > 0.3) rond(g, 0, 0, 30.5)
+    g.filter = flou(0.75)
     g.strokeStyle = '#fff'
-    g.lineWidth = 2
     ROUTES.forEach((r, i) => {
-      g.lineWidth = i === 0 ? 3 : 1.7
+      g.lineWidth = i === 0 ? 3.1 : i < 6 ? 2.1 : 1.9
       tracer(g, r)
     })
-    g.fillStyle = '#c8c8c8'
+    g.fillStyle = '#d0d0d0'
     for (const b of ids) if (niv[b] > 0 && b !== 'port') rond(g, LIEUX[b].x, LIEUX[b].z, LIEUX[b].r * 0.95)
-    g.filter = 'blur(9px)'
-    g.fillStyle = '#6a6a6a'
-    rond(g, 0, 3, 13, 9)
-    // la terre battue au pied du rempart
-    g.strokeStyle = '#777'
-    g.lineWidth = 2.4
-    if (niv.remparts > 0) {
-      g.beginPath()
-      g.arc(0, 0, 30.5, 0, 7)
-      g.stroke()
-    }
+    g.filter = flou(1.8)
+    g.fillStyle = '#b4b4b4'
+    rond(g, 0, 3, 14, 9.5)
+    // la terre battue au pied du rempart, dedans comme dehors
+    g.strokeStyle = '#8c8c8c'
+    if (niv.remparts > 0)
+      for (const [q, l] of [[30.3, 2.4], [34.9, 1.2]]) {
+        g.lineWidth = l
+        g.beginPath()
+        g.arc(0, 0, q, 0, 7)
+        g.stroke()
+      }
   })
+  // la valeur décide dalle par dalle : le flou n'adoucit pas le bord, il l'ébrèche
   const dalles = calque((g) => {
-    g.filter = 'blur(1.5px)'
+    g.filter = flou(0.55)
     g.fillStyle = '#fff'
     g.strokeStyle = '#fff'
     if (niv.agora >= 3) rect(g, -1, 1.2, 17.5, 12.5, 0)
@@ -291,24 +301,25 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
     if (niv.remparts >= 4) {
       g.lineWidth = 2.6
       tracer(g, ROUTES[0].slice(2))
-      g.lineWidth = 1.6
+      g.lineWidth = 1.7
       for (const i of [1, 2, 3, 4, 5]) tracer(g, ROUTES[i])
     }
   })
-  const usure = calque((g) => {
-    g.filter = 'blur(5px)'
-    g.fillStyle = '#fff'
-    for (const b of ids) if (niv[b] > 0 && b !== 'port') rond(g, LIEUX[b].x, LIEUX[b].z, LIEUX[b].r * 0.55)
-    g.strokeStyle = '#fff'
-    g.lineWidth = 1.8
-    if (niv.remparts > 0) {
-      g.beginPath()
-      g.arc(0, 0, 33, 0.1, 6.18)
-      g.stroke()
+  // les ornières : deux sillons à l'écart d'un essieu, là où passent les chars
+  const ornieres = calque((g) => {
+    g.filter = flou(0.12)
+    for (const i of [0, 6, 7, 8]) {
+      const r = i === 0 && niv.remparts >= 4 ? ROUTES[0].slice(0, 4) : ROUTES[i]
+      g.strokeStyle = '#fff'
+      g.lineWidth = 1.5
+      tracer(g, r)
+      g.strokeStyle = '#000'
+      g.lineWidth = 0.9
+      tracer(g, r)
     }
   })
   const labours = calque((g) => {
-    g.filter = 'blur(1px)'
+    g.filter = flou(0.2)
     g.fillStyle = '#fff'
     for (const p of parcelles(niv.ferme)) rect(g, p.x, p.z, p.w, p.d, p.a)
   })
@@ -316,7 +327,7 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
   for (let i = 0; i < px.length; i += 4) {
     px[i] = chemins[i]
     px[i + 1] = dalles[i]
-    px[i + 2] = usure[i]
+    px[i + 2] = ornieres[i]
     px[i + 3] = labours[i]
   }
   return {
@@ -326,7 +337,7 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
       const v = Math.floor((z / SOL_U + 0.5) * SOL_PX)
       if (u < 0 || v < 0 || u >= SOL_PX || v >= SOL_PX) return true
       const i = (v * SOL_PX + u) * 4
-      return px[i] < 90 && px[i + 1] < 60 && px[i + 3] < 60
+      return px[i] < 118 && px[i + 1] < 40 && px[i + 3] < 60
     },
   }
 }

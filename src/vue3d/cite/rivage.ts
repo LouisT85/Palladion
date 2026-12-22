@@ -1,467 +1,1305 @@
-import { C, hex, MAT, Maillage, type Teinte } from '../maillage'
+import { C, hex, MAT, type Maillage, type Teinte } from '../maillage'
 import type { V3 } from '../maths'
-import { PI, cos, sin, type Atelier, type Batir } from './commun'
-import { LIEUX, parcelles, Y_EAU } from '../terrain'
+import { houppier, type Saison3D } from '../plantes'
+import { hauteur, LIEUX, parcelles, Y_EAU } from '../terrain'
 import { GESTE } from '../travail'
+import { drape, meler, nuancer, P, PI, cos, sin, type Atelier, type Batir } from './commun'
+import { barque, embarquement, FLOTTE, jarre, MOULIN, paniers, poisson, posee, sac, TOUR_DE_GRUE, triere } from './navires'
 
-const TERRE = hex('#6d5236')
-const PAILLE = hex('#d6ac54')
+const TERRE = hex('#4f3e2c')
+const TORCHIS = hex('#a1794f')
+const PAILLE = hex('#c79f55')
+const EAU = hex('#2f5560')
+const OSIER = hex('#8d6d45')
 /** d'un billon du potager au suivant : la place d'un homme */
 const RANG = 0.7
+type Pas = Parameters<Atelier['tache']>[number]
 
-/** une corde qui pend entre deux points */
-function cordage(m: Maillage, a: V3, b: V3, creux: number, r = 0.022, n = 7): void {
-  const p = (u: number): V3 => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u - creux * 4 * u * (1 - u), a[2] + (b[2] - a[2]) * u]
-  for (let i = 0; i < n; i++) m.poutre(p(i / n), p((i + 1) / n), r, MAT.UNI, C.chaume, 4)
+/** la hauteur du terrain sous un point du repère local */
+const sol = (a: Atelier, x: number, z: number): number => {
+  const p = a.m.monde([x, 0, z])
+  return hauteur(p[0], p[2])
 }
+
+// ── Ce que la ferme et le port partagent ─────────────────────────────────────
+
 /** une corde lovée au sol */
 function glene(m: Maillage, x: number, y: number, z: number, r = 0.24): void {
   for (let k = 0; k < 3; k++)
     for (let i = 0; i < 12; i++) {
       const q = r - k * 0.035
       const [t, u] = [i * 0.5236, (i + 1) * 0.5236]
-      m.poutre([x + cos(t) * q, y + 0.03 + k * 0.045, z + sin(t) * q], [x + cos(u) * q, y + 0.03 + k * 0.045, z + sin(u) * q], 0.028, MAT.UNI, C.chaume, 5)
+      m.poutre([x + cos(t) * q, y + 0.03 + k * 0.045, z + sin(t) * q], [x + cos(u) * q, y + 0.03 + k * 0.045, z + sin(u) * q], 0.026, MAT.UNI, nuancer(C.chaume, 0.8), 5)
     }
 }
-/** une gerbe debout, liée à mi-hauteur */
-function gerbe(m: Maillage, x: number, z: number, k = 1): void {
-  m.tour(x, 0, z, [[0.2 * k, 0], [0.09 * k, 0.42 * k], [0.21 * k, 0.8 * k], [0, 0.86 * k]], 9, MAT.CHAUME, PAILLE)
-  m.tour(x, 0.38 * k, z, [[0.105 * k, 0], [0.115 * k, 0.04], [0.105 * k, 0.08 * k]], 9, MAT.UNI, C.boisClair)
-}
-
-export const ferme: Batir = (a, n) => {
+/** une claie d'osier : des piquets et des brins qui passent devant, derrière */
+function claie(a: Atelier, p: [number, number][], h = 0.55): void {
   const { m } = a
-  a.dans(-2.6, 0, -1.6, 0.25, () => a.maison(n >= 3 ? 4.6 : 3.4, 3, n >= 3 ? 2.5 : 1.9, { toit: n >= 3 ? MAT.TUILE : MAT.CHAUME, t: n >= 3 ? C.stuc : C.stucOcre, fen: [1.2], volet: n >= 3 ? C.vert : null, cheminee: -1, pente: 1.2 }))
-  if (n >= 2)
-    a.dans(-5.6, 0, 3, 1.2, () => {
-      // la grange ouverte et son foin
-      for (const x of [-1.8, 0, 1.8]) for (const z of [-1.2, 1.2]) m.poutre([x, 0, z], [x, 2, z], 0.1, MAT.BOIS, C.bois)
-      m.boite(0, 0, -1.25, 3.8, 1.9, 0.1, MAT.BOIS, C.boisClair)
-      m.toit(0, 2, 0, 3.9, 2.6, 1.1, MAT.CHAUME, C.chaume, C.boisClair, MAT.BOIS)
-      m.sphere(-0.7, 0.4, -0.2, 0.9, MAT.CHAUME, C.or, 9, 0.8)
-      m.sphere(0.9, 0.3, -0.3, 0.7, MAT.CHAUME, C.or, 9, 0.6)
-    })
-  const meule = (x: number, z: number, k: number) => m.tour(x, 0, z, [[0.75 * k, 0], [0.9 * k, 0.6 * k], [0.55 * k, 1.35 * k], [0.05, 1.8 * k]], 10, MAT.CHAUME, C.or)
-  meule(1.4, -2.4, 1)
-  if (n >= 2) meule(3.3, -0.95, 0.75)
+  for (let i = 0; i < p.length - 1; i++) {
+    const [[x0, z0], [x1, z1]] = [p[i], p[i + 1]]
+    const l = Math.hypot(x1 - x0, z1 - z0)
+    const nb = Math.max(1, Math.round(l / 0.42))
+    const [nx, nz] = [-(z1 - z0) / l, (x1 - x0) / l]
+    const q = (k: number, y: number, e: number): V3 => {
+      const [x, z] = [x0 + ((x1 - x0) * k) / nb, z0 + ((z1 - z0) * k) / nb]
+      return [x + nx * e, y, z + nz * e]
+    }
+    for (let k = 0; k <= nb; k++) m.poutre(q(k, -0.15, 0), q(k, h + 0.06 + m.rnd() * 0.12, 0), 0.024, MAT.BOIS, C.boisSombre, 5, 0.016)
+    for (let j = 0; j < 6; j++) for (let k = 0; k < nb; k++) {
+      const s = (j + k) % 2 ? 1 : -1
+      m.poutre(q(k, 0.06 + (j * h) / 6, -s * 0.026), q(k + 1, 0.06 + (j * h) / 6 + (m.rnd() - 0.5) * 0.02, s * 0.026), 0.017, MAT.BOIS, nuancer(OSIER, 0.8 + m.rnd() * 0.4), 4)
+    }
+  }
+}
+/** le pan de bois d'une façade : sablières, poteaux et écharpes, en évitant les baies */
+function colombage(a: Atelier, w: number, y0: number, y1: number, z: number, poteaux: number[], echarpes: [number, number][]): void {
+  const { m } = a
+  const t = (): Teinte => nuancer(C.boisSombre, 0.85 + m.rnd() * 0.35)
+  for (const y of [y0, y1 - 0.1]) m.boite(0, y, z + 0.02, w + 0.06, 0.11, 0.07, MAT.BOIS, t(), true)
+  for (const x of [-w / 2 + 0.05, ...poteaux, w / 2 - 0.05]) m.boite(x, y0, z + 0.022, 0.11, y1 - y0, 0.07, MAT.BOIS, t())
+  for (const [x0, x1] of echarpes) m.poutre([x0, y0 + 0.08, z + 0.012], [x1, y1 - 0.08, z + 0.012], 0.05, MAT.BOIS, t(), 4)
+}
+/** une poule qui picore, ou le coq qui la surveille */
+function poule(m: Maillage, x: number, z: number, a: number, coq = false): void {
+  const t: Teinte = coq ? [122, 52, 30] : nuancer([176, 132, 84], 0.7 + m.rnd() * 0.5)
+  m.dans(x, 0, z, a, () => {
+    for (const s of [-1, 1]) {
+      m.poutre([s * 0.03, 0, 0.01], [s * 0.03, 0.1, 0], 0.007, MAT.UNI, [196, 142, 60], 4)
+      m.poutre([s * 0.03, 0.006, 0.01], [s * 0.03, 0.006, 0.05], 0.007, MAT.UNI, [196, 142, 60], 4)
+      m.sphere(s * 0.05, 0.155, -0.02, 0.05, MAT.CHAUME, nuancer(t, 0.8), 7, 0.045)
+    }
+    m.sphere(0, 0.155, 0, 0.075, MAT.CHAUME, t, 9, 0.07)
+    for (let i = 0; i < 4; i++) m.poutre([0, 0.17, -0.04], [(i - 1.5) * 0.022, (coq ? 0.34 : 0.26) - (i % 2) * 0.03, -0.14 - (coq ? 0.05 : 0)], 0.026, MAT.CHAUME, coq ? [36, 52, 50] : nuancer(t, 0.75), 4, 0.008)
+    const [y, d] = coq ? [0.3, 0.08] : [0.075, 0.15]
+    m.poutre([0, 0.18, 0.045], [0, y, d], 0.036, MAT.CHAUME, t, 6, 0.024)
+    m.sphere(0, y, d, 0.03, MAT.UNI, t, 7)
+    m.poutre([0, y, d + 0.02], [0, y - 0.012, d + 0.06], 0.01, MAT.UNI, [210, 160, 70], 4, 0.002)
+    m.boite(0, y + 0.015, d, 0.01, coq ? 0.045 : 0.022, 0.045, MAT.UNI, [168, 44, 34])
+  }, 1.25)
+}
+/** un arbre fruitier, jeune et bien tenu */
+function fruitier(a: Atelier, x: number, z: number, k: number, saison: Saison3D, fruit: Teinte): void {
+  const { m } = a
+  a.dans(x, 0, z, m.rnd() * 6, () => {
+    m.poutre([0, -0.1, 0], [0.05, 0.75, 0], 0.085, MAT.BOIS, C.boisSombre, 7, 0.06)
+    const b: V3[] = [[-0.38, 1.35, 0.1], [0.42, 1.4, -0.12], [0.02, 1.6, 0.34], [0.1, 1.5, -0.36]]
+    for (const p of b) {
+      m.poutre([0.05, 0.72, 0], p, 0.045, MAT.BOIS, C.boisSombre, 5, 0.018)
+      for (let i = 0; i < 3; i++) m.poutre(p, [p[0] * 1.5 + (m.rnd() - 0.5) * 0.3, p[1] + 0.22 + m.rnd() * 0.2, p[2] * 1.5 + (m.rnd() - 0.5) * 0.3], 0.016, MAT.BOIS, C.boisSombre, 4, 0.005)
+    }
+    if (saison === 'hiver') return
+    const t: V3 = saison === 'automne' ? [170, 116, 52] : saison === 'printemps' ? [214, 178, 170] : [104, 126, 62]
+    houppier(m, [0.03, 1.55, 0], [0.75, 0.55, 0.75], 170, 0.13, t, { bouquets: 9 })
+    if (saison !== 'printemps') for (let i = 0; i < 16; i++) m.sphere(cos(i * 2.4) * (0.45 + (i % 3) * 0.12), 1.2 + (i % 5) * 0.16, sin(i * 2.4) * (0.45 + (i % 3) * 0.12), 0.034, MAT.ENDUIT, nuancer(fruit, 0.6 + m.rnd() * 0.4), 6)
+    // la cuvette d'arrosage
+    m.tour(0, -0.02, 0, [[0.62, 0], [0.42, 0.045], [0.3, 0.01], [0, 0.012]], 12, MAT.ENDUIT, TERRE)
+  }, k)
+}
+/** une vasque d'eau immobile : le bronze sombre du shader fait un bon miroir */
+const eau = (m: Maillage, x: number, y: number, z: number, w: number, d: number) => m.quad([x - w / 2, y, z + d / 2], [x + w / 2, y, z + d / 2], [x + w / 2, y, z - d / 2], [x - w / 2, y, z - d / 2], MAT.BRONZE, EAU)
+
+// ═══════════════════════════════ LA FERME ════════════════════════════════════
+
+/** de la masure au grand domaine. `saison` règle les ouvrages : on ne moissonne pas sous la neige */
+export const ferme = (a: Atelier, n: number, saison: Saison3D = 'ete'): void => {
+  const { m } = a
+  const moisson = saison === 'ete' || saison === 'automne'
+  a.dans(-2.6, 0, -1.6, 0.25, () => [masure, longere, mas, domaine][n - 1](a, saison))
+  if (n >= 2) a.dans(-5.6, 0, 3, 1.2, () => grange(a, n))
+  if (moisson || n >= 2) meule(m, 1.4, -2.4, 1)
+  if (n >= 2) meule(m, 3.3, -0.95, 0.72)
+  if (n === 1) {
+    // l'eau se porte à la jarre, le bois se fend devant la porte
+    a.amphore(0.2, -0.1, 1.2)
+    a.amphore(0.55, 0.1, 0.9)
+    m.poutre([1.3, 0, 0.5], [1.3, 0.34, 0.5], 0.2, MAT.BOIS, C.bois, 10, 0.21)
+    m.poutre([1.3, 0.32, 0.5], [1.62, 0.68, 0.6], 0.016, MAT.BOIS, C.boisClair, 5)
+    m.boite(1.31, 0.3, 0.5, 0.13, 0.08, 0.025, MAT.BRONZE, C.bronze)
+    for (let i = 0; i < 9; i++) m.poutre([1.75 + m.rnd() * 0.5, 0.06, 0.1 + m.rnd() * 0.7], [1.95 + m.rnd() * 0.5, 0.07, 0.2 + m.rnd() * 0.7], 0.045, MAT.BOIS, nuancer(C.boisClair, 0.8 + m.rnd() * 0.3), 5)
+  } else puits(a, 0.95, 0.15, n)
+  for (const [x, z, b] of [[0.1, 0.75, 1], [-0.5, 0.95, 2.6], [2.3, 0.7, 4], [1.6, -0.95, 0.4], [2.9, -2.9, 5]].slice(0, n + 2)) poule(m, x, z, b)
+  poule(m, 0.4, -1.1, 0.8, true)
+  potager(a, n, saison)
+  if (n >= 2) {
+    // les ruches de paille, sur leur banc
+    m.boite(5.55, 0.24, 7.1, 0.5, 0.05, 2.2, MAT.BOIS, C.bois, true)
+    for (const z of [6.2, 8]) m.boite(5.55, 0, z, 0.36, 0.24, 0.12, MAT.PIERRE, C.pierre)
+    for (let i = 0; i < 3; i++) {
+      const z = 6.4 + i * 0.7
+      for (let j = 0; j < 6; j++) m.tour(5.55, 0.29 + j * 0.075, z, [[0.24 * sin(1.75 - j * 0.24), 0], [0.265 * sin(1.72 - j * 0.24), 0.04], [0.24 * sin(1.68 - j * 0.26), 0.08]], 12, MAT.CHAUME, nuancer(PAILLE, 0.8 + (j % 2) * 0.12))
+      m.sphere(5.55, 0.74, z, 0.06, MAT.CHAUME, PAILLE, 8)
+      m.sphere(5.33, 0.35, z, 0.035, MAT.UNI, C.noir, 6)
+    }
+  }
   if (n >= 3) {
-    // le moulin : tour chaulée, quatre voiles
-    m.tour(-1.6, 0, 4.2, [[1.35, 0], [1.02, 3.8]], 16, MAT.ENDUIT, C.stuc)
-    m.tour(-1.6, 3.8, 4.2, [[1.3, 0], [0.05, 1.35]], 16, MAT.CHAUME, C.chaume)
-    a.dans(-1.6, 0, 4.2, 0.35, () => {
-      a.porte(0, 0, 1.3, 0.7, 1.5)
-      a.fenetre(0, 2.4, 1.12, 0.36, 0.4, null)
-      const y = 3.55
-      m.poutre([0, y, 0.6], [0, y, 1.75], 0.09, MAT.BOIS, C.boisSombre)
-      for (let i = 0; i < 4; i++) {
-        const t = i * (PI / 2) + 0.35
-        const u: V3 = [cos(t), sin(t), 0]
-        const v: V3 = [-sin(t), cos(t), 0]
-        const p = (l: number, k: number): V3 => [u[0] * l + v[0] * k, y + u[1] * l + v[1] * k, 1.66]
-        m.poutre(p(0, 0), p(2.5, 0), 0.045, MAT.BOIS, C.boisSombre, 5)
-        m.panneau([p(0.5, 0), p(2.4, 0), p(2.4, 0.62), p(0.5, 0.42)], [[0, 0], [1, 0], [1, 1], [0, 1]], [0, 0, 1], MAT.TISSU, C.creme, [0, 0, 40, 40])
-      }
-    })
+    moulin(a, n)
+    aire(a, n, moisson)
+    bassin(a, n)
+    a.charrette(5.2, -0.35, 1.5, false)
   }
   if (n >= 4) {
     // silos de l'âge du bronze, en ruche
-    for (const [x, z] of [[-3.9, 7.5], [-2.2, 8.7]]) m.tour(x, -0.4, z, [[0.95, 0], [0.95, 0.4], [1, 1.3], [0.8, 2.1], [0.35, 2.65], [0, 2.8]], 14, MAT.ENDUIT, C.stucOcre)
-    a.charrette(1.6, 3.2, 0.7, false)
+    for (const [x, z] of [[-3.9, 7.5], [-2.2, 8.7]]) silo(a, x, z)
+    a.dans(-7.05, 0, -1.5, 0.25, () => pressoir(a))
+    // Déméter veille sur l'aire, une gerbe à ses pieds
+    demeter(m, 0.75, 3.5)
+    if (moisson) gerbe(m, 1.25, 3.85, 0.75)
   }
-  a.sacs(0.6, 0.2, 4)
-  a.amphore(0, 0.7)
-  if (n >= 2) a.cloture([[31, 4.5], [28.5, 4.5], [28.5, -0.5], [34.5, -0.5], [34.5, 4.5], [32.4, 4.5]])
-  potager(a, n)
+  // vigne et verger, au fond du potager
+  const V = [0, 0, 1, 2][n - 1]
+  for (let i = 0; i < V; i++) vigne(a, 0.2, 4.6, 9.05 + i * 0.85, saison)
+  if (n >= 2) for (const [x, k, t] of [[0.1, 0.95, [176, 52, 40]], [2.2, 1.1, [196, 150, 62]], [4.3, 1, [176, 52, 40]]] as [number, number, Teinte][]) fruitier(a, x, [0, 0, 9.5, 10.3, 11][n], k, saison, t)
+  if (n >= 2) enclos(a, n)
   if (n >= 3) {
-    // le gerbier, au bord du champ
-    for (const [x, z, k] of [[5.9, 2.7, 1], [6.35, 2.85, 0.95], [5.5, 3, 1.05], [6, 3.2, 1], [6.5, 3.35, 0.9]]) gerbe(m, x, z, k)
+    // au bord du champ : le gerbier après la moisson, le bois de chauffe sinon
+    for (const [x, z, k] of [[5.9, 2.7, 1], [6.35, 2.85, 0.95], [5.5, 3, 1.05], [6, 3.2, 1], [6.5, 3.35, 0.9]]) if (moisson) gerbe(m, x, z, k)
+    if (!moisson) a.grumes(6, 3, 3, 1.3)
   }
-  moissonner(a, n)
+  ouvrages(a, n, saison)
+}
+
+function meule(m: Maillage, x: number, z: number, k: number): void {
+  // la perche centrale, la paille tassée par lits, un chapeau lesté
+  m.galbe(x, -0.05, z, [[0.78 * k, 0], [0.95 * k, 0.55 * k], [0.88 * k, 1 * k], [0.5 * k, 1.55 * k], [0.08, 2.05 * k]], 16, MAT.CHAUME, PAILLE, 1, 3)
+  m.poutre([x, 1.8 * k, z], [x + 0.03, 2.45 * k, z], 0.035, MAT.BOIS, C.boisSombre, 5)
+  for (let i = 0; i < 24; i++) {
+    const b = i * 2.4
+    const u = m.rnd()
+    const r = (0.92 - u * 0.4) * k
+    const y = (0.15 + u * 1.3) * k
+    m.poutre([x + sin(b) * r * 0.96, y + 0.1, z + cos(b) * r * 0.96], [x + sin(b + 0.15) * (r + 0.09), y - 0.14, z + cos(b + 0.15) * (r + 0.09)], 0.016, MAT.CHAUME, nuancer(PAILLE, 0.75 + m.rnd() * 0.5), 3, 0.004)
+  }
+  for (let i = 0; i < 4; i++) {
+    const b = i * 1.57 + 0.4
+    const p = (u: number): V3 => [x + sin(b) * (0.12 + u * 0.8) * k, (1.98 - u * u * 1.25) * k, z + cos(b) * (0.12 + u * 0.8) * k]
+    for (let j = 0; j < 4; j++) m.poutre(p(j / 4), p((j + 1) / 4), 0.013, MAT.UNI, OSIER, 4)
+    m.sphere(...p(1.04), 0.07 * k, MAT.ROCHE, C.pierreSombre, 6)
+  }
+}
+/** une gerbe debout, liée à mi-hauteur */
+function gerbe(m: Maillage, x: number, z: number, k = 1): void {
+  m.galbe(x, 0, z, [[0.22 * k, 0], [0.09 * k, 0.4 * k], [0.12 * k, 0.55 * k], [0.21 * k, 0.8 * k]], 10, MAT.CHAUME, nuancer(PAILLE, 0.9 + m.rnd() * 0.2), 1, 2)
+  m.tour(x, 0.37 * k, z, [[0.1 * k, 0], [0.112 * k, 0.03], [0.1 * k, 0.06 * k]], 9, MAT.UNI, OSIER)
+  for (let i = 0; i < 8; i++) {
+    const [b, r] = [i * 2.4, 0.066 * Math.sqrt(i) * k]
+    m.poutre([x + cos(b) * r, 0.7 * k, z + sin(b) * r], [x + cos(b) * r * 1.5, (0.95 + (i % 3) * 0.03) * k, z + sin(b) * r * 1.5], 0.014, MAT.CHAUME, nuancer(PAILLE, 1.1), 4, 0.022)
+  }
+}
+
+// ── Les quatre logis ─────────────────────────────────────────────────────────
+
+/** niveau 1 : une case ronde de torchis sous une cloche de chaume */
+function masure(a: Atelier): void {
+  const { m } = a
+  const N = 13
+  const p = (i: number, r: number, y: number): V3 => {
+    const b = ((i + 0.5) / N) * 2 * PI
+    return [sin(b) * r, y, cos(b) * r]
+  }
+  for (let i = 0; i < N; i++) {
+    const [r0, r1] = [1.62 + m.rnd() * 0.05, 1.56 + m.rnd() * 0.05]
+    m.poutre(p(i, 1.62, -0.1), p(i, 1.6, 1.42 + m.rnd() * 0.1), 0.055, MAT.BOIS, nuancer(C.boisSombre, 0.9 + m.rnd() * 0.4), 6)
+    if (i === N - 1) continue // la porte
+    const t = nuancer(TORCHIS, 0.88 + m.rnd() * 0.18)
+    m.quad(p(i, r0, 0), p(i + 1, r0, 0), p(i + 1, r1, 1.4), p(i, r1, 1.4), MAT.ENDUIT, t, i * 0.8, 0)
+    m.quad(p(i, r0 + 0.05, -0.05), p(i + 1, r0 + 0.05, -0.05), p(i + 1, r0 + 0.02, 0.28), p(i, r0 + 0.02, 0.28), MAT.MOELLON, C.pierre, i * 0.8, 0)
+    // là où l'enduit est tombé, on voit l'osier
+    if (i % 4 === 1) for (let j = 0; j < 5; j++) m.poutre(p(i + 0.2, r0 + 0.02, 0.75 + j * 0.07), p(i + 0.75, r0 + 0.02, 0.76 + j * 0.07), 0.018, MAT.BOIS, OSIER, 4)
+  }
+  m.quad([-0.4, 0, 1.4], [0.4, 0, 1.4], [0.4, 1.4, 1.35], [-0.4, 1.4, 1.35], MAT.UNI, C.noir)
+  // une peau tannée en guise de vantail, à demi relevée
+  m.quad([-0.38, 0.12, 1.63], [0.02, 0.2, 1.72], [0.12, 1.32, 1.62], [-0.38, 1.32, 1.6], MAT.TISSU, [134, 96, 62])
+  m.boite(0, 1.32, 1.6, 1, 0.1, 0.14, MAT.BOIS, C.bois, true)
+  m.boite(0, -0.03, 1.8, 0.75, 0.09, 0.4, MAT.PIERRE, C.pierreSombre)
+  // la cloche : cinq jupes de paille qui se recouvrent
+  for (let j = 0; j < 5; j++) {
+    const [r, y] = [2.2 - j * 0.42, 1.14 + j * 0.44]
+    m.tour(0, y, 0, [[r, 0], [r + 0.03, 0.09], [Math.max(0.05, r - 0.62), 0.72]], 22, MAT.CHAUME, nuancer(C.chaume, 0.82 + j * 0.05))
+    const nb = Math.round(r * 26)
+    for (let i = 0; i < nb; i++) {
+      const b = (i / nb) * 2 * PI
+      const l = 0.12 + m.rnd() * 0.12
+      m.poutre([sin(b) * (r - 0.03), y + 0.07, cos(b) * (r - 0.03)], [sin(b + 0.02) * (r + 0.07), y - l, cos(b + 0.02) * (r + 0.07)], 0.028, MAT.CHAUME, nuancer(C.chaume, 0.65 + m.rnd() * 0.5), 3, 0.008)
+    }
+  }
+  m.poutre([-0.35, 3.75, 0.1], [0.12, 3.2, -0.06], 0.035, MAT.BOIS, C.boisSombre, 5)
+  m.poutre([0.35, 3.75, -0.1], [-0.12, 3.2, 0.06], 0.035, MAT.BOIS, C.boisSombre, 5)
+  for (let i = 0; i < 8; i++) {
+    const b = i * 0.785 + 0.2
+    m.poutre([sin(b) * 0.2, 3.3, cos(b) * 0.2], [sin(b) * 2.24, 1.27, cos(b) * 2.24], 0.012, MAT.UNI, OSIER, 4)
+    m.sphere(sin(b) * 2.28, 1.08, cos(b) * 2.28, 0.075, MAT.ROCHE, C.pierre, 6)
+  }
+  a.fumee(0, 3.6, 0, 0.8)
+  // la peau qui sèche, la houe contre le mur, les paniers pendus
+  a.dans(-2.35, 0, 0.9, 0.7, () => {
+    for (const s of [-1, 1]) m.poutre([s * 0.5, 0, 0], [s * 0.45, 1.3, -0.15], 0.03, MAT.BOIS, C.bois, 5)
+    for (const y of [0.25, 1.22]) m.poutre([-0.55, y, -0.02 - y * 0.1], [0.55, y, -0.02 - y * 0.1], 0.024, MAT.BOIS, C.bois, 5)
+    m.quad([-0.3, 0.36, 0], [0.32, 0.33, 0], [0.38, 1.1, -0.1], [-0.36, 1.08, -0.1], MAT.TISSU, [150, 112, 76])
+  })
+  m.poutre([0.75, 0, 1.75], [0.72, 1.25, 1.55], 0.016, MAT.BOIS, C.boisClair, 5)
+  a.panier(1.15, 1.6, 1, [128, 134, 70])
+}
+/** niveau 2 : la longère à pans de bois, son four et son bûcher */
+function longere(a: Atelier): void {
+  const { m } = a
+  const [w, d, h] = [4.4, 3, 1.85]
+  m.boite(0, -0.1, 0, w + 0.16, 0.5, d + 0.16, MAT.MOELLON, C.pierre)
+  a.maison(w, d, h, { toit: MAT.CHAUME, t: P.creme, fen: [-1.35, 1.35], volet: P.vert, cheminee: -1.2, pente: 1.75, bande: null, soub: false })
+  colombage(a, w, 0.4, h, d / 2, [-0.62, 0.62, -1.75, 1.75], [[-2.1, -1.8], [2.1, 1.8]])
+  for (const i of [1, 2, 3]) a.dans(0, 0, 0, (i * PI) / 2, () => {
+    const l = i % 2 ? d : w
+    colombage(a, l, 0.4, h, (i % 2 ? w : d) / 2, i % 2 ? [0] : [-0.7, 0.7], [[-l / 2 + 0.15, i % 2 ? -0.1 : -0.8], [l / 2 - 0.15, i % 2 ? 0.1 : 0.8]])
+  })
+  // un épi de faîtage tressé
+  for (const s of [-1, 1]) m.poutre([s * 2.5, 3.75, 0], [s * 2.62, 4.15, 0], 0.07, MAT.CHAUME, C.chaume, 6, 0.01)
+  // le four à pain
+  a.dans(2.75, 0, 0.55, 0.3, () => {
+    m.boite(0, 0, 0, 1.05, 0.5, 1.05, MAT.MOELLON, C.pierre)
+    m.galbe(0, 0.5, 0, [[0.5, 0], [0.47, 0.28], [0.3, 0.52], [0, 0.6]], 14, MAT.ENDUIT, TORCHIS, 1, 2)
+    m.poutre([0, 0.68, 0.38], [0, 0.68, 0.51], 0.18, MAT.UNI, C.noir, 12)
+    m.boite(0, 0.46, 0.55, 0.5, 0.05, 0.25, MAT.PIERRE, C.pierreSombre, true)
+    a.fumee(0, 1.15, -0.1, 0.4)
+  })
+  // les bûches sous l'avant-toit, l'ail et les herbes pendus au linteau
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 6; i++) m.poutre([-2.08 + i * 0.13, 0.08 + j * 0.115, 1.6], [-2.08 + i * 0.13, 0.08 + j * 0.115, 1.95], 0.058, MAT.BOIS, nuancer(C.bois, 0.8 + m.rnd() * 0.4), 6)
+  for (let i = 0; i < 5; i++) m.sphere(0.62 + (i % 2) * 0.05, 1.42 - i * 0.08, 1.63, 0.04, MAT.UNI, [214, 200, 176], 6)
+  m.boite(1.35, 0.42, 1.78, 0.9, 0.05, 0.3, MAT.BOIS, C.boisClair, true)
+  for (const x of [1, 1.7]) m.boite(x, 0, 1.78, 0.07, 0.42, 0.26, MAT.BOIS, C.bois)
+}
+/** un auvent en appentis, sur la façade : couverture, chevrons, et la rive */
+function auvent(a: Atelier, w: number, y0: number, y1: number, z0: number, z1: number, t: Teinte): void {
+  const { m } = a
+  m.quad([-w / 2, y1 + 0.12, z1], [w / 2, y1 + 0.12, z1], [w / 2, y0 + 0.12, z0], [-w / 2, y0 + 0.12, z0], MAT.TUILE, t)
+  m.quad([w / 2, y1, z1], [-w / 2, y1, z1], [-w / 2, y0, z0], [w / 2, y0, z0], MAT.BOIS, C.boisSombre)
+  m.quad([-w / 2, y1, z1], [w / 2, y1, z1], [w / 2, y1 + 0.12, z1], [-w / 2, y1 + 0.12, z1], MAT.UNI, nuancer(t, 0.85))
+  for (const s of [-1, 1]) m.quad([(s * w) / 2, y1, z1], [(s * w) / 2, y0, z0], [(s * w) / 2, y0 + 0.12, z0], [(s * w) / 2, y1 + 0.12, z1], MAT.UNI, nuancer(t, 0.85))
+  const nb = Math.round(w / 0.3)
+  for (let i = 0; i <= nb; i++) {
+    const x = -w / 2 + (i * w) / nb
+    m.poutre([x, y1 + 0.13, z1 + 0.02], [x, y0 + 0.13, z0], 0.05, MAT.UNI, nuancer(t, 0.8 + m.rnd() * 0.35), 6)
+    if (i % 2) m.poutre([x, y1 - 0.03, z1 + 0.05], [x, y0 - 0.03, z0], 0.035, MAT.BOIS, C.boisSombre, 4)
+  }
+}
+/** la treille qui grimpe à l'auvent */
+function treille(m: Maillage, x: number, y: number, z: number, l: number, saison: Saison3D): void {
+  for (let i = 0; i < 6; i++) m.poutre([x + 0.03 * sin(i * 2), (i * y) / 6, z + 0.03 * cos(i * 2)], [x + 0.03 * sin(i * 2 + 2), ((i + 1) * y) / 6, z + 0.03 * cos(i * 2 + 2)], 0.03, MAT.BOIS, C.boisSombre, 5)
+  if (saison === 'hiver') return
+  houppier(m, [x + l / 2, y, z], [l / 2 + 0.1, 0.16, 0.2], 150, 0.11, feuilleDeVigne(saison), { bouquets: 9 })
+  if (saison !== 'printemps') for (let i = 0; i < 5; i++) grappe(m, x + 0.2 + (i * l) / 5, y - 0.12, z + 0.08)
+}
+const feuilleDeVigne = (s: Saison3D): V3 => (s === 'automne' ? [168, 84, 44] : s === 'printemps' ? [142, 166, 78] : [112, 138, 66])
+function grappe(m: Maillage, x: number, y: number, z: number): void {
+  for (let i = 0; i < 5; i++) m.sphere(x + cos(i * 2.4) * 0.022 * (1 - i / 6), y - i * 0.026, z + sin(i * 2.4) * 0.022 * (1 - i / 6), 0.03 - i * 0.003, MAT.UNI, nuancer([74, 38, 66], 0.8 + (i % 3) * 0.2), 4)
+}
+/** niveau 3 : le mas à étage, son auvent de tuiles et sa treille */
+function mas(a: Atelier, saison: Saison3D): void {
+  const { m } = a
+  const [w, d] = [4.6, 3]
+  m.boite(0, -0.1, 0, w + 0.14, 0.36, d + 0.14, MAT.MOELLON, C.pierre)
+  a.murs(w, d, 0, 1.95, { mur: MAT.ENDUIT, t: P.creme, bande: P.rouge, porte: 0, fen: [-1.55, 1.55], volet: null })
+  m.boite(0, 1.95, 0, w + 0.1, 0.1, d + 0.1, MAT.PIERRE, C.pierreClaire, true)
+  a.murs(w, d, 2.05, 1.45, { mur: MAT.ENDUIT, t: P.creme, bande: null, porte: null, fen: [-1.5, 0, 1.5], volet: P.bleu, haut: true })
+  a.toiture(0, 3.5, 0, w, d, 0.85, MAT.TUILE, C.toit, P.creme, MAT.ENDUIT)
+  a.cheminee(1.5, 3.6, -0.6, 0.75)
+  // les chaînes d'angle en pierre
+  for (const x of [-1, 1]) for (let i = 0; i < 9; i++) m.boite((x * w) / 2, 0.2 + i * 0.36, d / 2, i % 2 ? 0.3 : 0.2, 0.34, i % 2 ? 0.2 : 0.3, MAT.PIERRE, nuancer(C.pierreClaire, 0.88 + m.rnd() * 0.16))
+  m.boite(0, 0, 2, 3.7, 0.08, 1, MAT.PIERRE, C.pierreClaire)
+  for (const x of [-1.7, -0.6, 0.6, 1.7]) a.colonne(x, 2.35, 0.06, 1.55, 0.07, MAT.BOIS, C.bois)
+  m.boite(0, 1.58, 2.35, 3.7, 0.12, 0.13, MAT.BOIS, C.boisSombre, true)
+  auvent(a, 3.9, 1.98, 1.66, 1.5, 2.55, C.toit)
+  treille(m, -1.78, 1.72, 2.5, 3.2, saison)
+  m.boite(-1.2, 0.42, 1.68, 0.95, 0.06, 0.3, MAT.BOIS, C.boisClair, true)
+  for (const x of [-1.55, -0.85]) m.boite(x, 0.05, 1.68, 0.08, 0.38, 0.26, MAT.BOIS, C.bois)
+  a.amphore(1.3, 1.75, 1.1, 0.06)
+}
+/** niveau 4 : la villa du domaine, sa galerie de marbre et sa tour-pigeonnier */
+function domaine(a: Atelier, saison: Saison3D): void {
+  const { m } = a
+  const [w, d] = [4.8, 3.1]
+  m.boite(0, -0.1, 0, w + 0.24, 0.42, d + 0.24, MAT.PIERRE, C.pierre)
+  a.murs(w, d, 0, 2.15, { mur: MAT.PIERRE, t: C.pierreClaire, bande: null, porte: 0, fen: [], volet: null })
+  m.boite(0, 2.15, 0, w + 0.16, 0.13, d + 0.16, MAT.MARBRE, P.marbre, true)
+  a.murs(w, d, 2.28, 1.6, { mur: MAT.ENDUIT, t: P.ocre, bande: null, porte: null, fen: [-1.6, -0.55, 0.55, 1.6], volet: P.bleu, haut: true })
+  // une frise peinte de rinceaux sous le larmier
+  m.boite(0, 3.72, d / 2 + 0.02, w, 0.2, 0.04, MAT.ENDUIT, P.bleu)
+  for (let i = 0; i < 20; i++) m.sphere(-w / 2 + 0.15 + i * 0.237, 3.82, d / 2 + 0.04, 0.05, MAT.ENDUIT, i % 2 ? C.or : C.creme, 5)
+  a.toiture(0, 3.95, 0, w, d, 0.95, MAT.TUILE, C.toit, P.ocre, MAT.ENDUIT, 0.38)
+  // la galerie
+  m.boite(0, 0, 2.05, 4.9, 0.14, 1.2, MAT.MARBRE, P.marbre)
+  for (const x of [-2.2, -1.1, 1.1, 2.2]) a.colonne(x, 2.45, 0.14, 1.72, 0.12)
+  m.boite(0, 1.86, 2.45, 4.75, 0.2, 0.3, MAT.MARBRE, P.marbre, true)
+  for (let i = 0; i <= 12; i++) a.triglyphe(-2.25 + i * 0.375, 1.88, 2.61, 0.14, 0.15)
+  auvent(a, 5, 2.4, 2.08, 1.55, 2.75, C.toit)
+  // la mosaïque du seuil, un épi d'or sur fond bleu
+  for (let i = 0; i < 11; i++) for (let j = 0; j < 7; j++) {
+    const e = Math.abs(i - 5) === (j < 5 ? 5 - j : 9) - 2 || i === 5
+    m.quad([-0.53 + i * 0.097, 0.146, 1.73 + j * 0.097 + 0.09], [-0.44 + i * 0.097, 0.146, 1.73 + j * 0.097 + 0.09], [-0.44 + i * 0.097, 0.146, 1.73 + j * 0.097], [-0.53 + i * 0.097, 0.146, 1.73 + j * 0.097], MAT.UNI, i % 10 === 0 || j % 6 === 0 ? P.rouge : e ? C.or : nuancer(P.bleu, 0.85 + m.rnd() * 0.3))
+  }
+  treille(m, 1.15, 2, 2.72, 1.25, saison)
+  for (const x of [-1.65, 1.65]) {
+    m.tour(x, 0.14, 1.95, [[0.13, 0], [0.24, 0.12], [0.26, 0.32], [0.29, 0.36], [0.22, 0.34]], 12, MAT.UNI, C.argile)
+    houppier(m, [x, 0.78, 1.95], [0.3, 0.32, 0.3], 60, 0.1, [96, 116, 66], { bouquets: 4 })
+  }
+  // la tour : trois niveaux, des boulins où nichent les pigeons
+  a.dans(1.75, 0, -0.75, 0, () => {
+    m.boite(0, 0, 0, 1.9, 6.1, 1.9, MAT.PIERRE, C.pierreClaire)
+    for (const y of [4.55, 6]) m.boite(0, y, 0, 2.1, 0.12, 2.1, MAT.MARBRE, P.marbre, true)
+    for (let i = 0; i < 4; i++) a.dans(0, 0, 0, (i * PI) / 2, () => {
+      for (let u = 0; u < 4; u++) for (let v = 0; v < 3; v++) {
+        m.boite(-0.6 + u * 0.4, 4.85 + v * 0.34, 0.95, 0.15, 0.19, 0.02, MAT.UNI, C.noir)
+        m.boite(-0.6 + u * 0.4, 4.81 + v * 0.34, 0.99, 0.24, 0.035, 0.1, MAT.PIERRE, C.pierre, true)
+      }
+    })
+    m.pavillon(0, 6.12, 0, 1.9, 1.9, 0.85, MAT.TUILE, C.toit, 0.28)
+    m.sphere(0, 7.05, 0, 0.12, MAT.BRONZE, C.or, 10)
+    for (const [x, z, b] of [[0.9, 0.5, 1], [-0.4, 1.05, 0], [0.5, 1.05, 0.4]]) posee(m, x, x > 0.8 ? 6.12 : 4.67, z, b)
+  })
+}
+
+// ── Les communs ──────────────────────────────────────────────────────────────
+
+function grange(a: Atelier, n: number): void {
+  const { m } = a
+  const h = [0, 0, 2, 2.2, 2.6][n]
+  for (const x of [-1.8, 0, 1.8]) for (const z of [-1.2, 1.2]) {
+    if (n >= 3) {
+      m.boite(x, 0, z, 0.32, h - 0.1, 0.32, MAT.PIERRE, C.pierreClaire)
+      m.boite(x, h - 0.16, z, 0.42, 0.1, 0.42, MAT.PIERRE, C.pierre, true)
+    } else {
+      m.boite(x, 0, z, 0.3, 0.22, 0.3, MAT.PIERRE, C.pierre)
+      m.poutre([x, 0.1, z], [x, h, z], 0.1, MAT.BOIS, C.bois, 7, 0.085)
+      if (z > 0) for (const s of [-1, 1]) if (Math.abs(x + s * 0.5) < 2) m.poutre([x, h - 0.55, z], [x + s * 0.5, h, z], 0.05, MAT.BOIS, C.boisSombre, 5)
+    }
+  }
+  if (n >= 3) {
+    a.mur(-1.95, 1.95, 0, h, -1.2, [], MAT.MOELLON, C.pierre)
+    a.dans(0, 0, -1.3, PI, () => a.mur(-1.95, 1.95, 0, h, 0.02, [], MAT.MOELLON, C.pierre))
+    m.boite(0, 0, -1.25, 3.9, h, 0.08, MAT.MOELLON, C.pierre)
+  } else {
+    a.planches(-1.85, 1.85, 0.1, h, -1.18, C.boisClair, 0.2)
+    a.dans(0, 0, -1.24, PI, () => a.planches(-1.85, 1.85, 0.1, h, 0, C.bois, 0.2))
+  }
+  for (const z of [-1.2, 1.2]) m.boite(0, h - 0.06, z, 4, 0.16, 0.2, MAT.BOIS, C.bois, true)
+  // le fenil : un plancher à mi-toit d'où déborde le foin
+  m.boite(-0.95, h - 0.02, -0.1, 1.9, 0.07, 2.3, MAT.BOIS, C.boisClair, true)
+  a.toiture(0, h, 0, 3.9, 2.6, [0, 0, 1.35, 0.8, 0.95][n], n >= 3 ? MAT.TUILE : MAT.CHAUME, n >= 3 ? C.toit : C.chaume, n >= 3 ? P.sable : C.boisClair, n >= 3 ? MAT.ENDUIT : MAT.BOIS, 0.35)
+  m.galbe(-0.95, 0, -0.35, [[0.85, 0], [0.8, 0.55], [0.5, 1], [0, 1.15]], 13, MAT.CHAUME, PAILLE, 0.85, 2)
+  m.galbe(0.75, 0, -0.6, [[0.6, 0], [0.55, 0.4], [0.3, 0.72], [0, 0.8]], 11, MAT.CHAUME, nuancer(PAILLE, 0.9), 0.8, 2)
+  for (let i = 0; i < 3; i++) gerbe(m, 1.5 - (i % 3) * 0.38, 0.3 - Math.floor(i / 3) * 0.35, 0.9)
+  // la fourche, l'araire et le joug
+  m.poutre([-1.62, 0, 0.95], [-1.72, 1.55, 1.08], 0.018, MAT.BOIS, C.boisClair, 5)
+  for (const s of [-1, 0, 1]) m.poutre([-1.72, 1.5, 1.08], [-1.73 + s * 0.09, 1.82, 1.1], 0.012, MAT.BOIS, C.boisClair, 4)
+  a.dans(0.15, 0, 0.75, 1.2, () => {
+    m.poutre([0, 0.12, -0.5], [0, 0.55, 1.1], 0.045, MAT.BOIS, C.bois, 6, 0.035)
+    m.poutre([0, 0.05, 0.12], [0, 0.95, -0.62], 0.038, MAT.BOIS, C.bois, 6, 0.025)
+    m.poutre([0, 0.12, -0.32], [0, 0.03, 0.32], 0.055, MAT.BRONZE, C.bronze, 6, 0.012)
+  })
+  for (const s of [-1, 1]) m.poutre([1.8, 1.35, 1.34 - 0.02], [1.8 + s * 0.42, 1.28, 1.34], 0.045, MAT.BOIS, C.boisClair, 6, 0.03)
+}
+
+function puits(a: Atelier, x: number, z: number, n: number): void {
+  const { m } = a
+  const riche = n >= 4
+  m.tour(x, -0.1, z, [[0.52, 0], [0.5, 0.7], [0.56, 0.72], [0.56, 0.8], [0.36, 0.8], [0.35, 0.1]], 16, riche ? MAT.MARBRE : n >= 3 ? MAT.PIERRE : MAT.MOELLON, riche ? P.marbre : C.pierre)
+  m.tour(x, 0.32, z, [[0.36, 0], [0, 0.005]], 14, MAT.BRONZE, EAU)
+  for (const s of [-1, 1]) m.poutre([x + s * 0.58, 0, z], [x + s * 0.5, 1.75, z], 0.05, MAT.BOIS, C.boisSombre, 6)
+  m.poutre([x - 0.68, 1.5, z], [x + 0.68, 1.5, z], 0.06, MAT.BOIS, C.bois, 8)
+  for (let i = 0; i < 6; i++) m.tour(x - 0.12 + i * 0.045, 1.5, z, [[0.07, -0.02], [0.08, 0], [0.07, 0.02]], 8, MAT.UNI, C.chaume)
+  m.poutre([x + 0.68, 1.5, z], [x + 0.7, 1.28, z + 0.12], 0.02, MAT.BOIS, C.boisClair, 5)
+  m.poutre([x, 1.44, z], [x, 1.02, z], 0.013, MAT.UNI, C.chaume, 4)
+  m.tour(x, 0.8, z, [[0.09, 0], [0.12, 0.2], [0.1, 0.19]], 10, MAT.BOIS, C.bois)
+  if (n >= 3) a.toiture(x, 1.78, z, 1.15, 0.75, 0.32, MAT.TUILE, C.toit, C.boisSombre, MAT.BOIS, 0.14)
+  a.amphore(x - 0.72, z + 0.42, 1)
+  m.boite(x + 0.2, 0, z + 0.62, 0.8, 0.05, 0.4, MAT.PIERRE, C.pierreSombre)
 }
 
 /** le potager : des billons de terre meuble, dont on remonte les sillons */
-function potager(a: Atelier, n: number): void {
+function potager(a: Atelier, n: number, saison: Saison3D): void {
   const { m } = a
-  const rangs = n + 2
+  const rangs = n === 1 ? 3 : 5
   const l = n >= 2 ? 4 : 3
   const x0 = 0.4
+  const fin = 5.4 + rangs * RANG - 0.25
   for (let j = 0; j < rangs; j++) {
     const z = 5.4 + j * RANG
-    m.quad([x0, -0.02, z + 0.24], [x0 + l, -0.02, z + 0.24], [x0 + l, 0.17, z], [x0, 0.17, z], MAT.ENDUIT, TERRE)
-    m.quad([x0 + l, -0.02, z - 0.24], [x0, -0.02, z - 0.24], [x0, 0.17, z], [x0 + l, 0.17, z], MAT.ENDUIT, TERRE)
-    m.quad([x0, -0.02, z + 0.35], [x0 + l, -0.02, z + 0.35], [x0 + l, 0.045, z + 0.24], [x0, 0.045, z + 0.24], MAT.ENDUIT, TERRE)
-    // choux, fèves tuteurées, oignons
+    m.quad([x0, -0.02, z + 0.24], [x0 + l, -0.02, z + 0.24], [x0 + l, 0.16, z], [x0, 0.16, z], MAT.ENDUIT, TERRE)
+    m.quad([x0 + l, -0.02, z - 0.24], [x0, -0.02, z - 0.24], [x0, 0.16, z], [x0 + l, 0.16, z], MAT.ENDUIT, TERRE)
+    m.quad([x0, -0.02, z + 0.35], [x0 + l, -0.02, z + 0.35], [x0 + l, 0.045, z + 0.24], [x0, 0.045, z + 0.24], MAT.ENDUIT, nuancer(TERRE, 0.85))
+    for (let i = 0; i < 14; i++) m.sphere(x0 + m.rnd() * l, 0.05 + m.rnd() * 0.08, z + (m.rnd() - 0.5) * 0.36, 0.03 + m.rnd() * 0.04, MAT.ROCHE, nuancer(TERRE, 0.8 + m.rnd() * 0.4), 4)
+    if (saison === 'hiver' && j % 3) continue // la terre se repose ; seuls les choux tiennent
     for (let i = 0; i < l / 0.42 - 1; i++) {
       const x = x0 + 0.25 + i * 0.42
-      if (j % 3 === 0) m.sphere(x, 0.22, z, 0.12, MAT.UNI, i % 2 ? C.vert : C.olivier, 7, 0.1)
+      if (j % 3 === 0) chou(m, x, 0.14, z, 0.85 + m.rnd() * 0.35)
       else if (j % 3 === 1) {
-        m.poutre([x, 0.1, z], [x + 0.04, 0.72, z], 0.012, MAT.BOIS, C.boisClair, 4)
-        for (let k = 0; k < 4; k++) m.sphere(x + cos(k * 2.4) * 0.06, 0.25 + k * 0.12, z + sin(k * 2.4) * 0.06, 0.06, MAT.UNI, C.vert, 5)
-      } else for (let k = 0; k < 4; k++) m.poutre([x, 0.13, z], [x + cos(k * 1.57) * 0.07, 0.36, z + sin(k * 1.57) * 0.07], 0.014, MAT.UNI, C.olivier, 4, 0.003)
+        // des fèves sur leurs rames
+        for (const s of [-1, 1]) m.poutre([x + s * 0.09, 0.1, z], [x, 0.86, z], 0.01, MAT.BOIS, C.boisClair, 4)
+        houppier(m, [x, 0.48, z], [0.12, 0.32, 0.1], 16, 0.075, [104, 130, 62], { bouquets: 3 })
+        for (let k = 0; k < 2; k++) m.poutre([x + 0.09, 0.42 + k * 0.17, z + 0.05], [x + 0.1, 0.32 + k * 0.17, z + 0.06], 0.012, MAT.UNI, [128, 150, 74], 4)
+      } else for (let k = 0; k < 6; k++) m.poutre([x, 0.13, z], [x + cos(k * 1.05) * 0.09, 0.36 + (k % 2) * 0.06, z + sin(k * 1.05) * 0.07], 0.012, MAT.UNI, [96, 124, 72], 4, 0.003)
     }
+  }
+  // la clôture suit la fortune : osier, puis lices, puis muret
+  const bord: [number, number][] = [[-0.4, 5], [-0.4, fin], [x0 + l + 0.1, fin]]
+  if (n <= 2) claie(a, bord, 0.5)
+  else {
+    m.boite(-0.42, 0, (5 + fin) / 2, 0.22, 0.42, fin - 5, MAT.MOELLON, C.pierre)
+    m.boite((x0 + l - 0.4) / 2, 0, fin, x0 + l + 0.6, 0.42, 0.22, MAT.MOELLON, C.pierre)
+    m.boite((x0 + l - 0.4) / 2, 0.42, fin, x0 + l + 0.7, 0.06, 0.3, MAT.PIERRE, C.pierreClaire)
+  }
+  if (n <= 2) {
+    // l'épouvantail
+    const [x, z] = [x0 + l - 0.6, fin - 0.22]
+    m.poutre([x, 0, z], [x, 1.35, z], 0.028, MAT.BOIS, C.bois, 5)
+    m.poutre([x - 0.48, 1.02, z], [x + 0.48, 1.06, z], 0.022, MAT.BOIS, C.bois, 5)
+    m.galbe(x, 0.5, z, [[0.24, 0], [0.17, 0.3], [0.2, 0.52], [0.06, 0.62]], 9, MAT.TISSU, [128, 104, 74], 0.5, 2)
+    for (const s of [-1, 1]) m.poutre([x + s * 0.12, 1.02, z], [x + s * 0.42, 0.98, z], 0.07, MAT.TISSU, [120, 96, 70], 6, 0.09)
+    m.sphere(x, 1.25, z, 0.11, MAT.CHAUME, PAILLE, 8)
+    m.tour(x, 1.3, z, [[0.26, 0], [0.12, 0.05], [0.09, 0.16], [0, 0.17]], 10, MAT.CHAUME, nuancer(PAILLE, 0.7))
+  }
+  a.panier(x0 + l + 0.35, 7.6, 1.1, [118, 136, 66])
+}
+function chou(m: Maillage, x: number, y: number, z: number, k: number): void {
+  const t: V3 = [126, 144, 100]
+  m.sphere(x, y + 0.08 * k, z, 0.07 * k, MAT.UNI, nuancer(t, 1.15), 7)
+  for (let i = 0; i < 9; i++) {
+    const b = i * 2.4
+    const [r, h] = [(i < 4 ? 0.09 : 0.16) * k, (i < 4 ? 0.16 : 0.1) * k]
+    const [c, s] = [cos(b), sin(b)]
+    const w = 0.075 * k
+    const u = nuancer(t, 0.75 + (i % 3) * 0.15)
+    m.quad([x + c * 0.03, y + 0.02, z + s * 0.03], [x + c * r * 0.7 - s * w, y + h * 0.6, z + s * r * 0.7 + c * w], [x + c * r, y + h, z + s * r], [x + c * r * 0.7 + s * w, y + h * 0.6, z + s * r * 0.7 - c * w], MAT.UNI, u)
   }
 }
 
-/** une étape par employé et par ouvrage, dans l'ordre où la ferme embauche */
-function moissonner(a: Atelier, n: number): void {
-  const f = LIEUX.ferme
-  /** exécute `g` dans le repère d'une parcelle : u le long des rangs, v en travers */
-  const passage = (x: number, z: number): [number, number] => {
-    const [dx, dz] = [x - f.x, z - f.z]
-    return [dx * cos(f.lacet) - dz * sin(f.lacet), dx * sin(f.lacet) + dz * cos(f.lacet)]
+/** un rang de vigne sur fil et piquets */
+function vigne(a: Atelier, x0: number, x1: number, z: number, saison: Saison3D): void {
+  const { m } = a
+  const nb = Math.round((x1 - x0) / 0.85)
+  const l = (x1 - x0) / nb
+  for (let i = 0; i <= nb; i++) {
+    const x = x0 + i * l
+    m.poutre([x, -0.1, z], [x, 1.05, z], 0.028, MAT.BOIS, C.bois, 5)
+    if (i === nb) break
+    for (const y of [0.55, 0.95]) m.poutre([x, y, z], [x + l, y, z], 0.007, MAT.UNI, OSIER, 3)
+    // le cep, noueux, et ses deux bras
+    const c = x + l / 2
+    const p: V3[] = [[c, -0.05, z], [c + 0.05, 0.18, z + 0.03], [c - 0.02, 0.36, z - 0.02], [c + 0.02, 0.53, z]]
+    for (let j = 0; j < 3; j++) m.poutre(p[j], p[j + 1], 0.045 - j * 0.007, MAT.BOIS, C.boisSombre, 6, 0.038 - j * 0.007)
+    for (const s of [-1, 1]) m.poutre(p[3], [c + s * l * 0.42, 0.6, z], 0.02, MAT.BOIS, C.boisSombre, 5, 0.01)
+    if (saison === 'hiver') continue
+    houppier(m, [c, 0.78, z], [l * 0.5, 0.26, 0.17], 48, 0.135, feuilleDeVigne(saison), { bouquets: 5 })
+    if (saison !== 'printemps') for (const s of [-1, 1]) grappe(m, c + s * 0.2, 0.56, z + s * 0.13)
   }
+}
+
+function moulin(a: Atelier, n: number): void {
+  const { m } = a
+  const [h, r] = n >= 4 ? [5.1, 1.06] : [4, 1.02]
+  const ax = MOULIN.y[n]
+  /** le rayon de la tour, qui se resserre en montant */
+  const au = (y: number) => 1.34 - ((1.34 - r) * (y - 0.72)) / (h - 0.72)
+  a.dans(MOULIN.x, 0, MOULIN.z, MOULIN.a, () => {
+    m.tour(0, 0, 0, [[1.42, 0], [1.38, 0.72], [1.33, 0.78]], 22, MAT.MOELLON, C.pierre)
+    m.tour(0, 0.72, 0, [[1.34, 0], [r, h - 0.72]], 26, n >= 4 ? MAT.PIERRE : MAT.ENDUIT, n >= 4 ? C.pierreClaire : P.creme)
+    m.tour(0, h - 0.16, 0, [[r + 0.02, 0], [r + 0.13, 0.08], [r + 0.13, 0.16], [0, 0.16]], 22, MAT.PIERRE, C.pierreClaire)
+    if (n >= 4) for (const y of [1.75, 3.2]) m.tour(0, y, 0, [[au(y) - 0.02, 0], [au(y) + 0.06, 0.02], [au(y) + 0.06, 0.1], [au(y) - 0.02, 0.12]], 22, MAT.MARBRE, P.marbre)
+    else m.tour(0, 0.8, 0, [[1.345, 0], [1.33, 0.22]], 26, MAT.ENDUIT, P.bleu)
+    // la calotte de bardeaux, qui pivote pour prendre le vent
+    const Y = [[1.38, 0], [1.12, 0.42], [0.76, 0.86], [0.36, 1.22], [0, 1.45]]
+    for (let i = 0; i < 4; i++) m.tour(0, h + Y[i][1] - 0.02, 0, [[Y[i][0] + 0.03, 0], [Y[i][0] + 0.03, 0.05], [Y[i + 1][0], Y[i + 1][1] - Y[i][1] + 0.05]], 20, n >= 4 ? MAT.TUILE : MAT.CHAUME, nuancer(n >= 4 ? C.toit : C.chaume, 0.88 + i * 0.05))
+    m.poutre([0, h + 1.35, 0], [0, h + 2, 0], 0.03, MAT.BOIS, C.boisSombre, 5)
+    if (n >= 4) {
+      m.sphere(0, h + 1.62, 0, 0.09, MAT.BRONZE, C.or, 8)
+      m.quad([0, h + 1.8, 0], [0.55, h + 1.76, 0.1], [0.55, h + 1.98, 0.1], [0, h + 2, 0], MAT.BRONZE, C.bronze)
+    }
+    // la queue du moulin, qu'on pousse pour l'orienter
+    m.poutre([0, h + 0.1, -1.15], [0, 0.95, -1.72], 0.055, MAT.BOIS, C.bois, 6)
+    m.poutre([0, ax, r - 0.35], [0, ax, r + 0.12], 0.17, MAT.BOIS, C.boisSombre, 10)
+    a.porte(0, 0, 1.37, 0.72, 1.5)
+    a.fenetre(0, h * 0.5, au(h * 0.5) + 0.03, 0.34, 0.42, null)
+    // la meule usée contre le mur, les sacs qui attendent
+    m.poutre([0.86, 0.42, 1.12], [0.97, 0.42, 1.24], 0.42, MAT.PIERRE, C.pierre, 18)
+    m.poutre([0.95, 0.42, 1.22], [0.98, 0.42, 1.25], 0.07, MAT.UNI, C.noir, 9)
+    for (const [x, z] of [[-0.8, 1.3], [-1.05, 1.1], [-0.95, 1.45]]) sac(m, x, 0, z, 1.15)
+  })
+}
+
+/** l'aire de battage : un cercle dallé, la paille, le traîneau à silex */
+function aire(a: Atelier, n: number, moisson: boolean): void {
+  const { m } = a
+  const [x, z] = [3.2, 2.45]
+  m.tour(x, -0.05, z, [[1.62, 0], [1.6, 0.085], [0, 0.09]], 28, n >= 4 ? MAT.PIERRE : MAT.MOELLON, C.pierreClaire)
+  for (let i = 0; i < 26; i++) {
+    const b = (i / 26) * 2 * PI
+    if (Math.abs(sin(b)) > 0.82) continue // on entre et l'on sort par les deux bouts
+    m.dans(x + sin(b) * 1.6, 0, z + cos(b) * 1.6, b, () => m.boite(0, -0.05, 0, 0.36, 0.14 + m.rnd() * 0.05, 0.2, MAT.PIERRE, nuancer(C.pierre, 0.85 + m.rnd() * 0.3)))
+  }
+  a.dans(3.35, 0.03, 3.35, 0.3, () => {
+    m.boite(0, 0.02, 0, 0.6, 0.06, 1, MAT.BOIS, C.bois, true)
+    m.poutre([0, 0.05, 0.48], [0, 0.28, 0.72], 0.03, MAT.BOIS, C.bois, 5)
+  })
+  m.poutre([4.35, 0.03, 3.45], [4.6, 1.5, 3.7], 0.018, MAT.BOIS, C.boisClair, 5)
+  if (!moisson) return
+  for (let i = 0; i < 60; i++) {
+    const [b, r] = [m.rnd() * 6.28, Math.sqrt(m.rnd()) * 1.35]
+    const c = m.rnd() * 6.28
+    const [px, pz] = [x + sin(b) * r, z + cos(b) * r]
+    m.poutre([px, 0.05, pz], [px + cos(c) * 0.22, 0.055, pz + sin(c) * 0.22], 0.012, MAT.CHAUME, nuancer(PAILLE, 0.85 + m.rnd() * 0.4), 3)
+  }
+  m.galbe(2.35, 0.03, 3.25, [[0.42, 0], [0.3, 0.14], [0, 0.26]], 12, MAT.UNI, nuancer(C.or, 0.85), 1, 2)
+}
+
+/** la citerne, son balancier, et la rigole qui mène l'eau au potager */
+function bassin(a: Atelier, n: number): void {
+  const { m } = a
+  const [mat, t] = n >= 4 ? [MAT.MARBRE, P.marbre] : [MAT.PIERRE, C.pierreClaire]
+  const [x, z] = [5.55, 5]
+  for (const s of [-1, 1]) {
+    m.boite(x, 0, z + s * 0.4, 1.15, 0.42, 0.13, mat, t)
+    m.boite(x + s * 0.51, 0, z, 0.13, 0.42, 0.72, mat, t)
+  }
+  eau(m, x, 0.34, z, 0.95, 0.7)
+  m.boite(4.88, 0.22, z - 0.05, 0.24, 0.06, 0.16, mat, t)
+  for (const s of [-1, 1]) m.boite(2.62, -0.05, 4.95 + s * 0.15, 4.5, 0.12, 0.09, MAT.PIERRE, C.pierre)
+  eau(m, 2.62, 0.03, 4.95, 4.5, 0.22)
+  // le chadouf : une perche en balance, un seau, une pierre
+  m.poutre([5.9, -0.1, 5.66], [5.9, 1.62, 5.6], 0.06, MAT.BOIS, C.boisSombre, 6)
+  m.poutre([6.45, 1.2, 5.95], [5.1, 2.25, 5.08], 0.035, MAT.BOIS, C.bois, 6, 0.022)
+  m.sphere(6.45, 1.12, 5.95, 0.15, MAT.ROCHE, C.pierreSombre, 7)
+  m.poutre([5.12, 2.23, 5.09], [5.3, 0.75, 5], 0.01, MAT.UNI, C.chaume, 4)
+  m.tour(5.3, 0.52, 5, [[0.08, 0], [0.12, 0.2], [0.1, 0.19]], 9, MAT.BOIS, C.bois)
+}
+
+function silo(a: Atelier, x: number, z: number): void {
+  const { m } = a
+  m.tour(x, -0.4, z, [[1, 0], [1, 0.62]], 20, MAT.MOELLON, C.pierre)
+  m.galbe(x, 0.2, z, [[0.96, 0], [1, 0.7], [0.82, 1.5], [0.36, 2.05], [0, 2.2]], 20, MAT.ENDUIT, P.sable, 1, 3)
+  m.tour(x, 0.85, z, [[0.995, 0], [1.01, 0.02], [1.005, 0.2], [0.985, 0.22]], 20, MAT.ENDUIT, P.rouge)
+  m.tour(x, 2.32, z, [[0.17, 0], [0.19, 0.06], [0, 0.12]], 10, MAT.BOIS, C.bois)
+  a.dans(x, 0, z, 1.75, () => {
+    m.boite(0, 0.55, 0.98, 0.42, 0.42, 0.1, MAT.BOIS, C.boisSombre)
+    m.boite(0, 0.59, 1.04, 0.34, 0.34, 0.03, MAT.BOIS, C.boisClair)
+    // l'échelle, jusqu'à la trappe du haut
+    for (const s of [-1, 1]) m.poutre([-0.75 + s * 0.16, -0.05, 1.15], [-0.45 + s * 0.12, 2.05, 0.35], 0.022, MAT.BOIS, C.bois, 5)
+    for (let i = 1; i < 8; i++) m.poutre([-0.9 + i * 0.037, i * 0.26, 1.15 - i * 0.1], [-0.6 + i * 0.037, i * 0.26, 1.15 - i * 0.1], 0.015, MAT.BOIS, C.boisClair, 4)
+  })
+}
+
+/** Déméter de marbre : voilée, la torche levée, les épis d'or au creux du bras */
+function demeter(m: Maillage, x: number, z: number): void {
+  m.boite(x, -0.05, z, 0.95, 0.17, 0.95, MAT.PIERRE, C.pierre)
+  m.boite(x, 0.12, z, 0.66, 0.42, 0.66, MAT.MARBRE, nuancer(P.marbre, 0.94))
+  m.boite(x, 0.54, z, 0.76, 0.07, 0.76, MAT.MARBRE, P.marbre, true)
+  m.dans(x, 0.61, z, 0.25, () => {
+    const t = P.marbre
+    const M = MAT.MARBRE
+    drape(m, 0, 0, 0, [[0.18, 0, 0.14], [0.165, 0.05, 0.14], [0.15, 0.25, 0.11, 0.006, 0.01], [0.145, 0.42, 0.07, 0.01, 0.006], [0.118, 0.56, 0.04, 0.006]], 0.78, 11, M, t, 36)
+    // le manteau, jeté en biais, puis le buste
+    drape(m, 0, 0, 0, [[0.172, 0.3, 0.1, 0.012, 0.004], [0.158, 0.44, 0.1, 0.01], [0.128, 0.57, 0.05, 0.004], [0.145, 0.7, 0.04], [0.138, 0.785, 0.02], [0.09, 0.83, 0], [0.045, 0.85, 0]], 0.74, 9, M, nuancer(t, 0.96), 34)
+    m.poutre([0, 0.82, 0], [0, 0.9, 0.008], 0.037, M, t, 9, 0.032)
+    m.sphere(0, 0.945, 0.014, 0.056, M, t, 12, 0.07)
+    m.poutre([0, 0.962, 0.066], [0, 0.934, 0.08], 0.007, M, t, 5, 0.01)
+    for (const s of [-1, 1]) {
+      m.sphere(s * 0.022, 0.957, 0.065, 0.0085, M, nuancer(t, 0.6), 6, 0.006)
+      m.poutre([s * 0.01, 0.973, 0.069], [s * 0.037, 0.97, 0.056], 0.005, M, nuancer(t, 0.9), 4)
+      // les boucles qui sortent du voile
+      m.poutre([s * 0.05, 0.955, 0.02], [s * 0.066, 0.8, 0.055], 0.018, M, nuancer(t, 0.85), 6, 0.01)
+    }
+    m.poutre([-0.014, 0.915, 0.067], [0.014, 0.915, 0.067], 0.005, M, nuancer(t, 0.65), 4)
+    // le voile, posé sur la couronne d'épis
+    m.galbe(0, 0.66, -0.035, [[0.13, 0], [0.105, 0.16], [0.078, 0.27], [0.062, 0.345], [0, 0.385]], 14, M, nuancer(t, 0.9), 0.8, 2)
+    for (let i = 0; i < 7; i++) m.poutre([(i - 3) * 0.017, 0.985, 0.062 - Math.abs(i - 3) * 0.008], [(i - 3) * 0.028, 1.035, 0.07 - Math.abs(i - 3) * 0.008], 0.008, MAT.BRONZE, C.or, 4, 0.003)
+    // le bras droit lève la torche, le gauche serre la gerbe
+    m.poutre([-0.125, 0.775, 0], [-0.24, 0.72, 0.06], 0.04, M, t, 8, 0.032)
+    m.poutre([-0.24, 0.72, 0.06], [-0.27, 0.92, 0.11], 0.031, M, t, 8, 0.024)
+    m.poutre([-0.265, 0.56, 0.1], [-0.28, 1.16, 0.125], 0.013, MAT.BRONZE, C.bronze, 7, 0.024)
+    m.galbe(-0.28, 1.16, 0.125, [[0.022, 0], [0.036, 0.04], [0.02, 0.1], [0, 0.16]], 8, MAT.BRONZE, C.or, 1, 2)
+    m.poutre([0.125, 0.775, 0], [0.19, 0.6, 0.04], 0.04, M, t, 8, 0.033)
+    m.poutre([0.19, 0.6, 0.04], [0.06, 0.61, 0.16], 0.032, M, t, 8, 0.023)
+    for (let i = 0; i < 9; i++) m.poutre([0.1 + (i % 3) * 0.012, 0.52, 0.13], [0.09 + (i - 4) * 0.018, 0.82 + (i % 2) * 0.03, 0.15 + (i % 3) * 0.02], 0.006, MAT.BRONZE, C.or, 4, 0.014)
+  }, 1.45)
+}
+
+/** le pressoir à huile : la meule qui broie, l'arbre qui écrase, l'huile qui coule */
+function pressoir(a: Atelier): void {
+  const { m } = a
+  const [w, d, h] = [2.7, 2.5, 2]
+  m.boite(0, -0.1, 0, w + 0.2, 0.16, d + 0.2, MAT.PIERRE, C.pierre)
+  for (const x of [-1.2, 1.2]) for (const z of [-1.1, 1.1]) {
+    m.boite(x, 0, z, 0.26, h, 0.26, MAT.PIERRE, C.pierreClaire)
+    m.boite(x, h - 0.1, z, 0.36, 0.1, 0.36, MAT.PIERRE, C.pierre, true)
+  }
+  m.boite(0, 0, -1.15, w - 0.3, h, 0.14, MAT.MOELLON, C.pierre)
+  a.toiture(0, h, 0, w, d, 0.62, MAT.TUILE, C.toit, P.sable, MAT.ENDUIT, 0.28)
+  m.tour(-0.55, 0.05, 0.2, [[0.55, 0], [0.57, 0.42], [0.5, 0.42], [0.46, 0.28], [0, 0.28]], 18, MAT.PIERRE, C.pierreClaire)
+  m.poutre([-0.42, 0.56, 0.2], [-0.2, 0.56, 0.2], 0.28, MAT.PIERRE, C.pierre, 18)
+  m.poutre([-0.55, 0.3, 0.2], [-0.55, 0.95, 0.2], 0.05, MAT.BOIS, C.boisSombre, 6)
+  m.poutre([-0.7, 0.56, 0.2], [0.35, 0.56, 0.2], 0.03, MAT.BOIS, C.bois, 6)
+  for (let i = 0; i < 22; i++) m.sphere(-0.55 + cos(i * 2.4) * 0.09 * Math.sqrt(i), 0.35, 0.2 + sin(i * 2.4) * 0.09 * Math.sqrt(i), 0.026, MAT.UNI, i % 2 ? [66, 66, 40] : [52, 38, 48], 5)
+  // l'arbre du pressoir, ancré au mur, lesté de pierres
+  m.poutre([0.62, 0.88, -1.08], [0.62, 1.12, 1.35], 0.09, MAT.BOIS, C.bois, 8)
+  m.boite(0.62, 0.05, -0.4, 0.72, 0.36, 0.72, MAT.PIERRE, C.pierreClaire)
+  for (let i = 0; i < 4; i++) m.tour(0.62, 0.41 + i * 0.1, -0.4, [[0.26, 0], [0.29, 0.05], [0.26, 0.1], [0, 0.1]], 13, MAT.CHAUME, nuancer(OSIER, 0.75 + (i % 2) * 0.2))
+  for (const z of [0.9, 1.22]) {
+    m.poutre([0.62, 1.05, z], [0.62, 0.55, z], 0.014, MAT.UNI, C.chaume, 4)
+    m.sphere(0.62, 0.42, z, 0.17, MAT.ROCHE, C.pierreSombre, 7, 0.19)
+  }
+  a.amphore(0.15, 0.95, 0.9)
+  for (let i = 0; i < 4; i++) jarre(m, -1 + i * 0.27, 0.05, 0.98, 1.1)
+  a.panier(-0.9, -0.6, 1.2, [72, 74, 44], 0.05)
+}
+
+/** l'enclos des moutons, puis leur bergerie */
+function enclos(a: Atelier, n: number): void {
+  const { m } = a
+  if (n === 2) return a.cloture([[31, 4.5], [28.5, 4.5], [28.5, -0.5], [34.5, -0.5], [34.5, 4.5], [32.4, 4.5]])
+  if (n === 3) {
+    a.cloture([[31, 4.5], [28.5, 4.5], [28.5, -0.5], [30, -0.5]])
+    a.cloture([[33, -0.5], [34.5, -0.5], [34.5, 4.5], [32.4, 4.5]])
+  } else
+    for (const [x0, z0, x1, z1] of [[28.5, 4.5, 31, 4.5], [32.4, 4.5, 34.5, 4.5], [28.5, -0.5, 28.5, 4.5], [34.5, -0.5, 34.5, 4.5], [28.5, -0.5, 30, -0.5], [33, -0.5, 34.5, -0.5]]) {
+      const [w, d] = [Math.max(0.26, x1 - x0), Math.max(0.26, z1 - z0)]
+      m.boite((x0 + x1) / 2, -0.15, (z0 + z1) / 2, w, 0.85, d, MAT.MOELLON, C.pierre)
+      m.boite((x0 + x1) / 2, 0.7, (z0 + z1) / 2, w + 0.08, 0.07, d + 0.08, MAT.PIERRE, C.pierreClaire, true)
+    }
+  a.dans(31.5, 0, -1.5, 0, () => {
+    a.mur(-1.5, 1.5, 0, 1.6, -0.86, [], MAT.MOELLON, C.pierre)
+    a.dans(0, 0, 0, PI, () => a.mur(-1.6, 1.6, 0, 1.6, 0.98, [[0, 0.8, 0.4, 0.35]], MAT.MOELLON, C.pierre))
+    for (const s of [-1, 1]) m.boite(s * 1.52, 0, 0, 0.18, 1.6, 1.95, MAT.MOELLON, C.pierre)
+    for (const x of [-0.5, 0.5]) m.poutre([x, 0, 0.9], [x, 1.6, 0.9], 0.07, MAT.BOIS, C.bois, 6)
+    m.boite(0, 1.5, 0.9, 3.1, 0.13, 0.16, MAT.BOIS, C.boisSombre, true)
+    a.toiture(0, 1.6, 0, 3.2, 2, 0.7, n >= 4 ? MAT.TUILE : MAT.CHAUME, n >= 4 ? C.toit : C.chaume, P.sable, MAT.ENDUIT, 0.3)
+    m.tour(0, 0, 0, [[1.1, 0], [0.8, 0.06], [0, 0.08]], 12, MAT.CHAUME, PAILLE, false, 0.6)
+    // l'auge
+    m.boite(-0.95, 0.12, 0.55, 0.75, 0.22, 0.32, MAT.BOIS, C.bois, true)
+    m.boite(-0.95, 0.3, 0.55, 0.65, 0.05, 0.24, MAT.CHAUME, PAILLE)
+  })
+}
+
+/** un ouvrage par employé, dans l'ordre où la ferme embauche, et selon la saison */
+function ouvrages(a: Atelier, n: number, saison: Saison3D): void {
+  const f = LIEUX.ferme
   const p = parcelles(1)[0]
-  const [cx, cz] = passage(p.x, p.z)
+  const [dx, dz] = [p.x - f.x, p.z - f.z]
+  const [cx, cz] = [dx * cos(f.lacet) - dz * sin(f.lacet), dx * sin(f.lacet) + dz * cos(f.lacet)]
   const [N, S] = [cz - p.d / 2 - 0.12, cz + p.d / 2 + 0.1]
+  const O = cx - p.w / 2
   const { ABATTRE, REPOS } = GESTE
+  const ete = saison === 'ete'
   // un petit va-et-vient du bras droit : la lame reste à hauteur des tiges
-  const FAUCHER = 0.5
-  /** les sillons du potager, l'un après l'autre ; on pioche devant soi */
-  const sillon = (j: number, sens: number): Parameters<Atelier['tache']>[number][] => {
+  const champ = (x: number, z: number, l: number, charge: 'gerbe' | null = null): Pas => (ete ? [x, z, l, 7, 0.5, 'faucille', charge] : [x, z, l, 7, ABATTRE, 'houe'])
+  // l'été on rentre les gerbes ; le reste de l'année on part semer ou fumer, sac au bras
+  const rendu: Pas[3] = 2.5
+  const depose = (x: number, z: number, l: number): Pas => [x, z, l, rendu, REPOS, null, ete ? null : 'sac']
+  /** les sillons du potager ; on pioche devant soi */
+  const sillon = (j: number, sens: number): Pas[] => {
     const z = 5.4 + RANG / 2 + j * RANG
     const X = sens > 0 ? [0.5, 1.6, 2.6] : [3.3, 2.3, 1.2]
     return X.map((x) => [x, z, (sens * PI) / 2, 5, ABATTRE, 'houe'])
   }
-  const O = cx - p.w / 2
-  // le premier moissonne le bord nord, face aux blés, et porte à la meule
+  const [r0, r1] = [5.4 + RANG / 2, 5.4 + RANG * 1.5]
   a.tache(
-    [O + 4.4, N, 0, 7, FAUCHER, 'faucille'],
-    [O + 3, N, 0, 7, FAUCHER, 'faucille'],
-    [O + 1.6, N, 0, 7, FAUCHER, 'faucille', 'gerbe'],
-    [2.75, -2.35, -PI / 2, 2.5, REPOS, null],
-    ...(n === 1 ? ([[4.4, 0.4, 0, 0], [4, 5, 0, 0], ...sillon(0, -1), [-0.1, 5.7, 0, 0], [-0.1, 5.1, 0, 0], [4, 5, 0, 0], [5.2, 0.4, 0, 0]] as Parameters<Atelier['tache']>) : []),
+    champ(O + 4.4, N, 0), champ(O + 3, N, 0), champ(O + 1.6, N, 0, 'gerbe'),
+    ...(n === 1
+      ? ([[2.75, -2.35, -PI / 2, 2.5, REPOS, null], [4.4, 0.4, 0, 0], [4, 5, 0, 0], ...sillon(0, -1), [3.9, r0, 0, 0], [4, 5, 0, 0], [4.4, 0.4, 0, 0], [2.75, -2.35, -PI / 2, 1, REPOS, null, ete ? null : 'sac']] as Pas[])
+      : [depose(2.75, -2.35, -PI / 2)]),
   )
-  if (n >= 2) a.tache(...sillon(0, 1), [4.7, 5.4 + RANG / 2, 0, 0], [4.7, 5.4 + RANG * 1.5, 0, 0], ...sillon(1, -1), [0, 5.4 + RANG * 1.5, 0, 0], [0, 5.4 + RANG / 2, 0, 0])
-  if (n >= 3)
+  if (n >= 2) a.tache(...sillon(0, 1), [4.7, r0, 0, 0], [4.7, r1, 0, 0], ...sillon(1, -1), [0, r1, 0, 0], [0, r0, 0, 0])
+  if (n >= 3) {
     // du gerbier à la grange, puis du moulin au grenier
+    const c = ete || saison === 'automne' ? 'gerbe' : 'buche'
     a.tache(
-      [5.9, 2.05, 0, 3, REPOS, null, 'gerbe'],
-      [0, 1.75, 0, 0, REPOS, null, 'gerbe'],
-      [-2.9, 2.05, 0, 0, REPOS, null, 'gerbe'],
+      [5.9, 2.05, 0, 3, REPOS, null, c],
+      [0, 1.75, 0, 0, REPOS, null, c],
+      [-2.9, 2.05, 0, 0, REPOS, null, c],
       [-3.35, 3.3, -1.95, 2.5, REPOS, null],
       [-3.35, 5.5, 0, 0],
-      [-1, 6.15, 0.35 + PI, 3, REPOS, null, 'sac'],
-      ...((n >= 4 ? [[-2.55, 7.2, -1.35, 2.5, REPOS, null]] : [[-3.35, 5.5, 0, 0, REPOS, null, 'sac'], [-3.5, 3.9, -1.95, 2.5, REPOS, null]]) as Parameters<Atelier['tache']>),
+      [-1.35, 6.35, 0.35 + PI, 3, REPOS, null, 'sac'],
+      ...((n >= 4 ? [[-2.45, 7.05, -1.35, 2.5, REPOS, null]] : [[-3.35, 5.5, 0, 0, REPOS, null, 'sac'], [-3.5, 3.9, -1.95, 2.5, REPOS, null]]) as Pas[]),
       [-3.35, 5.5, 0, 0],
       [-3.35, 3.2, 0, 0],
       [-2.9, 2.05, 0, 0],
       [0, 1.75, 0, 0],
     )
+  }
   if (n >= 4)
-    // le second moissonneur prend le champ par le sud et garnit le gerbier
+    // le second prend le champ par le sud et garnit le gerbier
     a.tache(
-      [O + 4.6, S, PI, 7, FAUCHER, 'faucille'],
-      [O + 3.2, S, PI, 7, FAUCHER, 'faucille'],
-      [O + 1.8, S, PI, 7, FAUCHER, 'faucille', 'gerbe'],
-      [O - 0.5, S - 0.2, 0, 0, REPOS, null, 'gerbe'],
-      [6.05, 3.95, PI, 2.5, REPOS, null],
-      [O - 0.5, S - 0.2, 0, 0],
+      champ(O + 4.6, S, PI), champ(O + 3.2, S, PI), champ(O + 1.8, S, PI, 'gerbe'),
+      [O - 0.3, S - 0.1, 0, 0, REPOS, null, ete ? 'gerbe' : null],
+      [7.05, 4.2, 0, 0, REPOS, null, ete ? 'gerbe' : null],
+      depose(6.05, 3.95, PI),
+      [7.05, 4.2, 0, 0, REPOS, null, ete ? null : 'sac'],
+      [O - 0.3, S - 0.1, 0, 0, REPOS, null, ete ? null : 'sac'],
     )
 }
 
+// ═══════════════════════════════ LE PORT ═════════════════════════════════════
 
+/** le dessus des quais et des pontons */
+const Q = 0.35
+
+/** du ponton de pêcheurs au grand port de guerre et de commerce */
 export const port: Batir = (a, n) => {
-  const { m } = a
-  const Q = 0.35
-  const fond = (x: number, z: number): V3 => [x, -4, z]
-  const pierre = n >= 3
-  if (!pierre) {
-    // un terre-plein de moellons, et un ponton de pieux
-    const l = 6 + n * 2.5
-    m.boite(1, -1.4, -4, 11.2, 1.45, 2.8, MAT.MOELLON, C.pierre)
-    m.boite(3.9, -2.4, -1, 5.6, 2.45, 3.4, MAT.MOELLON, C.pierre)
-    m.boite(0, Q - 0.15, l / 2 - 2.2, 2, 0.15, l + 1.4, MAT.BOIS, C.boisClair, true)
-    for (let i = 0; i < l / 0.42; i++) m.boite(0, Q - 0.01, -2.6 + i * 0.42, 2.06, 0.03, 0.36, MAT.BOIS, i % 3 ? C.boisClair : C.bois)
-    for (let i = 0; i <= l / 1.6; i++) for (const s of [-1, 1]) m.poutre(fond(s * 0.95, -1.2 + i * 1.6), [s * 0.95, Q + (i % 2 ? 0.1 : 0.55), -1.2 + i * 1.6], 0.11, MAT.BOIS, C.bois)
-    // la marche entre le ponton et le terre-plein
-    m.boite(1.25, 0, -0.1, 0.5, 0.2, 1.4, MAT.BOIS, C.bois)
-    m.boite(0, 0, -3.15, 1.8, 0.2, 0.5, MAT.BOIS, C.bois)
-    if (n === 2) m.boite(2.6, Q - 0.15, l - 2.6, 3.4, 0.15, 1.8, MAT.BOIS, C.boisClair, true)
-  } else {
-    // quais de pierre et môle ; le quai s'avance jusqu'à la terre ferme
-    m.boite(0, -4, 0.2, 15, 4 + Q, 7.2, MAT.PIERRE, C.pierreClaire)
-    m.boite(0, Q - 0.2, 3.76, 15.1, 0.23, 0.3, MAT.PIERRE, C.pierre)
-    m.boite(0, -0.6, -3.7, 6, 0.75, 0.9, MAT.PIERRE, C.pierre)
-    m.boite(-6.2, -4, 7.5, 2.8, 4 + Q, 8.6, MAT.PIERRE, C.pierreClaire)
-    m.boite(2.6, -4, 6.6, 2.2, 4 + Q, 6.4, MAT.PIERRE, C.pierreClaire)
-    if (n >= 4) {
-      // le phare
-      a.dans(-6.2, Q, 11, 0, () => {
-        m.boite(0, -4, 0, 4, 4, 4, MAT.PIERRE, C.pierreClaire)
-        m.boite(0, 0, 0, 2.5, 3.6, 2.5, MAT.PIERRE, C.marbre)
-        m.boite(0, 3.6, 0, 2.9, 0.25, 2.9, MAT.MARBRE, C.marbre)
-        m.tour(0, 3.85, 0, [[1, 0], [0.85, 2.4]], 8, MAT.PIERRE, C.marbre, true)
-        m.tour(0, 6.25, 0, [[1.1, 0], [1.1, 0.2], [0, 0.2]], 12, MAT.MARBRE, C.marbre)
-        for (let i = 0; i < 6; i++) a.colonne(cos(i * 1.047) * 0.85, sin(i * 1.047) * 0.85, 6.45, 1.2, 0.09)
-        m.tour(0, 7.65, 0, [[1.1, 0], [0.05, 0.75]], 12, MAT.TUILE, C.toit)
-        a.flamme(0, 6.5, 0, 1.05, 4.5)
-        a.porte(0, 0, 1.25, 0.8, 1.7)
-      })
-    }
+  // le premier de la liste est celui qu'on décharge ; la scène les fait flotter (animerRivage)
+  for (const f of FLOTTE[n]) {
+    const [x, , z] = a.m.monde([f.x, Y_EAU, f.z])
+    a.navires.push([x, z, f.a + LIEUX.port.lacet, f.e])
   }
-  const y = pierre ? Q : 0.05
-  a.dans(pierre ? 1.6 : 4, y, pierre ? 0.4 : -2.4, pierre ? 0 : 0.2, () => a.maison(pierre ? 6 : 3.4, 2.8, 2.3, { toit: n >= 2 ? MAT.TUILE : MAT.CHAUME, t: C.stuc, fen: pierre ? [-2, 2] : [1.1], soub: false, pente: 1 }))
-  if (n >= 4) a.dans(-4, y, 0.2, 0, () => a.portique(4.2, 2.2, 2.2, 5))
-  const bitte = (x: number, z: number) => m.tour(x, Q, z, [[0.16, 0], [0.13, 0.35], [0.2, 0.42], [0, 0.5]], 9, pierre ? MAT.UNI : MAT.BOIS, pierre ? C.pierreSombre : C.bois)
-  a.dans(0, y, 0, 0, () => {
-    if (pierre) {
-      a.caisse(5.6, 2.4)
-      a.caisse(6.2, 2, 0.5, 0.6)
-      a.caisse(5.7, 2.4, 0.42, 0.9, 0.55)
-      // ce que les dockers ont déjà rangé devant l'entrepôt
-      a.caisse(0, 2.2, 0.5, 0.1)
-      a.caisse(-0.6, 2.25, 0.46, -0.2)
-      a.caisse(-0.25, 2.2, 0.42, 0.4, 0.5)
-      for (let i = 0; i < 6; i++) a.amphore(2.75 + (i % 3) * 0.4, 2.15 + Math.floor(i / 3) * 0.38, 0.95)
-      a.sacs(4.3, 2.3, 4)
-      a.etal(5.3, 0.3, -0.5, C.bleu)
-      a.brasero(-2.4, 2.2)
-      glene(m, 1.9, 0, 4.4)
-      glene(m, -2.6, 0, 3.35, 0.2)
-    } else {
-      a.caisse(2.5, -0.62, 0.5, 0.1)
-      a.caisse(3.05, -0.6, 0.44, -0.15)
-      a.caisse(2.6, -0.62, 0.38, 0.4, 0.5)
-      for (let i = 0; i < 2 + n * 2; i++) a.amphore(5.15 + (i % 3) * 0.42, -0.3 + Math.floor(i / 3) * 0.42, 0.95)
-      a.sacs(1, -4.6, 1 + n)
-      glene(m, 0.6, 0.31, 5.8, 0.2)
-    }
-  })
-
-  // ── les navires, leurs amarres et leurs passerelles
-  const nav = (x: number, z: number, l: number, k: number) => {
-    const [mx, , mz] = m.monde([x, Y_EAU, z])
-    a.navires.push([mx, mz, l - 0.753, k])
-  }
-  const [x1, z1, k1] = pierre ? [-0.9, 8.9, 1] : [-2.4, 6.6, 0.85]
-  nav(x1, z1, 0, k1)
-  const zp = z1 - 2.3 * k1
-  const bord = x1 + 0.84 * k1
-  passerelle(a, pierre ? 1.65 : -0.85, bord, zp, Q, pierre ? 0.33 : 0.2)
-  if (pierre) {
-    nav(6.1, 8.9, 0.12, 0.95)
-    passerelle(a, 3.55, 5, zp, Q, 0.3)
-    for (const [x, z] of [[-4, 3.4], [-1.9, 3.4], [5.5, 3.4], [1.75, 9.3], [3.45, 9.3]]) bitte(x, z)
-    cordage(m, [-1.9, Q + 0.38, 3.4], [-1.05, 1.1, 4.75], 0.18)
-    cordage(m, [5.5, Q + 0.38, 3.4], [5.6, 1.1, 4.8], 0.18)
-    cordage(m, [1.75, Q + 0.38, 9.3], [-0.2, 0.3, 11.6], 0.15)
-    cordage(m, [3.45, Q + 0.38, 9.3], [5.6, 0.3, 11.5], 0.15)
-    grue(a, n)
-  } else {
-    bitte(-0.7, 2.6)
-    cordage(m, [-0.7, Q + 0.38, 2.6], [-2.3, 1, 3], 0.2)
-    if (n === 2) for (const x of [1.4, 4]) bitte(x, 9.1)
-  }
-
-  // ── le séchoir à filets, face au large
-  const [xf, zf, yf] = pierre ? [-5.6, 2.35, Q] : [-2.6, -4.55, 0.05]
-  sechoir(a, xf, yf, zf)
-  a.dans(0, yf, 0, 0, () => {
-    // nasses et paniers du pêcheur
-    for (const [x, z, k] of [[1.35, 0.1, 1], [1.5, 0.55, 0.8], [-1.35, 0.25, 0.9]]) {
-      m.tour(xf + x, 0, zf + z, [[0.13 * k, 0], [0.24 * k, 0.26 * k], [0.21 * k, 0.26 * k], [0.12 * k, 0.06]], 11, MAT.CHAUME, C.boisClair)
-      for (let i = 0; i < 6; i++) m.sphere(xf + x + cos(i * 1.05) * 0.09 * k, 0.24 * k, zf + z + sin(i * 1.05) * 0.09 * k, 0.07 * k, MAT.BRONZE, [150, 165, 175], 6, 0.03)
-    }
-  })
-
-  // ── les dockers : à bord on prend, à terre on range
-  const { TIRER, REPOS } = GESTE
-  type Pas = Parameters<Atelier['tache']>[number]
-  const aBord = bord - 0.5 * k1
-  /** un tour complet : du pont du navire jusqu'au dépôt (x, z), face à `la` */
-  const tour = (charge: 'caisse' | 'amphore' | 'sac', x: number, z: number, la: number): Pas[] => {
-    const c = charge
-    const depot: Pas = [x, z, la, 2, REPOS, null, null, y]
-    const terre: [number, number, number][] = pierre ? [[1.75, zp, Q], [2.05, 3.5, Q]] : [[-0.75, zp, Q], [0, zp - 0.5, Q], [0, -0.1, Q], [1, -0.1, Q], [1.65, 0.25, y]]
-    return [
-      [aBord, zp, 0, 3, REPOS, null, c, 0.03],
-      [bord + 0.05, zp, 0, 0, REPOS, null, c, pierre ? 0.35 : 0.22],
-      ...terre.map(([x, z, h]): Pas => [x, z, 0, 0, REPOS, null, c, h]),
-      depot,
-      ...terre.reverse().map(([x, z, h]): Pas => [x, z, 0, 0, REPOS, null, null, h]),
-      [bord + 0.05, zp, 0, 0, REPOS, null, null, pierre ? 0.35 : 0.22],
-    ]
-  }
-  if (!pierre) {
-    a.tache(
-      ...tour('caisse', 2.8, 0.25, PI),
-      ...tour('amphore', 4.6, 0.3, PI / 2),
-      // sa cargaison à terre, il reprend ses filets
-      [aBord, zp, 0, 3, REPOS, null, 'sac', 0.03],
-      [bord + 0.05, zp, 0, 0, REPOS, null, 'sac', 0.22],
-      [-0.75, zp, 0, 0, REPOS, null, 'sac', Q],
-      [0, zp - 0.5, 0, 0, REPOS, null, 'sac', Q],
-      [0, -2.75, 0, 0, REPOS, null, 'sac', Q],
-      [0, -3.5, 0, 0, REPOS, null, 'sac', y],
-      [1.2, -3.95, PI, 2, REPOS, null, null, y],
-      [xf + 0.3, zf + 0.5, PI, 14, 0.45, null, null, y],
-      [0, -3.5, 0, 0, REPOS, null, null, y],
-      [0, -2.75, 0, 0, REPOS, null, null, Q],
-      [0, zp - 0.5, 0, 0, REPOS, null, null, Q],
-      [-0.75, zp, 0, 0, REPOS, null, null, Q],
-      [bord + 0.05, zp, 0, 0, REPOS, null, null, 0.22],
-    )
-    return
-  }
-  a.tache(...tour('caisse', 0, 2.8, PI), ...tour('amphore', 3.1, 3.1, PI), ...tour('sac', 4.4, 2.95, PI))
-  // le grutier hisse, porte une caisse à l'entrepôt, puis ravaude
-  a.tache(
-    [2.8, 8.75, PI, 13, TIRER, null, null, Q],
-    [2.5, 8.98, 0, 0, REPOS, null, null, Q],
-    [1.75, 8.6, 0, 0, REPOS, null, null, Q],
-    [1.75, 7.3, 0, 0, REPOS, null, null, Q],
-    [2.4, 6.75, PI / 2, 2.5, REPOS, null, 'caisse', Q],
-    [2.1, 3.4, 0, 0, REPOS, null, 'caisse', Q],
-    [1.6, 2.7, PI, 2.5, REPOS, null, null, Q],
-    [1, 3.2, 0, 0, REPOS, null, null, Q],
-    [-3.4, 3, 0, 0, REPOS, null, null, Q],
-    [xf + 0.3, zf + 0.5, PI, 13, 0.45, null, null, Q],
-    [-3.4, 3, 0, 0, REPOS, null, null, Q],
-    [2.05, 3.5, 0, 0, REPOS, null, null, Q],
-    [1.75, 7.3, 0, 0, REPOS, null, null, Q],
-    [1.75, 8.6, 0, 0, REPOS, null, null, Q],
-    [2.5, 8.98, 0, 0, REPOS, null, null, Q],
-  )
+  ;[hameau, bourg, cite, arsenal][n - 1](a)
 }
 
-/** la planche du quai au bastingage, puis la caisse qui sert de marche à bord */
-function passerelle(a: Atelier, xq: number, xb: number, z: number, yq: number, yb: number): void {
+/** une rangée de pieux et son platelage, plus ou moins droits */
+function ponton(a: Atelier, x: number, w: number, z0: number, z1: number, soin: number): void {
   const { m } = a
-  const s = Math.sign(xb - xq)
-  for (const d of [-0.3, 0, 0.3]) {
-    const p = (x: number, y: number, e: number): V3 => [x, y, z + d + e]
-    const [g, dr] = s > 0 ? [xq, xb] : [xb, xq]
-    const [yg, yd] = s > 0 ? [yq, yb] : [yb, yq]
-    const t = d ? C.boisClair : C.bois
-    m.quad(p(g, yg + 0.05, 0.14), p(dr, yd + 0.05, 0.14), p(dr, yd + 0.05, -0.14), p(g, yg + 0.05, -0.14), MAT.BOIS, t)
-    m.quad(p(g, yg, 0.14), p(dr, yd, 0.14), p(dr, yd + 0.05, 0.14), p(g, yg + 0.05, 0.14), MAT.BOIS, t)
-    m.quad(p(dr, yd, -0.14), p(g, yg, -0.14), p(g, yg + 0.05, -0.14), p(dr, yd + 0.05, -0.14), MAT.BOIS, t)
-    m.quad(p(g, yg, -0.14), p(dr, yd, -0.14), p(dr, yd, 0.14), p(g, yg, 0.14), MAT.BOIS, C.boisSombre)
+  const g = (1 - soin) * 0.12
+  for (let z = z0; z < z1; z += 0.27) m.boite(x + (m.rnd() - 0.5) * g, Q - 0.07 - m.rnd() * g * 0.25, z + 0.13, w + (m.rnd() - 0.3) * g * 2, 0.07, 0.24, MAT.BOIS, nuancer(m.rnd() < 0.25 ? P.boisGris : C.bois, 0.8 + m.rnd() * 0.4), true)
+  for (const s of [-1, 1]) m.poutre([x + s * w * 0.36, Q - 0.13, z0], [x + s * w * 0.36, Q - 0.13, z1], 0.075, MAT.BOIS, C.boisSombre, 6)
+  const nb = Math.round((z1 - z0) / 1.4)
+  for (let i = 0; i <= nb; i++) {
+    const z = z0 + 0.1 + ((z1 - z0 - 0.2) * i) / nb
+    for (const s of [-1, 1]) {
+      const e = () => (m.rnd() - 0.5) * g * 1.6
+      const h = Q + (i % 2 ? 0.03 : 0.42) + e()
+      m.poutre([x + s * (w / 2 + 0.02) + e(), -4, z + e()], [x + s * (w / 2 + 0.04), h, z], 0.1, MAT.BOIS, nuancer(P.boisGris, 0.75 + m.rnd() * 0.3), 7, 0.085)
+      // le collier d'algues à la ligne d'eau
+      m.tour(x + s * (w / 2 + 0.03), Y_EAU - 0.25, z, [[0.108, 0], [0.12, 0.16], [0.103, 0.36]], 7, MAT.UNI, [58, 70, 46])
+    }
+    m.poutre([x - w / 2, Q - 0.75, z], [x + w / 2, Q - 0.2, z], 0.045, MAT.BOIS, C.boisSombre, 5)
   }
-  // les tasseaux, contre la glissade
-  for (let i = 1; i < 6; i++) {
-    const u = i / 6
-    m.boite(xq + (xb - xq) * u, yq + (yb - yq) * u + 0.045, z, 0.05, 0.03, 0.86, MAT.BOIS, C.boisSombre)
-  }
-  // à bord : un caillebotis, qui ne suit pas la houle
-  m.boite(xb + s * 0.42, -0.12, z, 0.72, 0.13, 0.95, MAT.BOIS, C.bois, true)
 }
-
-/** la grue : un mât, une flèche, une poulie, et la caisse qui monte */
-function grue(a: Atelier, n: number): void {
+const bitte = (m: Maillage, x: number, z: number, pierre: boolean) => {
+  if (pierre) m.galbe(x, Q, z, [[0.17, 0], [0.13, 0.12], [0.12, 0.28], [0.2, 0.38], [0.19, 0.45], [0, 0.5]], 14, MAT.PIERRE, C.pierreSombre, 1, 2)
+  else m.poutre([x, -3, z], [x, Q + 0.48, z], 0.12, MAT.BOIS, C.bois, 9, 0.11)
+  for (let i = 0; i < 3; i++) m.tour(x, Q + 0.12 + i * 0.045, z, [[0.13, 0], [0.155, 0.02], [0.13, 0.045]], 9, MAT.UNI, nuancer(C.chaume, 0.8))
+}
+/** la claie où sèche la pêche du matin */
+function sechoirAPoisson(a: Atelier, x: number, y: number, z: number, l: number): void {
   const { m } = a
-  const y = 0.35
-  const [x, z] = [2.6, 7.65]
-  const h = n >= 4 ? 4.4 : 3.5
-  const bout: V3 = [-0.35, h + 0.5, 7.75]
-  m.boite(x, y, z, 0.95, 0.12, 0.95, MAT.BOIS, C.boisSombre)
-  m.poutre([x, y, z], [x, h, z], 0.13, MAT.BOIS, C.bois, 9, 0.1)
-  for (const [u, v] of n >= 4 ? [[-0.45, -0.35], [0.8, -0.35], [0.8, 0.35], [-0.45, 0.35]] : [[0.75, 0], [0, -0.45]]) m.poutre([x + u, y, z + v], [x, y + (n >= 4 ? 2.3 : 1.5), z], 0.065, MAT.BOIS, C.boisSombre, 6)
-  // la flèche, son hauban et son contrepoids
-  m.poutre([x + 0.9, h - 0.75, z], bout, 0.085, MAT.BOIS, C.boisClair, 8, 0.06)
-  m.poutre([x, h, z], [x, h + 0.75, z], 0.07, MAT.BOIS, C.bois, 7)
-  cordage(m, [x, h + 0.72, z], bout, 0.03, 0.018, 3)
-  cordage(m, [x, h + 0.72, z], [x + 0.9, h - 0.7, z], 0.02, 0.018, 3)
-  m.boite(x + 0.95, h - 1.35, z, 0.42, 0.5, 0.42, MAT.PIERRE, C.pierreSombre, true)
-  const poulie = (p: V3) => {
-    m.poutre([p[0], p[1], p[2] - 0.05], [p[0], p[1], p[2] + 0.05], 0.12, MAT.BOIS, C.boisSombre, 12)
-    m.poutre([p[0], p[1], p[2] - 0.08], [p[0], p[1], p[2] + 0.08], 0.03, MAT.BRONZE, C.bronze, 6)
-  }
-  const tete: V3 = [bout[0], bout[1] - 0.18, bout[2]]
-  const pied: V3 = [x, h - 0.4, z + 0.18]
-  poulie(tete)
-  poulie(pied)
-  m.poutre([tete[0] + 0.05, tete[1] + 0.12, tete[2]], [pied[0], pied[1] + 0.12, pied[2]], 0.018, MAT.UNI, C.chaume, 4)
-  // la charge, prise dans son élingue au-dessus du pont
-  const yc = 1.75
-  m.poutre([tete[0] - 0.1, tete[1], tete[2]], [tete[0] - 0.1, yc + 0.95, tete[2]], 0.018, MAT.UNI, C.chaume, 4)
-  a.dans(tete[0] - 0.1, yc, tete[2], 0.35, () => {
-    m.boite(0, 0, 0, 0.55, 0.5, 0.55, MAT.BOIS, C.boisClair, true)
-    m.boite(0, 0.18, 0, 0.6, 0.08, 0.6, MAT.BOIS, C.boisSombre, true)
-    for (const u of [-0.27, 0.27]) for (const v of [-0.27, 0.27]) m.poutre([u, 0.5, v], [0, 0.95, 0], 0.014, MAT.UNI, C.chaume, 4)
+  a.dans(x, y, z, 0, () => {
+    for (const s of [-1, 1]) for (const d of [-1, 1]) m.poutre([(s * l) / 2, 0, d * 0.35], [(s * l) / 2, 1.42, -d * 0.04], 0.032, MAT.BOIS, C.bois, 5)
+    for (const [h, d] of [[1.3, 0], [0.85, 0.14], [0.85, -0.14]]) {
+      m.poutre([-l / 2 - 0.12, h, d], [l / 2 + 0.12, h, d], 0.02, MAT.BOIS, C.boisClair, 5)
+      for (let i = 0; i < l / 0.15 - 1; i++) poisson(m, [-l / 2 + 0.15 + i * 0.15, h - 0.13, d], 0, 0.2 + m.rnd() * 0.06, true)
+    }
   })
-  // le brin que tire le grutier, de la poulie à ses mains puis au sol
-  m.poutre([pied[0], pied[1] - 0.05, pied[2] + 0.1], [x, y + 0.78, 8.42], 0.018, MAT.UNI, C.chaume, 4)
-  cordage(m, [x, y + 0.78, 8.42], [x - 0.12, y + 0.05, 8.42], 0.02, 0.018, 3)
-  glene(m, x - 0.3, y, 8.42, 0.18)
-  // les caisses déjà débarquées
-  a.caisse(3.15, 6.95, 0.5, 0.1, y)
-  a.caisse(3.2, 6.95, 0.4, 0.5, y + 0.5)
 }
-
-/** deux perches, une traverse, et le filet qu'on y ravaude */
+/** deux chevalets, une traverse, et le filet qu'on y ravaude */
 function sechoir(a: Atelier, x: number, y: number, z: number): void {
   const { m } = a
   const L = 2.3
   a.dans(x, y, z, 0, () => {
-    for (const s of [-1, 1]) {
-      m.poutre([(s * L) / 2, 0, -0.35], [(s * L) / 2, 1.5, 0], 0.045, MAT.BOIS, C.bois, 6)
-      m.poutre([(s * L) / 2, 0, 0.18], [(s * L) / 2, 1.5, 0], 0.045, MAT.BOIS, C.bois, 6)
-    }
+    for (const s of [-1, 1]) for (const d of [-0.35, 0.18]) m.poutre([(s * L) / 2, 0, d], [(s * L) / 2, 1.5, 0], 0.045, MAT.BOIS, C.bois, 6)
     m.poutre([-L / 2 - 0.15, 1.45, 0], [L / 2 + 0.15, 1.45, 0], 0.04, MAT.BOIS, C.boisClair, 6)
-    // les mailles, en losange, lestées de plombs
-    const [NX, NY] = [16, 9]
+    // les mailles, en losange, lestées de terre cuite
+    const [NX, NY] = [18, 10]
     const p = (i: number, j: number): V3 => {
       const u = i / NX
       return [-L / 2 + 0.1 + u * (L - 0.2), 1.43 - (j / NY) * (1.12 + 0.12 * sin(u * 9)), 0.03 + 0.1 * sin((j / NY) * PI) * (1 + 0.4 * sin(u * 12))]
     }
     for (let j = 0; j < NY; j++)
       for (let i = 0; i < NX; i++) {
-        if ((i + j) % 2) m.poutre(p(i, j), p(i + 1, j + 1), 0.007, MAT.UNI, C.boisClair, 3)
-        else m.poutre(p(i + 1, j), p(i, j + 1), 0.007, MAT.UNI, C.boisClair, 3)
+        if ((i + j) % 2) m.poutre(p(i, j), p(i + 1, j + 1), 0.006, MAT.UNI, nuancer(OSIER, 1.1), 3)
+        else m.poutre(p(i + 1, j), p(i, j + 1), 0.006, MAT.UNI, nuancer(OSIER, 1.1), 3)
       }
     for (let i = 0; i < NX; i++) {
-      m.poutre(p(i, NY), p(i + 1, NY), 0.014, MAT.UNI, C.chaume, 4)
-      if (i % 2) m.sphere(...p(i, NY), 0.03, MAT.UNI, C.pierreSombre, 5)
+      m.poutre(p(i, NY), p(i + 1, NY), 0.013, MAT.UNI, C.chaume, 4)
+      if (i % 2) m.sphere(...p(i, NY), 0.03, MAT.UNI, C.argile, 5)
+    }
+    // nasses et paniers du pêcheur
+    paniers(m, 1.5, 0, 0.1)
+    paniers(m, 1.65, 0, 0.6, 0.85)
+    nasse(m, -1.5, 0, 0.35, 0.4)
+  })
+}
+/** une nasse d'osier, couchée */
+function nasse(m: Maillage, x: number, y: number, z: number, a: number): void {
+  m.dans(x, y + 0.2, z, a, () => {
+    const r = (u: number) => 0.2 * Math.pow(sin(0.35 + u * 2.3), 0.7)
+    for (let i = 0; i < 6; i++) for (let k = 0; k < 10; k++) {
+      const [b, c] = [k * 0.628, (k + 1) * 0.628]
+      const q = (u: number, t: number): V3 => [cos(t) * r(u), sin(t) * r(u), -0.35 + u * 0.7]
+      m.poutre(q(i / 5, b), q(i / 5, c), 0.009, MAT.BOIS, OSIER, 3)
+      if (i < 5) m.poutre(q(i / 5, b), q((i + 1) / 5, b), 0.009, MAT.BOIS, OSIER, 3)
     }
   })
 }
+/** des mots de pêcheur : rames, flotteurs et bois flotté contre un mur */
+function rames(m: Maillage, x: number, y: number, z: number, nb: number): void {
+  for (let i = 0; i < nb; i++) {
+    const [b, t] = [x + i * 0.17, [x + i * 0.14 + 0.1, y + 1.55, z - 0.32]]
+    m.poutre([b, y + 0.35, z - 0.07], t as V3, 0.018, MAT.BOIS, C.boisClair, 5)
+    m.poutre([b, y, z], [b + 0.02, y + 0.38, z - 0.08], 0.07, MAT.BOIS, nuancer(P.bleu, 0.9), 4, 0.02)
+  }
+}
 
-/** une pentécontère : coque effilée, éperon de bronze, voile carrée */
-export function navire(): Maillage {
-  const m = new Maillage(6)
-  const S = 16
-  const L = 4.6
-  const prof = (i: number) => {
-    const u = i / S
-    const q = u * 2 - 1
-    return { z: q * L, w: 0.95 * Math.pow(1 - Math.pow(Math.abs(q), 2.6), 0.7) + 0.02, y: 0.62 + Math.pow(Math.abs(q), 3) * (q < 0 ? 1.4 : 0.9) }
+/** la tournée du docker : à bord on prend, à terre on range */
+function tournee(a: Atelier, n: number, tours: ['caisse' | 'amphore' | 'sac', number, number, number][], terre: [number, number, number][], y: number): Pas[] {
+  const e = embarquement(n)
+  const { REPOS } = GESTE
+  const k = FLOTTE[n][0].e
+  void a
+  return tours.flatMap(([c, x, z, l]): Pas[] => [
+    [e.bord - 0.55 * k, e.z, 0, 3, REPOS, null, c, 0],
+    [e.bord - 0.08, e.z, 0, 0, REPOS, null, c, e.y + 0.08],
+    ...terre.map(([x, z, h]): Pas => [x, z, 0, 0, REPOS, null, c, h]),
+    [x, z, l, 2, REPOS, null, null, y],
+    ...[...terre].reverse().map(([x, z, h]): Pas => [x, z, 0, 0, REPOS, null, null, h]),
+    [e.bord - 0.08, e.z, 0, 0, REPOS, null, null, e.y + 0.08],
+  ])
+}
+
+/** niveau 1 : une grève, un ponton de guingois, des barques tirées au sec */
+function hameau(a: Atelier): void {
+  const { m } = a
+  ponton(a, 0, 1.25, -3.3, 5.1, 0)
+  for (let i = 0; i < 3; i++) m.poutre([-0.55, 0.02 + i * 0.09, -3.75 + i * 0.16], [0.55, 0.04 + i * 0.09, -3.72 + i * 0.16], 0.085, MAT.BOIS, C.bois, 7)
+  bitte(m, -0.62, 3.6, false)
+  bitte(m, 0.62, 4.4, false)
+  posee(m, 0.66, 0.79, -0.55, 2.3)
+  posee(m, -0.62, 0.86, 3.6, 0.4)
+  // les barques au sec, calées sur des rondins
+  for (const [x, z, b] of [[-3.9, -4.2, 0.35], [-6, -4.9, 0.7]]) {
+    const y = sol(a, x, z)
+    a.dans(x, y + 0.3, z, b, () => {
+      barque(m)
+      // la grève descend : des tins de bois rattrapent la pente sous chaque rondin
+      for (const d of [-0.8, 0.7]) {
+        m.poutre([-0.75, -0.27, d], [0.75, -0.27, d], 0.07, MAT.BOIS, C.bois, 7)
+        for (const s of [-0.55, 0.55]) m.boite(s, -0.95, d, 0.24, 0.63, 0.2, MAT.BOIS, P.boisGris, true)
+      }
+      for (const s of [-1, 1]) m.poutre([s * 0.85, -0.3, 0], [s * 0.42, 0.15, 0], 0.035, MAT.BOIS, C.bois, 5)
+    }, 1.05)
   }
-  for (let i = 0; i < S; i++) {
-    const a = prof(i)
-    const b = prof(i + 1)
-    for (const s of [-1, 1]) {
-      const f = (p: V3, q: V3, r: V3, t: V3, mat: number, c: Teinte) => (s > 0 ? m.quad(q, p, t, r, mat, c) : m.quad(p, q, r, t, mat, c))
-      const bas = (p: typeof a): V3 => [s * p.w * 0.35, -0.5, p.z * 0.94]
-      const mi = (p: typeof a): V3 => [s * p.w * 0.92, 0.12, p.z]
-      const ht = (p: typeof a): V3 => [s * p.w, p.y, p.z]
-      f(bas(a), bas(b), mi(b), mi(a), MAT.UNI, C.noir)
-      f(mi(a), mi(b), ht(b), ht(a), MAT.BOIS, C.rouge)
-      m.poutre(ht(a), ht(b), 0.055, MAT.BOIS, C.or, 4)
+  // la cabane : planches de récupération, chaume, auvent de peaux
+  a.dans(4.5, 0.02, -6.1, -0.18, () => {
+    const [w, d, h] = [3, 2.2, 1.55]
+    m.boite(0, 0, 0, w + 0.2, 0.16, d + 0.3, MAT.BOIS, P.boisGris, true)
+    m.boite(0, 0.16, 0, w - 0.06, h - 0.16, d - 0.06, MAT.UNI, C.noir)
+    for (let i = 0; i < 4; i++) a.dans(0, 0, 0, (i * PI) / 2, () => {
+      const [l, p] = i % 2 ? [d, w] : [w, d]
+      if (i === 0) {
+        a.planches(-l / 2, -0.35, 0.12, h, p / 2, P.boisGris, 0.19)
+        a.planches(0.4, l / 2, 0.12, h, p / 2, P.boisGris, 0.19)
+        a.planches(-0.35, 0.4, 1.32, h, p / 2, P.boisGris, 0.19)
+      } else a.planches(-l / 2, l / 2, 0.12, h, p / 2, P.boisGris, 0.19)
+      for (const y of [0.4, 1.25]) m.poutre([-l / 2, y, p / 2 + 0.03], [i ? l / 2 : -0.38, y + 0.03, p / 2 + 0.03], 0.03, MAT.BOIS, C.boisSombre, 5)
+      m.poutre([l / 2, 0, p / 2], [l / 2, h + 0.05, p / 2], 0.065, MAT.BOIS, C.bois, 6)
+    })
+    a.dans(-0.35, 0.16, d / 2 + 0.03, -0.9, () => a.planches(0, 0.72, 0, 1.16, 0, C.bois, 0.17))
+    a.toiture(0, h, 0, w, d, 1.35, MAT.CHAUME, C.chaume, P.boisGris, MAT.BOIS, 0.38)
+    // l'auvent
+    for (const x of [-1.35, 1.35]) m.poutre([x, 0, d / 2 + 1.05], [x, 1.32, d / 2 + 1], 0.035, MAT.BOIS, C.bois, 5)
+    // des peaux de tailles inégales, cousues bord à bord, qui pendent sur la perche
+    const X = [-1.42, -0.95, -0.2, 0.3, 0.98, 1.42]
+    const u = (x: number, j: number): V3 => [x + (j % 2) * 0.05 * sin(x * 9), 1.62 - j * 0.105 - 0.06 * Math.abs(sin(x * 2.1)) * (j > 0 && j < 3 ? 1 : 0) - (j > 3 ? 0.16 + 0.07 * sin(x * 7) : 0), d / 2 + 0.02 + Math.min(j, 3) * 0.35 + (j > 3 ? 0.06 : 0)]
+    for (let i = 0; i < 5; i++) {
+      const c = nuancer([150, 116, 80], 0.86 + ((i * 3) % 5) * 0.06)
+      for (let j = 0; j < 4; j++) for (const [p, q] of [[X[i], (X[i] + X[i + 1]) / 2], [(X[i] + X[i + 1]) / 2, X[i + 1]]]) m.quad(u(p, j + 1), u(q, j + 1), u(q, j), u(p, j), MAT.TISSU, c)
+      if (i) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) {
+        const y = 1.63 - (j + k / 3) * 0.105 - 0.06 * Math.abs(sin(X[i] * 2.1)) * (j > 0 ? 1 : k / 3)
+        m.poutre([X[i] - 0.03, y, d / 2 + 0.05 + (j + k / 3) * 0.35], [X[i] + 0.04, y + 0.005, d / 2 + 0.08 + (j + k / 3) * 0.35], 0.008, MAT.UNI, C.chaume, 3)
+      }
     }
-    m.quad([-b.w * 0.95, 0.46, b.z], [b.w * 0.95, 0.46, b.z], [a.w * 0.95, 0.46, a.z], [-a.w * 0.95, 0.46, a.z], MAT.BOIS, C.boisClair)
+    m.poutre([-1.5, 1.27, d / 2 + 1.03], [1.5, 1.29, d / 2 + 1.03], 0.03, MAT.BOIS, C.bois, 5)
+    rames(m, -1.35, 0, d / 2 + 0.32, 3)
+    nasse(m, 1.05, 0, d / 2 + 0.45, 1.2)
+    for (let i = 0; i < 5; i++) m.sphere(0.65 + i * 0.13, 1.18 - (i % 2) * 0.12, d / 2 + 0.07, 0.05, MAT.UNI, C.argile, 6)
+  })
+  sechoirAPoisson(a, 1.75, 0, -5.45, 1.7)
+  a.feuDeCamp(-0.35, -6.4, 0.8)
+  sechoir(a, -2.55, 0, -6.6)
+  a.caisse(2.25, -4.62, 0.44, 0.3)
+  paniers(m, 1.1, 0, -4.98, 1.1)
+  paniers(m, 1.68, 0, -5, 1)
+  // bois flotté et galets de la laisse de mer
+  for (let i = 0; i < 44; i++) {
+    const [x, z] = [-7 + m.rnd() * 14, -3.9 + m.rnd() * 1.2]
+    if (Math.abs(x) < 0.9) continue
+    m.sphere(x, sol(a, x, z) + 0.01, z, 0.05 + m.rnd() * 0.1, MAT.ENDUIT, nuancer(C.pierre, 0.7 + m.rnd() * 0.5), 7, 0.04 + m.rnd() * 0.05)
   }
-  m.poutre([0, 0, L * 0.95], [0, -0.05, L + 1], 0.16, MAT.BRONZE, C.bronze, 7, 0.05)
-  // la cargaison, à l'arrière du mât
-  for (const [x, z, k] of [[-0.3, -1.45, 0.42], [0.24, -1.4, 0.46], [-0.05, -0.9, 0.44]]) m.boite(x, 0.46, z, k, k * 0.9, k, MAT.BOIS, C.bois)
-  for (let i = 0; i < 4; i++) m.tour(-0.42 + i * 0.28, 0.46, -0.5, [[0.05, 0], [0.13, 0.16], [0.14, 0.24], [0.06, 0.36], [0.08, 0.43], [0, 0.43]], 8, MAT.UNI, C.argile)
-  m.sphere(0.4, 0.6, 1.1, 0.2, MAT.ENDUIT, C.stucOcre, 8, 0.16)
-  m.sphere(-0.3, 0.6, 1.2, 0.2, MAT.ENDUIT, C.stucOcre, 8, 0.16)
-  // l'œil de proue et la poupe recourbée
-  for (const s of [-1, 1]) m.sphere(s * 0.42, 0.75, L * 0.86, 0.13, MAT.UNI, C.creme, 7)
-  m.poutre([0, 1.9, -L], [0, 2.9, -L + 0.5], 0.09, MAT.BOIS, C.or, 6, 0.03)
-  m.poutre([0, 0.3, 0.2], [0, 5, 0.2], 0.09, MAT.BOIS, C.bois)
-  m.poutre([-1.9, 4.5, 0.25], [1.9, 4.5, 0.25], 0.06, MAT.BOIS, C.boisSombre, 5)
-  const V = 6
-  for (let i = 0; i < V; i++)
-    for (let j = 0; j < 4; j++) {
-      const p = (u: number, v: number): V3 => [-1.8 + (3.6 * u) / V, 4.45 - (2.7 * v) / 4, 0.32 + sin((u / V) * PI) * sin((v / 4) * PI * 0.75 + 0.3) * 0.75]
-      m.quad(p(i, j + 1), p(i + 1, j + 1), p(i + 1, j), p(i, j), MAT.TISSU, i % 2 ? C.creme : C.rouge)
+  m.poutre([3.1, sol(a, 3.1, -3.4) + 0.05, -3.4], [4.2, sol(a, 4.2, -3.1) + 0.02, -3.1], 0.09, MAT.BOIS, P.boisGris, 7, 0.05)
+  glene(m, 0.25, Q, 3.3, 0.19)
+
+  const { REPOS } = GESTE
+  const aller: [number, number, number][] = [[0.05, 2.2, Q], [0, -3.15, Q], [0.2, -4.05, 0]]
+  const course = (x0: number, z0: number, l0: number, x: number, z: number, l: number): Pas[] => [
+    [x0, z0, l0, 3.5, REPOS, null, 'caisse', Q],
+    ...aller.map(([x, z, h]): Pas => [x, z, 0, 0, REPOS, null, 'caisse', h]),
+    [x, z, l, 3, REPOS, null],
+    ...[...aller].reverse().map(([x, z, h]): Pas => [x, z, 0, 0, REPOS, null, null, h]),
+  ]
+  a.tache(
+    ...course(-0.3, 3.05, -PI / 2, 1.6, -4.45, PI),
+    ...course(0.3, 4.7, PI / 2, 2.2, -3.95, PI).slice(0, -3),
+    // la pêche rangée, il reprend ses filets
+    [0.4, -4.4, 0, 0],
+    [-2.2, -6.05, PI, 14, 0.45, null, null],
+    [0.2, -4.05, 0, 0],
+    [0, -3.15, 0, 0, REPOS, null, null, Q],
+    [0.05, 2.2, 0, 0, REPOS, null, null, Q],
+  )
+}
+
+/** niveau 2 : un vrai débarcadère, un magasin à pans de bois et le premier navire rond */
+function bourg(a: Atelier): void {
+  const { m } = a
+  m.boite(1, -1.4, -4, 11.2, 1.45, 2.8, MAT.MOELLON, C.pierre)
+  m.boite(3.9, -2.4, -1, 5.6, 2.45, 3.4, MAT.MOELLON, C.pierre)
+  // le couronnement du mur de quai
+  for (let i = 0; i < 9; i++) m.boite(1.42 + i * 0.62, -0.02, 0.62, 0.6, 0.09, 0.3, MAT.PIERRE, nuancer(C.pierreClaire, 0.85 + m.rnd() * 0.2))
+  ponton(a, 0, 1.9, -2.9, 9.3, 0.7)
+  ponton(a, 2.65, 3.4, 7.55, 9.3, 0.7)
+  m.boite(1.25, 0, -0.1, 0.5, 0.2, 1.4, MAT.BOIS, C.bois)
+  m.boite(0, 0, -3.15, 1.8, 0.2, 0.5, MAT.BOIS, C.bois)
+  for (const [x, z] of [[-0.72, 2.6], [-0.72, 8.3], [0.95, 2.2], [4, 9.1]]) bitte(m, x, z, false)
+  // la perche à feu, au bout du débarcadère
+  m.poutre([4.1, -3, 7.8], [4.1, 3.3, 7.8], 0.085, MAT.BOIS, C.bois, 8, 0.06)
+  for (const s of [-1, 1]) m.poutre([4.1, 2.7, 7.8], [4.1 + s * 0.32, 3.3, 7.8], 0.03, MAT.BOIS, C.boisSombre, 5)
+  m.tour(4.1, 3.3, 7.8, [[0.12, 0], [0.32, 0.3], [0.28, 0.3], [0.1, 0.12]], 10, MAT.BRONZE, C.bronze)
+  a.flamme(4.1, 3.5, 7.8, 0.6, 3)
+  a.dans(4, 0.05, -2.4, 0.2, () => {
+    const [w, d, h] = [3.6, 3, 1.9]
+    m.boite(0, 0, 0, w + 0.14, 0.45, d + 0.14, MAT.MOELLON, C.pierre)
+    a.maison(w, d, h, { toit: MAT.TUILE, t: P.creme, fen: [1.2], volet: P.bleu, pente: 1.15, bande: null, soub: false })
+    colombage(a, w, 0.45, h, d / 2, [-0.62, 0.62], [[-1.65, -0.75]])
+    for (const i of [1, 2, 3]) a.dans(0, 0, 0, (i * PI) / 2, () => {
+      const l = i % 2 ? d : w
+      colombage(a, l, 0.45, h, (i % 2 ? w : d) / 2, [0], [[-l / 2 + 0.15, -0.1], [l / 2 - 0.15, 0.1]])
+    })
+    // la potence du grenier, sa porte haute et son crochet
+    a.dans(0, 0, 0, PI / 2, () => {
+      a.porte(0, h + 0.12, w / 2, 0.55, 0.62)
+      m.poutre([0, h + 0.98, w / 2 - 0.3], [0, h + 0.98, w / 2 + 0.75], 0.05, MAT.BOIS, C.boisSombre, 6)
+      m.poutre([0, h + 0.95, w / 2 + 0.66], [0, h - 0.35, w / 2 + 0.66], 0.012, MAT.UNI, C.chaume, 4)
+      sac(m, 0, h - 0.75, w / 2 + 0.66)
+    })
+    rames(m, -1.55, 0, d / 2 + 0.35, 3)
+  })
+  a.dans(0, 0.05, 0, 0, () => {
+    a.caisse(2.5, -0.62, 0.5, 0.1)
+    a.caisse(3.05, -0.6, 0.44, -0.15)
+    a.caisse(2.6, -0.62, 0.38, 0.4, 0.5)
+    // les amphores calées dans leur râtelier
+    for (const z of [-0.55, 0.45]) m.boite(5.75, 0.24, z, 1.35, 0.06, 0.06, MAT.BOIS, C.bois)
+    for (const x of [5.1, 5.75, 6.4]) m.boite(x, 0.24, -0.05, 0.05, 0.05, 1.05, MAT.BOIS, C.bois)
+    for (let i = 0; i < 12; i++) jarre(m, 5.28 + (i % 4) * 0.31, 0, -0.38 + Math.floor(i / 4) * 0.33, 1.15)
+    for (const [x, z] of [[1.05, -4.7], [1.4, -4.8], [1.25, -4.45]]) sac(m, x, 0, z, 1.1)
+    a.etal(-2.2 + 5.1, -4.6, 0, P.bleu)
+  })
+  sechoir(a, -2.6, 0.05, -4.55)
+  sechoirAPoisson(a, -5.7, sol(a, -5.7, -5.4), -5.4, 1.5)
+  a.dans(-6.1, sol(a, -6.1, -3.9) + 0.28, -3.9, 0.2, () => {
+    barque(m)
+    for (const s of [-1, 1]) m.poutre([s * 0.85, -0.3, 0], [s * 0.42, 0.15, 0], 0.035, MAT.BOIS, C.bois, 5)
+  }, 1.1)
+  glene(m, 0.55, Q, 6.8, 0.2)
+  glene(m, 3.2, Q, 8.7, 0.22)
+  paniers(m, 0.6, Q, 3.9, 1.1)
+  nasse(m, 2.3, Q, 8.2, 1.1)
+  posee(m, 4.1, 0.83, 9.1, 0.5)
+  posee(m, 0.99, 0.8, 5.05, 4)
+  a.drapeau(0.98, 0.35, 9.25, 2.1, P.bleu)
+
+  const { REPOS } = GESTE
+  const y = 0.05
+  const e = embarquement(2)
+  const terre: [number, number, number][] = [[-0.6, e.z, Q], [0, e.z - 0.5, Q], [0, -0.1, Q], [1, -0.1, Q], [1.65, 0.25, y]]
+  const quai: [number, number, number][] = [[-0.6, e.z, Q], [0, e.z - 0.5, Q], [0, -2.75, Q], [0, -3.5, y]]
+  a.tache(
+    ...tournee(a, 2, [['caisse', 2.8, 0.2, PI], ['amphore', 4.55, 0.3, PI / 2]], terre, y),
+    // la cargaison à terre, il ravaude
+    [e.bord - 0.47, e.z, 0, 3, REPOS, null, 'sac', 0],
+    [e.bord - 0.08, e.z, 0, 0, REPOS, null, 'sac', e.y + 0.08],
+    ...quai.map(([x, z, h]): Pas => [x, z, 0, 0, REPOS, null, 'sac', h]),
+    [0.85, -3.95, PI, 2, REPOS, null, null, y],
+    [-2.25, -3.92, PI, 14, 0.45, null, null, y],
+    ...[...quai].reverse().map(([x, z, h]): Pas => [x, z, 0, 0, REPOS, null, null, h]),
+    [e.bord - 0.08, e.z, 0, 0, REPOS, null, null, e.y + 0.08],
+  )
+}
+
+/** ce que les niveaux 3 et 4 ont en commun : quais appareillés, môle, jetée, grue */
+function quais(a: Atelier, n: number): void {
+  const { m } = a
+  const [x0, x1] = n >= 4 ? [-7.5, 9.7] : [-7.5, 7.5]
+  const t = n >= 4 ? hex('#c3b495') : nuancer(C.pierreClaire, 0.96)
+  const bloc = (x: number, z: number, w: number, d: number) => m.boite(x, -4, z, w, 4 + Q, d, MAT.PIERRE, t)
+  bloc((x0 + x1) / 2, 0.2, x1 - x0, 7.2)
+  bloc(-6.2, 7.5, 2.8, 8.6)
+  bloc(2.6, 6.6, 2.2, 6.4)
+  // la ligne d'algues, et les margelles usées au bord de l'eau
+  const margelle = (ax: number, az: number, bx: number, bz: number) => {
+    const l = Math.hypot(bx - ax, bz - az)
+    const nb = Math.round(l / 0.85)
+    const b = Math.atan2(bx - ax, bz - az)
+    for (let i = 0; i < nb; i++) {
+      const u = (i + 0.5) / nb
+      m.dans(ax + (bx - ax) * u, 0, az + (bz - az) * u, b, () => m.boite(0, Q - 0.2, 0, 0.34, 0.215 + m.rnd() * 0.012, l / nb - 0.02, MAT.PIERRE, nuancer(C.pierre, 0.9 + m.rnd() * 0.25), true))
     }
-  for (const s of [-1, 1]) {
-    m.poutre([s * 0.9, 0.7, -1.6], [0, 4.9, 0.2], 0.015, MAT.UNI, C.creme, 3)
-    m.poutre([s * 0.5, 0.8, 3.4], [0, 4.9, 0.2], 0.015, MAT.UNI, C.creme, 3)
-    for (let i = 0; i < 9; i++) m.poutre([s * 0.85, 0.5, -2.7 + i * 0.62], [s * 2.3, -0.12, -3 + i * 0.62], 0.028, MAT.BOIS, C.boisClair, 4)
+    m.dans((ax + bx) / 2, 0, (az + bz) / 2, b, () => m.boite(0, Y_EAU - 0.35, 0, 0.315, 0.5, l, MAT.UNI, [66, 74, 50]))
   }
-  return m
+  margelle(-4.8, 3.65, 1.5, 3.65)
+  if (n < 4) margelle(3.7, 3.65, 7.5, 3.65)
+  margelle(1.65, 3.8, 1.65, 9.8)
+  margelle(3.55, 3.8, 3.55, 9.8)
+  margelle(1.5, 9.65, 3.7, 9.65)
+  margelle(-4.95, 3.8, -4.95, 8.9)
+  // l'accès côté terre
+  for (let i = 0; i < 2; i++) m.boite(0, -0.6, -3.65 - i * 0.4, 6, 0.75 - i * 0.18, 0.5, MAT.PIERRE, C.pierre)
+  // les anneaux de bronze et l'escalier qui descend à l'eau
+  for (const [x, z, b] of [[-3, 3.82, 0], [0.6, 3.82, 0], [1.48, 5.6, -PI / 2], [3.72, 8.4, PI / 2]]) a.dans(x, -0.12, z, b, () => {
+    for (let i = 0; i < 9; i++) m.poutre([sin(i * 0.7) * 0.1, cos(i * 0.7) * 0.1, 0.05], [sin(i * 0.7 + 0.7) * 0.1, cos(i * 0.7 + 0.7) * 0.1, 0.05], 0.018, MAT.BRONZE, C.bronze, 5)
+    m.sphere(0, 0.12, 0.02, 0.04, MAT.BRONZE, C.bronze, 6)
+  })
+  for (let i = 0; i < 5; i++) m.boite(-4.35 + i * 0.3, -2, 4.05, 0.31, 2.2 - i * 0.24, 0.55, MAT.PIERRE, nuancer(C.pierre, 0.95 - i * 0.05))
+  // l'enrochement, là où la houle frappe le môle
+  for (let i = 0; i < 38; i++) {
+    const z = 3.4 + m.rnd() * 10.4
+    const r = 0.28 + m.rnd() * 0.34
+    m.sphere(-7.75 - m.rnd() * 0.75, -0.95 + m.rnd() * 0.55, z, r, MAT.ROCHE, nuancer(C.pierreSombre, 0.75 + m.rnd() * 0.45), 6, r * 0.72)
+  }
+  m.boite(-7.42, Q, 5.9, 0.34, 0.55, 4.6, MAT.PIERRE, C.pierreClaire)
+  m.boite(-7.42, Q + 0.55, 5.9, 0.42, 0.08, 4.6, MAT.PIERRE, C.pierre, true)
+  for (const [x, z] of [[-4, 3.4], [-1.9, 3.4], [1.75, 9.3], [3.45, 9.3], n >= 4 ? [3.5, 3.7] : [5.5, 3.4]]) bitte(m, x, z, true)
+  // le pied de la grue ; ce qui tourne est posé par la scène
+  a.dans(2.6, Q, 7.65, 0, () => {
+    m.tour(0, 0, 0, [[0.56, 0], [0.54, 0.12], [0, 0.12]], 16, MAT.PIERRE, C.pierre)
+    m.tour(0, 0.12, 0, [[0.24, 0], [0.22, 0.2], [0.16, 0.24]], 12, MAT.BRONZE, C.bronze)
+    for (const [u, v] of [[-0.45, -0.45], [0.75, -0.4], [0.75, 0.4]]) m.poutre([u, 0, v], [u * 0.2, 1.62, v * 0.2], 0.06, MAT.BOIS, C.boisSombre, 6)
+    m.tour(0, 1.52, 0, [[0.17, 0], [0.22, 0.03], [0.22, 0.13], [0.17, 0.16]], 12, MAT.BOIS, C.bois)
+    // la poulie de renvoi, et le brin que tient le grutier
+    m.poutre([-0.04, 0.3, 0.42], [0.04, 0.3, 0.42], 0.1, MAT.BOIS, C.boisSombre, 12)
+    m.poutre([0, 0.4, 0.2], [0, 0.39, 0.42], 0.013, MAT.UNI, C.chaume, 4)
+    m.poutre([0, 0.36, 0.5], [0, 0.78, 0.77], 0.014, MAT.UNI, C.chaume, 4)
+    m.poutre([0, 0.78, 0.77], [-0.12, 0.05, 0.8], 0.014, MAT.UNI, C.chaume, 4)
+  })
+  glene(m, 2.3, Q, 8.45, 0.18)
+  a.caisse(3.25, 5.55, 0.5, 0.1, Q)
+  a.caisse(3.3, 5.55, 0.4, 0.5, Q + 0.5)
+  a.caisse(3.25, 6.15, 0.46, -0.1, Q)
+  glene(m, 1.95, Q, 4.7, 0.2)
+  glene(m, -2.6, Q, 3.3, 0.2)
+  sechoir(a, -5.6, Q, 2.35)
+  posee(m, -4, Q + 0.5, 3.4, 0.7)
+  posee(m, 1.75, Q + 0.5, 9.3, 1.4)
+  posee(m, -7.4, Q + 0.63, 5.2, 4.4)
+  posee(m, -7.4, Q + 0.63, 6, 5)
+
+  a.dans(0, Q, 0, 0, () => {
+    // ce que les dockers ont déjà rangé
+    a.caisse(0, 2.2, 0.5, 0.1)
+    a.caisse(-0.6, 2.25, 0.46, -0.2)
+    a.caisse(-0.25, 2.2, 0.42, 0.4, 0.5)
+    for (let i = 0; i < 8; i++) jarre(m, 2.55 + (i % 4) * 0.3, 0, 2.15 + Math.floor(i / 4) * 0.3, 1.15)
+    for (const [x, z] of [[3.95, 2.3], [4.25, 2.2], [4.1, 2.55]]) sac(m, x, 0, z, 1.15)
+    paniers(m, -4.1, 0, 2.55, 1.05)
+  })
+
+  const { TIRER, REPOS } = GESTE
+  const e = embarquement(n)
+  a.tache(...tournee(a, n, [['caisse', 0, 2.85, PI], ['amphore', 3, 3.15, PI], ['sac', 4, 3.05, PI]], [[1.8, e.z, Q], [2.05, 3.55, Q]], Q))
+  // le grutier hale un tour complet, porte une caisse à l'entrepôt, puis ravaude
+  a.tache(
+    [2.8, 8.75, PI, TOUR_DE_GRUE, TIRER, null, null, Q],
+    [2.5, 9, 0, 0, REPOS, null, null, Q],
+    [1.85, 8.6, 0, 0, REPOS, null, null, Q],
+    [1.85, 6.4, 0, 0, REPOS, null, null, Q],
+    [2.5, 5.55, PI / 2, 2.5, REPOS, null, 'caisse', Q],
+    [2.1, 3.5, 0, 0, REPOS, null, 'caisse', Q],
+    [1.4, 2.75, PI, 2.5, REPOS, null, null, Q],
+    [1, 3.2, 0, 0, REPOS, null, null, Q],
+    [-3.2, 3.05, 0, 0, REPOS, null, null, Q],
+    [-5.3, 2.9, PI, 13, 0.45, null, null, Q],
+    [-3.2, 3.05, 0, 0, REPOS, null, null, Q],
+    [2.05, 3.55, 0, 0, REPOS, null, null, Q],
+    [1.85, 6.4, 0, 0, REPOS, null, null, Q],
+    [1.85, 8.6, 0, 0, REPOS, null, null, Q],
+    [2.5, 9, 0, 0, REPOS, null, null, Q],
+  )
+}
+
+/** niveau 3 : le port de pierre, son entrepôt à lanterneau et la tour à feu */
+function cite(a: Atelier): void {
+  const { m } = a
+  quais(a, 3)
+  a.dans(1.6, Q, 0.4, 0, () => {
+    const [w, d, h] = [6, 2.8, 2.25]
+    m.boite(0, 0, 0, w + 0.12, 0.3, d + 0.12, MAT.PIERRE, C.pierre)
+    a.maison(w, d, h, { t: P.creme, fen: [-2, 2], volet: P.bleu, bande: P.rouge, pente: 0.75, haut: true, soub: false })
+    // le lanterneau : un étage de loggia par où l'air sèche les grains
+    a.dans(0, h + 0.25, 0, 0, () => {
+      a.murs(2.5, 1.7, 0, 1.55, { mur: MAT.ENDUIT, t: P.ocre, bande: null, porte: null, fen: [-0.7, 0, 0.7], volet: null, haut: true })
+      m.boite(0, 1.45, 0, 2.6, 0.12, 1.8, MAT.PIERRE, C.pierreClaire, true)
+      a.toiture(0, 1.57, 0, 2.5, 1.7, 0.5, MAT.TUILE, C.toit, P.ocre, MAT.ENDUIT, 0.28)
+    })
+    for (let i = 0; i < 13; i++) m.boite(-2.76 + i * 0.46, h - 0.2, d / 2 + 0.03, 0.2, 0.2, 0.05, MAT.ENDUIT, i % 2 ? P.bleu : P.rouge)
+  })
+  // la halle aux poissons, sous sa toile
+  a.dans(0, Q, 0, 0, () => {
+    a.etal(5.75, 1.3, -0.5, C.bleu)
+    a.caisse(6.6, 3, 0.5, 0.4)
+    paniers(m, 6.05, 0, 3, 1.15)
+    paniers(m, 6.9, 0, 2.45, 1)
+    a.brasero(-2.7, 2.2)
+    a.tonneau(-3.3, 1.5)
+    a.tonneau(-3.85, 1.35)
+    a.charrette(-3.6, -0.6, 1.35, true)
+  })
+  // la tour à feu, au bout du môle
+  a.dans(-6.2, Q, 10.6, 0, () => {
+    m.boite(0, 0, 0, 2.2, 0.35, 2.2, MAT.PIERRE, C.pierre)
+    m.tour(0, 0.35, 0, [[1.3, 0], [1.12, 3.1]], 4, MAT.PIERRE, C.pierreClaire, true)
+    a.dans(0, 0, 0, PI / 4, () => {
+      a.porte(0, 0.35, 0.9, 0.62, 1.4)
+      a.fenetre(0, 2.25, 0.82, 0.3, 0.42, null)
+      m.boite(0, 3.42, 0, 2, 0.16, 2, MAT.PIERRE, C.pierre, true)
+      for (const x of [-0.82, 0.82]) for (const z of [-0.82, 0.82]) m.boite(x, 3.58, z, 0.2, 1.45, 0.2, MAT.BOIS, C.bois)
+      for (let i = 0; i < 4; i++) a.dans(0, 0, 0, (i * PI) / 2, () => {
+        m.boite(0, 4.05, 0.84, 1.6, 0.07, 0.07, MAT.BOIS, C.boisSombre, true)
+        for (let u = -3; u <= 3; u++) m.boite(u * 0.22, 3.58, 0.84, 0.045, 0.48, 0.045, MAT.BOIS, C.boisSombre)
+      })
+      a.brasero(0, 0, 3.58, 1.05)
+      m.pavillon(0, 5.03, 0, 1.8, 1.8, 0.75, MAT.TUILE, C.toit, 0.28)
+      m.sphere(0, 5.85, 0, 0.09, MAT.BRONZE, C.or, 8)
+    })
+  })
+  a.drapeau(7.1, Q, 3.2, 2.9, P.bleu)
+  a.drapeau(-4.95, Q, -3, 2.9, P.rouge)
+}
+
+/** un fût lisse, son tore et son chapiteau : pour les rangées qu'on ne voit pas de près */
+const fut = (m: Maillage, x: number, y: number, z: number, h: number, r: number) => m.tour(x, y, z, [[r * 1.5, 0], [r * 1.5, 0.07], [r * 1.1, 0.12], [r * 0.9, h - 0.18], [r * 1.5, h - 0.09], [r * 1.55, h]], 14, MAT.MARBRE, P.marbre)
+
+/** un portique adossé, peint à fresque : on y change la monnaie et l'on y pèse */
+function stoa(a: Atelier): void {
+  const { m } = a
+  const [w, h] = [4.6, 2.05]
+  for (let i = 0; i < 2; i++) m.boite(0, 0, 0.1, w + 0.4 - i * 0.24, 0.09 + i * 0.09, 2.6 - i * 0.24, MAT.MARBRE, P.marbre)
+  m.boite(0, 0.18, -1, w, 2.75, 0.22, MAT.PIERRE, C.pierreClaire)
+  for (const s of [-1, 1]) m.boite(s * (w / 2 - 0.1), 0.18, -0.35, 0.2, 2.1, 1.1, MAT.PIERRE, C.pierreClaire)
+  m.boite(0, 0.18, -0.87, w - 0.4, 0.75, 0.03, MAT.ENDUIT, P.rouge)
+  m.boite(0, 0.93, -0.87, w - 0.4, 1.35, 0.03, MAT.ENDUIT, P.creme)
+  // la fresque : une file de navires sur les vagues
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 24; i++) m.poutre([-w / 2 + 0.3 + i * 0.167, 1.12 + j * 0.09 + (i % 2) * 0.06, -0.855], [-w / 2 + 0.467 + i * 0.167, 1.18 + j * 0.09 - (i % 2) * 0.06, -0.855], 0.018, MAT.ENDUIT, j ? P.bleu : nuancer(P.bleu, 1.3), 3)
+  for (let i = 0; i < 4; i++) {
+    const x = -1.55 + i * 1.03
+    m.quad([x - 0.3, 1.26, -0.84], [x + 0.26, 1.26, -0.84], [x + 0.4, 1.42, -0.84], [x - 0.42, 1.44, -0.84], MAT.ENDUIT, C.boisSombre)
+    m.quad([x - 0.2, 1.55, -0.84], [x + 0.18, 1.55, -0.84], [x + 0.22, 1.95, -0.84], [x - 0.24, 1.95, -0.84], MAT.ENDUIT, P.rouge)
+  }
+  for (let i = 0; i < 5; i++) fut(m, -w / 2 + 0.15 + i * ((w - 0.3) / 4), 0.18, 1.05, h, 0.13)
+  m.boite(0, 0.18 + h, 1.05, w + 0.1, 0.26, 0.32, MAT.MARBRE, P.marbre, true)
+  for (let i = 0; i <= 10; i++) a.triglyphe(-w / 2 + 0.05 + (i * (w - 0.1)) / 10, h + 0.24, 1.22, 0.16, 0.17)
+  auvent(a, w + 0.3, 2.95, 2.5, -1.15, 1.35, C.toit)
+  // le comptoir du changeur, sa balance
+  m.boite(1.1, 0.18, 0.1, 1.2, 0.62, 0.42, MAT.BOIS, C.bois)
+  m.boite(1.1, 0.8, 0.1, 1.32, 0.05, 0.52, MAT.MARBRE, P.marbre, true)
+  m.poutre([1.1, 0.85, 0.1], [1.1, 1.25, 0.1], 0.014, MAT.BRONZE, C.bronze, 6)
+  m.poutre([0.88, 1.24, 0.1], [1.32, 1.2, 0.1], 0.011, MAT.BRONZE, C.bronze, 5)
+  for (const [x, y] of [[0.88, 1.02], [1.32, 0.98]]) {
+    m.poutre([x, y, 0.1], [x, y + 0.22, 0.1], 0.004, MAT.UNI, C.noir, 3)
+    m.tour(x, y - 0.02, 0.1, [[0.02, 0], [0.09, 0.03], [0, 0.025]], 10, MAT.BRONZE, C.or)
+  }
+}
+
+/** niveau 4 : le port de légende. Loges à bateaux, halle aux amphores, stoa et grand phare */
+function arsenal(a: Atelier): void {
+  const { m } = a
+  quais(a, 4)
+  // ── la halle aux amphores
+  a.dans(1.45, Q, 0.2, 0, () => {
+    const [w, d, h] = [5.9, 3, 2.35]
+    for (let i = 0; i < 2; i++) m.boite(0, 0, 0.05, w + 0.6 - i * 0.3, 0.1 + i * 0.09, d + 0.55 - i * 0.3, MAT.MARBRE, P.marbre)
+    const bandes: [number, Teinte][] = [[0.95, P.rouge], [1.02, C.creme], [1.08, P.bleu]]
+    a.mur(-w / 2, w / 2, 0.19, h, -d / 2 + 0.2, [], MAT.ENDUIT, P.ocre, bandes, 0.2)
+    a.dans(0, 0, 0, PI, () => a.mur(-w / 2, w / 2, 0.19, h, d / 2, [], MAT.PIERRE, C.pierreClaire))
+    for (const s of [-1, 1]) m.boite(s * (w / 2 - 0.1), 0.19, -0.2, 0.2, h - 0.19, d - 0.5, MAT.PIERRE, C.pierreClaire)
+    for (let i = 0; i < 6; i++) a.colonne(-w / 2 + 0.25 + i * ((w - 0.5) / 5), d / 2 - 0.2, 0.19, h - 0.19, 0.16)
+    m.boite(0, h, 0, w + 0.1, 0.34, d + 0.1, MAT.MARBRE, P.marbre, true)
+    for (let i = 0; i <= 14; i++) a.triglyphe(-w / 2 + (i * w) / 14, h + 0.12, d / 2 + 0.05, 0.18, 0.21)
+    // dedans, les rangées d'amphores sur trois gradins
+    for (let g = 0; g < 3; g++) {
+      m.boite(0, 0.19, -0.95 + g * 0.42, w - 0.6, 0.62 - g * 0.24, 0.42, MAT.BOIS, C.bois)
+      for (let i = 0; i < 12; i++) if ((i * 7 + g * 3) % 11) jarre(m, -w / 2 + 0.6 + i * 0.425, 0.8 - g * 0.24, -0.95 + g * 0.42, 1.25)
+    }
+    a.toiture(0, h + 0.34, 0, w, d, 0.62, MAT.TUILE, C.toit, P.creme, MAT.ENDUIT, 0.38)
+    // l'attique, à fenêtres hautes, et ses acrotères dorés
+    a.dans(0, h + 0.62, 0, 0, () => {
+      a.murs(3.4, 1.7, 0, 1.45, { mur: MAT.ENDUIT, t: P.ocre, bande: null, porte: null, fen: [-1.15, -0.4, 0.4, 1.15], volet: null, haut: true })
+      m.boite(0, 1.35, 0, 3.6, 0.16, 1.9, MAT.MARBRE, P.marbre, true)
+      a.toiture(0, 1.51, 0, 3.4, 1.7, 0.48, MAT.TUILE, C.toit, P.ocre, MAT.ENDUIT, 0.3)
+      for (const s of [-1, 1]) {
+        m.tour(s * 1.95, 2.15, 0, [[0.09, 0], [0.16, 0.16], [0.07, 0.34], [0, 0.5]], 9, MAT.BRONZE, C.or)
+        for (const b of [-1, 1]) m.poutre([s * 1.95, 2.3, 0], [s * 1.95 + b * 0.22, 2.55, 0], 0.035, MAT.BRONZE, C.or, 5, 0.01)
+      }
+    })
+  })
+  // ── la stoa des changeurs
+  a.dans(-4.35, Q, -0.55, 0, () => stoa(a))
+  a.statue(-6.75, 4.6, Q, 2, true)
+  a.brasero(-1.75, 2.35, Q)
+  // ── les loges : deux nefs de pierre où la flotte hiverne
+  const X = [5.95, 8.25]
+  for (const x of X) {
+    a.dans(x, Q, -0.05, -PI / 2, () => a.toiture(0, 2.45, 0, 6.5, 2.3, 0.85, MAT.TUILE, C.toit, P.creme, MAT.ENDUIT, 0.16))
+    m.boite(x, Q + 2.28, 3.15, 2.3, 0.2, 0.3, MAT.MARBRE, P.marbre, true)
+    // le tympan peint : un bouclier d'or sur champ bleu
+    a.dans(x, Q + 2.48, 3.23, 0, () => {
+      m.quad([-0.92, 0.02, 0], [0.92, 0.02, 0], [0, 0.7, 0], [0, 0.7, 0], MAT.ENDUIT, nuancer(P.bleu, 0.9))
+      m.poutre([0, 0.24, 0], [0, 0.24, 0.07], 0.18, MAT.BRONZE, C.or, 16, 0.15)
+    })
+    // la cale : un plan de pierre et des traverses graissées, jusque sous l'eau
+    const [h0, h1, z0, z1, l] = [Q - 0.04, Q - 1.75, 3.78, 6.1, 1]
+    const pente = C.pierre
+    m.quad([x - l, h1, z1], [x + l, h1, z1], [x + l, h0, z0], [x - l, h0, z0], MAT.PIERRE, pente)
+    m.quad([x + l, -4, z1], [x + l, -4, z0], [x + l, h0, z0], [x + l, h1, z1], MAT.PIERRE, pente)
+    m.quad([x - l, -4, z0], [x - l, -4, z1], [x - l, h1, z1], [x - l, h0, z0], MAT.PIERRE, pente)
+    for (let i = 0; i < 9; i++) {
+      const u = i / 8
+      m.boite(x, Q - 0.1 - u * 1.3, 3.92 + u * 1.76, 1.75, 0.13, 0.17, MAT.BOIS, nuancer(C.bois, 0.7 + m.rnd() * 0.3), true)
+    }
+    for (const s of [-1, 1]) m.poutre([x + s * 0.6, Q + 0.02, 3.8], [x + s * 0.6, Q - 1.56, 5.95], 0.06, MAT.BOIS, C.boisSombre, 6)
+    for (const s of [-1, 1]) m.boite(x + s * 0.42, Q, -0.1, 0.13, 0.17, 6.2, MAT.BOIS, C.bois)
+  }
+  // une coque au sec sous la première nef ; la loge voisine attend celle qui mouille au môle
+  a.dans(X[0], Q + 0.44, 0.05, 0, () => triere(m, true), 0.53)
+  rames(m, X[1] - 0.5, Q, -2.9, 5)
+  m.boite(7.1, Q, -3.2, 4.6, 2.45, 0.2, MAT.PIERRE, C.pierreClaire)
+  for (const x of [4.8, 7.1, 9.4]) {
+    m.boite(x, Q + 2.28, -0.05, 0.3, 0.2, 6.5, MAT.PIERRE, C.pierreClaire, true)
+    fut(m, x, Q, 3.1, 2.28, 0.14)
+    for (let i = 1; i < 5; i++) {
+      m.boite(x, Q, 3.1 - i * 1.5, 0.24, 2.28, 0.24, MAT.PIERRE, C.pierreClaire)
+      m.boite(x, Q + 2.14, 3.1 - i * 1.5, 0.34, 0.12, 0.34, MAT.PIERRE, C.pierre, true)
+    }
+  }
+  // ── le phare : trois corps, le feu, et le dieu qui le garde
+  a.dans(-6.2, Q, 11, 0, () => {
+    m.boite(0, -4, 0, 4.2, 4, 4.2, MAT.PIERRE, C.pierreClaire)
+    m.boite(0, 0, 0, 3.6, 0.3, 3.6, MAT.PIERRE, C.pierre)
+    a.dans(0, 0.3, 0, PI / 4, () => m.tour(0, 0, 0, [[1.95, 0], [1.68, 3.7]], 4, MAT.PIERRE, C.pierreClaire, true))
+    m.boite(0, 4, 0, 2.75, 0.2, 2.75, MAT.MARBRE, P.marbre, true)
+    m.boite(0, 4.2, 0, 2.95, 0.1, 2.95, MAT.MARBRE, P.marbre, true)
+    for (let i = 0; i < 4; i++) a.dans(0, 0, 0, (i * PI) / 2, () => {
+      for (const y of [1.5, 2.75]) a.fenetre(0, y, 1.36 - y * 0.05, 0.3, 0.46, null)
+      for (let u = -3; u <= 3; u++) m.boite(u * 0.42, 4.3, 1.38, 0.24, 0.34, 0.16, MAT.PIERRE, C.pierreClaire)
+      m.sphere(1.3, 4.72, 1.3, 0.13, MAT.BRONZE, C.or, 9)
+      // un bandeau d'ondes, bleu sur marbre
+      for (let u = 0; u < 9; u++) m.boite(-1.05 + u * 0.26, 3.72, 1.24, 0.13, 0.13, 0.04, MAT.ENDUIT, P.bleu)
+    })
+    a.porte(0, 0.3, 1.4, 0.82, 1.75, P.bleu)
+    for (let i = 0; i < 2; i++) m.boite(0, 0, 1.95 + i * 0.28, 1.3, 0.24 - i * 0.11, 0.3, MAT.PIERRE, C.pierreClaire)
+    m.tour(0, 4.3, 0, [[1.08, 0], [0.9, 2.5]], 8, MAT.PIERRE, hex('#cfc0a0'), true)
+    m.tour(0, 6.8, 0, [[0.92, 0], [1.14, 0.1], [1.14, 0.22], [0, 0.22]], 16, MAT.MARBRE, P.marbre)
+    for (let i = 0; i < 8; i++) m.tour(cos(i * 0.785) * 0.82, 7.02, sin(i * 0.785) * 0.82, [[0.11, 0], [0.11, 0.06], [0.08, 0.1], [0.07, 1.2], [0.12, 1.27], [0.12, 1.35]], 10, MAT.MARBRE, P.marbre)
+    m.tour(0, 7.02, 0, [[0.2, 0], [0.42, 0.3], [0.46, 0.42], [0.38, 0.38]], 12, MAT.BRONZE, C.bronze)
+    a.flamme(0, 7.35, 0, 0.95, 5)
+    m.tour(0, 8.37, 0, [[0.98, 0], [1.04, 0.1], [0.98, 0.2], [0, 0.2]], 16, MAT.MARBRE, P.marbre)
+    m.galbe(0, 8.57, 0, [[0.92, 0], [0.7, 0.34], [0.3, 0.58], [0.1, 0.66]], 16, MAT.BRONZE, meler(C.bronze, C.or, 0.3), 1, 2)
+    // le trident
+    m.poutre([0, 9.1, 0], [0, 10.35, 0], 0.045, MAT.BRONZE, C.or, 7, 0.03)
+    m.poutre([-0.26, 9.95, 0], [0.26, 9.95, 0], 0.032, MAT.BRONZE, C.or, 6)
+    for (const s of [-1, 0, 1]) m.poutre([s * 0.25, 9.93, 0], [s * 0.27, 10.45 + (s ? 0 : 0.15), 0], 0.04, MAT.BRONZE, C.or, 6, 0.006)
+  })
+  for (const [x, z, t] of [[4.6, -3.15, P.rouge], [-7.1, -3, P.bleu], [-1.75, -3.15, P.rouge]] as [number, number, Teinte][]) a.drapeau(x, Q, z, 3.6, t)
 }

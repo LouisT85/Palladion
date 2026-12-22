@@ -14,6 +14,15 @@ export interface Trajet {
   vers?: number
   fin: () => void
 }
+/** le pays qu'on arpente ; par défaut, celui de la cité */
+export interface Pays {
+  hauteur: (x: number, z: number, douve?: boolean) => number
+  /** niveau de la mer, où l'on n'entre pas */
+  eau: number
+  /** les pieds ne descendent jamais plus bas */
+  fond: number
+}
+const TROADE: Pays = { hauteur, eau: Y_EAU, fond: -0.1 }
 const tour = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
 /*
@@ -48,6 +57,7 @@ const VISITE: (Pose & { d: number })[] = [
 ]
 
 export class Regard {
+  pays: Pays = TROADE
   mode: Mode = 'survol'
   but: Pose = { ...DEPART }
   private p: Pose = { ...DEPART, dist: 150, site: 0.75, lacet: -0.75 }
@@ -177,7 +187,7 @@ export class Regard {
       this.px = Math.cos(a) * q
       this.pz = Math.sin(a) * q
     }
-    this.py = perche && this.ronde ? this.ronde.h : Math.max(-0.1, hauteur(x, z, this.douve))
+    this.py = perche && this.ronde ? this.ronde.h : Math.max(this.pays.fond, this.pays.hauteur(x, z, this.douve))
   }
   sauter(): void {
     if (!this.occupe && !this.trajet && this.vy === 0 && this.py <= this.sol() + 0.01) this.vy = 3.4
@@ -186,7 +196,7 @@ export class Regard {
     if (this.guet) return this.guet.y
     if (this.perche && this.ronde) return this.ronde.h
     if (this.volee && this.ronde) return hauteurVolee(this.volee, Math.atan2(this.pz, this.px), this.ronde.h)
-    return Math.max(-0.1, hauteur(this.px, this.pz, this.douve), this.obstacles?.sol(this.px, this.pz, this.py) ?? -9)
+    return Math.max(this.pays.fond, this.pays.hauteur(this.px, this.pz, this.douve), this.obstacles?.sol(this.px, this.pz, this.py) ?? -9)
   }
 
   /** avance sur le trajet imposé ; une échelle se monte moins vite qu'on ne marche */
@@ -200,7 +210,7 @@ export class Regard {
       const plat = Math.hypot(dx, dz)
       const d = Math.hypot(plat, dy)
       const droit = Math.abs(dy) > plat * 2
-      const v = droit ? 2.4 : 3.6
+      const v = droit ? 1.9 : 2.8
       const k = d < 1e-4 ? 1 : Math.min(1, (v * reste) / d)
       this.px += dx * k
       this.py += dy * k
@@ -243,7 +253,7 @@ export class Regard {
     const n = Math.hypot(dx, dz)
     let v = 0
     if (n > 0) {
-      const pas = (ici('ShiftLeft', 'ShiftRight') ? 7.5 : 3.6) * dt
+      const pas = (ici('ShiftLeft', 'ShiftRight') ? 6 : 2.6) * dt
       const [x, z] = this.permis(this.px + (dx / n) * pas, this.pz + (dz / n) * pas)
       v = Math.hypot(x - this.px, z - this.pz) / dt
       if (this.but2 && v < 0.3) this.but2 = null
@@ -308,6 +318,8 @@ export class Regard {
       if (y < p.h - 0.6 && Math.abs(z) < 1.15) return this.barree && v > 0.3 && v < 1.1
       return y < p.h + 0.1 && v > -e - 0.3 && v < 1.5
     }
+    // sous un hourd ou une galerie, le toit arrête aussi
+    for (const c of p.couverts ?? []) if (Math.abs(tour(a - c.a)) < c.d + 0.01 && v > c.v0 - m && v < e + 0.6 && (y > c.y - m ? y < c.y + 1 : p.h < 3 && v > e && y > p.h - 0.4)) return true
     if (Math.abs(v) < e + m && y < p.h + (v > e - 0.4 ? 0.75 : 0.1)) return true
     return (p.volees ?? []).some((q) => !q.echelle && v + R_MUR > q.r0 - m && v < 0 && Math.abs(tour(a - (q.a0 + q.a2) / 2)) < (q.a2 - q.a0) / 2 && y < hauteurVolee(q, a, p.h) + 0.15)
   }
@@ -363,6 +375,11 @@ export class Regard {
       else if (o.libre(this.px, z, this.py)) x = this.px
       else return [this.px, this.pz]
     }
+    if (!this.perche)
+      for (const [bx, bz, br] of this.ronde?.bornes ?? []) {
+        const d = Math.hypot(x - bx, z - bz)
+        if (d < br + 0.25 && d > 1e-3) [x, z] = [bx + ((x - bx) / d) * (br + 0.25), bz + ((z - bz) / d) * (br + 0.25)]
+      }
     if (this.perche && this.ronde) {
       const { coupes } = this.ronde
       let a = Math.atan2(z, x)
@@ -416,7 +433,7 @@ export class Regard {
     }
     if (r > 130) return [this.px, this.pz]
     // un quai porte au-dessus de l'eau : on n'arrête que là où rien ne tient le pied
-    const vide = (x: number, z: number) => Math.max(hauteur(x, z), this.obstacles?.sol(x, z, this.py) ?? -9) < Y_EAU + 0.12
+    const vide = (x: number, z: number) => Math.max(this.pays.hauteur(x, z), this.obstacles?.sol(x, z, this.py) ?? -99) < this.pays.eau + 0.12
     // les deux pieds, pas seulement le milieu du corps
     const noye = (x: number, z: number) => vide(x + 0.16, z) || vide(x - 0.16, z) || vide(x, z + 0.16) || vide(x, z - 0.16)
     if (noye(x, z)) {
@@ -476,7 +493,7 @@ export class Regard {
       this.reculVrai = libre < this.reculVrai ? mix(this.reculVrai, libre, 1 - Math.exp(-dt * 18)) : mix(this.reculVrai, libre, 1 - Math.exp(-dt * 4))
       const k = this.reculVrai
       const oeil: V3 = [tete[0] - d[0] * k, tete[1] - d[1] * k, tete[2] - d[2] * k]
-      oeil[1] = Math.max(oeil[1], hauteur(oeil[0], oeil[2], this.douve) + 0.3, -0.2)
+      oeil[1] = Math.max(oeil[1], this.pays.hauteur(oeil[0], oeil[2], this.douve) + 0.3, this.pays.fond - 0.1)
       return { oeil, cible: [tete[0] + d[0] * 4, tete[1] + d[1] * 4, tete[2] + d[2] * 4], fov: 0.95 }
     }
     if (this.mode === 'visite') {
@@ -496,7 +513,7 @@ export class Regard {
     const d = p.dist * (ratio < 1.35 ? Math.min(2, 1.35 / ratio) : 1)
     const c = Math.cos(p.site)
     const oeil: V3 = [p.x + Math.sin(p.lacet) * c * d, p.y + Math.sin(p.site) * d, p.z + Math.cos(p.lacet) * c * d]
-    oeil[1] = Math.max(oeil[1], hauteur(oeil[0], oeil[2], this.douve) + 1.4, 0.9)
+    oeil[1] = Math.max(oeil[1], this.pays.hauteur(oeil[0], oeil[2], this.douve) + 1.4, 0.9)
     return { oeil, cible: [p.x, p.y, p.z], fov: 0.68 }
   }
 }

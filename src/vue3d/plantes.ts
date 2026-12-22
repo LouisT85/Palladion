@@ -1,98 +1,250 @@
 import { alea } from '../components/map/art'
 import { type BuildingId } from '../game/types'
-import { C, MAT, Maillage } from './maillage'
-import { bruit, fbm, mix, norm, type V3 } from './maths'
+import { MAT, Maillage } from './maillage'
+import { borne, bruit, cross, fbm, norm, sub, type V3 } from './maths'
 import { surPont, LIEUX, auLarge, hauteur, lit, parcelles, ENCLOS, versRoute, type PlanSol } from './terrain'
 
 // ── Les plantes ──────────────────────────────────────────────────────────────
 
-/** une masse de feuillage : des touffes orientées au hasard, éclairées comme un volume */
-function houppier(m: Maillage, x: number, y: number, z: number, rx: number, ry: number, nb: number, taille: number, t: readonly [number, number, number], pointu = 0): void {
+type RVB = readonly [number, number, number]
+const teinte = (r: number, v: number, b: number): RVB => [borne(r, 0, 255), borne(v, 0, 255), borne(b, 0, 255)]
+
+/**
+ * Une masse de feuillage. Pas une boule : des bouquets serrés autour de points
+ * tirés sur l'ellipsoïde, avec du ciel entre eux. Chaque rameau est éclairé comme
+ * un morceau de SON bouquet, puis assombri selon sa place dans l'arbre.
+ */
+export function houppier(
+  m: Maillage, [x, y, z]: V3, [rx, ry, rz]: V3, nb: number, taille: number, t: RVB,
+  o: { bouquets?: number; large?: number; long?: number; monte?: number; clair?: number; vent?: number } = {},
+): void {
   const R = m.rnd
-  for (let i = 0; i < nb; i++) {
-    const v = R() * 2 - 1
-    const a = R() * Math.PI * 2
-    const s = Math.sqrt(1 - v * v)
-    const k = 0.62 + 0.38 * Math.sqrt(R())
-    const eff = pointu ? mix(1, 1 - (v * 0.5 + 0.5), pointu) + 0.06 : 1
-    const n: V3 = norm([Math.cos(a) * s, v * 0.85 + 0.12, Math.sin(a) * s])
-    const c: V3 = [x + Math.cos(a) * s * rx * k * eff, y + v * ry * k, z + Math.sin(a) * s * rx * k * eff]
-    const d: V3 = norm([R() - 0.5, R() - 0.5, R() - 0.5])
-    const u: V3 = norm([d[1] * n[2] - d[2] * n[1] + 0.01, d[2] * n[0] - d[0] * n[2], d[0] * n[1] - d[1] * n[0]])
-    const w: V3 = norm([
-      n[1] * u[2] - n[2] * u[1] + (R() - 0.5) * 0.9,
-      n[2] * u[0] - n[0] * u[2] + (R() - 0.5) * 0.9,
-      n[0] * u[1] - n[1] * u[0] + (R() - 0.5) * 0.9,
-    ])
-    const T = taille * (0.7 + R() * 0.6)
-    const pt = (p: number, q: number): V3 => [c[0] + (u[0] * p + w[0] * q) * T, c[1] + (u[1] * p + w[1] * q) * T, c[2] + (u[2] * p + w[2] * q) * T]
-    // le bas et le cœur du houppier restent dans l'ombre
-    const o = (0.62 + 0.38 * (v * 0.5 + 0.5)) * (0.55 + 0.45 * k) * (0.86 + R() * 0.28)
-    const col: [number, number, number] = [Math.min(255, t[0] * o), Math.min(255, t[1] * o), Math.min(255, t[2] * o)]
-    m.panneau([pt(-1, -1), pt(1, -1), pt(1, 1), pt(-1, 1)], [[-1, -1], [1, -1], [1, 1], [-1, 1]], n, MAT.FEUILLE, col, [130, 190, 255, 190])
+  const nq = o.bouquets ?? 9
+  const monte = o.monte ?? 0.1
+  for (let q = 0; q < nq; q++) {
+    // une spirale de points réguliers, un peu bousculés
+    const h = 1 - (2 * (q + 0.5)) / nq
+    const a0 = q * 2.39996 + R() * 0.7
+    const s0 = Math.sqrt(1 - h * h)
+    const k0 = nq === 1 ? 0 : 0.5 + R() * 0.24
+    const c0: V3 = [x + Math.cos(a0) * s0 * rx * k0, y + h * ry * k0, z + Math.sin(a0) * s0 * rz * k0]
+    const e = nq === 1 ? 1 : 0.44 + R() * 0.16
+    const ton = 0.88 + R() * 0.24
+    for (let i = 0; i < nb / nq; i++) {
+      const v = R() * 2 - 1
+      const a = R() * Math.PI * 2
+      const s = Math.sqrt(1 - v * v)
+      const k = 0.55 + 0.45 * Math.sqrt(R())
+      const n: V3 = norm([Math.cos(a) * s, v * 0.9 + 0.15, Math.sin(a) * s])
+      const c: V3 = [c0[0] + Math.cos(a) * s * rx * e * k, c0[1] + v * ry * e * k * 1.1, c0[2] + Math.sin(a) * s * rz * e * k]
+      // le rameau part vers le dehors et vers le haut
+      const w: V3 = norm([n[0] + (R() - 0.5) * 1.3, n[1] * 0.6 + monte * 2 + (R() - 0.5) * 1.3, n[2] + (R() - 0.5) * 1.3])
+      const u: V3 = norm([w[1] * n[2] - w[2] * n[1] + (R() - 0.5) * 0.5, w[2] * n[0] - w[0] * n[2] + (R() - 0.5) * 0.5 + 0.01, w[0] * n[1] - w[1] * n[0] + (R() - 0.5) * 0.5])
+      const T = taille * (0.65 + R() * 0.7)
+      const [l, g] = [T * (o.large ?? 0.8), T * (o.long ?? 1.15)]
+      const pt = (p: number, r: number): V3 => [c[0] + u[0] * p * l + w[0] * r * g, c[1] + u[1] * p * l + w[1] * r * g, c[2] + u[2] * p * l + w[2] * r * g]
+      const haut = borne((c[1] - y) / ry, -1, 1) * 0.5 + 0.5
+      const dehors = borne(Math.hypot((c[0] - x) / rx, (c[1] - y) / ry, (c[2] - z) / rz), 0, 1)
+      const lum = (0.4 + 0.42 * haut + 0.22 * (v * 0.5 + 0.5)) * (0.5 + 0.5 * dehors) * ton * (0.84 + R() * 0.32) * (o.clair ?? 1.05)
+      // l'ombre tire vers le bleu, la cime vers le jaune
+      const f = haut * dehors
+      m.panneau([pt(-1, -1), pt(1, -1), pt(1, 1), pt(-1, 1)], [[-1, -1], [1, -1], [1, 1], [-1, 1]], norm([n[0] + (R() - 0.5) * 0.5, n[1] + (R() - 0.5) * 0.5, n[2] + (R() - 0.5) * 0.5]), MAT.FEUILLE, teinte(t[0] * lum * (0.86 + 0.24 * f), t[1] * lum * (0.95 + 0.08 * f), t[2] * lum * (1.12 - 0.26 * f)), o.vent === 0 ? [0, 0, 0, 0] : [110, 170, 255, 170])
+    }
   }
 }
 
-function branches(m: Maillage, h: number, r: number, nb: number, l: number): void {
-  const R = m.rnd
-  m.poutre([0, -0.3, 0], [0.1, h, 0.05], r, MAT.BOIS, C.boisSombre, 7, r * 0.6)
-  for (let i = 0; i < nb; i++) {
-    const a = (i / nb) * 6.28 + R()
-    const y = h * (0.6 + 0.4 * R())
-    const b: V3 = [Math.cos(a) * l, y + l * (0.6 + R() * 0.5), Math.sin(a) * l]
-    m.poutre([0.06, y, 0.03], b, r * 0.45, MAT.BOIS, C.boisSombre, 5, r * 0.16)
-    for (let j = 0; j < 3; j++) {
-      const a2 = a + (R() - 0.5) * 2.2
-      m.poutre(b, [b[0] + Math.cos(a2) * l * 0.6, b[1] + l * (0.2 + R() * 0.5), b[2] + Math.sin(a2) * l * 0.6], r * 0.16, MAT.BOIS, C.boisSombre, 4, r * 0.04)
+/** un tronc noueux : `p` ses nœuds (position, rayon) de la souche à la cime, `noeud` la profondeur des côtes */
+export function tronc(m: Maillage, p: [number, number, number, number][], seg: number, noeud: number, t: RVB, fin = 2, ph = 0, mat: number = MAT.BOIS): void {
+  // on affine la ligne : une branche tourne, elle ne se plie pas
+  const q = (i: number) => p[Math.max(0, Math.min(p.length - 1, i))]
+  const l: number[][] = [p[0]]
+  for (let i = 0; i < p.length - 1; i++)
+    for (let k = 1; k <= fin; k++) {
+      const u = k / fin
+      l.push([0, 1, 2, 3].map((d) => {
+        const [a, b, c, e] = [q(i - 1)[d], q(i)[d], q(i + 1)[d], q(i + 2)[d]]
+        return 0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - e) * u * u + (3 * b - a - 3 * c + e) * u * u * u)
+      }))
     }
-  }
+  const an = l.map((c, i) => {
+    const [a, b] = [l[Math.max(0, i - 1)], l[Math.min(l.length - 1, i + 1)]]
+    const d = norm([b[0] - a[0], b[1] - a[1], b[2] - a[2]])
+    const u = norm(cross(Math.abs(d[1]) > 0.55 ? [0, 0, 1] : [0, 1, 0], d))
+    const v = cross(d, u)
+    return Array.from({ length: seg }, (_, s): V3 => {
+      const w = (s / seg) * Math.PI * 2
+      const r = Math.max(0.004, c[3]) * (1 + noeud * (Math.sin(w * 3 + i * 0.7 + ph) * 0.55 + Math.sin(w * 5 - i * 1.1 + ph * 2) * 0.45))
+      return [c[0] + (u[0] * Math.cos(w) + v[0] * Math.sin(w)) * r, c[1] + (u[1] * Math.cos(w) + v[1] * Math.sin(w)) * r, c[2] + (u[2] * Math.cos(w) + v[2] * Math.sin(w)) * r]
+    })
+  })
+  const base = m.n
+  let lon = 0
+  an.forEach((r, i) => {
+    if (i) lon += Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1], l[i][2] - l[i - 1][2])
+    for (let s = 0; s <= seg; s++) {
+      const k = s % seg
+      const n = norm(cross(sub(r[(k + 1) % seg], r[(k + seg - 1) % seg]), sub(an[Math.min(an.length - 1, i + 1)][k], an[Math.max(0, i - 1)][k])))
+      // les creux de l'écorce sont plus sombres que les côtes
+      const e = Math.hypot(r[k][0] - l[i][0], r[k][1] - l[i][1], r[k][2] - l[i][2]) / Math.max(0.004, l[i][3])
+      const f = borne(0.95 + (e - 1) * 1.8, 0.55, 1.25)
+      m.sommet(r[k], n, teinte(t[0] * f, t[1] * f, t[2] * f), lon, (s / seg) * l[i][3] * 6.28, mat)
+    }
+  })
+  for (let i = 0; i < an.length - 1; i++)
+    for (let s = 0; s < seg; s++) {
+      const j = base + i * (seg + 1) + s
+      m.idx.push(j, j + 1, j + seg + 2, j, j + seg + 2, j + seg + 1)
+    }
 }
 
 export type Saison3D = 'printemps' | 'ete' | 'automne' | 'hiver'
-export const ESSENCES = ['cypres', 'olivier', 'chene', 'pin', 'buisson'] as const
+export const ESSENCES = ['cypres', 'olivier', 'chene', 'pin', 'parasol', 'figuier', 'buisson', 'laurier', 'lavande', 'haute'] as const
 export type Essence = (typeof ESSENCES)[number]
+
+const ECORCE: RVB = [118, 98, 76]
+const GRIS: RVB = [138, 126, 106]
 
 export function plante(e: Essence, saison: Saison3D): Maillage {
   const m = new Maillage(11 + ESSENCES.indexOf(e))
+  dresser(m, e, saison)
+  return m
+}
+/** fait pousser une plante dans un maillage existant : l'arbre d'une cour appartient à la cour */
+export function dresser(m: Maillage, e: Essence, saison: Saison3D): void {
   const R = m.rnd
+  const hiver = saison === 'hiver'
+  const fleuri = saison === 'ete' || saison === 'printemps'
   if (e === 'cypres') {
-    m.poutre([0, -0.3, 0], [0, 1, 0], 0.13, MAT.BOIS, C.boisSombre, 6)
-    houppier(m, 0, 3.1, 0, 0.74, 2.7, 420, 0.24, [62, 92, 54], 0.75)
+    // une flamme étroite, faite de rameaux dressés, un peu dépeignée
+    tronc(m, [[0, -0.3, 0, 0.17], [0.02, 0.5, 0, 0.12], [0, 1.4, 0.02, 0.07]], 7, 0.12, ECORCE)
+    for (let i = 0; i < 9; i++) {
+      const u = i / 8
+      const r = 0.5 * Math.pow(Math.sin(Math.PI * (0.16 + u * 0.8)), 0.75) * (1 - u * 0.42)
+      houppier(m, [(R() - 0.5) * 0.12, 0.72 + u * 4.55, (R() - 0.5) * 0.12], [r, 0.52, r], 74 - i * 3, 0.21, [74, 92, 54], { bouquets: 4, large: 0.52, long: 1.35, monte: 0.9 })
+    }
+    houppier(m, [0.02, 5.6, 0], [0.09, 0.32, 0.09], 16, 0.16, [84, 100, 58], { bouquets: 1, large: 0.45, long: 1.3, monte: 1.4 })
   } else if (e === 'olivier') {
-    m.poutre([0, -0.3, 0], [0.22, 0.8, 0.05], 0.24, MAT.BOIS, C.boisSombre, 7, 0.16)
-    m.poutre([0.22, 0.8, 0.05], [-0.35, 1.7, 0.1], 0.14, MAT.BOIS, C.boisSombre, 5, 0.07)
-    m.poutre([0.22, 0.8, 0.05], [0.7, 1.7, -0.2], 0.13, MAT.BOIS, C.boisSombre, 5, 0.06)
-    const t: V3 = saison === 'hiver' ? [122, 134, 108] : [140, 155, 104]
-    houppier(m, -0.35, 2.05, 0.1, 0.95, 0.68, 190, 0.21, t)
-    houppier(m, 0.7, 2.1, -0.2, 0.85, 0.62, 170, 0.21, t)
-    houppier(m, 0.1, 2.5, 0.15, 0.8, 0.5, 120, 0.2, t)
+    // deux siècles de vent : une souche large, un fût qui se tord et se dédouble
+    tronc(m, [[0, -0.25, 0, 0.42], [0.03, 0.08, 0.02, 0.3], [0.12, 0.42, 0.06, 0.23], [0.02, 0.78, 0.13, 0.21], [-0.12, 1.02, 0.06, 0.17]], 12, 0.24, GRIS, 3)
+    const br: [number, number, number, number][][] = [
+      [[-0.08, 0.95, 0.07, 0.15], [-0.36, 1.25, 0.12, 0.11], [-0.46, 1.62, -0.05, 0.08], [-0.86, 2.02, -0.02, 0.04]],
+      [[-0.06, 0.9, 0.06, 0.14], [0.26, 1.2, 0, 0.11], [0.42, 1.56, 0.18, 0.08], [0.84, 1.98, 0.12, 0.035]],
+      [[-0.1, 1, 0.04, 0.12], [-0.04, 1.4, -0.24, 0.08], [0.14, 1.85, -0.42, 0.05], [0.1, 2.3, -0.62, 0.025]],
+      [[0.4, 1.5, 0.16, 0.06], [0.28, 1.85, 0.44, 0.04], [0.02, 2.2, 0.66, 0.02]],
+    ]
+    br.forEach((b, i) => tronc(m, b, 7, 0.16, GRIS, 2, i))
+    const t: V3 = hiver ? [138, 144, 118] : [152, 158, 118]
+    for (const [x, y, z, r, k] of [[-0.88, 2.15, 0, 0.72, 0.92], [0.86, 2.12, 0.14, 0.74, 1], [0.08, 2.46, -0.58, 0.7, 1.05], [0, 2.3, 0.68, 0.68, 0.96], [-0.06, 2.72, 0.02, 0.62, 1.12]])
+      houppier(m, [x, y, z], [r, r * 0.66, r], 128, 0.17, [t[0] * k, t[1] * k, t[2] * k], { bouquets: 6, large: 0.6, long: 1.35, monte: 0.15, clair: 1.12 })
   } else if (e === 'chene') {
-    branches(m, 1.9, 0.24, 6, 1.15)
-    if (saison !== 'hiver') {
-      const t: V3 = saison === 'automne' ? [196, 122, 48] : saison === 'printemps' ? [120, 156, 66] : [96, 130, 58]
-      const t2: V3 = saison === 'automne' ? [172, 88, 40] : [t[0] * 0.92, t[1] * 0.96, t[2] * 0.9]
-      houppier(m, 0, 3.5, 0, 1.5, 1.1, 330, 0.29, t)
-      for (let i = 0; i < 5; i++) houppier(m, Math.cos(i * 1.26) * 1.15, 2.85 + R() * 0.6, Math.sin(i * 1.26) * 1.15, 0.95, 0.72, 130, 0.27, i % 2 ? t : t2)
+    tronc(m, [[0, -0.3, 0, 0.42], [0.02, 0.15, 0, 0.27], [0.08, 0.9, 0.05, 0.21], [0.02, 1.7, 0, 0.17], [0.1, 2.6, -0.05, 0.09], [0.05, 3.4, 0, 0.03]], 10, 0.12, ECORCE)
+    const bouts: V3[] = [[0.05, 3.7, 0]]
+    for (let i = 0; i < 7; i++) {
+      const a = i * 0.898 + R() * 0.5
+      const y = 1.3 + (i % 3) * 0.42
+      const l = 1.15 + R() * 0.45
+      const b: V3 = [Math.cos(a) * l, y + 0.75 + R() * 0.75, Math.sin(a) * l]
+      tronc(m, [[0.05, y, 0.02, 0.12], [Math.cos(a) * l * 0.45, y + 0.22, Math.sin(a) * l * 0.45, 0.085], [...b, 0.03]], 6, 0.12, ECORCE)
+      for (let j = 0; j < (hiver ? 5 : 2); j++) {
+        const a2 = a + (R() - 0.5) * 2.4
+        const k = 0.6 + j * 0.08
+        m.poutre([b[0] * k, y + (b[1] - y) * k, b[2] * k], [b[0] + Math.cos(a2) * 0.6, b[1] + 0.25 + R() * 0.5, b[2] + Math.sin(a2) * 0.6], 0.024, MAT.BOIS, ECORCE, 4, 0.006)
+      }
+      bouts.push(b)
+    }
+    if (!hiver) {
+      const t: V3 = saison === 'automne' ? [172, 112, 52] : saison === 'printemps' ? [124, 142, 74] : [108, 122, 66]
+      bouts.forEach(([x, y, z], i) => {
+        const k = 0.88 + (i % 4) * 0.08
+        const roux = saison === 'automne' && i % 3 === 1
+        houppier(m, [x * 0.95, y + 0.15, z * 0.95], [0.88 + (i % 3) * 0.12, 0.6, 0.88 + (i % 2) * 0.14], 96, 0.2, roux ? [152, 78, 44] : [t[0] * k, t[1] * k, t[2] * k], { bouquets: 6 })
+      })
     }
   } else if (e === 'pin') {
-    m.poutre([0, -0.3, 0], [0.25, 3.7, 0], 0.17, MAT.BOIS, C.bois, 6, 0.08)
-    const t: V3 = [70, 102, 58]
-    for (let i = 0; i < 5; i++) houppier(m, 0.1 + i * 0.03, 1.55 + i * 0.72, 0, 1.35 - i * 0.24, 0.34, 130, 0.26, t)
+    // le pin de l'Ida : un fût droit, des étages irréguliers et clairsemés
+    tronc(m, [[0, -0.3, 0, 0.26], [0.03, 0.4, 0, 0.17], [0.1, 2, 0.05, 0.13], [0.05, 3.6, 0, 0.07], [0.08, 4.7, 0, 0.02]], 8, 0.1, [122, 88, 64])
+    for (let i = 0; i < 13; i++) {
+      const u = i / 12
+      const a = i * 2.39996
+      const l = (1.35 - u * 1.05) * (0.8 + R() * 0.35)
+      const y = 1.25 + u * 3.3
+      const b: V3 = [0.06 + Math.cos(a) * l * 0.68, y - 0.06, Math.sin(a) * l * 0.68]
+      m.poutre([0.06, y - 0.12, 0], b, 0.036, MAT.BOIS, [104, 76, 56], 4, 0.012)
+      houppier(m, [b[0], b[1] + 0.1, b[2]], [0.3 + l * 0.33, 0.24, 0.3 + l * 0.33], 42, 0.21, [84, 102, 62], { bouquets: 4, large: 0.42, long: 1.25, monte: 0.32 })
+    }
+    houppier(m, [0.08, 4.75, 0], [0.22, 0.42, 0.22], 26, 0.18, [92, 110, 66], { bouquets: 2, large: 0.42, long: 1.25, monte: 0.8 })
+  } else if (e === 'parasol') {
+    // le parasol du rivage : tout en haut, un nuage plat sur ses baleines
+    tronc(m, [[0, -0.3, 0, 0.3], [0.05, 0.3, 0, 0.2], [0.26, 1.5, 0.04, 0.16], [0.2, 2.9, 0.08, 0.14], [0.32, 3.7, 0, 0.11]], 9, 0.1, [134, 96, 70])
+    for (let i = 0; i < 9; i++) {
+      const a = i * 0.898 + R() * 0.3
+      const l = i < 7 ? 1.35 + R() * 0.35 : 0.4
+      const b: V3 = [0.32 + Math.cos(a) * l, 4.45 + R() * 0.22 + (i > 6 ? 0.3 : 0), Math.sin(a) * l]
+      tronc(m, [[0.31, 3.6, 0, 0.09], [0.32 + Math.cos(a) * l * 0.5, 4.05, Math.sin(a) * l * 0.5, 0.06], [...b, 0.02]], 5, 0.08, [122, 88, 64])
+      houppier(m, [b[0], b[1] + 0.16, b[2]], [0.74, 0.32, 0.74], 78, 0.2, [98, 116, 62], { bouquets: 6, large: 0.42, long: 1.2, monte: 0.45 })
+    }
+  } else if (e === 'figuier') {
+    for (let i = 0; i < 5; i++) {
+      const a = i * 1.257 + 0.4
+      const l = 0.75 + R() * 0.3
+      const b: V3 = [Math.cos(a) * l, 1.35 + R() * 0.55, Math.sin(a) * l]
+      tronc(m, [[Math.cos(a) * 0.06, -0.2, Math.sin(a) * 0.06, 0.11], [Math.cos(a) * 0.22, 0.5, Math.sin(a) * 0.22, 0.08], [...b, 0.03]], 6, 0.08, [150, 142, 126])
+      if (!hiver) houppier(m, [b[0] * 0.95, b[1] + 0.1, b[2] * 0.95], [0.6, 0.44, 0.6], 52, 0.24, saison === 'automne' ? [168, 146, 62] : [112, 134, 66], { bouquets: 5, large: 1.05, long: 1.05, monte: -0.1 })
+    }
+  } else if (e === 'buisson') {
+    houppier(m, [0, 0.32, 0], [0.62, 0.4, 0.56], 120, 0.14, saison === 'automne' ? [146, 116, 66] : [112, 122, 74], { bouquets: 8, monte: 0.3 })
+  } else if (e === 'laurier') {
+    // le laurier-rose : des gerbes dressées, des bouquets au bout
+    for (let i = 0; i < 9; i++) {
+      const a = i * 2.39996
+      const r = 0.11 * Math.sqrt(i)
+      const h = 1.15 - r * 0.9 + R() * 0.25
+      m.poutre([Math.cos(a) * r * 0.4, -0.05, Math.sin(a) * r * 0.4], [Math.cos(a) * r * 1.5, h, Math.sin(a) * r * 1.5], 0.018, MAT.BOIS, GRIS, 4, 0.008)
+      houppier(m, [Math.cos(a) * r * 1.3, h * 0.66, Math.sin(a) * r * 1.3], [0.24, h * 0.42, 0.24], 26, 0.17, [92, 116, 70], { bouquets: 1, large: 0.42, long: 1.4, monte: 0.8 })
+      if (fleuri) houppier(m, [Math.cos(a) * r * 1.55, h + 0.06, Math.sin(a) * r * 1.55], [0.13, 0.09, 0.13], 9, 0.075, i % 4 ? [214, 116, 132] : [226, 184, 180], { bouquets: 1, large: 1.1, long: 1, clair: 1.4 })
+    }
+  } else if (e === 'lavande') {
+    houppier(m, [0, 0.14, 0], [0.32, 0.18, 0.32], 44, 0.11, [142, 148, 118], { bouquets: 1, large: 0.4, long: 1.4, monte: 0.8 })
+    for (let i = 0; i < 34; i++) {
+      const a = i * 2.39996
+      const r = 0.05 * Math.sqrt(i)
+      const b: V3 = [Math.cos(a) * r * 1.5, 0.36 + R() * 0.16 - r * 0.3, Math.sin(a) * r * 1.5]
+      const d: V3 = [Math.cos(a) * 0.05 + 0.01, 0.13, Math.sin(a) * 0.05]
+      const c: RVB = fleuri ? [118 + R() * 26, 96 + R() * 18, 150 + R() * 20] : [150, 136, 104]
+      const w: V3 = [Math.sin(a + i) * 0.024, 0, Math.cos(a + i) * 0.024]
+      const q = (s: number, k: number): V3 => [b[0] + d[0] * k + w[0] * s, b[1] + d[1] * k, b[2] + d[2] * k + w[2] * s]
+      m.panneau([q(-1, -1.1), q(1, -1.1), q(1, 1), q(-1, 1)], [[-1, -1], [1, -1], [1, 1], [-1, 1]], [0, 0.9, 0.3], MAT.FEUILLE, c, [90, 90, 200, 200])
+    }
   } else {
-    houppier(m, 0, 0.35, 0, 0.6, 0.45, 110, 0.18, saison === 'automne' ? [150, 112, 58] : [104, 124, 66])
+    // les herbes folles : hautes, penchées, montées en graine
+    for (let i = 0; i < 13; i++) {
+      const a = R() * 6.28
+      const r = 0.26 * Math.sqrt(R())
+      const [x, z] = [Math.cos(a) * r, Math.sin(a) * r]
+      const h = 0.34 + R() * 0.42
+      const [px, pz] = [Math.cos(a) * (0.08 + R() * 0.2), Math.sin(a) * (0.08 + R() * 0.2)]
+      const b = R() * 3.14
+      const [dx, dz] = [Math.cos(b) * 0.014, Math.sin(b) * 0.014]
+      const mi: V3 = [x + px * 0.35, h * 0.6, z + pz * 0.35]
+      m.panneau([[x - dx, -0.03, z - dz], [x + dx, -0.03, z + dz], [mi[0] + dx, mi[1], mi[2] + dz], [mi[0] - dx, mi[1], mi[2] - dz]], [[0, 0], [1, 0], [1, 0.6], [0, 0.6]], [0, 1, 0], MAT.HERBE, [255, 255, 255], [0, 0, 170, 170])
+      m.panneau([[mi[0] - dx, mi[1], mi[2] - dz], [mi[0] + dx, mi[1], mi[2] + dz], [x + px + dx * 0.2, h, z + pz], [x + px - dx * 0.2, h, z + pz]], [[0, 0.6], [1, 0.6], [1, 1], [0, 1]], [0, 1, 0], MAT.HERBE, [255, 255, 255], [170, 170, 255, 255])
+      if (i % 2) continue
+      const g = 0.035 + R() * 0.02
+      const c: RVB = hiver ? [150, 134, 104] : i === 4 ? [186, 156, 74] : i === 8 ? [168, 150, 112] : [158, 132, 82]
+      m.panneau([[x + px - dx * 2.4, h - g * 2.4, z + pz - dz * 2.4], [x + px + dx * 2.4, h - g * 2.4, z + pz + dz * 2.4], [x + px * 1.12 + dx * 2.4, h + g * 1.6, z + pz * 1.12 + dz * 2.4], [x + px * 1.12 - dx * 2.4, h + g * 1.6, z + pz * 1.12 - dz * 2.4]], [[-1, -1], [1, -1], [1, 1], [-1, 1]], [0, 1, 0], MAT.FEUILLE, c, [230, 230, 255, 255])
+    }
   }
-  return m
 }
 
 export function touffe(ble: boolean): Maillage {
   const m = new Maillage(ble ? 31 : 30)
   const R = m.rnd
-  for (let i = 0; i < (ble ? 7 : 5); i++) {
+  for (let i = 0; i < (ble ? 7 : 6); i++) {
     const a = R() * 6.28
-    const x = (R() - 0.5) * (ble ? 0.42 : 0.34)
-    const z = (R() - 0.5) * (ble ? 0.42 : 0.34)
-    const h = ble ? 0.75 + R() * 0.2 : 0.16 + R() * 0.2
-    const w = ble ? 0.03 : 0.022
+    const x = (R() - 0.5) * (ble ? 0.42 : 0.36)
+    const z = (R() - 0.5) * (ble ? 0.42 : 0.36)
+    const h = ble ? 0.75 + R() * 0.2 : 0.12 + R() * 0.2
+    const w = ble ? 0.03 : 0.013
     const dx = Math.cos(a) * w
     const dz = Math.sin(a) * w
     const px = (R() - 0.5) * 0.22
@@ -112,9 +264,9 @@ export interface Semis {
 }
 
 /** répartit arbres, herbe et blés ; tout est tiré d'une graine fixe */
-export function semer(niv: Record<BuildingId, number>, saison: Saison3D, sol: PlanSol): Semis {
+export function semer(niv: Record<BuildingId, number>, saison: Saison3D, sol: PlanSol, enVille: readonly (readonly [Essence, number, number, number])[] = []): Semis {
   const R = alea(77)
-  const l: Record<string, number[]> = { cypres: [], olivier: [], chene: [], pin: [], buisson: [], touffe: [], ble: [], rocher: [] }
+  const l: Record<string, number[]> = { touffe: [], ble: [], rocher: [], ...Object.fromEntries(ESSENCES.map((e) => [e, []])) }
   const douve = niv.remparts >= 3
   const planter = (e: string, x: number, z: number, k: number, y = lit(x, z, douve)) => {
     const t = 0.86 + R() * 0.28
@@ -139,7 +291,7 @@ export function semer(niv: Record<BuildingId, number>, saison: Saison3D, sol: Pl
     if (!libre(x, z, 2)) continue
     const nord = z < -30
     const q = R()
-    planter(nord ? (q < 0.55 ? 'pin' : q < 0.8 ? 'chene' : 'cypres') : q < 0.42 ? 'olivier' : q < 0.68 ? 'cypres' : q < 0.88 ? 'chene' : 'buisson', x, z, 0.8 + R() * 0.55)
+    planter(nord ? (q < 0.55 ? 'pin' : q < 0.8 ? 'chene' : 'cypres') : q < 0.36 ? 'olivier' : q < 0.55 ? 'cypres' : q < 0.72 ? 'chene' : q < 0.88 ? 'parasol' : 'buisson', x, z, 0.8 + R() * 0.55)
   }
   // la forêt du bûcheron, qu'il éclaircit à mesure qu'il s'agrandit
   for (let i = 0; i < 190; i++) {
@@ -156,15 +308,22 @@ export function semer(niv: Record<BuildingId, number>, saison: Saison3D, sol: Pl
     const z = Math.sin(a) * r
     if (libre(x, z, 1)) planter(R() < 0.62 ? 'buisson' : 'rocher', x, z, 0.5 + R() * 0.8)
   }
-  // en ville : de l'ombre aux places, jamais sur un chantier
-  for (const [e, x, z, k] of [
-    ['cypres', -20.5, -14, 1.15], ['cypres', -19.3, -18.4, 1.25], ['cypres', -2.2, -19.5, 1.2], ['cypres', -1.6, -15.5, 1.05],
-    ['olivier', -21, -9.5, 1.15], ['chene', -11.5, -2, 1.05], ['chene', 7, -22.5, 0.95], ['olivier', 11.4, 5.4, 0.9],
-    ['cypres', 8.7, -4.5, 1], ['olivier', -23.5, 6.5, 1.05], ['olivier', -7.5, 18.2, 0.95], ['chene', -24.2, -1.5, 1],
-    ['olivier', 22.5, -7.5, 1.05], ['cypres', 27.4, 8, 0.95], ['cypres', 28, 6.2, 0.85], ['olivier', 8, 19, 0.85],
-    ['olivier', 20.5, -13.8, 1], ['buisson', -9.6, 4.4, 1], ['buisson', 12.8, 4.3, 0.9], ['buisson', -4.4, -10.4, 0.9], ['buisson', -18.5, -10, 1],
-  ] as [string, number, number, number][])
-    planter(e, x, z, k, 0)
+  // en ville : chaque arbre a sa place, voir cite/vie.ts
+  for (const [e, x, z, k] of enVille) planter(e, x, z, k, 0)
+  // les herbes folles, par nappes, là où personne ne passe
+  for (let i = 0; i < 9000; i++) {
+    const a = R() * 6.28
+    const r = Math.sqrt(R()) * 74
+    const x = Math.cos(a) * r
+    const z = Math.sin(a) * r
+    if (Math.abs(r - 33) < 2.6 || auLarge(x, z) > -6 || champ(x, z) || !sol.herbe(x, z)) continue
+    if (bruit(x * 0.22 + 9, z * 0.22) < 0.55 + R() * 0.14 || versRoute(x, z) < 1.9) continue
+    const y = lit(x, z, douve)
+    if (y < -0.2 || (douve && surPont(x, z, 0.5))) continue
+    const v = saison === 'hiver' ? 0.8 : 0.85 + R() * 0.25
+    const vert = saison === 'printemps' ? 0.8 : saison === 'hiver' ? 0 : R() * 0.6
+    l.haute.push(x, y, z, R() * 6.28, (0.6 - vert * 0.17) * v, (0.53 - vert * 0.02) * v, (0.32 - vert * 0.08) * v, (0.75 + R() * 0.5) * (r < 30 ? 0.8 : 1) * (saison === 'hiver' ? 0.7 : 1), R() * 6.28, 0, 0, 0)
+  }
   // l'herbe : dense près des murs, là où l'on regarde
   const nbH = 46000
   for (let i = 0; i < nbH; i++) {
@@ -197,9 +356,32 @@ export function semer(niv: Record<BuildingId, number>, saison: Saison3D, sol: Pl
   return Object.fromEntries(Object.entries(l).map(([k, v]) => [k, new Float32Array(v)]))
 }
 
+/** un bloc de calcaire : une sphère bousculée puis taillée à facettes */
+export function bloc(m: Maillage, x: number, y: number, z: number, r: number, ry: number, t: RVB): void {
+  const g = m.rnd() * 50
+  const [la, lo] = [6, 9]
+  const p = Array.from({ length: la + 1 }, (_, i) =>
+    Array.from({ length: lo }, (_, j): V3 => {
+      const u = (i / la) * Math.PI
+      const v = ((j + (i % 2) * 0.5) / lo) * Math.PI * 2
+      const k = 0.66 + 0.62 * bruit(g + i * 1.3, i % la ? g + j * 1.7 : 9)
+      return [x + Math.sin(u) * Math.cos(v) * r * k, y - Math.cos(u) * ry * k, z + Math.sin(u) * Math.sin(v) * r * k]
+    }),
+  )
+  for (let i = 0; i < la; i++)
+    for (let j = 0; j < lo; j++) {
+      const n = (j + 1) % lo
+      const c = 0.8 + bruit(g + i * 3.1, j * 2.3) * 0.38 - (i < 2 ? 0.18 : 0)
+      // aux pôles un côté est nul : on laisse à `quad` une arête de base franche
+      const q: [V3, V3, V3, V3] = i === 0 ? [p[1][j], p[1][n], p[0][0], p[0][0]] : [p[i][n], p[i][j], p[i + 1][j], p[i + 1][n]]
+      m.quad(q[0], q[1], q[2], q[3], MAT.ROCHE, teinte(t[0] * c, t[1] * c, t[2] * c))
+    }
+}
+
 export function rocher(): Maillage {
   const m = new Maillage(5)
-  m.sphere(0, 0.1, 0, 0.7, MAT.ROCHE, [170, 162, 142], 7, 0.5)
-  m.sphere(0.6, 0, 0.25, 0.4, MAT.ROCHE, [158, 150, 130], 6, 0.32)
+  bloc(m, 0, 0.12, 0, 0.72, 0.52, [186, 174, 150])
+  bloc(m, 0.62, 0.02, 0.28, 0.42, 0.32, [176, 164, 140])
+  bloc(m, -0.42, 0, 0.44, 0.26, 0.2, [190, 176, 150])
   return m
 }

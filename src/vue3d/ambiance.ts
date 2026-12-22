@@ -9,17 +9,17 @@ import type { Ambiance } from './moteur'
  */
 type Cle = { p: number; el: number; lum: V3; zen: V3; hor: V3; nuit: number }
 const CLES: Cle[] = [
-  { p: 0, el: 3, lum: [2.7, 1.25, 0.55], zen: [0.13, 0.19, 0.4], hor: [0.92, 0.52, 0.34], nuit: 0.45 },
-  { p: 0.08, el: 15, lum: [3.6, 2.35, 1.3], zen: [0.15, 0.3, 0.6], hor: [0.86, 0.72, 0.6], nuit: 0 },
-  { p: 0.2, el: 38, lum: [3.6, 3.1, 2.35], zen: [0.1, 0.27, 0.6], hor: [0.58, 0.73, 0.85], nuit: 0 },
-  { p: 0.34, el: 50, lum: [3.7, 3.3, 2.6], zen: [0.09, 0.26, 0.6], hor: [0.55, 0.72, 0.86], nuit: 0 },
-  { p: 0.48, el: 27, lum: [3.8, 2.85, 1.75], zen: [0.12, 0.27, 0.56], hor: [0.7, 0.72, 0.72], nuit: 0 },
-  { p: 0.57, el: 11, lum: [3.9, 1.95, 0.8], zen: [0.15, 0.22, 0.46], hor: [1.05, 0.6, 0.33], nuit: 0.12 },
-  { p: 0.64, el: 3, lum: [2.7, 0.95, 0.35], zen: [0.1, 0.12, 0.3], hor: [0.95, 0.38, 0.2], nuit: 0.55 },
-  { p: 0.69, el: -3, lum: [0.12, 0.12, 0.2], zen: [0.025, 0.04, 0.12], hor: [0.22, 0.13, 0.17], nuit: 0.95 },
-  { p: 0.75, el: -9, lum: [0.34, 0.44, 0.7], zen: [0.009, 0.017, 0.05], hor: [0.035, 0.055, 0.11], nuit: 1 },
-  { p: 0.94, el: -9, lum: [0.34, 0.44, 0.7], zen: [0.009, 0.017, 0.05], hor: [0.035, 0.055, 0.11], nuit: 1 },
-  { p: 1, el: 3, lum: [2.7, 1.25, 0.55], zen: [0.13, 0.19, 0.4], hor: [0.92, 0.52, 0.34], nuit: 0.45 },
+  { p: 0, el: 3, lum: [2.8, 1.55, 0.8], zen: [0.1, 0.17, 0.38], hor: [0.76, 0.46, 0.33], nuit: 0.45 },
+  { p: 0.08, el: 13, lum: [4.2, 2.6, 1.3], zen: [0.1, 0.24, 0.52], hor: [0.72, 0.58, 0.46], nuit: 0 },
+  { p: 0.2, el: 33, lum: [4.3, 3.45, 2.35], zen: [0.065, 0.2, 0.5], hor: [0.42, 0.55, 0.66], nuit: 0 },
+  { p: 0.34, el: 43, lum: [4.4, 3.65, 2.6], zen: [0.055, 0.19, 0.5], hor: [0.39, 0.54, 0.68], nuit: 0 },
+  { p: 0.48, el: 24, lum: [4.5, 3.15, 1.75], zen: [0.075, 0.2, 0.46], hor: [0.55, 0.55, 0.53], nuit: 0 },
+  { p: 0.57, el: 10, lum: [4.1, 2.45, 1.25], zen: [0.1, 0.18, 0.41], hor: [0.8, 0.5, 0.34], nuit: 0.12 },
+  { p: 0.64, el: 3, lum: [2.6, 1.25, 0.56], zen: [0.08, 0.115, 0.29], hor: [0.78, 0.37, 0.23], nuit: 0.55 },
+  { p: 0.69, el: -3, lum: [0.12, 0.12, 0.2], zen: [0.022, 0.036, 0.11], hor: [0.2, 0.12, 0.16], nuit: 0.95 },
+  { p: 0.75, el: -9, lum: [0.3, 0.42, 0.72], zen: [0.007, 0.016, 0.05], hor: [0.028, 0.05, 0.105], nuit: 1 },
+  { p: 0.94, el: -9, lum: [0.3, 0.42, 0.72], zen: [0.007, 0.016, 0.05], hor: [0.028, 0.05, 0.105], nuit: 1 },
+  { p: 1, el: 3, lum: [2.8, 1.55, 0.8], zen: [0.1, 0.17, 0.38], hor: [0.76, 0.46, 0.33], nuit: 0.45 },
 ]
 
 const HERBE: Record<SaisonId, [V3, V3]> = {
@@ -55,6 +55,9 @@ export function ambianceDe(phase: number, saison: SaisonId, meteo: MeteoId): Amb
   const noir = meteo === 'orage' ? 0.45 : meteo === 'pluie' ? 0.66 : 0.95
   hor = mix3(hor, mul(gris, noir), couvert * 0.92)
   zen = mix3(zen, mul(gris, noir * 0.62), couvert * 0.92)
+  // sous les nuages, plus de miel : la lumière se diffuse et blanchit
+  const blanc = (lum[0] + lum[1] + lum[2]) / 3
+  lum = mix3(lum, [blanc, blanc, blanc * 1.03], couvert * 0.7)
   lum = mul(lum, 1 - couvert * (meteo === 'neige' ? 0.62 : 0.78))
   if (meteo === 'canicule') {
     hor = mix3(hor, [0.95, 0.82, 0.6], 0.4 * (1 - nuit))
@@ -63,28 +66,31 @@ export function ambianceDe(phase: number, saison: SaisonId, meteo: MeteoId): Amb
 
   const [hA, hB] = HERBE[saison]
   const neige = saison === 'hiver' ? (meteo === 'neige' ? 1 : 0.8) : meteo === 'neige' ? 0.7 : 0
-  const ambHaut = mix3(zen, hor, 0.42)
+  // soleil bas : l'ombre ne voit plus que le bleu du zénith, sinon herbe et pierre virent au même orange
+  const bas = lune ? 0 : lisse(24, 8, (el * 180) / Math.PI) * (1 - couvert)
+  const ambHaut = mix3(mix3(zen, hor, 0.42), [zen[0] * 1.6, zen[1] * 1.55, zen[2] * 1.2], bas)
   const rebond = neige > 0.3 ? 0.34 : 0.15
+  const renvoi = rebond * (1 - bas * 0.6) // un sol rasé par la lumière en renvoie peu
   return {
     astre,
     lumiere: lum,
     zenith: zen,
     horizon: hor,
-    ambHaut: mul(ambHaut, 0.95 + nuit * 0.9),
+    ambHaut: mul(ambHaut, 1.45 + nuit * 0.1),
     ambBas: [
-      ambHaut[0] * 0.3 + lum[0] * rebond * 0.42,
-      ambHaut[1] * 0.3 + lum[1] * rebond * 0.38,
-      ambHaut[2] * 0.3 + lum[2] * rebond * 0.32,
+      ambHaut[0] * 0.68 + lum[0] * renvoi * 0.62,
+      ambHaut[1] * 0.68 + lum[1] * renvoi * 0.53,
+      ambHaut[2] * 0.68 + lum[2] * renvoi * 0.42,
     ],
     nuit,
     couvert,
-    brume: { clair: 0.0016, canicule: 0.0026, brume: 0.0105, pluie: 0.0042, orage: 0.0046, neige: 0.0046 }[meteo],
+    brume: { clair: 0.0019, canicule: 0.003, brume: 0.0105, pluie: 0.0042, orage: 0.0046, neige: 0.0046 }[meteo],
     neige,
     mouille: meteo === 'pluie' || meteo === 'orage' ? 1 : 0,
     sec: saison === 'ete' ? 1 : saison === 'automne' ? 0.75 : saison === 'hiver' ? 0.5 : 0.25,
     herbeA: hA,
     herbeB: hB,
-    expo: mix(0.56, 1.5, nuit) * (1 + couvert * 0.18),
+    expo: mix(0.54, 1.12, nuit) * (1 + couvert * 0.18),
     chute: meteo === 'neige' ? 2 : meteo === 'pluie' || meteo === 'orage' ? 1 : 0,
     vent: { clair: 1, canicule: 0.5, brume: 0.35, pluie: 1.7, orage: 2.8, neige: 1.2 }[meteo],
   }

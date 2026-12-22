@@ -1,12 +1,12 @@
 import type { Allure } from '../game/allure'
-import { C, hex, MAT, Maillage, PAS, type Teinte } from './maillage'
-import type { V3 } from './maths'
+import { C, hex, MAT, Maillage, OS, PAS, type Teinte } from './maillage'
+import { lisse, type V3 } from './maths'
 import * as G from './personnages'
 
 /*
- * L'ATTIRAIL DE GUERRE. Les corps viennent du tailleur (terrain.ts) ; ici on les
+ * L'ATTIRAIL DE GUERRE. Les corps, les casques et les cuirasses viennent du tailleur (personnages.ts) ; ici on les
  * arme. Chaque arme a son os propre, car un bouclier qui se lève ne suit pas le
- * bras qui le porte : il se présente de face. Voir `guerrier` dans les shaders.
+ * bras qui le porte : il se présente de face. Voir `armer` dans animation.ts.
  */
 export const OS_G = { ARC: 9, CORDE: 10, TRAIT: 11, BOUCLIER: 12, LANCE: 13, CAPE: 14, ROUE: 15, TETE: 16, FRONDE: 17, VOL: 18, JAMBE_G: 1, JAMBE_D: 2, BRAS_G: 3, BRAS_D: 4 } as const
 
@@ -17,7 +17,7 @@ const B: Teinte = [230, 230, 230]
 const CUIR = hex('#6b4a30')
 const SOMBRE = hex('#7d5a34')
 const NOIR = hex('#2b221c')
-const DEFENSES = hex('#e6dcc0')
+const DEFENSES = hex('#c9bb98')
 const ROUGE = hex('#8e2a1e')
 const AZUR = hex('#2c5688')
 
@@ -28,7 +28,44 @@ const MG: V3 = [-0.212, 0.516, 0.085]
 const BOUC: V3 = [-0.27, 0.62, 0.06]
 
 const nu = (al: Partial<Allure>): Maillage =>
-  G.habiller({ silhouette: 'tunique', carrure: 'moyenne', coiffure: 'rase', barbe: 'courte', parure: 'aucune', peau: '#c99568', poil: '#3b281b', tunique: '#ffffff', cape: null, ...al })
+  G.habiller({ silhouette: 'tunique', carrure: 'moyenne', coiffure: 'rase', barbe: 'courte', parure: 'aucune', peau: '#b98357', poil: '#3b281b', tunique: '#ffffff', cape: null, ...al })
+/** une troupe se taille à la finesse de la mêlée : on en voit cent à la fois */
+const troupe = (f: () => Maillage, finesse: G.Finesse = 1) => () => G.incarner(G.avecFinesse(finesse, f))
+const assombrir = (t: Teinte, k: number): Teinte => [Math.min(255, t[0] * k), Math.min(255, t[1] * k), Math.min(255, t[2] * k)]
+
+/** la tunique blouse au-dessus de la ceinture et crèverait la cuirasse : on la serre dessous */
+function cuirasse(al: Partial<Allure>): Maillage {
+  const m = nu({ silhouette: 'armure', ...al })
+  const b = m.tampon()
+  const f = new Float32Array(b.buffer)
+  for (let i = 0; i < m.n; i++) {
+    const y = f[i * 8 + 1]
+    if (b[i * PAS + 28] !== MAT.TEINTE || b[i * PAS + 29] !== OS.ETOFFE || y < 0.7) continue
+    const k = 1 - 0.17 * lisse(0.7, 0.73, y)
+    f[i * 8] *= k
+    f[i * 8 + 2] *= k
+    if (y > 0.93) f[i * 8 + 1] -= 0.012
+  }
+  return m
+}
+/** un guerrier cuirassé, dont on change le bronze pour une autre matière et le cuir des lambrequins pour une autre peau */
+function arme(al: Partial<Allure>, mat: number, t: Teinte, franges: Teinte): Maillage {
+  const m = cuirasse(al)
+  const b = m.tampon()
+  const f = new Float32Array(b.buffer)
+  for (let i = 0; i < m.n; i++) {
+    const o = i * PAS
+    const os = b[o + 29]
+    // les jambières restent de bronze
+    const [de, vers]: [Teinte, Teinte] | [null, null] = b[o + 28] === MAT.BRONZE && os === OS.TRONC ? [C.bronze, t] : b[o + 28] === MAT.UNI && os === OS.ETOFFE ? [[128, 82, 50], franges] : [null, null]
+    if (!de) continue
+    if (os === OS.TRONC) b[o + 28] = mat
+    // la sueur et la poussière montent du bas
+    const k = (b[o + 16] / de[0]) * (0.8 + 0.25 * lisse(0.66, 0.92, f[i * 8 + 1]) - 0.1 * Math.abs(Math.sin(f[i * 8] * 61 + f[i * 8 + 1] * 37)))
+    for (let q = 0; q < 3; q++) b[o + 16 + q] = Math.min(255, vers[q] * k)
+  }
+  return m
+}
 
 /** inscrit une valeur 0..1 dans les sommets posés par `f`, que le shader relit */
 function marquer(m: Maillage, v: number, f: () => void): void {
@@ -38,33 +75,77 @@ function marquer(m: Maillage, v: number, f: () => void): void {
   for (let i = de; i < m.n; i++) b[i * PAS + 19] = Math.round(v * 255)
 }
 
-/** disque de bouclier, face à -X */
-function disque(m: Maillage, y: number, z: number, r: number, x: number, ep: number, mat: number, t: Teinte, bombe = 0.86): void {
-  m.poutre([x, y, z], [x - ep, y, z], r, mat, t, 20, r * bombe)
+/** une coque bombée face à -X ; `l` l'étire en hauteur ; `peint` colore selon le rayon et l'angle */
+function coque(m: Maillage, y: number, z: number, r: number, x: number, h: number, mat: number, peint: (v: number, a: number) => Teinte, l = 1, seg = 26): void {
+  const p = (u: number, v: number, d = 0): V3 => {
+    const a = u * Math.PI * 2
+    return [x - h * (1 - v * v) + d, y + Math.sin(a) * r * v * l, z + Math.cos(a) * r * v]
+  }
+  G.nappe(m, seg, 7, (u, v) => p(u, v), { mat, boucle: true, envers: true, uv: [r * 6, r], t: (u, v) => peint(v, u * Math.PI * 2) })
+  // l'envers : cuir sombre, brassard et poignée
+  G.nappe(m, seg, 2, (u, v) => p(u, v, 0.012), { mat: MAT.UNI, boucle: true, t: assombrir(CUIR, 0.7) })
 }
-function rondache(m: Maillage, r: number, champ: number, t: Teinte, orne: Teinte): void {
+/** un motif posé sur la coque : (rayon, angle) → point, un cheveu au-dessus */
+const surCoque = (y: number, z: number, r: number, x: number, h: number) => (v: number, a: number): V3 => [x - h * (1 - v * v) - 0.005, y + Math.sin(a) * r * v, z + Math.cos(a) * r * v]
+const terni = (t: Teinte, k = 0.16) => (v: number, a: number): Teinte => assombrir(t, 1 - k * Math.abs(Math.sin(a * 3 + v * 9)) - (v > 0.8 ? 0.12 : 0))
+
+/** le grand bouclier rond : cuir peint, orle et ombon de bronze repoussé */
+function rondache(m: Maillage, r: number, champ: number, t: Teinte, orne: Teinte, motif: 'astre' | 'cercles' = 'astre'): void {
   m.os = OS_G.BOUCLIER
   const [x, y, z] = BOUC
-  disque(m, y, z, r + 0.014, x + 0.015, 0.018, MAT.BRONZE, C.bronze, 1)
-  disque(m, y, z, r, x, 0.035, champ, t)
-  // l'emblème : un astre à huit rais, qui se lit de loin
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2
-    m.poutre([x - 0.036, y + Math.sin(a) * 0.04, z + Math.cos(a) * 0.04], [x - 0.036, y + Math.sin(a) * r * 0.74, z + Math.cos(a) * r * 0.74], 0.017, MAT.UNI, orne, 5, 0.004)
+  const h = 0.075
+  coque(m, y, z, r, x, h, champ, terni(t))
+  const q = surCoque(y, z, r, x, h)
+  const anneau = (v0: number, v1: number, mat: number, c: Teinte, bosse = 0.006) =>
+    G.nappe(m, 26, 3, (u, w) => {
+      const p = q(v0 + (v1 - v0) * w, u * Math.PI * 2)
+      return [p[0] - bosse * Math.sin(w * Math.PI), p[1], p[2]]
+    }, { mat, boucle: true, envers: true, t: (_, w) => assombrir(c, w < 0.2 || w > 0.8 ? 0.8 : 1.1) })
+  anneau(0.86, 1.02, MAT.BRONZE, C.bronze, 0.012)
+  if (motif === 'astre') {
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2
+      const e = i % 2 ? 0.09 : 0.14
+      const [b, c, d] = [q(0.3, a + e / 0.6), q(0.3, a - e / 0.6), q(i % 2 ? 0.64 : 0.8, a)]
+      m.quad(b, c, d, d, MAT.UNI, orne)
+    }
+    anneau(0.2, 0.34, MAT.BRONZE, SOMBRE)
+  } else {
+    anneau(0.62, 0.7, MAT.BRONZE, C.bronze)
+    anneau(0.38, 0.46, MAT.BRONZE, C.bronze)
+    for (let i = 0; i < 10; i++) m.sphere(...q(0.54, (i / 10) * Math.PI * 2), 0.012, MAT.BRONZE, C.or, 5)
   }
-  disque(m, y, z, r * 0.24, x - 0.03, 0.03, MAT.BRONZE, C.bronze, 0.4)
+  const o = q(0, 0)
+  G.nappe(m, 12, 3, (u, w) => [o[0] - 0.04 * (1 - w * w), y + Math.sin(u * Math.PI * 2) * 0.05 * w, z + Math.cos(u * Math.PI * 2) * 0.05 * w], { mat: MAT.BRONZE, boucle: true, envers: true, t: C.bronze })
   m.os = 0
 }
-/** le bouclier en huit des Achéens : deux lobes de cuir de bœuf */
+/** le bouclier en huit des Achéens : une peau de bœuf tachetée, tendue sur deux lobes, échancrée à la taille */
 function huit(m: Maillage, k: number, champ: number, t: Teinte): void {
   m.os = OS_G.BOUCLIER
   const [x, y, z] = BOUC
-  for (const s of [-1, 1]) {
-    disque(m, y + s * 0.15 * k, z, 0.205 * k, x + 0.012, 0.018, MAT.UNI, NOIR, 1)
-    disque(m, y + s * 0.15 * k, z, 0.19 * k, x, 0.045, champ, t, 0.8)
+  const taille = (a: number) => (0.2 - 0.052 * Math.cos(a) ** 4) * k
+  const H = 0.35 * k
+  const p = (u: number, v: number, d = 0): V3 => {
+    const a = u * Math.PI * 2
+    const [sy, cz] = [Math.sin(a), Math.cos(a)]
+    const dy = sy * H * v
+    return [x - 0.1 * k * (1 - v * v) * (0.72 + 0.28 * Math.min(1, Math.abs(dy) / (0.14 * k))) + d, y + dy, z + cz * taille(a) * v]
   }
-  for (const [dy, dz, r] of [[0.2, 0.06, 0.05], [0.1, -0.08, 0.04], [-0.13, 0.05, 0.045], [-0.22, -0.05, 0.05]]) disque(m, y + dy * k, z + dz * k, r * k, x - 0.044, 0.006, MAT.UNI, DEFENSES, 0.9)
-  m.poutre([x - 0.05, y - 0.27 * k, z], [x - 0.05, y + 0.27 * k, z], 0.02, MAT.UNI, SOMBRE, 6)
+  G.nappe(m, 30, 8, (u, v) => p(u, v), { mat: champ, boucle: true, envers: true, uv: [1.2, 0.3], t: (u, v) => assombrir(t, v > 0.86 ? 0.42 : 1 - 0.16 * Math.abs(Math.sin(u * 19 + v * 7))) })
+  G.nappe(m, 30, 2, (u, v) => p(u, v, 0.014), { mat: MAT.UNI, boucle: true, t: assombrir(CUIR, 0.7) })
+  // les taches de la robe, irrégulières
+  for (const [u0, v0, r] of [[0.16, 0.6, 0.05], [0.33, 0.5, 0.038], [0.63, 0.62, 0.045], [0.86, 0.55, 0.042], [0.22, 0.24, 0.03]])
+    G.nappe(m, 16, 2, (u, w) => {
+      const a = u * Math.PI * 2
+      const q = r * k * w * (1 + 0.2 * Math.sin(a * 3 + u0 * 40) + 0.1 * Math.sin(a * 5 + v0 * 30))
+      const c = p(u0, v0)
+      const [dy, dz] = [c[1] - y + Math.sin(a) * q * 1.3, c[2] - z + Math.cos(a) * q]
+      const v = Math.min(0.85, Math.hypot(dy / H, dz / taille(Math.atan2(dy / H, dz / (0.17 * k)))))
+      return [x - 0.1 * k * (1 - v * v) * (0.72 + 0.28 * Math.min(1, Math.abs(dy) / (0.14 * k))) - 0.005, y + dy, z + dz]
+    }, { mat: MAT.UNI, boucle: true, envers: true, t: DEFENSES })
+  // l'arête de bois, cloutée de bronze
+  G.tube(m, [-0.8, -0.4, 0, 0.4, 0.8].map((v): V3 => { const q = p(v > 0 ? 0.25 : 0.75, Math.abs(v)); return [q[0] - 0.006, q[1], z] }), () => 0.013, 6, 8, MAT.UNI, SOMBRE)
+  for (const v of [-0.45, 0, 0.45]) m.sphere(p(0.25, Math.abs(v))[0] - 0.016, y + v * H, z, 0.02, MAT.BRONZE, C.bronze, 7)
   m.os = 0
 }
 function lance(m: Maillage, long = 1.62): void {
@@ -90,71 +171,44 @@ function lame(m: Maillage, hache = false): void {
   }
   m.os = 0
 }
-function cimier(m: Maillage, haut: number, mat: number, t: Teinte): void {
-  for (let i = 0; i < 9; i++) {
-    const a = 0.75 - i * 0.29
-    const [y, z] = [1.125 + Math.cos(a) * 0.1, -0.01 + Math.sin(a) * 0.102]
-    m.poutre([0, y, z], [0, y + Math.cos(a) * haut, z + Math.sin(a) * haut - 0.012], 0.019, mat, t, 5, 0.026)
-  }
-}
-/** casque troyen : calotte de bronze, joues couvertes, brosse à la couleur du camp */
-function casqueTroyen(m: Maillage, haut = 0.07): void {
-  m.sphere(0, 1.128, -0.01, 0.106, MAT.BRONZE, C.bronze, 14, 0.102)
-  m.tour(0, 1.1, -0.008, [[0.11, 0], [0.11, 0.022]], 14, MAT.BRONZE, SOMBRE)
-  for (const s of [-1, 1]) m.boite(s * 0.086, 1.025, 0.035, 0.012, 0.085, 0.055, MAT.BRONZE, C.bronze)
-  m.boite(0, 1.06, 0.1, 0.014, 0.06, 0.012, MAT.BRONZE, C.bronze)
-  cimier(m, haut, MAT.TEINTE, B)
-}
+const camp = (haut: number) => ({ mat: MAT.TEINTE, t: B, haut })
 /** casque achéen : rangs de défenses de sanglier cousues sur le cuir, queue de crin noir */
 function casqueAcheen(m: Maillage, roi = false): void {
-  m.sphere(0, 1.125, -0.01, 0.1, MAT.UNI, CUIR, 12, 0.112)
-  for (let l = 0; l < 3; l++) {
-    const r = 0.107 - l * 0.02
-    const n = 13 - l * 2
-    for (let i = 0; i < n; i++) {
-      const a = ((i + (l % 2) * 0.5) / n) * Math.PI * 2
-      m.poutre([Math.sin(a) * r, 1.118 + l * 0.04, Math.cos(a) * r - 0.01], [Math.sin(a) * (r - 0.017), 1.158 + l * 0.037, Math.cos(a) * (r - 0.017) - 0.01], 0.013, MAT.UNI, roi ? C.or : DEFENSES, 5, 0.007)
+  m.os = OS.TETE
+  m.dans(0, 0.208, -0.004, 0, () => {
+    m.sphere(0, 1.125, -0.01, 0.1, MAT.UNI, CUIR, 14, 0.112)
+    for (let l = 0; l < 4; l++) {
+      const r = 0.109 - l * l * 0.0072
+      const n = 15 - l * 3
+      for (let i = 0; i < n; i++) {
+        const a = ((i + (l % 2) * 0.5) / n) * Math.PI * 2
+        // les défenses se courbent, et changent de sens d'un rang à l'autre
+        const g = (l % 2 ? 1 : -1) * 0.1
+        const p = (b: number, dy: number, q: number): V3 => [Math.sin(b) * q, 1.105 + l * 0.031 + dy, Math.cos(b) * q * 1.08 - 0.01]
+        m.poutre(p(a - g, 0, r), p(a, 0.02, r + 0.004), 0.009, MAT.UNI, roi ? C.or : assombrir(DEFENSES, 0.8), 5, 0.0105)
+        m.poutre(p(a, 0.02, r + 0.004), p(a + g, 0.037, r - 0.008), 0.0105, MAT.UNI, roi ? C.or : DEFENSES, 5, 0.003)
+      }
     }
-  }
-  for (const s of [-1, 1]) m.boite(s * 0.084, 1.025, 0.03, 0.014, 0.085, 0.05, MAT.UNI, CUIR)
-  m.poutre([0, 1.22, -0.01], [0, 1.275, -0.01], 0.012, MAT.BRONZE, SOMBRE, 6, 0.02)
-  const q: V3[] = [[0, 1.27, -0.01], [0, 1.3, -0.07], [0, 1.24, -0.15], [0, 1.1, -0.18], [0, 0.97, -0.17]]
-  for (let i = 0; i < 4; i++) m.poutre(q[i], q[i + 1], [0.018, 0.028, 0.032, 0.026][i], MAT.UNI, roi ? ROUGE : NOIR, 7, [0.028, 0.032, 0.026, 0.006][i])
-  if (roi) for (const s of [-1, 1]) for (let i = 0; i < 4; i++) m.poutre([s * (0.09 + i * 0.022), 1.18 + i * i * 0.012, 0.03], [s * (0.112 + i * 0.022), 1.18 + (i + 1) ** 2 * 0.012, 0.03], 0.016 - i * 0.003, MAT.UNI, DEFENSES, 6, 0.013 - i * 0.003)
-}
-function cape(m: Maillage): void {
-  m.os = OS_G.CAPE
-  const N = 8
-  const q = (i: number, j: number, r = 1): V3 => {
-    const u = (i / N) * 2 - 1
-    const v = j / N
-    const l = 0.15 + v * 0.1
-    return [Math.sin(u * 1.35) * l * r, 0.945 - v * 0.74, (-Math.cos(u * 1.35) * (0.115 + v * 0.1) - 0.012 + Math.sin(i * 2.4) * 0.016 * v) * r]
-  }
-  for (let i = 0; i < N; i++)
-    for (let j = 0; j < N; j++) {
-      m.quad(q(i + 1, j + 1), q(i, j + 1), q(i, j), q(i + 1, j), MAT.TEINTE, B)
-      m.quad(q(i, j + 1, 0.97), q(i + 1, j + 1, 0.97), q(i + 1, j, 0.97), q(i, j, 0.97), MAT.TEINTE, [90, 90, 90])
-    }
+    // les couvre-joues de cuir, lacés sous le menton
+    for (const s of [-1, 1]) G.nappe(m, 4, 4, (u, w) => [s * (0.098 - 0.03 * w * w - 0.012 * Math.abs(u - 0.5)), 1.11 - w * 0.115, 0.055 - u * 0.075 + w * 0.02], { mat: MAT.UNI, envers: s > 0, t: (_, w) => assombrir(CUIR, w > 0.9 ? 0.7 : 1) })
+    m.poutre([0, 1.225, -0.01], [0, 1.28, -0.01], 0.012, MAT.BRONZE, SOMBRE, 6, 0.02)
+    G.tube(m, [[0, 1.275, -0.01], [0, 1.31, -0.06], [0, 1.26, -0.14], [0, 1.13, -0.175], [0, 0.97, -0.165]], (u) => 0.012 + 0.024 * Math.sin(Math.min(1, u * 1.25) * Math.PI) ** 0.7, 7, 10, MAT.UNI, (u, w) => assombrir(roi ? ROUGE : NOIR, 0.75 + 0.5 * Math.abs(Math.sin(u * 14 + w * 5))))
+    if (roi) for (const s of [-1, 1]) G.tube(m, [[s * 0.09, 1.17, 0.02], [s * 0.15, 1.2, 0.03], [s * 0.18, 1.29, 0.03]], (u) => 0.016 * (1 - u * 0.85), 6, 6, MAT.UNI, DEFENSES)
+  }, 0.815)
   m.os = 0
-  for (const s of [-1, 1]) m.sphere(s * 0.11, 0.935, 0.055, 0.02, MAT.BRONZE, C.or, 7)
-  m.poutre([-0.11, 0.935, 0.055], [0.11, 0.935, 0.055], 0.008, MAT.BRONZE, C.or, 5)
 }
-/** corselet de lin blanc, à lambrequins : le fantassin troyen reste clair et bleu */
-function lin(m: Maillage): void {
-  m.galbe(0, 0, 0, [[0.136, 0.64], [0.14, 0.7], [0.161, 0.83], [0.146, 0.91], [0.09, 0.955]], 16, MAT.UNI, C.creme, 0.72)
-  m.tour(0, 0.7, 0, [[0.147, 0], [0.15, 0.03]], 16, MAT.TEINTE, B, false, 0.73)
-  for (let i = 0; i < 12; i++) {
+/** corselet de lin encollé, à lambrequins : le fantassin troyen reste clair */
+function lin(): Maillage {
+  return arme({}, MAT.TISSU, hex('#a4957a'), hex('#978663'))
+}
+/** la courroie qui passe d'une épaule à la hanche opposée */
+function baudrier(m: Maillage, t: Teinte = CUIR): void {
+  m.os = OS.TRONC
+  G.tube(m, Array.from({ length: 13 }, (_, i): V3 => {
     const a = (i / 12) * Math.PI * 2
-    m.dans(Math.sin(a) * 0.152, 0.5, Math.cos(a) * 0.117, a, () => m.boite(0, 0, 0, 0.055, 0.15, 0.012, MAT.UNI, C.creme))
-  }
-}
-function baudrier(m: Maillage): void {
-  const p = [0, 1, 2, 3, 4, 5, 6].map((i): V3 => {
-    const a = (i / 6) * Math.PI
-    return [Math.cos(a) * 0.13, 0.68 + (i / 6) * 0.24, Math.sin(a) * 0.122]
-  })
-  for (let i = 0; i < 6; i++) m.poutre(p[i], p[i + 1], 0.013, MAT.UNI, CUIR, 5)
+    return [Math.sin(a) * 0.132 - 0.004, 0.83 + Math.sin(a) * 0.125, Math.cos(a) * 0.104 - 0.002]
+  }), () => 0.011, 5, 22, MAT.UNI, t, 0.45, [0, 0, 1])
+  m.os = 0
 }
 function arc(m: Maillage): void {
   const [x, y, z] = MG
@@ -173,8 +227,9 @@ function arc(m: Maillage): void {
   trait(m, 0, 0.62)
   m.os = 0
   // le carquois, bandoulière et empennages
-  m.poutre([0.09, 0.6, -0.15], [-0.07, 0.96, -0.15], 0.043, MAT.UNI, CUIR, 9, 0.05)
-  for (let i = 0; i < 5; i++) m.poutre([-0.07 + (i - 2) * 0.014, 0.95, -0.15 + (i % 2) * 0.02], [-0.1 + (i - 2) * 0.018, 1.04, -0.15 + (i % 2) * 0.024], 0.004, MAT.UNI, C.creme, 4, 0.014)
+  m.poutre([-0.08, 0.6, -0.125], [0.075, 0.95, -0.135], 0.034, MAT.UNI, CUIR, 9, 0.042)
+  m.poutre([0.068, 0.935, -0.135], [0.076, 0.952, -0.135], 0.045, MAT.BRONZE, C.bronze, 9)
+  for (let i = 0; i < 6; i++) m.poutre([0.07 + (i % 3 - 1) * 0.018, 0.94, -0.135 + (i > 2 ? 0.016 : -0.014)], [0.1 + (i % 3 - 1) * 0.022, 1.03, -0.135 + (i > 2 ? 0.02 : -0.018)], 0.003, MAT.UNI, C.creme, 4, 0.012)
   baudrier(m)
 }
 function trait(m: Maillage, z0: number, z1: number): void {
@@ -187,27 +242,40 @@ function trait(m: Maillage, z0: number, z1: number): void {
 }
 
 function soldat(): Maillage {
-  const m = nu({})
-  lin(m)
-  casqueTroyen(m)
-  rondache(m, 0.245, MAT.TEINTE, B, C.creme)
+  const m = lin()
+  G.casque(m, { crin: camp(0.066), ferme: false })
+  rondache(m, 0.262, MAT.TEINTE, B, C.creme)
   lance(m)
   return m
 }
+/** le second visage de la ligne : cuir clouté, bouclier à cercles, casque fermé */
+function veteran(): Maillage {
+  const m = arme({ barbe: 'longue', poil: '#5a4634', peau: '#a87548' }, MAT.UNI, hex('#543622'), hex('#66452a'))
+  G.casque(m, { crin: { mat: MAT.UNI, t: hex('#d8cdb2'), haut: 0.05 } })
+  rondache(m, 0.255, MAT.TEINTE, B, C.or, 'cercles')
+  lance(m, 1.58)
+  return m
+}
 function archer(): Maillage {
-  const m = nu({ barbe: 'aucune' })
+  const m = nu({ barbe: 'aucune', coiffure: 'long' })
   // le bonnet phrygien : on reconnaît le tireur à sa pointe rabattue
-  m.sphere(0, 1.13, -0.012, 0.103, MAT.TEINTE, B, 12, 0.096)
-  m.poutre([0, 1.19, -0.03], [0, 1.27, 0.015], 0.062, MAT.TEINTE, B, 9, 0.036)
-  m.sphere(0, 1.275, 0.025, 0.037, MAT.TEINTE, B, 8)
-  m.tour(0, 1.1, -0.008, [[0.105, 0], [0.105, 0.022]], 14, MAT.UNI, C.creme)
+  m.os = OS.TETE
+  G.nappe(m, 18, 9, (u, w) => {
+    const a = u * Math.PI * 2
+    const r = Math.cos(Math.min(1, w) * 1.5) ** 0.75
+    const avance = Math.max(0, w - 0.55) * 0.16
+    return [Math.sin(a) * 0.078 * r, 1.142 - 0.03 * (1 - w) * (0.5 - 0.5 * Math.cos(a)) + w * 0.115 - avance * 0.35, -0.008 + Math.cos(a) * 0.088 * r + avance]
+  }, { mat: MAT.TEINTE, boucle: true, t: (u, w) => assombrir(B, w < 0.12 ? 0.55 : 0.85 + 0.15 * Math.sin(u * 25 + w * 6)) })
+  m.sphere(0, 1.232, 0.07, 0.021, MAT.TEINTE, B, 7)
+  for (const s of [-1, 1]) m.poutre([s * 0.074, 1.13, 0.012], [s * 0.062, 1.05, 0.026], 0.012, MAT.TEINTE, B, 5, 0.008)
+  m.os = 0
   arc(m)
   return m
 }
 function frondeur(): Maillage {
   const m = nu({ coiffure: 'boucles', parure: 'bandeau', barbe: 'aucune' })
   baudrier(m)
-  m.sphere(-0.17, 0.6, 0.02, 0.075, MAT.UNI, CUIR, 9, 0.085)
+  m.sphere(-0.15, 0.68, 0.02, 0.06, MAT.UNI, CUIR, 9, 0.07)
   m.os = OS_G.FRONDE
   const [x, y, z] = MD
   for (const s of [-1, 1]) m.poutre([x, y, z], [x + s * 0.012, y - 0.34, z], 0.005, MAT.UNI, C.creme, 4)
@@ -215,41 +283,57 @@ function frondeur(): Maillage {
   m.os = 0
   return m
 }
-function acheen(epee: boolean): Maillage {
-  const m = nu({ silhouette: 'armure', carrure: epee ? 'forte' : 'moyenne', barbe: 'longue', poil: '#241812' })
+function acheen(): Maillage {
+  const m = arme({ barbe: 'longue', poil: '#241812', peau: '#a87548' }, MAT.UNI, hex('#46301f'), hex('#5a3a26'))
   casqueAcheen(m)
-  huit(m, epee ? 1.1 : 1, MAT.TEINTE, B)
-  if (epee) lame(m)
-  else lance(m, 1.7)
+  huit(m, 1, MAT.TEINTE, B)
+  lance(m, 1.7)
+  return m
+}
+function mercenaire(): Maillage {
+  const m = cuirasse({ carrure: 'forte', barbe: 'longue', poil: '#241812' })
+  G.casque(m, { t: hex('#8f6334'), crin: { mat: MAT.UNI, t: NOIR, haut: 0.058 } })
+  G.chlamyde(m, { mat: MAT.TEINTE, t: assombrir(B, 0.55), long: 0.34, galon: null }, 1.1)
+  huit(m, 1.08, MAT.UNI, hex('#4b2a1e'))
+  lame(m)
   return m
 }
 function pillard(): Maillage {
-  const m = nu({ coiffure: 'long', barbe: 'courte', poil: '#2a1c14' })
-  // un bonnet de cuir, une peau de bête en travers des épaules
-  m.sphere(0, 1.135, -0.012, 0.1, MAT.UNI, CUIR, 11, 0.086)
-  m.galbe(0, 0, 0, [[0.15, 0.76], [0.172, 0.84], [0.155, 0.92], [0.08, 0.965]], 14, MAT.CHAUME, SOMBRE, 0.76)
+  const m = nu({ coiffure: 'long', barbe: 'courte', poil: '#2a1c14', peau: '#a06c44' })
+  // une peau de bête en travers des épaules, pattes nouées sur la poitrine
+  m.os = OS.TRONC
+  G.nappe(m, 26, 7, (u, w) => {
+    const a = u * Math.PI * 2
+    const bas = 0.79 - 0.045 * Math.abs(Math.sin(a * 3.5)) - (Math.cos(a) < 0 ? 0.07 : 0)
+    const y = bas + (0.972 - bas) * w
+    const e = 0.03 * Math.sin(Math.min(1, w * 1.2) * Math.PI * 0.55) + 0.005 * Math.sin(a * 9)
+    const k = 1 - 0.55 * Math.max(0, w - 0.62) / 0.38
+    return [Math.sin(a) * (0.136 + e) * k, y, Math.cos(a) * (0.093 + e) * k - 0.004]
+  }, { mat: MAT.CHAUME, boucle: true, uv: [0.9, 0.3], t: (u, w) => assombrir(hex('#6d4d30'), (w < 0.12 ? 0.55 : 0.8) + 0.3 * Math.abs(Math.sin(u * 31 + w * 4))) })
+  for (const s of [-1, 1]) G.tube(m, [[s * 0.075, 0.95, 0.075], [s * 0.03, 0.89, 0.125], [-s * 0.02, 0.84, 0.128]], (u) => 0.02 - 0.01 * u, 6, 5, MAT.CHAUME, hex('#5b3f28'))
+  m.os = 0
   baudrier(m)
   m.os = OS_G.BOUCLIER
-  disque(m, BOUC[1], BOUC[2], 0.19, BOUC[0] + 0.012, 0.016, MAT.UNI, NOIR, 1)
-  disque(m, BOUC[1], BOUC[2], 0.177, BOUC[0], 0.028, MAT.TEINTE, B)
-  disque(m, BOUC[1], BOUC[2], 0.05, BOUC[0] - 0.026, 0.02, MAT.UNI, DEFENSES, 0.6)
+  coque(m, BOUC[1], BOUC[2], 0.19, BOUC[0], 0.045, MAT.TEINTE, terni(B, 0.3), 1, 20)
+  G.nappe(m, 20, 2, (u, w) => { const a = u * Math.PI * 2; const r = 0.178 + 0.018 * w; return [BOUC[0] - 0.012 + 0.012 * w, BOUC[1] + Math.sin(a) * r, BOUC[2] + Math.cos(a) * r] }, { mat: MAT.UNI, boucle: true, envers: true, t: NOIR })
+  m.sphere(BOUC[0] - 0.045, BOUC[1], BOUC[2], 0.035, MAT.BRONZE, SOMBRE, 9)
   lame(m, true)
   return m
 }
 /** les héros : la cape porte leur couleur, le bouclier celle de leur camp */
 function heros(): Maillage {
-  const m = nu({ silhouette: 'armure', carrure: 'forte', coiffure: 'long' })
-  casqueTroyen(m, 0.13)
-  cape(m)
-  rondache(m, 0.27, MAT.UNI, AZUR, C.or)
+  const m = cuirasse({ carrure: 'forte', coiffure: 'long', barbe: 'courte' })
+  G.casque(m, { t: hex('#c99a4e'), crin: { mat: MAT.UNI, t: ROUGE, haut: 0.1 }, ferme: false })
+  G.chlamyde(m, { mat: MAT.TEINTE, t: B, galon: null }, 1.1)
+  rondache(m, 0.285, MAT.UNI, AZUR, C.or)
   lance(m, 1.72)
   return m
 }
 function champion(): Maillage {
-  const m = nu({ silhouette: 'armure', carrure: 'forte', barbe: 'longue' })
+  const m = cuirasse({ carrure: 'forte', barbe: 'longue' })
   casqueAcheen(m, true)
-  cape(m)
-  huit(m, 1.18, MAT.UNI, ROUGE)
+  G.chlamyde(m, { mat: MAT.TEINTE, t: B, galon: null }, 1.1)
+  huit(m, 1.14, MAT.UNI, ROUGE)
   lance(m, 1.8)
   return m
 }
@@ -296,19 +380,32 @@ export function belier(): Maillage {
   m.poutre([0, 1.86, 0.2], [0, 1.86, -3.1], 0.05, MAT.BOIS, C.boisSombre, 6)
   // le toit : des peaux fraîches qui se chevauchent, contre le feu
   for (const s of [-1, 1])
-    for (let i = 0; i < 6; i++)
-      for (let j = 0; j < 2; j++) {
-        const z = 0.28 - i * 0.57
-        const [y0, y1] = j ? [1.62, 1.95] : [1.3, 1.69]
-        const [x0, x1] = j ? [0.42, 0.0] : [0.82, 0.36]
-        const t = [hex('#5a4030'), hex('#4e3b2a'), hex('#645040'), hex('#423224')][(i * 3 + j * 2 + (s > 0 ? 1 : 0)) % 4]
-        const o = m.rnd() * 0.05
-        // chaque peau recouvre la suivante : le bord avant est un doigt plus haut
-        const p: V3[] = [[s * x0, y0 - o + 0.03, z], [s * x0, y0 - o, z - 0.63], [s * x1, y1, z - 0.63], [s * x1, y1 + 0.03, z]]
-        const q = p.map(([x, y, w]): V3 => [x * 0.97, y - 0.025, w])
-        m.quad(p[0], p[1], p[2], p[3], MAT.ENDUIT, t)
-        m.quad(q[1], q[0], q[3], q[2], MAT.BOIS, C.boisSombre)
+    for (let j = 0; j < 3; j++) {
+      // du bord vers le faîte, chaque rang couvre le haut du précédent
+      const [x0, y0] = [[0.85, 1.27], [0.6, 1.5], [0.32, 1.74]][j]
+      const [x1, y1] = [[0.5, 1.6], [0.24, 1.83], [0, 1.96]][j]
+      for (let z = 0.3 + m.rnd() * 0.12; z > -3.1; ) {
+        const long = Math.min(0.5 + m.rnd() * 0.4, z + 3.32)
+        const n = 0.86 + m.rnd() * 0.26
+        const t = hex(['#4a3b30', '#44382e', '#51443a'][Math.floor(m.rnd() * 3)]).map((v) => v * n) as unknown as Teinte
+        const dessous = t.map((v) => v * 0.55) as unknown as Teinte
+        // une peau n'a pas de bord droit : le bas pend plus ou moins selon la patte
+        const bas = Array.from({ length: 5 }, (_, i) => (i % 2 ? 0.05 : 0) + m.rnd() * 0.05)
+        const pt = (i: number, h: number, d: number): V3 => {
+          const w = z + 0.04 - ((long + 0.08) * i) / 4
+          const u = h - (h < 0.5 ? bas[i] * 1.6 : 0)
+          const creux = Math.sin((i / 4) * Math.PI) * 0.018 * (1 - h)
+          return [s * (x0 + (x1 - x0) * u) * d, y0 + (y1 - y0) * u - creux + 0.035 * j + (i < 2 ? 0.012 : 0) - (1 - d) * 1.4, w]
+        }
+        for (let i = 0; i < 4; i++) {
+          // la normale suit l'ordre des coins : on le retourne d'un pan à l'autre
+          const [g, d] = s > 0 ? [i, i + 1] : [i + 1, i]
+          m.quad(pt(g, 0, 1), pt(d, 0, 1), pt(d, 1, 1), pt(g, 1, 1), MAT.UNI, t)
+          m.quad(pt(d, 0, 0.98), pt(g, 0, 0.98), pt(g, 1, 0.98), pt(d, 1, 0.98), MAT.UNI, dessous)
+        }
+        z -= long
       }
+    }
   m.os = OS_G.TETE
   for (const z of [-0.45, -2.3])
     for (const s of [-1, 1]) {
@@ -420,16 +517,49 @@ function etendard(acheen: boolean): Maillage {
     if (acheen && i >= 4) for (const s of [0, 1]) pan(a, b, s ? 0.5 + (i - 3) * 0.12 : 0, s ? 1 : 0.5 - (i - 3) * 0.12, champ, 0)
     else pan(a, b, 0, 1, champ, 0)
     for (const x of [-0.006, 0.006]) {
-      if (acheen) { if (i > 0 && i < 4) pan(a, b, 0.2 + (i === 2 ? 0 : 0.22), 0.4 + (i === 2 ? 0 : 0.4), signe, x) }
-      else { pan(a, b, 0.06, 0.16, signe, x); pan(a, b, 0.84, 0.94, signe, x); if (i === 2 || i === 3) pan(a, b, 0.32, 0.68, C.creme, x) }
+      if (!acheen) { pan(a, b, 0.06, 0.16, signe, x); pan(a, b, 0.84, 0.94, signe, x) }
     }
   }
+  // l'emblème : un soleil à rais pour Troie, deux défenses en croissant pour l'Achéen
+  const point = (u: number, v: number, x: number): [V3, number] => { const a = p(u * N, v); return [[x, a[1], a[2]], Math.round(u * 255)] }
+  const facette = (q: [number, number][], t: Teinte) => {
+    for (const x of [-0.008, 0.008]) {
+      const s = q.map(([u, v]) => point(u, v, x))
+      m.panneau([s[0][0], s[1][0], s[2][0], s[3][0]], [[0, 0], [0.1, 0], [0.1, 0.1], [0, 0.1]], [1, 0, 0], MAT.TISSU, t, [s[0][1], s[1][1], s[2][1], s[3][1]])
+    }
+  }
+  const rond = (cu: number, cv: number, r: number, a: number): [number, number] => [cu + Math.cos(a) * r * (h / l), cv + Math.sin(a) * r]
+  if (acheen)
+    for (const s of [-1, 1])
+      for (let i = 0; i < 8; i++) {
+        const [a, b] = [i / 8, (i + 1) / 8].map((v) => Math.PI / 2 + s * (0.25 + v * 1.9))
+        const e = (v: number) => 0.1 * (1 - v) + 0.008
+        facette([rond(0.33, 0.45, 0.32, a), rond(0.33, 0.45, 0.32, b), rond(0.33, 0.45, 0.32 - e((i + 1) / 8), b), rond(0.33, 0.45, 0.32 - e(i / 8), a)], signe)
+      }
+  else
+    for (let i = 0; i < 12; i++) {
+      const [a, b] = [(i / 12) * Math.PI * 2, ((i + 1) / 12) * Math.PI * 2]
+      facette([[0.48, 0.5], rond(0.48, 0.5, 0.13, a), rond(0.48, 0.5, 0.13, b), [0.48, 0.5]], C.or)
+      facette([rond(0.48, 0.5, 0.16, a + 0.08), rond(0.48, 0.5, 0.16, b - 0.08), rond(0.48, 0.5, 0.28, (a + b) / 2), rond(0.48, 0.5, 0.28, (a + b) / 2)], C.creme)
+    }
   return m
 }
 export function fleche(): Maillage {
   const m = new Maillage(4)
   m.os = OS_G.VOL
   trait(m, -0.62, 0)
+  return m
+}
+/** le mannequin d'exercice : un pieu, un torse de paille ficelé, un vieux bouclier */
+function mannequin(): Maillage {
+  const m = new Maillage(17)
+  m.poutre([0, -0.1, 0], [0, 1.16, 0], 0.05, MAT.BOIS, C.boisSombre, 8, 0.042)
+  m.poutre([-0.3, 0.9, 0], [0.3, 0.9, 0], 0.03, MAT.BOIS, C.bois, 6)
+  m.galbe(0, 0, 0, [[0.09, 0.5], [0.15, 0.58], [0.165, 0.78], [0.15, 0.94], [0.06, 1.01]], 14, MAT.CHAUME, C.chaume, 0.8)
+  for (const y of [0.62, 0.8]) m.tour(0, y, 0, [[0.172, 0], [0.178, 0.015], [0.172, 0.03]], 14, MAT.UNI, CUIR, false, 0.8)
+  m.sphere(0, 1.12, 0, 0.09, MAT.CHAUME, C.chaume, 10, 0.1)
+  m.poutre([-0.17, 0.76, 0.13], [-0.17, 0.76, 0.165], 0.17, MAT.BOIS, C.boisClair, 16, 0.15)
+  for (const s of [-1, 1]) m.poutre([s * 0.32, 0, 0], [0, 0.34, 0], 0.028, MAT.BOIS, C.bois, 6)
   return m
 }
 function gravat(): Maillage {
@@ -439,16 +569,26 @@ function gravat(): Maillage {
   return m
 }
 
+const TROUPES: [string, () => Maillage][] = [
+  ['soldat', soldat],
+  ['veteran', veteran],
+  ['archer', archer],
+  ['frondeur', frondeur],
+  ['acheen', acheen],
+  ['mercenaire', mercenaire],
+  ['pillard', pillard],
+  ['heros', heros],
+  ['champion', champion],
+]
+/** au-delà, on prend le modèle simple, dont le nom finit par un tilde */
+const LOIN = 21
+export const selonDistance = (k: string, oeil: V3 | null, x: number, y: number, z: number): string =>
+  oeil && (oeil[0] - x) ** 2 + (oeil[1] - y) ** 2 + (oeil[2] - z) ** 2 > LOIN * LOIN ? `${k}~` : k
+
 /** tout ce que la bataille fait paraître : nom de file, modèle, ombre portée */
 export const MODELES: [string, () => Maillage, boolean][] = [
-  ['soldat', soldat, true],
-  ['archer', archer, true],
-  ['frondeur', frondeur, true],
-  ['acheen', () => acheen(false), true],
-  ['mercenaire', () => acheen(true), true],
-  ['pillard', pillard, true],
-  ['heros', heros, true],
-  ['champion', champion, true],
+  ...TROUPES.map(([k, f]): [string, () => Maillage, boolean] => [k, troupe(f, k === 'heros' || k === 'champion' ? 2 : 1), true]),
+  ...TROUPES.map(([k, f]): [string, () => Maillage, boolean] => [`${k}~`, troupe(f, 0), true]),
   ['char', char, true],
   ['belier', belier, true],
   ['echelle', echelle, true],
@@ -457,4 +597,5 @@ export const MODELES: [string, () => Maillage, boolean][] = [
   ['etendardT', () => etendard(false), true],
   ['fleche', fleche, false],
   ['gravat', gravat, true],
+  ['mannequin', mannequin, true],
 ]

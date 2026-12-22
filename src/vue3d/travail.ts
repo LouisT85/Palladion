@@ -220,7 +220,8 @@ export function poseDe(tache: Tache, t: number, heure = t): Pose {
 /** du métal rouge : la matière du feu, prise loin de son cœur, luit même en plein jour */
 export function braise(m: Maillage, x: number, y: number, z: number, w: number, h: number, d: number, coeur = 0.6): void {
   const [a, b, c] = [w / 2, h / 2, d / 2]
-  const uv: [number, number][] = [[coeur, 0], [coeur, 0], [coeur, 0], [coeur, 0]]
+  // à cet étage du dessin des flammes le rouge tient ; à zéro, le shader l'éteint
+  const uv: [number, number][] = [0, 1, 2, 3].map(() => [coeur * 0.5, 0.26])
   const f = (q: [V3, V3, V3, V3], n: V3) => m.panneau(q, uv, n, MAT.FEU, C.or)
   f([[x - a, y + b, z + c], [x + a, y + b, z + c], [x + a, y + b, z - c], [x - a, y + b, z - c]], [0, 1, 0])
   f([[x - a, y - b, z - c], [x + a, y - b, z - c], [x + a, y - b, z + c], [x - a, y - b, z + c]], [0, -1, 0])

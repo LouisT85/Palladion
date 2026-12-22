@@ -22,6 +22,8 @@ export interface Decor {
   navires: [number, number, number, number][]
   /** ce que font les travailleurs, dans le repère du monde ; à défaut, ils tiennent leur poste */
   taches: Tache[]
+  /** le pas des portes : x, y, z, lacet, largeur ; on y pose une marche, voir rues.ts */
+  seuils?: [number, number, number, number, number][]
 }
 
 export const { PI, cos, sin } = Math
@@ -81,6 +83,7 @@ export class Atelier implements Decor {
   postes: Decor['postes'] = []
   navires: Decor['navires'] = []
   taches: Decor['taches'] = []
+  seuils: NonNullable<Decor['seuils']> = []
   private lacets: number[] = [0]
   private volet = 0
   constructor(readonly m: Maillage) {}
@@ -170,6 +173,7 @@ export class Atelier implements Decor {
   porte(x: number, y: number, z: number, w = 0.8, h = 1.65, t: Teinte = C.bois, creux = false): void {
     const { m } = this
     const f = creux ? z - 0.1 : z + 0.03
+    this.seuils.push([...m.monde([x, y, z]), this.lacets[this.lacets.length - 1], w])
     m.quad([x - w / 2, y, f - 0.01], [x + w / 2, y, f - 0.01], [x + w / 2, y + h, f - 0.01], [x - w / 2, y + h, f - 0.01], MAT.UNI, C.noir)
     this.planches(x - w / 2, x + w / 2, y, y + h, f, t)
     // montants, linteau débordant, seuil usé

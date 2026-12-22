@@ -3,9 +3,11 @@ import { type BuildingId } from '../game/types'
 import { MAT, Maillage } from './maillage'
 import { borne, bruit, cross, fbm, mix, norm, sub, type V3 } from './maths'
 import { arbre, ARBRES, type Arbre } from './vergers'
-import { clore, courbe, DEMI_VOIE, ecart, paver, VARIANTES } from './voirie'
+import { border as margeller, MARGELLES, pierrer } from './rues'
+import { CLOTURES, clore, courbe, DEMI_VOIE, ecart, VARIANTES, type Point } from './voirie'
 import { fleurir, fleurirPre, FLEURS } from './fleurs'
-import { ROUTES, surPont, LIEUX, auLarge, hauteur, lit, parcelles, ENCLOS, versRoute, type PlanSol } from './terrain'
+import { ROUTES, surPont, LIEUX, auLarge, hauteur, lit, parcelles, ENCLOS, versRoute, voirie, type PlanSol } from './terrain'
+import type { Voirie } from './rues'
 
 // ── Les plantes ──────────────────────────────────────────────────────────────
 
@@ -298,7 +300,7 @@ export interface Semis {
 /** répartit arbres, herbe et blés ; tout est tiré d'une graine fixe */
 export function semer(niv: Record<BuildingId, number>, saison: Saison3D, sol: PlanSol, enVille: readonly (readonly [Essence, number, number, number])[] = []): Semis {
   const R = alea(77)
-  const l: Record<string, number[]> = { touffe: [], ble: [], rocher: [], fanal: [], cloture0: [], cloture1: [], cloture2: [], ...Object.fromEntries([...ESSENCES, ...FLEURS, ...Array.from({ length: VARIANTES }, (_, i) => `pave${i}`)].map((e) => [e, []])) }
+  const l: Record<string, number[]> = { touffe: [], ble: [], rocher: [], fanal: [], about: [], caniveau: [], caillasse0: [], caillasse1: [], ...Object.fromEntries([...ESSENCES, ...FLEURS, ...Array.from({ length: VARIANTES }, (_, i) => `pave${i}`), ...Array.from({ length: MARGELLES }, (_, i) => `margelle${i}`), ...Array.from({ length: CLOTURES }, (_, i) => `cloture${i}`)].map((e) => [e, []])) }
   const douve = niv.remparts >= 3
   const planter = (e: string, x: number, z: number, k: number, y = lit(x, z, douve)) => {
     const t = 0.86 + R() * 0.28
@@ -396,15 +398,11 @@ function border(l: Record<string, number[]>, niv: Record<BuildingId, number>, sa
   const y = (x: number, z: number) => lit(x, z, douve)
   const route = ROUTES[0]
   const axe = courbe(route, 0.1)
-  const dalle = (x: number, z: number) => sol.dalle?.(x, z) ?? false
-  const passe = (x: number, z: number) => (douve && surPont(x, z, 0.1)) || dalle(x, z)
-  // la vieille voie a perdu des pierres ; la cité la relève en grandissant
-  paver(l, route, { demi: DEMI_VOIE, y, entier: [0.72, 0.84, 0.94, 1, 1][niv.remparts], saute: passe }, 31)
-  if (niv.remparts >= 4)
-    for (const i of [1, 2, 3, 4, 5]) {
-      const avant = [route, ...ROUTES.slice(1, i)].map((r) => courbe(r, 0.4))
-      paver(l, ROUTES[i], { demi: 0.95, y, entier: 0.97, saute: (x, z) => passe(x, z) || avant.some((c, k) => ecart(c, x, z).d < (k ? 0.95 : DEMI_VOIE) + 0.1) }, 40 + i)
-    }
+  // la vieille voie a perdu des pierres ; la cité la relève en grandissant, et pave ses rues à son tour
+  const v = sol.voirie ?? voirie(niv)
+  pierrer(l, v, ROUTES as Point[][], y, niv.remparts, (x, z) => douve && surPont(x, z, 0.36))
+  margeller(l, v, y)
+  caillouter(l, v, douve)
   // rien ne pousse sur une autre route, dans un champ, au pied des autels de la porte, ni dans la ville
   const champs = (x: number, z: number) => parcelles(4).some((p) => Math.abs(x - p.x) < p.w / 2 + 1 && Math.abs(z - p.z) < p.d / 2 + 1)
   const autres = ROUTES.slice(1).map((r) => courbe(r, 0.4))
@@ -446,6 +444,37 @@ function border(l: Record<string, number[]>, niv: Record<BuildingId, number>, sa
   }
   // la clôture, au sud de la route : au-delà, les prés du village
   clore(l, route, { y, libre: herbeux, cote: 1, ecart: DEMI_VOIE + 1.15, de: 1, a: 41 }, 71)
+}
+
+/** les cailloux que les pas et les roues poussent au bord : le long des chemins de terre, au pied des places et des rues */
+function caillouter(l: Record<string, number[]>, v: Voirie, douve: boolean): void {
+  const R = alea(1511)
+  const poser = (x: number, z: number, k: number) => {
+    const y = lit(x, z, douve)
+    if (y < -0.2 || (douve && surPont(x, z, 0.5)) || v.lit(x, z) > 0.25) return
+    const t = 0.96 + R() * 0.3
+    l[`caillasse${R() < 0.5 ? 0 : 1}`].push(x, y, z, R() * 6.28, t, t * 0.98, t * 0.95, k, R() * 6.28, 0, 0, 0)
+  }
+  ROUTES.forEach((r, i) => {
+    if (i === 0) return
+    const c = courbe(r, 0.42)
+    const large = i < 6 ? 1.5 : 1.15
+    for (const p of c) {
+      // au milieu et au bord, jamais dans l'ornière : la roue les en a chassés
+      for (let k = 0; k < (i < 6 ? 1 : 2); k++) {
+        const q = R()
+        const e = (q < 0.3 ? (R() - 0.5) * 0.5 : (0.78 + R() * (large - 0.78)) * (R() < 0.5 ? -1 : 1)) + (R() - 0.5) * 0.1
+        if (R() < 0.42) poser(p.x - p.dz * e + (R() - 0.5) * 0.2, p.z + p.dx * e + (R() - 0.5) * 0.2, 0.55 + R() * R() * 0.9)
+      }
+    }
+  })
+  if (v.rang < 1) return
+  // dans la ville, là où le sol est nu
+  for (let i = 0; i < 620; i++) {
+    const [a, q] = [R() * 6.28, Math.sqrt(R()) * 30]
+    const [x, z] = [Math.cos(a) * q, Math.sin(a) * q]
+    if (bruit(x * 0.4 + 5, z * 0.4) > 0.5) poser(x, z, 0.5 + R() * R() * 1.1)
+  }
 }
 
 /** un bloc de calcaire : une sphère bousculée puis taillée à facettes */

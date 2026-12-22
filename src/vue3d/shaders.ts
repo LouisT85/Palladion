@@ -269,7 +269,8 @@ void main(){
   }
   vec4 ta=textureGrad(uMatA,vec3(uv,K.z),gx,gy), tn=textureGrad(uMatN,vec3(uv,K.z),gx,gy);
   float bordF=max(fwidth(ta.a),.001);
-  vec3 A=pow(vC.rgb,vec3(2.2)); if(vMat==15) A=pow(vTeinte,vec3(2.2))*(.72+.45*vC.r);
+  // au bord d'une pierre plus petite qu'un point d'écran, la teinte s'extrapole sous zéro : sa puissance n'existe pas, et le point sort noir
+  vec3 A=pow(max(vC.rgb,0.),vec3(2.2)); if(vMat==15) A=pow(vTeinte,vec3(2.2))*(.72+.45*vC.r);
   vec3 tex=ta.rgb*2.; vec2 pente=tn.xy*2.-1.; float rug=tn.z, creux=tn.w, haut=ta.a;
   float spec=.03, emis=0., trans=0., ao=1., alpha=1., metal=0.;
   vec2 W=vP.xz;
@@ -323,9 +324,14 @@ void main(){
     A*=.88+.24*bruit(W*.9+vP.y); trans=1.; spec=.02; pente=vec2(0); if(dot(N,V)<0.) N=normalize(N+V*.6);
   } else if(vMat==17){
     // le dessus poli par les pas, la poussière dans les creux, la mousse où l'on ne marche guère
-    A*=vTeinte; float n1=fbm(W*1.7+3.); A*=mix(vec3(.8,.79,.77),vec3(1.1,1.06,1.),smoothstep(.25,.7,n1));
-    float bas=smoothstep(.95,.55,Ng.y); A=mix(A,vec3(.16,.105,.055)*(.7+.6*n1),bas*.55); A=mix(A,vec3(.1,.13,.04),smoothstep(.6,.78,fbm(W*.8+17.)+bas*.12)*.42);
-    spec=.05; rug*=mix(.78,1.,bas);
+    // vUv.x : une dalle de place, plutôt qu'un pavé, et son hasard ; vC.a : ce que les pas ont poli
+    A*=vTeinte; float n1=fbm(W*1.7+3.), poli=clamp(vC.a,0.,1.), large=step(.05,vUv.x); A*=mix(vec3(.8,.79,.77),vec3(1.1,1.06,1.),smoothstep(.25,.7,n1));
+    float bas=smoothstep(.95,.55,Ng.y)*(vUv.x<-.5?.3:1.); A=mix(A,vec3(.16,.105,.055)*(.7+.6*n1),bas*.55); // un caillou roulé n'a pas de flanc à salir
+    float mou=smoothstep(.6,.78,fbm(W*.8+17.)+bas*.12-poli*.16); A=mix(A,vec3(.1,.13,.04),mou*.42);
+    // la veine du calcaire, et la poussière blonde que le vent laisse sur les dalles
+    float vei=fbm(vec2(dot(W,vec2(cos(vUv.x*37.),sin(vUv.x*37.)))*1.3,dot(W,vec2(-sin(vUv.x*37.),cos(vUv.x*37.)))*7.)+vUv.x*91.);
+    A*=1.+large*(.22*(vei-.5)); A=mix(A,A*vec3(1.08,.98,.84),large*smoothstep(.5,.75,fbm(W*.9+51.))*.6);
+    spec=.05+.03*poli; rug*=mix(.86-.2*poli,1.,bas); creux*=1.-.45*bas; // entre deux pierres, le ciel ne se voit qu'à moitié
   } else if(vMat==9){ trans=.35; if(!gl_FrontFacing) N=-N; A*=.86+.26*fbm(vUv*1.1);
   } else if(vMat==10){
     // un corps qui monte et se déchire : le bruit file vers le haut, creuse le bord et détache des lambeaux ; ni pointes ni hampes
@@ -351,10 +357,13 @@ void main(){
   // la neige se pose sur ce qui regarde le ciel, et jamais sous un toit
   if(uNeige>0.&&vMat!=14&&vP.y-uPlage>-.25){
     float nq=fbm(W*.32+5.); float nn=smoothstep(.0,.3,N.y-(vMat==7||vMat==18?.05:.42)+(nq-.55)*.9)*uNeige*(1.-couv.y);
+    if(vMat==17) nn*=1.-.85*vC.a*smoothstep(.36,.56,fbm(W*.9+3.)); // là où l'on passe, la neige ne tient pas
     A=mix(A,vec3(.82,.87,.95)*(.92+.1*nq),nn); rug=mix(rug,.75,nn); creux=mix(creux,1.,nn);
   }
   float plat=smoothstep(.5,.95,N.y); float mo=uMouille*(1.-couv.y*.8);
   A*=1.-mo*.36*(.4+.6*plat); if(metal<.5){ rug=mix(rug,.34,mo*.65); spec=mix(spec,.05,mo); }
+  // l'eau de pluie s'étale sur les pierres creusées par les pas
+  if(vMat==17&&uMouille>0.){ float fl=mo*smoothstep(.47,.56,fbm(W*.5+13.)-(1.-vC.a)*.08)*smoothstep(.93,.985,N.y); N=normalize(mix(N,vec3(0,1,0),fl*.85)); rug=mix(rug,.07,fl); A*=1.-fl*.4; }
 
   // ── la lumière
   vec3 L=uSoleil; float nl=dot(N,L);
@@ -421,7 +430,8 @@ void main(){
   vec2 q=W/170.+.5; bool plan=all(greaterThan(q,vec2(.003)))&&all(lessThan(q,vec2(.997)));
   float niv=clamp(log2(dist*.02),0.,5.);
   vec4 s=plan?textureLod(uSol,q,niv):vec4(0); vec4 gu=textureLod(uGuide,W/6.,0.);
-  vec2 centre=W+(gu.xy*2.-1.); float pc=plan?textureLod(uSol,centre/170.+.5,0.).g:0.;
+  // au plus bas de son échelle, le calque des dalles dit autre chose : de vraies pierres sont posées là, il ne reste à peindre que leur lit
+  vec2 centre=W+(gu.xy*2.-1.); float pc=plan?clamp(textureLod(uSol,centre/170.+.5,0.).g*1.6-.6,0.,1.):0.; float dal=clamp(s.g*1.6-.6,0.,1.), pose=smoothstep(.05,.17,s.g)*(1.-smoothstep(.0,.1,dal));
 
   vec4 vt=textureLod(uToits,enToits(W),0.); bool dedans=max(abs(W.x),abs(W.y))<TOITS_U*.49;
   float vou=dedans?textureLod(uVoute,enToits(W),0.).r:1.; float abri=dedans?vt.r-vP.y:-1.;
@@ -440,17 +450,23 @@ void main(){
   A=mix(A,aGRAVIER.rgb*2.,gr*.6); pente=mix(pente,nGRAVIER.xy*2.-1.,gr*.6); creux=mix(creux,nGRAVIER.w,gr*.6);
   // ── ornières : deux sillons tassés, plus sombres au fond
   float e=.22; vec2 go=plan?vec2(textureLod(uSol,(W+vec2(e,0))/170.+.5,0.).b-textureLod(uSol,(W-vec2(e,0))/170.+.5,0.).b,textureLod(uSol,(W+vec2(0,e))/170.+.5,0.).b-textureLod(uSol,(W-vec2(0,e))/170.+.5,0.).b):vec2(0);
-  float orn=s.b*(.55+.6*n3); A*=1.-.26*orn; pente+=go*.42*(.5+n3)*pres;
+  float orn=s.b*(.55+.6*n3)*terre; A*=1.-.32*orn; pente+=go*.75*(.5+n3)*pres; creux*=1.-.25*orn*pres;
+  // ── flaques sèches : là où l'eau tient quand il pleut, le soleil laisse une croûte claire qui se fend
+  vec4 cra=textureGrad(uMatA,vec3(W*.83,C_DALLE),dFdx(W)*.83,dFdy(W)*.83); float bou=smoothstep(.56,.62,fbm(W*.5+13.)+s.b*.1+(.45-hau)*.12)*smoothstep(.62,.9,terre*s.r)*(1.-uMouille)*pres;
+  A=mix(A,cT*vec3(1.16,1.17,1.2)*mix(.5,1.,smoothstep(.12,.3,cra.a)),bou*.75); pente*=1.-.75*bou; creux=mix(creux,mix(.6,1.,smoothstep(.12,.3,cra.a)),bou);
   // ── labours
   float ph=vP.z*7.2; float sil=.5+.5*sin(ph); A=mix(A,cT*vec3(.62,.52,.44)*(.55+.65*sil),s.a); pente.y+=-cos(ph)*.42*s.a*pres;
 
   // ── dallage : une dalle est posée entière ou absente, l'herbe et la terre tiennent les joints
-  float posee=smoothstep(.0,.05,pc-.34-(gu.z-.5)*.5); float loin=smoothstep(.3,.62,s.g+(n3-.5)*.2);
+  float posee=smoothstep(.0,.05,pc-.34-(gu.z-.5)*.5); float loin=smoothstep(.3,.62,dal+(n3-.5)*.2);
   float joint=smoothstep(.0,.05,aDALLE.a-.24); float pave=mix(loin*(.72+.28*joint),posee*joint,pres);
   vec3 sable=mix(cT*.72,cH*.9,smoothstep(.5,.62,n3+(.5-n2)*.4)*.8); A=mix(A,sable,mix(loin,posee,pres)*(1.-joint)*.8);
   vec3 cD=aDALLE.rgb*1.8*mix(vec3(.8,.77,.73),vec3(1.08,1.04,.98),smoothstep(.25,.7,n2)); cD=mix(cD,cT*1.05,smoothstep(.5,.75,fbm(W*.9+51.))*.38); // la poussière reste dans les creux
   A=mix(A,cD,pave); pente=mix(pente,nDALLE.xy*2.-1.,mix(loin,posee,pres)); creux=mix(creux,nDALLE.w,mix(loin,posee,pres)); rug=mix(rug,nDALLE.z,pave);
   creux*=1.-.4*smoothstep(.12,.0,abs(pc-.34-(gu.z-.5)*.5))*(1.-posee)*pres;
+
+  // ── lit de pose : une terre noire et tassée, où la mousse tient à l'écart des pas
+  A=mix(A,cT*mix(vec3(.19,.155,.12),vec3(.17,.2,.085),smoothstep(.48,.66,fbm(W*.8+17.))*.75)*(.75+.5*n3),pose*.97); creux*=1.-.68*pose; pente*=1.-.5*pose; // au fond d'un joint, le soleil n'entre qu'à demi
 
   // ── hors les murs : roche des pentes, sable du rivage, forêts, neiges de l'Ida
   float inc=1.-Ng.y; float roc=smoothstep(.1,.3,inc+(n2-.5)*.16+(rl.a-.4)*.16)*smoothstep(.8,4.5,vP.y-uPlage);

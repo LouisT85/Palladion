@@ -1,18 +1,31 @@
 import { FLEURS, fleur } from './fleurs'
 import type { Moteur } from './moteur'
-import { cloture, fanal, pave, VARIANTES } from './voirie'
+import { marche, MODELES_RUE } from './rues'
+import { about, caillasse, caniveau, cloture, CLOTURES, fanal, pave, VARIANTES } from './voirie'
 
-/** au-delà, l'arbre en fleurs prend son modèle d'horizon, et le pavé le sien */
+/** au-delà, l'arbre en fleurs prend son modèle d'horizon, et la pierre le sien */
 export const LISIERE = 34
-const PAVE_LOIN = 24
+const PAVE_LOIN = 22
+/** passé cette distance, un caillou ne fait plus un pixel */
+const CAILLOU_LOIN = 24
 
-/** les modèles des bords de route, communs à la cité et au pays des autres : voir voirie.ts, fleurs.ts et vergers.ts */
+/** les modèles des bords de route, communs à la cité et au pays des autres : voir voirie.ts, rues.ts, fleurs.ts et vergers.ts */
 export function border(m: Moteur): void {
-  for (let i = 0; i < VARIANTES; i++) {
-    m.grouper(`pave${i}`, pave(i), true, undefined, [0, PAVE_LOIN])
-    m.grouper(`pave${i}~`, pave(i, false), false, undefined, [PAVE_LOIN, 1e9])
+  const deux = (cle: string, f: (fin: boolean) => ReturnType<typeof pave>, ombre: boolean) => {
+    m.grouper(cle, f(true), ombre, undefined, [0, PAVE_LOIN])
+    m.grouper(`${cle}~`, f(false), false, undefined, [PAVE_LOIN, 1e9])
   }
+  for (let i = 0; i < VARIANTES; i++) deux(`pave${i}`, (fin) => pave(i, fin), true)
+  for (const [k, f] of MODELES_RUE) deux(k, f, false)
+  m.grouper('caniveau', caniveau(), false)
+  for (const i of [0, 1]) m.grouper(`seuil${i}`, marche(i), false)
+  for (let i = 0; i < 2; i++) m.grouper(`caillasse${i}`, caillasse(i), false, undefined, [0, CAILLOU_LOIN])
   for (const f of FLEURS) m.grouper(f, fleur(f), false, 'fleur')
-  for (let i = 0; i < 3; i++) m.grouper(`cloture${i}`, cloture(i))
+  for (let i = 0; i < CLOTURES; i++) {
+    m.grouper(`cloture${i}`, cloture(i))
+    m.grouper(`cloture${i}!`, cloture(i, true))
+  }
+  m.grouper('about', about())
+  m.grouper('about!', about(true))
   m.grouper('fanal', fanal())
 }

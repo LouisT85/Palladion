@@ -335,10 +335,12 @@ button.pastille:hover:not(:disabled) {
   font-size: 13px;
   line-height: 1;
 }
-.son-muet {
+.hud-actions .son-muet {
   width: 100%;
   font-size: 12.5px;
   padding: 5px 9px;
+  /* « Avertir hors de l’onglet (assauts, secours) » ne tient pas sur une ligne */
+  white-space: normal;
 }
 .son-panneau label {
   display: flex;
@@ -355,6 +357,7 @@ button.pastille:hover:not(:disabled) {
   flex: 1;
   accent-color: var(--gold);
   min-width: 0;
+  height: 24px;
 }
 .son-note {
   font-size: 10.5px;
@@ -878,13 +881,14 @@ button.ordres-pli.actif {
   background: #10202e;
   border: 1px solid var(--bord);
   border-radius: 8px;
-  padding: 2px 5px 2px 7px;
+  padding: 0 5px 0 7px;
 }
 .vitesses .ico {
   margin-right: 3px;
   font-size: 12px;
 }
 .vitesses button {
+  min-height: 24px;
   padding: 1px 6px;
   font-size: 11.5px;
   border-radius: 5px;
@@ -2277,7 +2281,8 @@ button.ordres-pli.actif {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-right: 2px;
+  /* le fondu du bas tombe dans cette marge : une liste entière n'a plus l'air coupée */
+  padding: 0 2px 16px 0;
   /* la coupe en bas de liste s'estompe : on lit « ça continue » et non « c'est cassé » */
   -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 16px), transparent);
   mask-image: linear-gradient(180deg, #000 calc(100% - 16px), transparent);
@@ -2578,6 +2583,8 @@ button.ordres-pli.actif {
   flex-direction: column;
   gap: 7px;
   max-width: min(380px, 52%);
+  /* un message se lit, il ne se clique pas : ce qu'il couvre reste sous la main */
+  pointer-events: none;
 }
 .toast {
   background: #14273ae8;
@@ -3494,6 +3501,33 @@ button.ordres-pli.actif {
 /* Depuis le passage à deux rangs, chaque rang a environ deux fois plus de place :
    les paliers sont donc bien plus tardifs qu'avant, et l'on garde les mots plus
    longtemps. On sacrifie toujours le décor avant l'information. */
+@media (max-width: 1719px) {
+  /* les boutons et les pastilles tiennent sur un seul rang : un troisième mangeait la vue */
+  .hud-actions {
+    gap: 5px;
+  }
+  .hud-actions button {
+    padding: 5px 8px;
+    font-size: 12.5px;
+  }
+  .hud-monde {
+    gap: 6px;
+    padding-left: 8px;
+  }
+  .hud-monde .opt,
+  .hud-monde .opt2 {
+    display: none;
+  }
+}
+@media (min-width: 1200px) and (max-width: 1439px) {
+  /* le mot dit plus que le pictogramme : c'est lui qui reste */
+  .hud-actions button:has(> .lbl) > .picto {
+    display: none;
+  }
+  .hud-actions button {
+    padding: 5px 7px;
+  }
+}
 @media (max-width: 1439px) {
   .logo small {
     display: none;
@@ -3583,6 +3617,71 @@ button.ordres-pli.actif {
 }
 
 @media (max-width: 760px) {
+  /* téléphone : deux colonnes flottantes ne tiennent pas côte à côte, l'édifice choisi passe seul */
+  .scene:has(> .panneau) .missions {
+    display: none;
+  }
+  .son-panneau {
+    position: fixed;
+    top: 120px;
+    left: 10px;
+    right: 10px;
+    width: auto;
+  }
+  .toasts {
+    right: 12px;
+    max-width: none;
+  }
+  .toast:nth-last-child(n + 3) {
+    display: none;
+  }
+  .hud-rang {
+    gap: 5px;
+    padding: 4px 6px;
+  }
+  .ressources {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .res {
+    flex: 1;
+    min-width: 0;
+    justify-content: center;
+    gap: 4px;
+    padding: 3px 4px;
+    font-size: 12.5px;
+  }
+  .res .taux {
+    display: none;
+  }
+  .hud-actions {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 2px;
+  }
+  .hud-actions button,
+  .hud-actions .bouton-aide {
+    min-width: 28px;
+    padding: 5px 4px;
+  }
+  .hud-groupe {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    gap: 4px;
+    padding-left: 0;
+    border-left: 0;
+  }
+  .hud .pastille {
+    padding: 3px 6px;
+    font-size: 12px;
+  }
+  .hud-monde .jauge-morale,
+  .hud-monde .meteo-ico {
+    display: none;
+  }
   .panneau {
     width: min(290px, 78vw);
   }
@@ -3677,7 +3776,8 @@ button.ordres-pli.actif {
 button.plan-jeton {
   position: relative;
   display: inline-flex;
-  align-items: baseline;
+  min-height: 24px;
+  align-items: center;
   gap: 1px;
   padding: 1px 4px;
   font-size: 14px;
@@ -5458,10 +5558,45 @@ button.plan-jeton.hero.vide:disabled {
   color: var(--gold);
   font-weight: 600;
 }
+/* le panneau d'un édifice prend la droite : les commandes de vue lui laissent son bouton du bas */
+.scene:has(> .panneau) .v3d-entrer,
+.scene:has(> .panneau) .zoom-controles {
+  right: calc(min(330px, 100% - 20px) + 22px);
+}
+@media (max-width: 760px) {
+  .scene:has(> .panneau) .v3d-entrer,
+  .scene:has(> .panneau) .zoom-controles {
+    display: none;
+  }
+}
 .v3d-attente {
   position: absolute;
   inset: 0;
   display: grid;
   place-content: center;
   color: var(--muted);
+}
+
+/* téléphone : les actions d'une ligne passent dessous, sinon le texte se réduit à un mot par ligne */
+@media (max-width: 620px) {
+  .exp-village,
+  .mission-ligne-tout {
+    flex-wrap: wrap;
+  }
+  .exp-village .embleme {
+    display: none;
+  }
+  .exp-village .corps {
+    flex: 1 1 100%;
+  }
+  .mlt-corps {
+    flex: 1 1 calc(100% - 80px);
+  }
+  .action-exp,
+  .mlt-actions {
+    flex: 1 1 100%;
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+  }
 }

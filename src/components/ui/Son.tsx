@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ambianceCourante,
   arreterAudio,
@@ -144,6 +144,24 @@ export function ControleSon() {
   const [ouvert, setOuvert] = useState(false)
   const [notifs, setNotifs] = useState<EtatNotifs>(etatNotifs)
 
+  // Échap et le clic à côté ferment, comme partout ailleurs
+  const cadre = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!ouvert) return
+    const dehors = (e: PointerEvent) => {
+      if (!cadre.current?.contains(e.target as Node)) setOuvert(false)
+    }
+    const touche = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOuvert(false)
+    }
+    window.addEventListener('pointerdown', dehors)
+    window.addEventListener('keydown', touche)
+    return () => {
+      window.removeEventListener('pointerdown', dehors)
+      window.removeEventListener('keydown', touche)
+    }
+  }, [ouvert])
+
   const maj = (f: () => void) => {
     f()
     setReglages(reglagesAudio())
@@ -152,7 +170,7 @@ export function ControleSon() {
   const icone = reglages.muet ? <Picto id="lyre-muette" /> : <Picto id="lyre" />
 
   return (
-    <span className="son">
+    <span className="son" ref={cadre}>
       <Astuce
         titre="Son et musique"
         resume={
@@ -168,6 +186,7 @@ export function ControleSon() {
             setOuvert((o) => !o)
           }}
           aria-label="Réglages du son"
+          aria-expanded={ouvert}
         >
           {icone}
         </button>

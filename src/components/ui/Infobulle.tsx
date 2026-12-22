@@ -185,7 +185,8 @@ export function Astuce({
       onPointerEnter={() => setOuvert(true)}
       onPointerLeave={() => setOuvert(false)}
       onPointerDown={() => setOuvert(false)}
-      onFocus={() => setOuvert(true)}
+      // le clic donne aussi le focus : seule la navigation au clavier rouvre l'astuce, sinon elle couvre ce qu'on vient d'ouvrir
+      onFocus={(e) => e.target.matches(':focus-visible') && setOuvert(true)}
       onBlur={() => setOuvert(false)}
     >
       {children}

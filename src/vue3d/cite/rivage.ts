@@ -284,7 +284,7 @@ function auvent(a: Atelier, w: number, y0: number, y1: number, z0: number, z1: n
 function treille(m: Maillage, x: number, y: number, z: number, l: number, saison: Saison3D): void {
   for (let i = 0; i < 6; i++) m.poutre([x + 0.03 * sin(i * 2), (i * y) / 6, z + 0.03 * cos(i * 2)], [x + 0.03 * sin(i * 2 + 2), ((i + 1) * y) / 6, z + 0.03 * cos(i * 2 + 2)], 0.03, MAT.BOIS, C.boisSombre, 5)
   if (saison === 'hiver') return
-  houppier(m, [x + l / 2, y, z], [l / 2 + 0.1, 0.16, 0.2], 150, 0.11, feuilleDeVigne(saison), { bouquets: 9 })
+  houppier(m, [x + l / 2, y, z], [l / 2 + 0.1, 0.16, 0.2], 150, 0.11, feuilleDeVigne(saison), { bouquets: 9, port: 'palme' })
   if (saison !== 'printemps') for (let i = 0; i < 5; i++) grappe(m, x + 0.2 + (i * l) / 5, y - 0.12, z + 0.08)
 }
 const feuilleDeVigne = (s: Saison3D): V3 => (s === 'automne' ? [168, 84, 44] : s === 'printemps' ? [142, 166, 78] : [112, 138, 66])
@@ -487,7 +487,7 @@ function vigne(a: Atelier, x0: number, x1: number, z: number, saison: Saison3D):
     for (let j = 0; j < 3; j++) m.poutre(p[j], p[j + 1], 0.045 - j * 0.007, MAT.BOIS, C.boisSombre, 6, 0.038 - j * 0.007)
     for (const s of [-1, 1]) m.poutre(p[3], [c + s * l * 0.42, 0.6, z], 0.02, MAT.BOIS, C.boisSombre, 5, 0.01)
     if (saison === 'hiver') continue
-    houppier(m, [c, 0.78, z], [l * 0.5, 0.26, 0.17], 48, 0.135, feuilleDeVigne(saison), { bouquets: 5 })
+    houppier(m, [c, 0.78, z], [l * 0.5, 0.26, 0.17], 48, 0.135, feuilleDeVigne(saison), { bouquets: 5, port: 'palme' })
     if (saison !== 'printemps') for (const s of [-1, 1]) grappe(m, c + s * 0.2, 0.56, z + s * 0.13)
   }
 }

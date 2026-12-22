@@ -2,8 +2,7 @@ import { FLEURS, fleur } from './fleurs'
 import type { Moteur } from './moteur'
 import { cloture, fanal, pave, VARIANTES } from './voirie'
 
-/** au-delà, l'arbre en fleurs prend son modèle d'horizon, et le pavé le sien */
-export const LISIERE = 34
+/** au-delà, le pavé prend son modèle d'horizon ; les arbres ont le leur, voir `modeler` */
 const PAVE_LOIN = 24
 
 /** les modèles des bords de route, communs à la cité et au pays des autres : voir voirie.ts, fleurs.ts et vergers.ts */

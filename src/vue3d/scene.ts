@@ -12,7 +12,7 @@ import { animerAtelier, MODELES_ATELIER } from './cite/metiers'
 import { tracer, type Enceinte } from './cite/murs'
 import { degager, elever, VANTAUX, paysCreuse, percerTerrain, PIECES_DEFENSE, vantauxDe } from './cite/ouvrages'
 import { Pans } from './cite/pans'
-import { border, LISIERE } from './abords'
+import { border } from './abords'
 import { Defense } from './defense'
 import { BETES, Betail, rangDe, souches, vivre, type Vie } from './cite/vie'
 import { Atelier } from './cite/commun'
@@ -246,10 +246,10 @@ export class Scene3D {
       if (sol !== this.plan) this.m.poserSol((this.plan = sol).px, T.SOL_PX)
       if (change('saison', s.saison)) {
         for (const e of B.ESSENCES) {
-          yield
-          const deux = (B.FLEURIS as readonly string[]).includes(e)
-          this.m.grouper(e, B.plante(e, s.saison), true, undefined, deux ? [0, LISIERE] : undefined)
-          if (deux) this.m.grouper(`${e}~`, B.planteLoin(e as (typeof B.FLEURIS)[number], s.saison), true, undefined, [LISIERE, 1e9])
+          for (const [k, m, bande] of B.modeler(e, s.saison)) {
+            this.m.grouper(k, m, true, undefined, bande)
+            yield
+          }
         }
       }
       this.semis = B.semer(niv, s.saison, sol, this.vie?.plantes)
@@ -257,7 +257,7 @@ export class Scene3D {
     yield
     if (change('semis', `${this.cles.sol}/${creuse}`)) {
       const semis = creuse ? degager(this.semis) : this.semis
-      for (const [k, v] of Object.entries(semis)) for (const q of [k, `${k}~`]) this.m.repartir(q, v, v.length / 12, true)
+      for (const [e, l] of Object.entries(semis)) for (const [k, v] of B.partager(e, l)) this.m.repartir(k, v, v.length / 12, true)
       this.troncs = souches(semis)
       this.relief.planter(semis)
     }

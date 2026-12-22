@@ -52,6 +52,8 @@ float br(vec2 p, vec2 per, float g){ vec2 i=floor(p), f=fract(p); f=f*f*f*(f*(f*
   return mix(mix(al(i,per,g),al(i+vec2(1,0),per,g),f.x),mix(al(i+vec2(0,1),per,g),al(i+vec2(1,1),per,g),f.x),f.y); }
 float fb(vec2 p, vec2 per, float g){ float s=0., a=.5; for(int i=0;i<5;i++){ s+=a*br(p,per,g+float(i)); p*=2.; per*=2.; a*=.5; } return s/.97; }
 float cr(vec2 p, vec2 per, float g){ float s=0., a=.5; for(int i=0;i<5;i++){ s+=a*(1.-abs(br(p,per,g+float(i))*2.-1.)); p*=2.; per*=2.; a*=.5; } return s/.97; }
+// des piqûres : deux grilles désaccordées et gauchies, sans quoi un seuil dessinerait des carrés
+float piq(vec2 q, vec2 n, float s, float g){ vec2 w=(vec2(br(q*n*2.,n*2.,g),br(q*n*2.,n*2.,g+1.))-.5)*1.3; return smoothstep(s,s+.13,.5*(br(q*n+w,n,g+2.)+br(q*floor(n*vec2(.71,1.37))-w.yx,floor(n*vec2(.71,1.37)),g+3.))); }
 // pavage de Voronoï : distance au joint, au germe, hasard, vecteur vers le germe
 struct Pave{ float e; float d; float id; vec2 v; };
 Pave pav(vec2 p, vec2 per, float jeu, float g){
@@ -84,58 +86,81 @@ const CORPS: Record<Couche, string> = {
   float j0=(al(vec2(k,l),vec2(4.,8.),4.)-.5)*.5, j1=1.+(al(vec2(k+1.,l),vec2(4.,8.),4.)-.5)*.5; float x=p.x-k;
   if(x<j0){ j1=j0; k-=1.; x+=1.; j1+=1.; j0=(al(vec2(k,l),vec2(4.,8.),4.)-.5)*.5; }
   else if(x>j1){ j0=j1-1.; k+=1.; x-=1.; j1=1.+(al(vec2(k+1.,l),vec2(4.,8.),4.)-.5)*.5; }
-  float id=al(vec2(k,l),vec2(4.,8.),6.), id2=al(vec2(k,l),vec2(4.,8.),7.);
-  vec2 b=vec2(min(x-j0,j1-x)*1.05,min(fract(p.y),1.-fract(p.y))*.52);
-  float e=min(b.x,b.y)-.02*max(0.,1.-length(b)/.07); float g=fb(q*vec2(26.),vec2(26.),8.), g2=fb(q*7.,vec2(7.),9.);
-  e-=smoothstep(.6,.8,g2)*.022; // les angles s'épaufrent
-  float corps=smoothstep(.001,.017,e); float t=q.x*4.2*id2+q.y*4.16*(1.-id2);
-  float taille=sin((q.x*(id>.5?1.:-1.)+q.y)*PI*2.*62.)*.5+.5; vec3 pit=galets(q*40.,vec2(40.),.05,11.);
-  h=corps*.017+smoothstep(.0,.07,e)*.008+(id-.5)*.014+g*.02*corps+g2*.016-pit.x*.012*corps+taille*.0006*step(.7,id2);
-  a=vec3(.7+.48*id)*mix(vec3(1.),id2>.66?vec3(1.1,.95,.76):id2<.25?vec3(.86,.93,1.):vec3(1),.9);
-  a*=.8+.36*g2; a*=.88+.22*g; a*=1.-.35*pit.z*corps; a*=1.+.12*smoothstep(.045,.012,e)*corps; a=mix(vec3(.55,.48,.38),a,mix(.25,1.,corps)); r=.88; c=mix(.55,1.,smoothstep(0.,.03,e));`,
+  float id=al(vec2(k,l),vec2(4.,8.),6.), id2=al(vec2(k,l),vec2(4.,8.),7.), id3=al(vec2(k,l),vec2(4.,8.),12.), y=fract(p.y);
+  vec2 b=vec2(min(x-j0,j1-x)*1.05,min(y,1.-y)*.52), c0=vec2((x-(j0+j1)*.5)*1.05,(y-.5)*.52);
+  // une place sur trois tient deux pierres : couchées l'une sur l'autre, ou côte à côte
+  float su=0.; if(id3>.8){ float d=(y-mix(.36,.64,fract(id3*37.)))*.52; b.y=min(b.y,abs(d)); su=step(0.,d); } else if(id3<.16){ float d=(x-mix(j0,j1,mix(.34,.66,fract(id3*43.))))*1.05; b.x=min(b.x,abs(d)); su=step(0.,d); }
+  id=fract(id+su*.37); id2=fract(id2+su*.53);
+  float g=fb(q*vec2(26.),vec2(26.),8.), g2=fb(q*7.,vec2(7.),9.), g3=fb(q*vec2(60.,68.),vec2(60.,68.),13.), ec=fb(q*21.,vec2(21.),14.);
+  // l'angle s'arrondit, l'arête s'épaufre par éclats
+  float e=min(b.x,b.y)-.03*max(0.,1.-length(b)/.09); e-=smoothstep(.6,.8,g2)*.02+smoothstep(.55,.8,ec)*.022*smoothstep(.07,.015,e)+(g3-.5)*.008;
+  float corps=smoothstep(.0,.013,e), dos=smoothstep(.0,.075,e);
+  // trois mains : la pierre bossagée entre ses ciselures, la dressée à la gradine, l'usée qui se pique
+  float bos=smoothstep(.62,.66,id2), use=1.-smoothstep(.27,.31,id2); float pan=smoothstep(.034,.062,e);
+  float lit=br(vec2(q.x*5.,q.y*104.+g2*6.),vec2(5.,104.),15.); float an=id>.5?1.:-1.; float taille=sin((q.x*an*46.+q.y*62.)*PI*2.+g2*9.)*.5+.5; taille*=smoothstep(.3,.6,br(q*22.,vec2(22.),16.));
+  float pit=piq(q,vec2(46.,66.),.7-.07*use-(g2-.5)*.14,17.)*corps;
+  h=corps*.024+dos*.011+dot(c0,vec2(id2,id)-.5)*.034+(id-.5)*.014+g*mix(.013,.03,use)*corps+g3*.006+bos*pan*(.008+g*.034+g2*.012)-pit*.01+taille*.0011*(1.-bos)*(1.-use)-lit*.0025*use;
+  vec3 to=id2>.72?vec3(1.12,.93,.72):id2<.2?vec3(.84,.9,.96):id3>.45&&id3<.6?vec3(1.06,.9,.8):vec3(1); a=vec3(.68+.46*id)*mix(vec3(1.),to,.85);
+  a*=.76+.46*g2; a*=.84+.3*g; a*=.9+.2*g3; a*=mix(1.,.86+.26*lit,.35+.5*use); a*=1.-.2*pit; a*=mix(.8,1.,smoothstep(0.,.07,e)); a*=1.+.2*smoothstep(.05,.016,e)*corps*smoothstep(.3,.7,ec+.2); a*=1.+bos*pan*.05;
+  a=mix(vec3(.5,.42,.32)*(.7+.5*g),a,mix(.2,1.,corps)); r=.9-.1*use; c=mix(.42,1.,smoothstep(-.002,.04,e))*(1.-.2*pit); a*=vec3(1.07,1.07,1.05);`,
 
   MOELLON: /* glsl */ `
-  vec2 p=q*vec2(7.,9.); p+=(vec2(fb(q*8.,vec2(8.),1.),fb(q*8.,vec2(8.),2.))-.5)*.5; Pave v=pav(p,vec2(7.,9.),.78,3.);
-  float g=fb(q*22.,vec2(22.),4.), g2=fb(q*6.,vec2(6.),5.); float e=v.e*.4-(g-.5)*.03; float m=smoothstep(.012,.05,e); float id2=fract(v.id*7.3);
-  h=m*.045+smoothstep(.0,.16,e)*.035+(v.id-.5)*.03+g*.016; vec3 sab=galets(q*52.,vec2(52.),.7,6.);
-  a=vec3(.68+.55*v.id)*(id2>.7?vec3(1.12,.95,.76):id2<.25?vec3(.86,.94,1.):vec3(1)); a*=.7+.55*g; a*=1.+.16*smoothstep(.1,.04,e);
-  vec3 mort=vec3(1.05,.93,.72)*(.62+.3*g2)*(.9+.35*sab.y*sab.z); a=mix(mort,a,m); h+=(1.-m)*sab.x*.01; r=.93; c=mix(.5,1.,smoothstep(0.,.07,e));`,
+  vec2 p=q*vec2(7.,9.); p+=(vec2(fb(q*8.,vec2(8.),1.),fb(q*8.,vec2(8.),2.))-.5)*.34; Pave v=pav(p,vec2(7.,9.),.78,3.);
+  float g=fb(q*22.,vec2(22.),4.), g2=fb(q*6.,vec2(6.),5.), g3=fb(q*64.,vec2(64.),9.); float id2=fract(v.id*7.3), id3=fract(v.id*23.9); float e=v.e*.4-(g-.5)*.034-(g3-.5)*.01-.008;
+  // chaque pierre a sa face, tournée comme elle a pu se poser ; le bord s'arrondit, le cœur s'aplatit
+  float m=smoothstep(.0,.03,e), ro=1.-exp(-max(e,0.)*19.);
+  h=m*.028+ro*.05*(.7+.6*id3)+dot(v.v,vec2(id2,id3)-.5)*.045+(v.id-.5)*.02+g*.034*m+g3*.006;
+  a=vec3(.66+.52*v.id)*(id2>.72?vec3(1.14,.93,.72):id2<.26?vec3(.88,.94,.99):id3>.7?vec3(1.08,.9,.82):vec3(1)); a*=.62+.7*g; a*=.88+.24*g3; a*=mix(.78,1.08,smoothstep(.0,.11,e));
+  // le mortier de terre et de chaux, ses gravillons, une cale glissée ici ou là
+  vec3 sab=galets(q*46.,vec2(46.),.6,6.); vec3 mort=vec3(1.,.87,.66)*(.52+.42*g2)*(.8+.5*sab.y*sab.z)*(.84+.3*g3); a=mix(mort,a,m); h+=(1.-m)*(sab.x*.018+g2*.006); r=.94; c=mix(.46,1.,smoothstep(-.01,.06,e)); a*=vec3(1.14,1.14,1.13);`,
 
   // la taloche laisse des ondes, le soleil des craquelures
   ENDUIT: /* glsl */ `
-  float g=fb(q*5.,vec2(5.),1.), g2=fb(q*17.,vec2(17.),2.), f=fb(q*70.,vec2(70.),3.); vec2 w=(vec2(g2,fb(q*17.,vec2(17.),4.))-.5);
-  float t=fb(vec2(q.x*4.+w.x,q.y*14.+g*3.),vec2(4.,14.),5.); Pave v=pav(q*5.+w*.9,vec2(5.),.95,6.);
-  float fis=smoothstep(.012,.0,v.e)*smoothstep(.5,.68,fb(q*3.,vec2(3.),7.)); vec3 pit=galets(q*97.,vec2(97.),.03,8.);
-  h=g*.022+t*.011+g2*.006+f*.0035-fis*.012-pit.x*.012;
-  a=vec3(.83+.24*g)*(.92+.16*t)*(.95+.1*f); a*=mix(vec3(1.),vec3(1.03,.96,.85),smoothstep(.4,.7,g2)); a*=1.-.24*fis; a*=1.-.2*pit.z; r=.94; c=1.-.28*fis-.3*pit.z;`,
+  float g=fb(q*5.,vec2(5.),1.), g2=fb(q*17.,vec2(17.),2.), f=fb(q*78.,vec2(78.),3.), g3=fb(q*36.,vec2(36.),12.); vec2 w=vec2(g2,fb(q*17.,vec2(17.),4.))-.5;
+  // la main talochée : des passes en arc, chacune de son élan, qui se recouvrent
+  Pave z=pav(q*6.+w*.25,vec2(6.),.95,20.); vec2 d=z.v+vec2(cos(z.id*6.28),sin(z.id*6.28))*(1.1+z.id); float ra=length(d);
+  float t=(br(vec2(ra*11.+z.id*50.,z.id*90.),vec2(256.),24.)*.65+br(vec2(ra*37.+z.id*70.,z.id*40.),vec2(256.),25.)*.35-.5)*smoothstep(0.,.25,z.e);
+  // fentes de retrait, fines comme un cheveu
+  Pave v=pav(q*4.+w*.62,vec2(4.),.95,6.); float zf=fb(q*3.,vec2(3.),8.); float fis=smoothstep(.0085,.0015,v.e)*smoothstep(.46,.62,zf);
+  // la dernière couche a sauté par écailles : la chaux grise et son sable paraissent
+  float ek=fb(q*7.,vec2(7.),9.)+(g3-.5)*.16+(f-.5)*.07, ecl=smoothstep(.71,.718,ek), lev=smoothstep(.67,.71,ek)*(1.-ecl), pit=piq(q,vec2(84.,90.),.76-(g2-.5)*.1,11.)*(1.-ecl);
+  h=g*.028+t*.0075+g2*.009+g3*.003+f*.0035-fis*.011-pit*.006-ecl*.0085+ecl*f*.012+lev*.0022;
+  a=vec3(.84+.22*g)*(1.+t*.16)*(.92+.16*f)*(.9+.2*g3); a*=mix(vec3(1.),vec3(1.04,.95,.82),smoothstep(.4,.7,g2)); a*=1.-.46*fis; a*=1.-.2*pit; a*=1.+.07*lev;
+  a=mix(a,vec3(.86,.8,.71)*(.66+.36*g2)*(.7+.6*f),ecl*.55); r=.94; c=(1.-.4*fis-.3*pit)*mix(1.,.86,ecl)*mix(1.,.72,ecl*smoothstep(.73,.716,ek)); a*=vec3(1.02,1.02,1.03);`,
 
   // tuiles canal : v remonte la pente, chaque tuile recouvre le haut de celle du dessous
   TUILE: /* glsl */ `
-  vec2 p=q*vec2(10.,7.); float col=floor(p.x); float x=fract(p.x)*2.-1.; float ga=al(vec2(col,0.),vec2(10.,1.),1.);
-  float dec=(br(vec2(p.x*.5,3.),vec2(5.,8.),2.)-.5)*.1; float y=p.y+dec; float l=floor(y), fr=y-l; float id=al(vec2(col,l),vec2(10.,7.),3.), id2=al(vec2(col,l),vec2(10.,7.),4.);
-  x+=(id-.5)*.13; float ax=abs(x); float lg=.64-.09*fr; float dos=sqrt(max(0.,1.-(ax/lg)*(ax/lg))); float creux=smoothstep(lg,1.,ax);
+  vec2 p=q*vec2(10.,7.); float col=floor(p.x); float x=fract(p.x)*2.-1.; float ga=al(vec2(col,0.),vec2(10.,1.),1.); float g=fb(q*30.,vec2(30.),5.), g2=fb(q*8.,vec2(8.),8.), f=fb(q*90.,vec2(90.),9.);
+  float dec=(br(vec2(p.x*.5,3.),vec2(5.,8.),2.)-.5)*.1; float y=p.y+dec; float l=floor(y), fr=y-l; float id=al(vec2(col,l),vec2(10.,7.),3.), id2=al(vec2(col,l),vec2(10.,7.),4.), id3=al(vec2(col,l),vec2(10.,7.),11.);
+  x+=(id-.5)*.15+(fr-.5)*(id2-.5)*.13; float ax=abs(x); float lg=.65-.09*fr; float dos=sqrt(max(0.,1.-(ax/lg)*(ax/lg))); float creux=smoothstep(lg,1.,ax);
   // la tuile de dessous est décalée d'une demi-longueur
   float fb2=fract(y+.5); float hb=.02-.022*creux-fb2*.022; float ht=dos*.075+.02-fr*.03; float des=step(ax,lg);
-  h=mix(hb,ht,des); float g=fb(q*30.,vec2(30.),5.), lic=smoothstep(.6,.72,fb(q*11.,vec2(11.),6.)+id*.08);
-  float tb=al(vec2(col+step(0.,x),floor(y+.5)),vec2(10.,7.),7.); float ton=mix(tb,id,des);
-  a=vec3(.68+.55*ton)*mix(vec3(1.1,.98,.9),vec3(.92,1.03,1.05),mix(ga,id2,des)); a*=.8+.36*g; a=mix(a,vec3(.98,1.32,1.38)*(.7+.4*g),lic*.42);
-  c=mix(mix(.62,.3,smoothstep(.75,lg,ax)),mix(.72,1.,dos),des); c*=mix(1.,.5,smoothstep(.86,1.,des>.5?fr:fb2)); a*=mix(.62,1.,c); a*=1.+.16*des*smoothstep(.09,.0,fr); h+=g*.004; r=.86;`,
+  // la lèvre s'ébrèche, une tuile sur quinze s'est fendue en travers
+  des*=step((g-.46)*.42*step(.45,id3)+(f-.5)*.02,fr); float cas=smoothstep(.022,.006,abs(fr-.5-(x*.32+(g-.5)*.5)*(id2>.5?1.:-1.)))*step(.93,id3);
+  h=mix(hb,ht,des); float lic=smoothstep(.56,.7,fb(q*13.,vec2(13.),6.)+(id-.5)*.14);
+  float tb=al(vec2(col+step(0.,x),floor(y+.5)),vec2(10.,7.),7.); float ton=mix(tb,id,des), to2=mix(ga,id2,des);
+  a=vec3(.62+.6*ton)*(to2>.8?vec3(1.05,1.16,1.12):to2<.2?vec3(.86,.78,.86):to2<.45?vec3(1.12,.98,.84):vec3(1)); a*=.68+.58*g; a*=.84+.32*f; a*=mix(vec3(.74,.72,.72),vec3(1.05),smoothstep(.3,.62,g2)); a=mix(a,vec3(1.,1.3,1.32)*(.55+.55*g),lic*.42*mix(.5,1.,dos));
+  c=mix(mix(.5,.24,smoothstep(.78,lg,ax)),mix(.62,1.,dos),des); c*=mix(1.,.42,smoothstep(.86,1.,des>.5?fr:fb2)); a*=mix(.58,1.,c); a*=1.+.2*des*smoothstep(.12,.03,fr); a*=1.-.5*cas*des; h+=g*.007+f*.003-cas*des*.008; r=.88; a*=vec3(1.18,1.19,1.18);`,
 
   BOIS: /* glsl */ `
   vec2 p=vec2(q.x*2.,q.y*8.); float l=floor(p.y), y=fract(p.y); float id=al(vec2(l,0.),vec2(8.,1.),1.); float dx=p.x+id*2.; float bout=min(fract(dx),1.-fract(dx))*1.92;
-  float id2=al(vec2(floor(dx),l),vec2(2.,8.),2.); vec2 n=vec2(q.x*5.,q.y*8.); Pave no=pav(n+vec2(0.,.0),vec2(5.,8.),.7,3.);
-  float noeud=smoothstep(.2,.02,length(no.v*vec2(1.,.55)))*step(.72,no.id); float ond=fb(q*vec2(5.,9.),vec2(5.,9.),4.);
-  float ve=y*7.+ond*4.+noeud*3.+id2*9.; float an=.5+.5*sin(ve*PI*2.*.5); float fi=br(vec2(q.x*14.,q.y*230.),vec2(14.,230.),5.), fi2=br(vec2(q.x*40.,q.y*420.),vec2(40.,420.),6.);
-  float fen=smoothstep(.74,.86,br(vec2(q.x*6.,q.y*90.),vec2(6.,90.),7.)); float j=min(min(y,1.-y)*.24,bout); float bord=smoothstep(.003,.016,j);
-  h=bord*.018+an*.003+fi*.004+fi2*.002-fen*.008+(id2-.5)*.008-noeud*.004;
-  a=vec3(.72+.5*id2)*(.8+.22*an+.2*fi)*(.92+.14*fi2); a=mix(a,a*vec3(.92,.98,1.06),smoothstep(.4,.7,ond)); a*=1.-.5*fen; a*=1.-.5*noeud;
-  float clou=smoothstep(.012,.007,length(vec2(bout-.07,(abs(y-.5)-.26)*.24))); a=mix(a,vec3(.32,.3,.3),clou); a*=mix(.34,1.,bord); r=.8; c=mix(.4,1.,smoothstep(0.,.02,j));`,
+  float id2=al(vec2(floor(dx),l),vec2(2.,8.),2.), id3=fract(id2*13.7); vec2 n=vec2(q.x*5.,q.y*8.); Pave no=pav(n,vec2(5.,8.),.7,3.);
+  float rn=length(no.v*vec2(1.,.6)), noeud=smoothstep(.13,.03,rn)*step(.7,no.id), tour=smoothstep(.4,.06,rn)*step(.7,no.id); float ond=fb(q*vec2(5.,9.),vec2(5.,9.),4.);
+  // le fil contourne le nœud ; sur dosse il dessine des flammes, sur quartier il file droit
+  float ve=(y-.5)*mix(5.,11.,id3)+ond*mix(5.5,1.6,id3)+tour*2.6+id2*9.; float an=abs(fract(ve)*2.-1.); an=an*an;
+  float fi=br(vec2(q.x*14.,q.y*230.),vec2(14.,230.),5.), fi2=br(vec2(q.x*44.,q.y*440.),vec2(44.,440.),6.), fi3=br(vec2(q.x*7.,q.y*120.),vec2(7.,120.),9.);
+  float fen=smoothstep(.72,.84,br(vec2(q.x*6.,q.y*90.),vec2(6.,90.),7.)+smoothstep(.22,.0,bout)*.17); float j=min(min(y,1.-y)*.24,bout+.004); j-=(br(vec2(q.x*24.,l),vec2(24.,8.),10.)-.5)*.005; float bord=smoothstep(.002,.013,j);
+  h=bord*.02+smoothstep(.0,.03,j)*.004+(1.-an)*.0032+fi*.0045+fi2*.0022-fen*.011+(id2-.5)*.012-noeud*.003+dot(vec2(y-.5,0.),vec2(id3-.5))*.016;
+  a=vec3(.68+.52*id2)*mix(vec3(1.),id3>.6?vec3(1.06,.98,.88):vec3(.95,1.,1.04),.8)*(.72+.36*(1.-an))*(.8+.36*fi)*(.9+.2*fi2)*(.88+.24*fi3); a=mix(a,a*vec3(.94,1.,1.07),smoothstep(.4,.7,ond)); a*=1.-.62*fen; a*=1.-.34*tour; a*=1.-.45*noeud;
+  // l'eau noircit les abouts, le clou pleure sa rouille le long du fil
+  a*=mix(.7,1.,smoothstep(.0,.16,bout+(fi-.5)*.1)); vec2 dc=vec2(bout-.07,(abs(y-.5)-.26)*.24); float clou=smoothstep(.012,.007,length(dc)); a*=1.-.3*smoothstep(.09,.0,abs(dc.x))*smoothstep(.011,.0,abs(dc.y)); a=mix(a,vec3(.3,.28,.28),clou); h+=clou*.003;
+  a*=mix(.3,1.,bord); r=.82; c=mix(.36,1.,smoothstep(0.,.018,j))*(1.-.35*fen); a*=vec3(1.27,1.25,1.22);`,
 
   // le bois rond : un seul fil d'un bout à l'autre, sans joint
   FIL: /* glsl */ `
-  float ond=fb(q*vec2(6.,4.),vec2(6.,4.),4.), la=br(q*vec2(4.,9.),vec2(4.,9.),2.); float ve=q.y*20.+ond*4.; float an=.5+.5*sin(ve*PI*2.);
-  float fi=br(q*vec2(30.,150.),vec2(30.,150.),5.), fi2=br(q*vec2(90.,340.),vec2(90.,340.),6.), fen=smoothstep(.76,.9,br(q*vec2(11.,58.)+vec2(0.,ond*2.),vec2(11.,58.),7.));
-  h=an*.003+fi*.004+fi2*.002-fen*.009+la*.006; a=vec3(.78+.3*la)*(.88+.14*an+.12*(fi-.5))*(.92+.14*fi2); a=mix(a,a*vec3(.93,.98,1.05),smoothstep(.4,.7,ond)); a*=1.-.42*fen; r=.82; c=1.-.4*fen;`,
+  float ond=fb(q*vec2(6.,4.),vec2(6.,4.),4.), la=br(q*vec2(4.,9.),vec2(4.,9.),2.); float ve=q.y*20.+ond*4.; float an=.5+.5*sin(ve*PI*2.); an=an*an*(1.6-.6*an);
+  float fi=br(q*vec2(30.,150.),vec2(30.,150.),5.), fi2=br(q*vec2(90.,340.),vec2(90.,340.),6.), fz=q.y*46.+ond*3.+(br(q*vec2(5.,46.),vec2(5.,46.),9.)-.5)*.9, fen=(1.-smoothstep(.0,.13,abs(fract(fz)-.5)))*smoothstep(.62,.8,br(q*vec2(3.,46.),vec2(3.,46.),7.));
+  h=an*.003+fi*.004+fi2*.002-fen*.007+la*.006; a=vec3(.78+.3*la)*(.86+.16*an+.12*(fi-.5))*(.9+.18*fi2); a=mix(a,a*vec3(.93,.98,1.05),smoothstep(.4,.7,ond)); a*=1.-.46*fen; r=.82; c=1.-.45*fen;`,
 
   ECORCE: /* glsl */ `
   vec2 w=vec2(fb(q*vec2(6.,8.),vec2(6.,8.),1.),fb(q*vec2(8.,6.),vec2(8.,6.),2.))-.5; Pave v=pav(q*vec2(9.,17.)+w*2.2,vec2(9.,17.),.95,3.), v2=pav(q*vec2(26.,52.)+w*4.,vec2(26.,52.),.95,4.);
@@ -143,18 +168,29 @@ const CORPS: Record<Couche, string> = {
   h=pl*.022+(v.id-.5)*.008+p2*.005+f*.004+g*.006; a=vec3(.86+.2*v.id)*(.78+.34*g)*(.88+.2*f)*mix(.5,1.,pl)*mix(.86,1.,p2); a=mix(a,a*vec3(.9,.98,1.04),smoothstep(.4,.7,w.y+.5)); r=.95; c=mix(.5,1.,pl);`,
 
   CHAUME: /* glsl */ `
-  float l=q.y*4.+br(vec2(q.x*9.,1.),vec2(9.,1.),1.)*.32+br(vec2(q.x*40.,2.),vec2(40.,4.),2.)*.16; float fr=fract(l); float m=0., id=0.;
-  for(int i=0;i<4;i++){ float k=float(i); vec2 p=vec2(q.x*(90.+k*22.)+(br(vec2(q.x*8.,q.y*7.),vec2(8.,7.),k+2.)-.5)*9.,q.y*6.); float col=floor(p.x); float per=90.+k*22.; float d=al(vec2(col,0.),vec2(per,1.),k+7.);
+  // des bottes couchées en rangs, jamais au même niveau ; leurs bouts coupés font la frange, et la pluie grise le dessus
+  float bo=q.x*18.+(br(q*vec2(9.,5.),vec2(9.,5.),31.)-.5)*1.4, bk=floor(bo), bf=fract(bo); float l=q.y*4.+br(vec2(q.x*5.,1.),vec2(5.,1.),1.)*.4+(al(vec2(bk,1.),vec2(18.,3.),33.)-.5)*.13+br(vec2(q.x*70.,2.),vec2(70.,4.),2.)*.09; float fr=fract(l), rg=floor(l); float m=0., id=0.;
+  for(int i=0;i<4;i++){ float k=float(i); vec2 p=vec2(q.x*(90.+k*22.)+(br(vec2(q.x*8.,q.y*7.),vec2(8.,7.),k+2.)-.5)*9.+(bf-.5)*fr*.9,q.y*6.); float col=floor(p.x); float per=90.+k*22.; float d=al(vec2(col,rg),vec2(per,4.),k+7.);
     float t=(1.-abs(fract(p.x)*2.-1.))*(.4+.6*br(vec2(col+.5,p.y+d*6.),vec2(per,6.),k+12.)); if(t>m){ m=t; id=d; } }
-  h=m*.022+(1.-fr)*.03; a=vec3(.52+.62*id*m+.3*m)*mix(vec3(1.),vec3(.9,.95,1.02),fb(q*4.,vec2(4.),20.)); a*=mix(.72,1.06,smoothstep(1.,.7,fr)); r=.95; c=mix(.35,1.,m)*mix(.5,1.,smoothstep(1.,.78,fr));`,
+  float botte=sqrt(max(1.-pow(abs(bf*2.-1.),2.6),0.)), usu=fb(q*4.,vec2(4.),20.), fra=smoothstep(1.,.86,fr), bt=al(vec2(bk,rg),vec2(18.,4.),35.);
+  h=m*.02+(1.-fr)*.034+botte*.007; a=vec3(.58+.62*id*m+.34*m)*(.93+.17*bt)*mix(vec3(1.05,1.,.9),vec3(.84,.87,.92),smoothstep(.35,.68,usu)); a*=mix(.55,1.05,fra)*mix(.92,1.02,botte); a*=1.+.18*smoothstep(.74,.86,fr)*fra*step(.4,id);
+  r=.95; c=mix(.35,1.,m)*mix(.38,1.,fra)*mix(.88,1.,botte);`,
 
   TISSU: /* glsl */ `
-  vec2 p=q*150.; float d=mod(floor(p.x)+floor(p.y),2.); vec2 f=abs(fract(p)*2.-1.); float fil=mix(1.-f.x*f.x,1.-f.y*f.y,d); float g=fb(q*vec2(5.,3.),vec2(5.,3.),1.), s=br(q*vec2(64.,8.),vec2(64.,8.),2.);
-  h=fil*.0007+g*.02; a=vec3(.86+.12*fil)*(.88+.22*g)*(.94+.1*s); r=.95; c=.75+.25*fil;`,
+  // toile de lin filée à la main : des fils plus gros que d'autres, une armure qui respire, des plis que le coffre a marqués
+  vec2 p=q*150.; float d=mod(floor(p.x)+floor(p.y),2.); vec2 f=abs(fract(p)*2.-1.); vec2 gr=vec2(al(vec2(floor(p.x),0.),vec2(150.,1.),5.),al(vec2(floor(p.y),1.),vec2(150.,2.),6.)); float fil=mix((1.-f.x*f.x)*(.7+.5*gr.x),(1.-f.y*f.y)*(.7+.5*gr.y),d);
+  float g=fb(q*vec2(5.,3.),vec2(5.,3.),1.), s=br(q*vec2(64.,8.),vec2(64.,8.),2.), s2=br(q*vec2(6.,90.),vec2(6.,90.),3.); vec2 pl=abs(fract(q*vec2(3.,2.)+(g-.5)*.05)-.5)/vec2(3.,2.); float pli=smoothstep(.012,.0,min(pl.x,pl.y));
+  float gros=max(smoothstep(.9,.97,gr.x)*smoothstep(.35,.6,s),smoothstep(.9,.97,gr.y)*smoothstep(.35,.6,s2));
+  h=fil*.0008+g*.02+gros*.0011-pli*.0015; a=vec3(.8+.17*fil)*(.86+.26*g)*(.92+.08*s+.08*s2)*(1.+.09*gros)*(1.-.035*pli); r=.95; c=(.7+.3*fil)*(1.-.05*pli);`,
 
   MARBRE: /* glsl */ `
-  vec2 w=vec2(fb(q*4.,vec2(4.),1.),fb(q*4.,vec2(4.),2.))-.5; float v=cr(q*3.+w*2.2,vec2(3.),3.), g=fb(q*9.,vec2(9.),4.), f=fb(q*60.,vec2(60.),5.); float ve=smoothstep(.74,.97,v)+.6*smoothstep(.985,1.,1.-abs(fb(q*5.+w*3.,vec2(5.),7.)*2.-1.));
-  vec3 pit=galets(q*70.,vec2(70.),.03,6.); h=g*.01+f*.002-pit.x*.004-ve*.002; a=vec3(.93+.12*g)*(.97+.06*f); a=mix(a,a*vec3(.72,.75,.8),ve*.55); a*=mix(vec3(1.),vec3(1.02,.95,.84),smoothstep(.45,.75,w.x+.5)); a*=1.-.25*pit.z; r=.5+.2*g; c=1.-.3*pit.z;`,
+  vec2 w=vec2(fb(q*3.,vec2(3.),1.),fb(q*3.,vec2(3.),2.))-.5; float g=fb(q*9.,vec2(9.),4.), f=fb(q*60.,vec2(60.),5.), g2=fb(q*24.,vec2(24.),8.);
+  // les veines filent de biais, se dédoublent et se perdent
+  float v1=abs(sin((q.x*1.+q.y*2.)*PI+w.x*8.+g*1.9)), v2=abs(sin((q.x*3.-q.y*2.)*PI+w.y*9.+g2*1.8)), nu=smoothstep(.36,.66,fb(q*4.,vec2(4.),7.)); float ve=pow(1.-v1,18.)*(.3+.9*nu)+.7*pow(1.-v2,30.)*nu, voile=pow(1.-v1,3.);
+  float us=smoothstep(.55,.75,g2+(g-.5)*.6), pit=piq(q,vec2(60.,70.),.77-(g-.5)*.08,6.);
+  h=g*.013+g2*.006+f*.0024-pit*.004-us*.0035-ve*.0015; a=vec3(.88+.17*g)*(.93+.14*f)*(.93+.14*g2); a=mix(a,a*vec3(.6,.66,.75),clamp(ve*.75+voile*.22,0.,1.));
+  // la patine : le fer de la pierre remonte et la dore
+  a*=mix(vec3(1.),vec3(1.05,.93,.74),smoothstep(.42,.75,w.x+.5+(g2-.5)*.3)*.85); a*=1.-.2*pit; a*=1.-.08*us; r=.46+.24*g+.2*us; c=1.-.32*pit-.05*us; a*=vec3(1.05,1.05,1.06);`,
 
   // terre battue : poussière tassée, gravier fin, quelques cailloux affleurants
   TERRE: /* glsl */ `

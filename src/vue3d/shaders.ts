@@ -171,8 +171,8 @@ precision highp float;
 uniform mat4 uVP;
 ${placer}
 ${APPUI}
-out vec3 vP; out vec3 vN; out vec4 vC; out vec2 vUv; out vec3 vTeinte; flat out int vMat; flat out int vFil; flat out int vBeni; out float vPh;
-void main(){ deballer();
+out vec3 vP; out vec3 vN; out vec4 vC; out vec2 vUv; out vec3 vTeinte; flat out int vMat; flat out int vFil; flat out int vBeni; out float vPh; out vec2 vRive; flat out int vLot;
+void main(){ deballer(); { uvec2 e=uvec2(oNor>>24,oNor>>26)&3u; vRive=mix(vec2(e)-1.,vec2(.5),equal(e,uvec2(0u))); vLot=int(oNor>>28); } // voir RIVE
   vec3 P,N; placer(P,N); P.y=ras(P.y);
   vP=P; vN=N; vC=aCol; vUv=aUv; vMat=int(aMat.x+.5); vFil=int(aMat.z+.5); vBeni=int(iCol.r*.25); vTeinte=vec3(mod(iCol.r,4.),iCol.gb); vPh=iAnim.x;
   gl_Position=enLair()?vec4(0.,0.,9.,1.):uVP*vec4(P,1.);
@@ -230,7 +230,7 @@ vec3 ambiante(vec3 N){ return mix(uAmbBas,uAmbHaut,smoothstep(-.7,.9,N.y))+uSole
 
 export const FS_SCENE = /* glsl */ `#version 300 es
 precision highp float; precision highp sampler2DShadow; precision highp sampler2DArray;
-in vec3 vP; in vec3 vN; in vec4 vC; in vec2 vUv; in vec3 vTeinte; flat in int vMat; flat in int vFil; flat in int vBeni; in float vPh;
+in vec3 vP; in vec3 vN; in vec4 vC; in vec2 vUv; in vec3 vTeinte; flat in int vMat; flat in int vFil; flat in int vBeni; in float vPh; in vec2 vRive; flat in int vLot;
 out vec4 o;
 uniform vec3 uOeil; uniform vec2 uBeni; // l'égide et l'ardeur, tant qu'elles durent
 uniform vec4 uMod; uniform float uPlage;
@@ -246,20 +246,27 @@ ${OMBRES}
 ${TOITS}
 ${FEUX}
 ${LUMIERE}
+// trois octaves suffisent aux taches et aux souillures : la matière cuite apporte le fin
+float fb2(vec2 p){ return .6*bruit(p)+.28*bruit(p*2.13+vec2(17.1,9.7))+.12*bruit(p*4.7+vec2(51.8,29.4)); }
 void main(){
   if(vP.y>uMod.y||(uMod.w<0.&&vP.y<-uMod.w-50.)) discard;
   vec3 V=uOeil-vP; float dist=length(V); V/=dist;
   if(uSujet.w>0.){ // ce qui se dresse entre l'œil et le sujet s'efface en fondu
     vec3 ax=uSujet.xyz-uOeil; float L=length(ax); ax/=L; float t=dot(-V,ax)*dist, q=length(-V*dist-ax*t)/(uSujet.w*mix(.35,1.,clamp(t/L,0.,1.)));
-    float v=max(smoothstep(.6,1.,q),smoothstep(L-uSujet.w*2.,L-uSujet.w*1.1,t)); if(vN.y>.8&&vP.y<uSujet.y-.5) v=1.; if(vMat==7||vFil>2) v*=smoothstep(min(3.,L*.25),min(8.,L*.65),dist);
+    float v=max(smoothstep(.6,1.,q),smoothstep(L-uSujet.w*2.,L-uSujet.w*1.1,t)); if(vN.y>.8&&vP.y<uSujet.y-.5) v=1.; if(vMat==7||vFil==3||vFil==4) v*=smoothstep(min(3.,L*.25),min(8.,L*.65),dist);
     v=v*1.1-.1; // sous un dixième, plus rien : il resterait des points noirs semés dans le vide
     if(v<.99&&v<=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))) discard;
   }
-  vec3 Ng=normalize(vN); vec3 N=Ng;
+  // une face vue de dos se retourne ; une face enroulée à l'envers mais tournée vers l'œil garde sa normale (les yeux des gens en luisaient)
+  vec3 Ng=normalize(vN); float sens=gl_FrontFacing||dot(Ng,V)>0.?1.:-1.; vec3 N=vMat==7||vMat==18?Ng:Ng*sens;
   vec3 dPx=dFdx(vP), dPy=dFdy(vP);
+  // ── les rives : à quelle distance finit la face, combien elle mesure, de quel côté est le vide (voir RIVE dans maillage.ts)
+  vec3 r1=cross(dPy,N), r2=cross(N,dPx); vec4 dr=vec4(dFdx(vRive),dFdy(vRive)); float det=max(abs(dot(dPx,r1)),1e-12); vec3 Rx=(r1*dr.x+r2*dr.z)/det, Ry=(r1*dr.y+r2*dr.w)/det;
+  vec2 ech=1./max(vec2(length(Rx),length(Ry)),1e-5), pu=vec2(length(dr.xz),length(dr.yw))*ech, bord=min(clamp(min(vRive,1.-vRive),0.,1.)*ech,vec2(9.));
   // ── une seule paire de lectures pour toutes les matières, hors de toute branche
-  // vFil, posé par moteur.ts sur le bois rond : 1 et 2, fil selon u ou v ; 3 et 4, de même sous l'écorce
-  vec3 K=vFil==0?COUCHE[vMat]:vFil<3?vec3(${f1(ETENDUE.FIL[0])},${f1(ETENDUE.FIL[1])},C_FIL):vec3(${f1(ETENDUE.ECORCE[0])},${f1(ETENDUE.ECORCE[1])},C_ECORCE); vec2 uv=((vFil&1)==1||vFil==0?vUv:vUv.yx)*K.xy, gx=dFdx(uv), gy=dFdy(uv);
+  // vFil, posé par moteur.ts sur le bois rond : 1 et 2, fil selon u ou v ; 3 et 4, de même sous l'écorce ; sur la pierre, 5 dit un seul bloc et 6 de petites pierres (voir calibrer)
+  vec3 K=vFil==5?COUCHE[17]:vFil==6?vec3(COUCHE[3].xy*1.8,C_MOELLON):vFil==0?COUCHE[vMat]:vFil<3?vec3(${f1(ETENDUE.FIL[0])},${f1(ETENDUE.FIL[1])},C_FIL):vec3(${f1(ETENDUE.ECORCE[0])},${f1(ETENDUE.ECORCE[1])},C_ECORCE);
+  vec2 uv=(vFil==2||vFil==4?vUv.yx:vUv)*K.xy, gx=dFdx(uv), gy=dFdy(uv);
   if(vMat==7||vMat==18) uv+=.5;
   if(vMat==17){ uv=vP.xz*K.xy; gx=dPx.xz*K.xy; gy=dPy.xz*K.xy; }
   if(vMat==13){ // la roche se projette selon la face qu'elle présente
@@ -267,10 +274,19 @@ void main(){
     if(n.y>max(n.x,n.z)*1.15) K=COUCHE[1]; // vu d'aplomb, un banc n'a plus de strates : rien que son grain
     uv=q*K.xy+vC.rg; gx=qx*K.xy; gy=qy*K.xy;
   }
+  // le repère de la matière, que dessinent ses coordonnées ; l'œil et le soleil y descendent
+  vec3 T=(r1*gx.x+r2*gy.x)/K.x, B=(r1*gx.y+r2*gy.y)/K.y; { float l=max(dot(T,T),dot(B,B)); l=l>1e-14?inversesqrt(l):0.; T*=l; B*=l; }
+  vec3 Lt=vec3(dot(uSoleil,T),dot(uSoleil,B),dot(uSoleil,N));
+  float lod=max(log2(max(min(length(gx),length(gy)),1e-6)*float(textureSize(uMatA,0).x))+.6,0.), pres=1.-smoothstep(7.,17.,dist);
+  // la pierre a de l'épaisseur : le regard descend dans ses joints
+  if(uQualite>1&&dist<12.&&(vMat==2&&K.z==C_PIERRE||vMat==3)){
+    float H=vMat==2?.058:.1; vec2 pas=-vec2(dot(V,T),dot(V,B))/max(dot(V,N),.22)*K.xy*H*(1.-smoothstep(7.,12.,dist)); float t=0., av=0., h=0.;
+    for(int i=0;i<6;i++){ t+=1./6.; h=(textureLod(uMatA,vec3(uv+pas*t,K.z),lod).a-.1)/7./H-(1.-t); if(h>0.) break; av=h; }
+    uv+=pas*(t-clamp(h/max(h-av,1e-4),0.,1.)/6.); }
   vec4 ta=textureGrad(uMatA,vec3(uv,K.z),gx,gy), tn=textureGrad(uMatN,vec3(uv,K.z),gx,gy);
   float bordF=max(fwidth(ta.a),.001);
   vec3 A=pow(vC.rgb,vec3(2.2)); if(vMat==15) A=pow(vTeinte,vec3(2.2))*(.72+.45*vC.r);
-  vec3 tex=ta.rgb*2.; vec2 pente=tn.xy*2.-1.; float rug=tn.z, creux=tn.w, haut=ta.a;
+  vec3 tex=ta.rgb*2.; vec2 pente=tn.xy*2.-1.; float rug=tn.z, creux=tn.w, haut=ta.a; if(vMat==2&&K.z==C_GALET){ tex=mix(textureLod(uMatA,vec3(uv,K.z),12.).rgb*2.,tex,.4); pente*=.55; }
   float spec=.03, emis=0., trans=0., ao=1., alpha=1., metal=0.;
   vec2 W=vP.xz;
   // ce qui surplombe ce point : un avant-toit, la crête du mur, ou rien
@@ -282,33 +298,44 @@ void main(){
   vec2 couv=dedans?couvre(W+Ng.xz*.16,vP.y):vec2(0.); // l'ombre qu'il fait, et la pluie qu'il arrête
   float mur=1.-smoothstep(.25,.6,abs(Ng.y));
 
+  float lo=vLot==0||vLot==15?0.:fract(float(vLot)*.382)-.5; // pas deux blocs du même banc, pas deux planches du même arbre
+  float rb=vMat==2||vMat==3?.03:vMat==1?.026:vMat==8?.015:vMat==5?.012:vMat==0?.008:0., arete=0.; vec2 coin=vec2(0);
+  if(rb>0.&&vLot<15){ // l'arête est émoussée : la normale y tourne vers la face voisine ; de loin elle s'éteint avant de grésiller
+    vec2 rm=min(vec2(rb),ech*.3), rr=max(rm,pu*1.4); coin=max(1.-max(bord+(haut-.45)*rm*1.4,0.)/rr,0.); coin*=coin*(rm/rr); arete=max(coin.x,coin.y); }
+  if(pres>0.&&(vMat==1||vMat==2||vMat==3||vMat==8)&&uQualite>0){ // à bout de bras, le grain de la pierre
+    float w=1.-smoothstep(2.5,8.,dist); if(w>0.){ vec2 q=uv/K.xy*.93+.37; float lg=max(lod+log2(.93/K.x),0.); vec4 g=textureLod(uMatA,vec3(q,C_GALET),lg), h=textureLod(uMatN,vec3(q,C_GALET),lg); tex*=mix(vec3(1.),vec3(dot(g.rgb,vec3(.8))),w*.6); pente+=(h.xy*2.-1.)*w*.7; } }
+
   if(vMat==1||vMat==2||vMat==3||vMat==8){
-    float n1=fbm(vUv*.45+uGraine*7.), n2=fbm(vUv*2.3+uGraine*3.);
-    float us=vMat==8?.45:1.;
+    float n1=fb2(vUv*.45+uGraine*7.), n2=fb2(vUv*2.3+uGraine*3.), us=vMat==8?.45:1.;
+    A*=1.+lo*.16+.05*sin(dot(Ng,vec3(5.,2.,9.))+uGraine*3.); A*=mix(vec3(1.),vec3(1.03,.99,.93),lo+.5);
     if(vMat==1&&uQualite>0){
-      // l'enduit s'est décollé par plaques, surtout en bas : le moellon paraît dessous
-      float f=n1*.72+n2*.42+smoothstep(1.1,0.,pied)*.12-mix(.295,0.,vC.a); float trou=smoothstep(.652,.668,f+(haut-.4)*.05)*mur;
-      float levre=smoothstep(.615,.654,f)*(1.-trou);
-      if(trou>0.){ vec3 K2=COUCHE[3]; vec4 a2=textureGrad(uMatA,vec3(vUv*K2.xy,K2.z),gx*K2.xy/K.xy,gy*K2.xy/K.xy), b2=textureGrad(uMatN,vec3(vUv*K2.xy,K2.z),gx*K2.xy/K.xy,gy*K2.xy/K.xy);
-        tex=mix(tex,a2.rgb*2.,trou); A=mix(A,vec3(.47,.38,.265),trou); pente=mix(pente,b2.xy*2.-1.,trou); creux=mix(creux,b2.w*.85,trou); }
-      A*=1.+levre*.1; creux*=1.-smoothstep(.646,.66,f)*(1.-smoothstep(.66,.69,f))*.35*mur;
+      // l'enduit s'est décollé par plaques, aux angles et au pied d'abord : la brique crue paraît, ou le moellon du soubassement
+      float f0=n1*.62+n2*.46, f=f0+(smoothstep(.8,0.,pied)*.11+smoothstep(.42,0.,bord.x)*step(.8,ech.x)*.16-mix(.2,0.,vC.a))*mur-(1.-mur)*.2+(haut-.4)*.09+(bruit(vUv*7.)-.5)*.045+(bruit(vUv*23.)-.5)*.035, fl=.004+length(dPx)*.12; float trou=smoothstep(.66-fl,.66+fl,f);
+      if(f>.6){ vec3 K2=pied>.86&&dot(W,W)<840.?COUCHE[2]*vec3(2.6,3.55,1.):COUCHE[3]; vec2 q=vUv*K2.xy, qx=gx*K2.xy/K.xy, qy=gy*K2.xy/K.xy; vec4 a2=textureGrad(uMatA,vec3(q,K2.z),qx,qy), b2=textureGrad(uMatN,vec3(q,K2.z),qx,qy);
+        tex=mix(tex,a2.rgb*2.,trou); A=mix(A,K2.z==C_PIERRE?vec3(.4,.27,.165):vec3(.44,.355,.25),trou); pente=mix(pente,(b2.xy*2.-1.)*.8,trou); creux=mix(creux,b2.w*.9,trou); coin*=1.-trou; arete*=1.-trou;
+        // la croûte a son épaisseur : une lèvre au soleil, l'autre dans son ombre
+        if(f<.7&&dist<30.){ vec2 d=normalize(Lt.xy+1e-4)*.022; float g=(fb2((vUv+d)*.45+uGraine*7.)*.62+fb2((vUv+d)*2.3+uGraine*3.)*.46-f0)*38.; float lev=smoothstep(.635,.658,f)*(1.-smoothstep(.662,.685,f));
+        creux*=1.-lev*trou*clamp(.35-g,0.,.7); A*=1.+lev*(1.-trou)*(.12+clamp(g,-.5,.6)*.5); } }
     }
     // le soleil et la pluie n'ont pas la main égale
-    A*=mix(vec3(.84,.8,.74),vec3(1.06,1.03,.98),smoothstep(.25,.7,n1));
-    // coulures sous l'avant-toit ou sous la crête
-    float dessus=max(abri,dedans?ici.r-vP.y:-1.); float file=bruit(vec2(vUv.x*5.5+uGraine*9.,vUv.y*.22))*.65+bruit(vec2(vUv.x*17.,vUv.y*.5))*.35;
-    float coule=smoothstep(.42,.8,file)*smoothstep(2.6,.1,dessus)*step(.04,dessus)*mur; A*=1.-vec3(.42,.47,.55)*coule*us*.8;
-    // la boue du pied, éclaboussée par les pluies
-    float boue=smoothstep(.85,.0,pied+(n2-.5)*.7)*mur; A=mix(A,A*vec3(.62,.51,.38),boue*.6*us);
-    // la mousse aime le nord et les pieds de mur
-    float mou=smoothstep(.5,.72,fbm(vUv*1.4+31.)+smoothstep(1.6,0.,pied)*.22+max(-Ng.z,0.)*.12-haut*.12)*smoothstep(-.1,.75,-Ng.z+Ng.y*.35)*us; A=mix(A,vec3(.1,.125,.045),mou*.5);
-    if(vMat==8){ spec=.045; rug*=mix(.75,1.,boue); }
+    A*=mix(vec3(.8,.765,.71),vec3(1.09,1.05,.99),smoothstep(.24,.74,n1)); A*=.93+.14*n2;
+    // coulures sous l'avant-toit, sous la crête, sous un appui
+    float dessus=max(abri,dedans?ici.r-vP.y:-1.); if(vLot==15||dessus>.04&&dessus<2.8){ float file=bruit(vec2(vUv.x*5.5+uGraine*9.,vUv.y*.22))*.6+bruit(vec2(vUv.x*19.,vUv.y*.5))*.4;
+    float coule=smoothstep(.4,.8,file)*smoothstep(2.8,.1,dessus)*step(.04,dessus); if(vLot==15) coule=max(coule,smoothstep(.22,.62,file)*smoothstep(1.2,.0,(1.-vRive.y)*ech.y)*smoothstep(0.,.1,bord.x)); A*=1.-vec3(.4,.45,.52)*coule*mur*us*.85; }
+    // l'humidité remonte, et laisse son liseré de sel ; la boue du pied, éclaboussée par les pluies
+    float hu=pied+(n2-.5)*.7-n1*.35, boue=smoothstep(.6,-.05,hu)*mur; A*=1.-smoothstep(.42,.3,hu)*mur*us*vec3(.15,.17,.19); A*=1.+smoothstep(.12,.0,abs(hu-.42))*mur*us*.09; A=mix(A,A*vec3(.6,.49,.36),boue*.65*us);
+    // la mousse aime le nord et les pieds de mur, et part des joints
+    float nord=smoothstep(-.1,.75,-Ng.z+Ng.y*.35)*us; if(nord>0.) A=mix(A,vec3(.105,.125,.045)*(.6+.8*haut),smoothstep(.55,.78,fb2(vUv*1.4+31.)+smoothstep(1.6,0.,pied)*.2+max(-Ng.z,0.)*.12-haut*.16)*nord*.6);
+    if(vMat!=1){ // le lichen, en pastilles ; l'arête, que tout le monde frôle, est plus claire
+      if(n2>.44&&dist<45.){ float li=smoothstep(.68,.76,bruit(vUv*13.+4.)*.62+n2*.5)*us; A=mix(A,mix(vec3(.5,.47,.36),vec3(.46,.33,.12),step(.62,bruit(vUv*2.1+50.))),li*.4); } A*=1.+arete*.38; } else A*=1.+arete*.14;
+    if(vMat==8){ spec=.045; rug*=mix(.75,1.,boue); A*=mix(vec3(1.),vec3(1.06,.94,.77),smoothstep(.45,.75,n1)*.6); }
   } else if(vMat==4||vMat==6){
-    float n1=fbm(vUv*.55+uGraine*5.); A*=mix(vec3(.74,.76,.78),vec3(1.12,1.04,.95),smoothstep(.28,.66,n1));
-    A=mix(A,vec3(.13,.13,.06),smoothstep(.55,.72,fbm(vUv*1.7+9.)+max(-Ng.z,0.)*.12)*.5);
+    float n1=fb2(vUv*.55+uGraine*5.), n2=fb2(vUv*1.7+9.); A*=mix(vec3(.7,.71,.74),vec3(1.14,1.05,.94),smoothstep(.26,.72,n1));
+    A=mix(A,vMat==4?vec3(.115,.125,.055)*(.7+.7*haut):vec3(.12,.125,.06),smoothstep(.5,.74,n2+max(-Ng.z,0.)*.2-(haut-.5)*.16)*mix(.3,.62,step(.2,-Ng.z)));
+    if(vMat==4) A=mix(A,vec3(.47,.43,.33),smoothstep(.7,.78,bruit(vUv*15.)*.62+n2*.5)*.4);
   } else if(vMat==5){
-    float n1=fbm(vP.xz*.7+vP.y); A*=.82+.32*n1; A=mix(A,vec3(dot(A,vec3(.35,.45,.2)))*vec3(1.05,1.,.94),.28*smoothstep(.35,.7,n1)); // le bois grise dehors
-    A*=mix(.66,1.,smoothstep(.0,.35,pied));
+    float n1=fb2(vP.xz*.7+vP.y); A*=(.88+.3*n1)*(1.+lo*.34); A=mix(A,vec3(dot(A,vec3(.35,.45,.2)))*vec3(1.08,1.03,.97),(.22+.3*max(Ng.y,0.))*smoothstep(.3,.7,n1)+.1*lo); // le bois grise dehors
+    A*=mix(.62,1.,smoothstep(.0,.35,pied)); A*=1.-.4*smoothstep(.1,.0,bord.x+(haut-.5)*.05)*step(ech.y,ech.x)*(1.-arete); A*=1.+arete*.42; // l'about boit l'eau et noircit ; l'arête s'use
   } else if(vMat==7){
     // couverture d'alpha : le bord du feuillage se fond dans les quatre échantillons
     // de loin, la moyenne du rameau passe sous le seuil et l'arbre se dépouille : le seuil descend avec elle
@@ -326,7 +353,8 @@ void main(){
     A*=vTeinte; float n1=fbm(W*1.7+3.); A*=mix(vec3(.8,.79,.77),vec3(1.1,1.06,1.),smoothstep(.25,.7,n1));
     float bas=smoothstep(.95,.55,Ng.y); A=mix(A,vec3(.16,.105,.055)*(.7+.6*n1),bas*.55); A=mix(A,vec3(.1,.13,.04),smoothstep(.6,.78,fbm(W*.8+17.)+bas*.12)*.42);
     spec=.05; rug*=mix(.78,1.,bas);
-  } else if(vMat==9){ trans=.35; if(!gl_FrontFacing) N=-N; A*=.86+.26*fbm(vUv*1.1);
+  } else if(vMat==9){ // une étoffe pend en plis, passe au soleil, et la lumière la traverse
+    float pl=bruit(vec2(vUv.x*6.+vP.x*.7,vUv.y*.5+3.)), p2=bruit(vec2(vUv.x*6.+vP.x*.7+.35,vUv.y*.5+3.)); trans=.6; A*=(.8+.3*fb2(vUv*1.1))*(.9+.18*pl); pente.x+=(pl-p2)*.38; creux*=.8+.28*pl;
   } else if(vMat==10){
     // un corps qui monte et se déchire : le bruit file vers le haut, creuse le bord et détache des lambeaux ; ni pointes ni hampes
     float y=vUv.y, g=vP.x*1.3+vP.z*1.7;
@@ -337,16 +365,16 @@ void main(){
     float ch=clamp(f*1.05+.28*(1.-y)-.38*y,0.,1.); vec3 c=mix(vec3(.7,.075,.008),vec3(1.05,.3,.035)*1.6,smoothstep(.05,.4,ch)); c=mix(c,vec3(1.,.54,.13)*1.9,smoothstep(.5,1.,ch));
     o=vec4(serrer(c),alpha); return;
   } else if(vMat==16){ A=pow(vTeinte,vec3(2.2))*mix(.55,1.25,vC.a); tex=vec3(1); pente=vec2(0); creux=mix(.6,1.,vC.a); trans=.35; spec=0.; N=vec3(0,1,0);
-  } else if(vMat==11){ rug=.3+.3*bruit(vUv*7.); metal=1.; A*=.82+.35*bruit(vUv*9.); A=mix(A,vec3(.1,.17,.12),smoothstep(.62,.8,fbm(vUv*3.+5.))*.15);
+  } else if(vMat==11){ // battu au marteau, poli par les mains, verdi où l'eau séjourne
+    float n1=fb2(vUv*3.+5.), m0=fb2(vUv*11.+n1*3.); vec2 mt=vec2(bruit(vUv*13.+n1*4.),bruit(vUv*13.+n1*4.+37.))-.5; pente=mt*.12*pres+pente*.6; rug=.24+.2*bruit(vUv*7.)+.22*n1; metal=1.; A*=.78+.42*m0+.14*arete;
+    float ver=smoothstep(.6,.84,n1*.7+m0*.3+max(-Ng.y,0.)*.14+smoothstep(.4,0.,pied)*.1)*smoothstep(.82,.74,vC.r); A=mix(A,vec3(.12,.21,.15)*(.6+.8*m0),ver*.3); metal=1.-ver*.3; rug=mix(rug,.8,ver*.6);
   } else if(vMat==13){ A*=mix(vec3(.8,.78,.74),vec3(1.1,1.02,.9),fbm(W*.3+vP.y*.4)); ao=mix(.6,1.,smoothstep(0.,.5,pied)); A=mix(A,vec3(.13,.13,.06),smoothstep(.55,.75,fbm(W*1.1+vP.y)+max(-Ng.z,0.)*.15)*.45*smoothstep(-.2,.5,N.y));
   } else if(vMat==14){ tex=vec3(1); A=vec3(.03,.026,.022); rug=.35; spec=.05; emis=uNuit*(.7+.3*sin(uT*3.+vP.x*5.+vP.z)); }
   A*=tex;
 
-  // ── le relief, dans le repère que dessinent les coordonnées de matière
-  vec3 r1=cross(dPy,N), r2=cross(N,dPx); vec3 T=r1*gx.x+r2*gy.x, B=r1*gx.y+r2*gy.y;
-  T/=K.x; B/=K.y; float l=max(dot(T,T),dot(B,B));
-  if(l>1e-14){ float k=inversesqrt(l); float z=sqrt(max(1.-dot(pente,pente),.05)); N=normalize(T*k*pente.x+B*k*pente.y+N*z); }
-  if(!gl_FrontFacing&&vMat!=9&&vMat!=7) N=-N;
+  // ── le relief
+  { float q=dot(pente,pente); if(q>.9) pente*=sqrt(.9/q); vec2 e=(step(.5,vRive)*2.-1.)*coin*ech*.85; N=normalize(T*pente.x+B*pente.y+N*sqrt(max(1.-dot(pente,pente),.05))+Rx*e.x+Ry*e.y); }
+  if(!gl_FrontFacing&&vMat==18) N=-N;
 
   // la neige se pose sur ce qui regarde le ciel, et jamais sous un toit
   if(uNeige>0.&&vMat!=14&&vP.y-uPlage>-.25){
@@ -358,7 +386,10 @@ void main(){
 
   // ── la lumière
   vec3 L=uSoleil; float nl=dot(N,L);
-  float s=dot(Ng,L)*(gl_FrontFacing?1.:-1.)>-.25||trans>0.?ombre(vP,Ng*(gl_FrontFacing?1.:-1.)):0.;
+  float s=dot(Ng,L)*sens>-.25||trans>0.?ombre(vP,vMat==9?L*2.:Ng*sens):0.;
+  // en lumière rasante, chaque pierre fait de l'ombre à sa voisine
+  if(uQualite>0&&pres>0.&&s>0.&&Lt.z>.02&&(vMat<6&&vMat>0||vMat==13||vMat==6)){ float n=length(Lt.xy); vec2 d=Lt.xy/n*K.xy; float p=Lt.z/n, h=0.;
+    for(int i=0;i<3;i++){ float e=i==0?.012:i==1?.032:.07; h=max(h,(textureLod(uMatA,vec3(uv+d*e,K.z),lod).a-haut)/7.-e*p); } s*=1.-clamp(h*70.,0.,1.)*pres*.85; }
   // l'occlusion : ce que le relevé des toits cache de ciel, puis le creux de la matière
   float ciel=dedans?mix(max(vou,.4),1.,smoothstep(.1,3.2,pied)):1.; ciel*=mix(1.,.5,couv.x);
   if(vMat==7||vMat==18){ s=mix(s,1.,.18); ciel=1.45; nl=nl*.65+.35; }
@@ -366,7 +397,7 @@ void main(){
   ao*=ciel*mix(1.,creux,.85);
   vec3 dir=uSoleilCol*s; float dif=max(nl,0.)*mix(1.,creux,.45);
   vec3 col=A*(1.-metal)*(dir*dif+ambiante(N)*ao);
-  col+=A*dir*trans*max(dot(-V,L)*.5+.3,0.)*(1.-dif)*.6;
+  col+=A*dir*trans*(vMat==9?max(-dot(N,L),0.)*1.1:max(dot(-V,L)*.5+.3,0.)*(1.-dif)*.6);
   if(vMat==18) col+=A*dir*pow(max(dot(-V,L),0.),4.)*.9; // le soleil derrière l'arbre l'allume tout entier
   vec3 F0=mix(vec3(spec),A,metal); float fr=pow(1.-max(dot(N,V),0.),5.)*(1.-rug); vec3 F=F0+(1.-F0)*fr*.7;
   col+=dir*max(nl,0.)*F*reflet(N,V,L,rug);

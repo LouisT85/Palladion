@@ -139,14 +139,14 @@ export interface Palier {
   /** côté des matières cuites */
   matiere: number
   aniso: number
-  /** ce que lisent les shaders : 0 ombres dures et enduits lisses */
+  /** ce que lisent les shaders : 0 ombres dures et enduits lisses, 2 les joints de pierre se creusent sous le regard */
   finesse: number
 }
 export const PALIERS: readonly Palier[] = [
   { ombre: 1024, cascades: 2, echantillons: 2, occlusion: false, halo: false, herbe: 0.25, portee: 34, matiere: 512, aniso: 2, finesse: 0 },
   { ombre: 1024, cascades: 3, echantillons: 4, occlusion: false, halo: true, herbe: 0.5, portee: 48, matiere: 512, aniso: 4, finesse: 1 },
-  { ombre: 2048, cascades: 3, echantillons: 4, occlusion: true, halo: true, herbe: 0.8, portee: 64, matiere: 1024, aniso: 8, finesse: 1 },
-  { ombre: 2048, cascades: 3, echantillons: 4, occlusion: true, halo: true, herbe: 1, portee: 90, matiere: 1024, aniso: 16, finesse: 1 },
+  { ombre: 2048, cascades: 3, echantillons: 4, occlusion: true, halo: true, herbe: 0.8, portee: 64, matiere: 1024, aniso: 8, finesse: 2 },
+  { ombre: 2048, cascades: 3, echantillons: 4, occlusion: true, halo: true, herbe: 1, portee: 90, matiere: 1024, aniso: 16, finesse: 2 },
 ]
 
 type Prog = { p: WebGLProgram; u: Record<string, WebGLUniformLocation> }

@@ -1,4 +1,4 @@
-import { C, hex, MAT, type Teinte } from '../maillage'
+import { C, hex, MAT, RIVE, type Teinte } from '../maillage'
 import { cross, norm, sub, type V3 } from '../maths'
 import { R_MUR } from '../terrain'
 import { cos, nuancer, P, PI, sin, type Atelier } from './commun'
@@ -111,12 +111,18 @@ export class Macon {
     }
   }
   /** facette dont la matière suit x et y, quelle que soit la coupe du bord */
-  facette(p: [V3, V3, V3, V3], teinte: Teinte, mt: number = this.p.mat, ech = 1): void {
+  facette(p: [V3, V3, V3, V3], teinte: Teinte, mt: number = this.p.mat, ech = 1, rives = 0): void {
     const { m } = this
     const nn = norm(cross(sub(p[1], p[0]), sub(p[2], p[0])))
     const lat = Math.abs(nn[0]) > 0.7
     const i = m.n
-    for (const q of p) m.sommet(q, nn, teinte, (lat ? q[2] : q[0]) * ech, q[1] * ech, mt)
+    if (rives) m.lot = (m.lot + 4) % 15
+    p.forEach((q, k) => {
+      m.coin(k, rives)
+      m.sommet(q, nn, teinte, (lat ? q[2] : q[0]) * ech, q[1] * ech, mt)
+    })
+    m.coin()
+    if (rives) m.calibrer(mt, p[0], p[1], p[3], rives)
     m.idx.push(i, i + 1, i + 2, i, i + 2, i + 3)
   }
   /** tronçon d'anneau : parement extérieur, intérieur, dessus et abouts */
@@ -124,13 +130,17 @@ export class Macon {
     const { m } = this
     const pt = this.point
     const u = t0 * R
-    m.quad(pt(t1, r1, y0), pt(t0, r1, y0), pt(t0, r1, y1), pt(t1, r1, y1), mt, c, -t1 * R, y0)
-    m.quad(pt(t0, r0, y0), pt(t1, r0, y0), pt(t1, r0, y1), pt(t0, r0, y1), mt, c, u, y0)
-    m.quad(pt(t1, r0, y1), pt(t0, r0, y1), pt(t0, r1, y1), pt(t1, r1, y1), mt, c, u, 0)
-    if (dessous) m.quad(pt(t0, r0, y0), pt(t0, r1, y0), pt(t1, r1, y0), pt(t1, r0, y0), mt, c, u, 0)
+    // l'arête haute est toujours libre ; les autres le sont quand le tronçon finit là
+    const cotes = bouts ? RIVE.GAUCHE | RIVE.DROITE : 0
+    const f = RIVE.HAUT | cotes | (dessous ? RIVE.BAS : 0)
+    if (bouts) m.lot = (m.lot + 4) % 15
+    m.quad(pt(t1, r1, y0), pt(t0, r1, y0), pt(t0, r1, y1), pt(t1, r1, y1), mt, c, -t1 * R, y0, 0, f)
+    m.quad(pt(t0, r0, y0), pt(t1, r0, y0), pt(t1, r0, y1), pt(t0, r0, y1), mt, c, u, y0, 0, f)
+    m.quad(pt(t1, r0, y1), pt(t0, r0, y1), pt(t0, r1, y1), pt(t1, r1, y1), mt, c, u, 0, 0, RIVE.BAS | RIVE.HAUT | cotes)
+    if (dessous) m.quad(pt(t0, r0, y0), pt(t0, r1, y0), pt(t1, r1, y0), pt(t1, r0, y0), mt, c, u, 0, 0, RIVE.GAUCHE | RIVE.DROITE | (bouts ? RIVE.BAS | RIVE.HAUT : 0))
     if (bouts) {
-      m.quad(pt(t0, r1, y0), pt(t0, r0, y0), pt(t0, r0, y1), pt(t0, r1, y1), mt, c)
-      m.quad(pt(t1, r0, y0), pt(t1, r1, y0), pt(t1, r1, y1), pt(t1, r0, y1), mt, c)
+      m.quad(pt(t0, r1, y0), pt(t0, r0, y0), pt(t0, r0, y1), pt(t0, r1, y1), mt, c, 0, 0, 0, f)
+      m.quad(pt(t1, r0, y0), pt(t1, r1, y0), pt(t1, r1, y1), pt(t1, r0, y1), mt, c, 0, 0, 0, f)
     }
   }
   /**
@@ -186,8 +196,8 @@ export class Macon {
         const [b0, b1] = [(i / K) * PI, ((i + 1) / K) * PI]
         const q = (b: number, d: number): V3 => [-cos(b) * d, ys + sin(b) * d, z + s * 0.02]
         const v: [V3, V3, V3, V3] = [q(b0, r), q(b1, r), q(b1, r + g), q(b0, r + g)]
-        // teinte unie : les joints sont ceux des claveaux eux-mêmes
-        this.facette(s > 0 ? v : [v[1], v[0], v[3], v[2]], cle ? clair : this.nuance(i % 2 ? nuancer(sombre, 1.12) : clair, 0.05), MAT.ENDUIT)
+        // chacun est d'un seul bloc : les joints sont ceux des claveaux eux-mêmes
+        this.facette(s > 0 ? v : [v[1], v[0], v[3], v[2]], cle ? clair : this.nuance(i % 2 ? nuancer(sombre, 1.12) : clair, 0.05), MAT.PIERRE, 1, RIVE.TOUTES)
       }
     }
     for (let i = 0; i < K; i++) m.quad([X(i + 1), Y(i + 1), z0], [X(i), Y(i), z0], [X(i), Y(i), z1], [X(i + 1), Y(i + 1), z1], mat, t)
@@ -200,10 +210,12 @@ export class Macon {
     const z1 = z + s * d
     // un quart de rond : le dessous s'enfuit vers le mur
     const [ym, zm] = [y + haut * 0.45, z + s * d * 0.45]
-    m.quad([g, ym, z1], [k, ym, z1], [k, y + haut, z1], [g, y + haut, z1], MAT.ENDUIT, c)
-    m.quad([g, y, zm], [k, y, zm], [k, ym, z1], [g, ym, z1], MAT.ENDUIT, nuancer(c, 0.8))
-    m.quad([k, y, zm], [k, y, z], [k, y + haut, z], [k, y + haut, z1], MAT.ENDUIT, c)
-    m.quad([g, y, z], [g, y, zm], [g, y + haut, z1], [g, y + haut, z], MAT.ENDUIT, c)
+    const [p, r] = [MAT.PIERRE, RIVE.TOUTES]
+    m.lot = (m.lot + 4) % 15
+    m.quad([g, ym, z1], [k, ym, z1], [k, y + haut, z1], [g, y + haut, z1], p, c, g, y, 0, r)
+    m.quad([g, y, zm], [k, y, zm], [k, ym, z1], [g, ym, z1], p, nuancer(c, 0.8), g, y, 0, r)
+    m.quad([k, y, zm], [k, y, z], [k, y + haut, z], [k, y + haut, z1], p, c, z, y, 0, r)
+    m.quad([g, y, z], [g, y, zm], [g, y + haut, z1], [g, y + haut, z], p, c, z, y, 0, r)
   }
   /** étoffe pendue : elle bat du bas, le haut est tenu ; deux bandes et un emblème */
   tenture(x: number, y: number, z: number, w: number, haut: number, c: Teinte, embleme = false): void {

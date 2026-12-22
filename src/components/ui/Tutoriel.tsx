@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ETAPES, NB_ETAPES, type EtapeTuto, type PlaceCarte } from '../../game/tutoriel'
+import { ETAPES, NB_ETAPES, auTelephone, type EtapeTuto, type PlaceCarte } from '../../game/tutoriel'
 import { snapTuto, useGame } from '../../game/store'
+import { useTelephone } from './feuille'
 import { Astuce } from './Infobulle'
 import { PortraitZeus } from './Zeus'
 
@@ -161,9 +162,15 @@ export function Tutoriel() {
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   const [ecran, setEcran] = useState({ w: 0, h: 0 })
 
+  const tel = useTelephone()
   const etape: EtapeTuto | null =
     etapeIdx === null || !modeChoisi ? null : (ETAPES[etapeIdx] ?? null)
   const cibles = etape?.cibles ?? []
+  /*
+   * Au téléphone, le panneau à actionner prend l'écran : Zeus ne laisse alors
+   * que l'ordre à suivre, au pied, et ne montre plus que ce panneau.
+   */
+  const [ouvert, setOuvert] = useState(false)
 
   // les cibles apparaissent, bougent, disparaissent : on les resuit en continu
   useLayoutEffect(() => {
@@ -173,7 +180,9 @@ export function Tutoriel() {
     for (const c of cibles) document.querySelector(`.hud [data-tuto="${c}"]`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     const suivre = () => {
       raf = requestAnimationFrame(suivre)
-      const c = cadresDe(cibles)
+      const devant = tel ? cibles.filter((c) => /^(panneau|recensement|modale-)/.test(c) && document.querySelector(`[data-tuto="${c}"]`)) : []
+      setOuvert(devant.length > 0)
+      const c = cadresDe(devant.length ? devant : cibles)
       setCadres((prec) => (memeCadres(prec, c) ? prec : c))
       setEcran((p) =>
         p.w === window.innerWidth && p.h === window.innerHeight ? p : { w: window.innerWidth, h: window.innerHeight },
@@ -183,7 +192,7 @@ export function Tutoriel() {
     return () => cancelAnimationFrame(raf)
     // `cibles` est reconstruit à chaque rendu : c'est l'étape qui compte
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [etape])
+  }, [etape, tel])
 
   // repositionne l'encart une fois qu'on connaît sa taille réelle
   useLayoutEffect(() => {
@@ -248,6 +257,7 @@ export function Tutoriel() {
 
   if (!etape || etapeIdx === null) return null
   const attend = !!etape.fait || !!etape.voir
+  const dit = tel ? auTelephone(etape) : etape
 
   return (
     <div className="tuto">
@@ -264,11 +274,11 @@ export function Tutoriel() {
         <rect x={0} y={0} width={ecran.w} height={ecran.h} fill="#050a10" opacity={0.88} mask="url(#tuto-trous)" />
       </svg>
       {/* liserés dorés : on sait où regarder sans lire */}
-      {cadres.map((c, i) => (
+      {!ouvert && cadres.map((c, i) => (
         <div key={i} className="tuto-cible" style={{ left: c.x, top: c.y, width: c.w, height: c.h }} />
       ))}
 
-      <div className="tuto-carte" ref={carte} style={pos ? { left: pos.left, top: pos.top } : { opacity: 0 }}>
+      <div className={`tuto-carte${ouvert ? ' reduite' : ''}`} ref={carte} style={pos ? { left: pos.left, top: pos.top } : { opacity: 0 }}>
         <div className="tuto-zeus">
           <PortraitZeus taille={116} humeur={etape.humeur ?? 'calme'} />
         </div>
@@ -277,13 +287,13 @@ export function Tutoriel() {
             Zeus - {etapeIdx + 1} / {NB_ETAPES}
           </div>
           <h3>{etape.titre}</h3>
-          {etape.texte.map((p, i) => (
+          {dit.texte.map((p, i) => (
             <p key={i} dangerouslySetInnerHTML={{ __html: gras(p) }} />
           ))}
           <div className="tuto-pied">
             {attend ? (
               <span className="tuto-ordre">
-                <span className="tuto-doigt">☞</span> {etape.ordre}
+                <span className="tuto-doigt">☞</span> {(ouvert && etape.tel?.dedans) || dit.ordre}
               </span>
             ) : (
               <button className="principal" onClick={suivant}>

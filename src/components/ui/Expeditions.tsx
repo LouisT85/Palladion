@@ -221,6 +221,7 @@ function Etoiles({ n, taille = 16 }: { n: number; taille?: number }) {
 // ── Panneau : liste des villages + sélection des troupes ─────────────────────
 export function PanneauExpeditions() {
   const s = useGame()
+  const tel = useTelephone()
   const [cibleId, setCibleId] = useState<string | null>(null)
   const [intention, setIntention] = useState<Intention>('pillage')
   const [troupes, setTroupes] = useState<Record<UnitId, number>>(troupes0({}))
@@ -420,7 +421,7 @@ export function PanneauExpeditions() {
           système qu'on ne découvre qu'en déroulant huit places fortes n'est
           découvert par personne.
         */}
-        <BlocDuel />
+        {!tel && <BlocDuel />}
         {VILLAGES_CIBLES.map((v) => {
           const etat = s.expeditions[v.id]
           const resteCd = Math.max(0, (etat?.dernierRaid ?? 0) + cooldown - now)
@@ -555,6 +556,8 @@ export function PanneauExpeditions() {
             </div>
           )
         })}
+        {/* au téléphone, les places fortes d’abord : c’est elles qu’on vient voir */}
+        {tel && <BlocDuel />}
       </>
     </Modale>
   )

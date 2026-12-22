@@ -179,7 +179,9 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
         const o = b.getBoundingClientRect()
         return droite ? o.right - r.left : r.right - o.left
       }
-      sc.regard.marges = w < 760 ? [0, 0] : [Math.max(cote(':scope > .missions', false), cote(':scope > .bandeau.assaut', false)) / w, cote(':scope > .panneau', true) / w].map((v) => Math.min(0.42, Math.max(0, v))) as [number, number]
+      // et la leçon : Zeus parle à droite de ce qu'il montre
+      const parle = telephone.current && s.tutoriel !== null && !!ETAPES[s.tutoriel]?.cibles?.some((c) => c.startsWith('carte-'))
+      sc.regard.marges = parle ? [0, 0.42] : w < 760 ? [0, 0] : [Math.max(cote(':scope > .missions', false), cote(':scope > .bandeau.assaut', false)) / w, cote(':scope > .panneau', true) / w].map((v) => Math.min(0.42, Math.max(0, v))) as [number, number]
     }
     // l'invite flotte au-dessus de ce qu'on peut toucher ; en survol, au-dessus de l'habitant pointé
     const el = appel.current
@@ -720,9 +722,9 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       )}
       {tel ? (
         <>
-          {rappel && !assaut && !touches && !echange && !creation && mode !== 'visite' && (
+          {rappel && pret && !assaut && !touches && !echange && !creation && mode !== 'visite' && (
             <p className="tel-geste" role="status">
-              {mode === 'pied' ? 'Pouce gauche : marcher. Pouce droit : regarder autour.' : 'Un doigt déplace la cité. Deux doigts tournent et approchent.'}
+              {mode === 'pied' ? 'Pouce gauche : marcher. Pouce droit : regarder.' : 'Un doigt déplace. Deux doigts approchent et tournent.'}
             </p>
           )}
           {prise && createPortal(reglages, prise)}

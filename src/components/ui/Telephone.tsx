@@ -63,7 +63,7 @@ function useMission(): { titre: string; compte: string; pretes: number } | null 
   const l = missionsActives(s.missionsReclamees).map((m) => ({ m, p: m.progres(s) }))
   if (!l.length) return null
   const pretes = l.filter(({ p }) => p.cur >= p.max).length
-  if (pretes) return { titre: pretes > 1 ? `${pretes} récompenses à prendre` : 'Récompense à prendre', compte: '', pretes }
+  if (pretes) return { titre: pretes > 1 ? `${pretes} récompenses` : 'Récompense', compte: '', pretes }
   const { m, p } = l.reduce((a, b) => (b.p.cur / b.p.max > a.p.cur / a.p.max ? b : a))
   return { titre: m.titre, compte: p.max > 1 ? `${p.cur}/${p.max}` : '', pretes }
 }

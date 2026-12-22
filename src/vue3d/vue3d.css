@@ -304,7 +304,7 @@
   color: #2a1f08;
   font-weight: 700;
 }
-@media (max-width: 760px) {
+@media (max-width: 760px) and (orientation: portrait), (max-width: 600px) {
   .v3d-creation {
     top: auto;
     left: 10px;

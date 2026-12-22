@@ -7,7 +7,7 @@ import { jourDe, murMax, useGame } from '../game/store'
 import type { BuildingId, UnitId } from '../game/types'
 import { phaseJour } from '../components/map/Terrain'
 import { ambianceDe } from './ambiance'
-import { animerRivage, arpenter, assise, batir, batirRemparts, echafauder, inachever, ouvriers, palier, PIECES, piqueter, planter, RELAIS, RONDE, TREUIL, type Decor } from './cite'
+import { aFlot, animerRivage, arpenter, assise, batir, batirRemparts, echafauder, enMer, inachever, ouvriers, palier, PIECES, piqueter, planter, RELAIS, RONDE, TREUIL, type Decor } from './cite'
 import { animerAtelier, MODELES_ATELIER } from './cite/metiers'
 import { tracer, type Enceinte } from './cite/murs'
 import { degager, elever, VANTAUX, paysCreuse, percerTerrain, PIECES_DEFENSE, vantauxDe } from './cite/ouvrages'
@@ -31,6 +31,7 @@ import { exercer, rangsDExercice } from './exercice'
 import { dansLeCadre, monter, PAS_DE_RONDE, type Logis } from './releve'
 import { Allees, Battant, PIECES_SEUIL, porteCaserne, portesMaisons, taillerSeuil, type Porte } from './seuils'
 import { File12 } from './file'
+import { greve } from './greve'
 import { Moteur, type Ambiance, type Camera, type Particule } from './moteur'
 import type { Cible } from './paroles'
 import { enPaix, OEUVRE, PAR_RADIAN } from './animation'
@@ -173,6 +174,7 @@ export class Scene3D {
     this.m.grouper('rocher', B.rocher())
     this.m.grouper('touffe', B.touffe(false), false)
     border(this.m)
+    greve(this.m)
     this.m.grouper('ble', B.touffe(true))
     for (const o of OUTILS) this.m.grouper(`o-${o}`, G.incarner(modelerOutil(o)))
     for (const k of ['chef', ...OUTILS.map((o) => `o-${o}`), ...G.GENRES.flatMap((g) => [g, `${g}~`]), ...MODELES.map(([k]) => k), ...MODELES_ATELIER.map(([k]) => k), ...BETES.map(([k]) => k), 'mouton', 'mouette', ...PIECES.map(([k]) => k)]) this.files[k] = new File12()
@@ -810,14 +812,19 @@ export class Scene3D {
     const houle = (x: number, z: number) => T.Y_EAU + Math.sin(t * 0.9 + x * 0.3 + z * 0.2) * 0.07
     const debout = (b: BuildingId) => (this.casse.palier(b) < 4 ? s.buildings[b].level : 0)
     animerRivage(debout('port'), debout('ferme'), t, this.grue, (k, ...a) => F[k].mettre(...a))
+    const coques = aFlot(debout('port'))
     // deux voiles au large ; l'hiver ferme la mer
     if (s.saison !== 'hiver')
       for (let i = 0; i < 2; i++) {
         const u = ((t * 0.006 + i * 0.5) % 1) * 2 - 1
         const x = -88 - i * 30 + u * 40
         const z = 66 + i * 26 + u * 62
-        if (T.auLarge(x, z) > 12) F.navire.mettre(x, houle(x, z), z, Math.atan2(40, 62), [1, 1, 1], 1.15)
+        if (T.auLarge(x, z) > 12) {
+          F.navire.mettre(x, houle(x, z), z, Math.atan2(40, 62), [1, 1, 1], 1.15)
+          coques.push(enMer('navire', x, z, Math.atan2(40, 62), 1.15, true))
+        }
       }
+    this.m.coques = coques
     // là où le chef se rend : un anneau de bronze, posé au sol
     const d = r.mode === 'pied' ? r.dest : null
     if (d && Math.hypot(d.x - r.px, d.z - r.pz) > 0.8) {

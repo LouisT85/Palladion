@@ -248,6 +248,8 @@ export class Moteur {
   gpu: number | null = null
   private chrono: { ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number }; file: WebGLQuery[]; ms: number[]; actif: boolean } | null = null
   feux: Feu[] = []
+  /** les coques à flot, où l'eau se brise et se mire : x, z, lacet, demi-longueur, demi-largeur, hauteur du bord, 1 si elle fait route (voir FS_EAU) */
+  coques: readonly (readonly number[])[] = []
   particules: Particule[] = []
   /** rubans d'éclair : segments [a, b, largeur, intensité] */
   eclairs: [V3, V3, number, number][] = []
@@ -1214,6 +1216,12 @@ export class Moteur {
     gl.useProgram(p.p)
     gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
     this.communs(p, a, cam, t)
+    const coques = this.coques.slice(0, S.COQUES_MAX)
+    gl.uniform1i(p.u.uNbCoques, coques.length)
+    if (coques.length) {
+      gl.uniform4fv(p.u.uCoques, coques.flatMap((c) => c.slice(0, 4)))
+      gl.uniform3fv(p.u.uBaux, coques.flatMap((c) => c.slice(4, 7)))
+    }
     for (const [cle, e] of this.eaux) {
       gl.uniform1f(p.u.uDort, cle === 'douve' ? 1 : 0)
       gl.bindVertexArray(e.vao)

@@ -41,6 +41,12 @@ export class Obstacles {
   constructor(murs: Maillage[]) {
     for (const m of murs) for (const _ of lire(m, this.g)) void _
   }
+  /** la même lecture, en plusieurs images */
+  static *dresser(murs: Maillage[]): Generator<void, Obstacles> {
+    const o = new Obstacles([])
+    for (const m of murs) yield* lire(m, o.g)
+    return o
+  }
   /** la même carte, pour qui doit savoir qu'elle a changé */
   copie(): Obstacles {
     const o = new Obstacles([])

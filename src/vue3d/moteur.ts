@@ -168,8 +168,10 @@ export function orienterBois(m: Maillage): void {
   for (let i = 0; i < m.n; i++) if (o[i * PAS + 28] === MAT.FEUILLE) feuilles++
   const arbre = feuilles > m.n * 0.3
   for (let i = 0; i < m.idx.length; i += 3) {
-    const [a, b, c] = [m.idx[i], m.idx[i + 1], m.idx[i + 2]]
+    const a = m.idx[i]
     if (o[a * PAS + 28] !== MAT.BOIS) continue
+    const b = m.idx[i + 1]
+    const c = m.idx[i + 2]
     const d = (k: number, j: number) => f[k * 8 + j] - f[a * 8 + j]
     const [u1, v1, u2, v2] = [d(b, 5), d(b, 6), d(c, 5), d(c, 6)]
     const det = u1 * v2 - u2 * v1
@@ -198,6 +200,7 @@ export function orienterBois(m: Maillage): void {
 export class Moteur {
   readonly gl: WebGL2RenderingContext
   private progs: Record<string, Prog> = {}
+  private anisoMax = 1
   private enCours: { nom: string; p: WebGLProgram; sh: WebGLShader[] }[] = []
   private objets = new Map<string, Objet>()
   private groupes = new Map<string, Groupe>()
@@ -306,6 +309,9 @@ export class Moteur {
     const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2') as { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null
     if (ext) this.chrono = { ext, file: [], ms: [], actif: false }
     this.qualite = this.pressentir()
+    // demandé ici, avant toute compilation : plus tard, la réponse attendrait la fin de la file
+    const an = gl.getExtension('EXT_texture_filter_anisotropic')
+    if (an) this.anisoMax = gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number
 
     this.sol = gl.createTexture()!
     // la table de hasard où puisent tous les shaders : 256 × 256 octets tirés ici
@@ -371,7 +377,18 @@ export class Moteur {
   pret(): boolean {
     const gl = this.gl
     if (this.four) {
+      // la carte rend sa copie avant de recevoir la matière suivante : la file resterait
+      // pleine, et la première question posée au pilote attendrait qu'elle se vide
+      if (this.borne) {
+        if (gl.isContextLost() || gl.getSyncParameter(this.borne, gl.SYNC_STATUS) !== gl.SIGNALED) return false
+        gl.deleteSync(this.borne)
+        this.borne = null
+      }
       if (this.four.next().done) this.four = undefined
+      else {
+        this.borne = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+        gl.flush()
+      }
       return !this.four
     }
     if (!this.enCours.length) return true
@@ -404,6 +421,7 @@ export class Moteur {
    * servi. Une par image : d'un trait, la page ne répondait plus pendant trois secondes.
    */
   private four?: Generator<void, void>
+  private borne: WebGLSync | null = null
   private *cuire(): Generator<void, void> {
     const gl = this.gl
     const n = PALIERS[this.qualite].matiere
@@ -450,7 +468,6 @@ export class Moteur {
       gl.uniform2f(pente.u.uEtendue, ...ETENDUE[c])
       gl.uniform1f(pente.u.uBrut, c === 'RAMEAU' ? 1 : 0)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
-      gl.flush()
       yield
     }
     // le guide se lit au plus proche : entre deux dalles, une moyenne ne voudrait rien dire
@@ -461,6 +478,7 @@ export class Moteur {
     gl.useProgram(this.progs['c-guide'].p)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     this.guide = g.tex
+    yield
     gl.activeTexture(gl.TEXTURE0)
     for (const t of [this.matA, this.matN]) {
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, t)
@@ -469,6 +487,7 @@ export class Moteur {
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     }
     this.affiner()
+    yield
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     for (const f of [fb, range, g.fb, ...crue.map((c) => c.fb)]) gl.deleteFramebuffer(f)
     for (const c of crue) gl.deleteTexture(c.tex)
@@ -483,7 +502,7 @@ export class Moteur {
     const gl = this.gl
     const e = gl.getExtension('EXT_texture_filter_anisotropic')
     if (!e) return
-    const max = Math.min(PALIERS[this.qualite].aniso, gl.getParameter(e.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number)
+    const max = Math.min(PALIERS[this.qualite].aniso, this.anisoMax)
     gl.activeTexture(gl.TEXTURE0)
     for (const t of [this.matA, this.matN]) {
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, t)

@@ -87,6 +87,7 @@ export class Scene3D {
   private ouvrages: Decor[] = []
   /** la ville sans elles : on les y pose sans tout relire */
   private nus: Obstacles | null = null
+  private bases: Maillage[] = []
   /** l'acropole et la citerne en train de s'élever, et combien de fois elles l'ont fait */
   private elevation: ReturnType<typeof elever> | null = null
   private eleves = 0
@@ -186,12 +187,35 @@ export class Scene3D {
 
   /** ne refait que ce qui a changé : un domaine, l'enceinte, le sol ou les plantes */
   private accorder(s: Etat, dt: number, now: number): void {
+    const pose = this.poser(s, dt, now)
+    while (!pose.next().done);
+  }
+
+  /** la première pose, une dizaine de millisecondes par image pendant que la carte compile */
+  private chantier?: Generator<void, void>
+  private dresser(): boolean {
+    const s = useGame.getState()
+    // une pose entamée va toujours à son terme : ses clés disent déjà le travail fait.
+    // Une fois finie, on repasse : la partie a pu avancer pendant que la carte compilait
+    this.chantier ??= this.poser(s, 0.016, s.lastSeen)
+    const fin = performance.now() + 10
+    while (this.chantier && performance.now() < fin) if (this.chantier.next().done) this.chantier = undefined
+    return !this.chantier
+  }
+  private plan: T.PlanSol | null = null
+  /** relit la ville, puis y dresse l'acropole et la citerne */
+  private *lever(n: number, payes: Parameters<typeof elever>[1]): ReturnType<typeof elever> {
+    this.nus ??= yield* Obstacles.dresser(this.bases)
+    return yield* elever(n, payes, this.nus)
+  }
+
+  private *poser(s: Etat, dt: number, now: number): Generator<void, void> {
     const change = (k: string, v: string): boolean => {
       if (this.cles[k] === v) return false
       this.cles[k] = v
       return true
     }
-    const premier = this.cles.sol === undefined
+    const premier = !this.pret
     const niv = Object.fromEntries(BUILDING_IDS.map((b) => [b, apparent(s.buildings[b])])) as Record<BuildingId, number>
     const douve = niv.remparts >= 3
     this.regard.douve = douve
@@ -206,6 +230,7 @@ export class Scene3D {
       if (douve) this.m.poserEau('douve', ...T.maillerDouve())
       else this.m.poserEau('douve', null)
     }
+    yield
     // ce qui habite entre les édifices grandit avec la cité tout entière
     if (change('vie', `${rangDe(niv)}/${s.saison}`)) {
       this.vie = vivre(niv, s.saison)
@@ -213,12 +238,20 @@ export class Scene3D {
       this.m.poser('vie', this.vie.dur.m)
       this.m.poser('jardins', this.vie.tendre.n ? this.vie.tendre : null)
     }
+    yield
     if (change('sol', JSON.stringify([niv, s.saison]))) {
       const sol = T.dessinerSol(niv)
-      this.m.poserSol(sol.px, T.SOL_PX)
-      if (change('saison', s.saison)) for (const e of B.ESSENCES) this.m.grouper(e, B.plante(e, s.saison))
+      yield
+      if (sol !== this.plan) this.m.poserSol((this.plan = sol).px, T.SOL_PX)
+      if (change('saison', s.saison)) {
+        for (const e of B.ESSENCES) {
+          yield
+          this.m.grouper(e, B.plante(e, s.saison))
+        }
+      }
       this.semis = B.semer(niv, s.saison, sol, this.vie?.plantes)
     }
+    yield
     if (change('semis', `${this.cles.sol}/${creuse}`)) {
       const semis = creuse ? degager(this.semis) : this.semis
       for (const [k, v] of Object.entries(semis)) this.m.repartir(k, v, v.length / 12, true)
@@ -226,6 +259,7 @@ export class Scene3D {
       this.relief.planter(semis)
     }
     for (const b of BUILDING_IDS) {
+      yield
       const e = s.buildings[b]
       // relevé dans les comptes, encore à terre sous nos yeux : l'ennemi n'est pas parti, voir casse.ts
       const ruine = !!e.ruine || this.casse.sursis(b)
@@ -284,15 +318,18 @@ export class Scene3D {
     if (refait) {
       const garde = this.ouvrages
       this.ouvrages = []
-      this.nus = new Obstacles(this.murs(s))
+      this.bases = this.murs(s)
+      this.nus = null
       this.ouvrages = garde
     }
+    yield
     if (change('ouvrages', `${this.cles.obstacles}/${niv.remparts}/${s.defenses?.acropole ?? 0}/${creuse}`)) {
-      this.elevation = elever(niv.remparts, s.defenses ?? {}, this.nus!)
+      this.elevation = this.lever(niv.remparts, s.defenses ?? {})
     }
     if (this.elevation) {
-      const fin = performance.now() + 1.2
+      const fin = performance.now() + 2.5
       do {
+        if (premier) yield
         const q = this.elevation.next()
         if (!q.done) continue
         this.elevation = null
@@ -308,6 +345,7 @@ export class Scene3D {
     // chaque édifice n'est relevé que s'il a changé
     for (const b of [...BUILDING_IDS, 'vie'] as const) {
       if (b === 'remparts' || !change(`toit-${b}`, this.cles[b] ?? '')) continue
+      yield
       this.relief.poser(b, b === 'vie' ? (this.vie?.dur.m ?? null) : niv[b] > 0 ? (this.decors[b]?.m ?? null) : null)
     }
     const n = niv.remparts
@@ -870,7 +908,8 @@ export class Scene3D {
   /** dessine une image ; rend la caméra pour que l'interface pose ses étiquettes */
   image(ms: number, w: number, h: number): void {
     if (!this.pret) {
-      if (!this.divin.preparer() || !this.m.pret()) return
+      const ville = this.dresser()
+      if (!this.divin.preparer() || !this.m.pret() || !ville) return
       this.pret = true
       this.dernier = 0
     }

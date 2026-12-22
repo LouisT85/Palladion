@@ -226,8 +226,27 @@ export interface PlanSol {
   herbe: (x: number, z: number) => boolean
 }
 
+/** les quatre calques du dernier plan, chacun avec ce dont il dépendait */
+const peints: { cle: string; v: Uint8Array }[] = []
+let dernierPlan: PlanSol | null = null
+
+/**
+ * Peindre un calque prend soixante-dix millisecondes. La saison n'en change aucun,
+ * et un édifice qui monte n'en touche qu'un ou deux : on ne repeint que ceux-là, et
+ * le même plan revient, inchangé, quand rien n'a bougé.
+ */
 export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
-  const calque = (f: (g: CanvasRenderingContext2D) => void): Uint8ClampedArray => {
+  let refait = false
+  const calque = (rang: number, cle: unknown, f: (g: CanvasRenderingContext2D) => void): void => {
+    const c = JSON.stringify(cle)
+    if (peints[rang]?.cle === c) return
+    refait = true
+    const d = peindre(f)
+    const v = new Uint8Array(SOL_PX * SOL_PX)
+    for (let i = 0; i < v.length; i++) v[i] = d[i * 4]
+    peints[rang] = { cle: c, v }
+  }
+  const peindre = (f: (g: CanvasRenderingContext2D) => void): Uint8ClampedArray => {
     const c = document.createElement('canvas')
     c.width = c.height = SOL_PX
     const g = c.getContext('2d', { willReadFrequently: true })!
@@ -263,7 +282,7 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
   const flou = (u: number) => `blur(${((u * SOL_PX) / SOL_U).toFixed(1)}px)`
   const bati = ids.reduce((n, b) => n + Math.min(1, niv[b]), 0) / ids.length
   // la rue mène à la porte et s'use à mesure qu'on y passe : large en ville, piste au dehors
-  const chemins = calque((g) => {
+  calque(0, [ids.map((b) => niv[b] > 0), niv.remparts > 0], (g) => {
     // le sol foulé de la ville : l'herbe n'y tient que par îlots
     const gris = Math.round(55 + 50 * bati)
     g.filter = flou(3)
@@ -291,7 +310,7 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
       }
   })
   // la valeur décide dalle par dalle : le flou n'adoucit pas le bord, il l'ébrèche
-  const dalles = calque((g) => {
+  calque(1, [Math.max(1, Math.min(3, niv.agora)), niv.temple >= 3, niv.remparts >= 4], (g) => {
     g.filter = flou(0.55)
     g.fillStyle = '#fff'
     g.strokeStyle = '#fff'
@@ -306,7 +325,7 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
     }
   })
   // les ornières : deux sillons à l'écart d'un essieu, là où passent les chars
-  const ornieres = calque((g) => {
+  calque(2, niv.remparts >= 4, (g) => {
     g.filter = flou(0.12)
     for (const i of [0, 6, 7, 8]) {
       const r = i === 0 && niv.remparts >= 4 ? ROUTES[0].slice(0, 4) : ROUTES[i]
@@ -318,19 +337,21 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
       tracer(g, r)
     }
   })
-  const labours = calque((g) => {
+  calque(3, parcelles(niv.ferme), (g) => {
     g.filter = flou(0.2)
     g.fillStyle = '#fff'
     for (const p of parcelles(niv.ferme)) rect(g, p.x, p.z, p.w, p.d, p.a)
   })
+  if (!refait && dernierPlan) return dernierPlan
+  const [chemins, dalles, ornieres, labours] = peints.map((c) => c.v)
   const px = new Uint8Array(SOL_PX * SOL_PX * 4)
-  for (let i = 0; i < px.length; i += 4) {
-    px[i] = chemins[i]
-    px[i + 1] = dalles[i]
-    px[i + 2] = ornieres[i]
-    px[i + 3] = labours[i]
+  for (let i = 0, k = 0; k < chemins.length; i += 4, k++) {
+    px[i] = chemins[k]
+    px[i + 1] = dalles[k]
+    px[i + 2] = ornieres[k]
+    px[i + 3] = labours[k]
   }
-  return {
+  return (dernierPlan = {
     px,
     herbe: (x, z) => {
       const u = Math.floor((x / SOL_U + 0.5) * SOL_PX)
@@ -339,5 +360,5 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
       const i = (v * SOL_PX + u) * 4
       return px[i] < 118 && px[i + 1] < 40 && px[i + 3] < 60
     },
-  }
+  })
 }

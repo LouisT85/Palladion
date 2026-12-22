@@ -220,6 +220,8 @@ export class Moteur {
   private ombreCote = 0
   private cascades: { vp: M4; r: number }[] = []
   private image = 0
+  /** la tranche d'ombre que l'on peint : la plus proche est la seule où une fleur compte */
+  private tranche = 0
   private yeux: V3 = [0, 0, 0]
   private matA: WebGLTexture | null = null
   private matN: WebGLTexture | null = null
@@ -275,9 +277,9 @@ export class Moteur {
     const P = (nom: string, vs: string, fs: string) => this.lancer(nom, vs, fs)
     P('scene', S.VS_SCENE, S.FS_SCENE)
     P('sol', S.VS_SCENE, S.FS_SOL)
-    P('herbe', S.VS_HERBE, S.FS_HERBE)
-    P('gazon', G.VS_GAZON, G.FS_GAZON)
-    P('fleur', S.VS_FLEUR, S.FS_FLEUR)
+    P('herbe', S.VS_HERBE, S.FS_VERDURE)
+    P('gazon', G.VS_GAZON, S.FS_VERDURE)
+    P('fleur', S.VS_FLEUR, S.FS_VERDURE)
     P('toits', S.VS_OMBRE, S.FS_TOITS)
     P('voute', S.VS_PLEIN, S.FS_VOUTE)
     for (const c of COUCHES) P(`c-${c}`, S.VS_PLEIN, FS_CUISSON[c])
@@ -824,6 +826,7 @@ export class Moteur {
     f1('uNeige', a.neige)
     f1('uMouille', a.mouille)
     f1('uSec', a.sec)
+    f1('uTapis', G.lisiere(this.qualite))
     f1('uPlage', a.plage ?? 0)
     f1('uT', t)
     f1('uEclair', this.flash)
@@ -953,8 +956,10 @@ export class Moteur {
     const { yeux } = this
     if (p.u.uCape && this.cape) gl.uniform4fv(p.u.uCape, this.cape)
     for (const [cle, g] of this.groupes) {
-      if (!g.nb || (ombre && !g.ombre) || (g.genre !== genre && !(ombre && genre === 'bati' && g.genre === 'herbe'))) continue
-      const touffe = cle === 'touffe' || g.genre === 'fleur'
+      if (!g.nb || (ombre && !g.ombre) || (g.genre !== genre && !(ombre && genre === 'bati' && (g.genre === 'herbe' || (g.genre === 'fleur' && !this.tranche))))) continue
+      // quand le modèle détaillé n'a pas d'ombre à lui, le léger lui prête la sienne : une fleur n'en porte qu'à deux pas
+      const prete = ombre && cle.endsWith('~') && !this.groupes.get(cle.slice(0, -1))?.ombre
+      const touffe = cle.startsWith('touffe') || g.genre === 'fleur'
       if (p.u.uCapeVive) gl.uniform1f(p.u.uCapeVive, cle === 'chef' && this.cape ? 1 : 0)
       gl.bindVertexArray(g.vao)
       gl.bindBuffer(gl.ARRAY_BUFFER, g.inst)
@@ -967,15 +972,15 @@ export class Moteur {
       for (const c of g.carres) {
         if (!vu(c.boite)) continue
         let n = c.nb
-        if (g.bande) {
+        if (g.bande && !prete) {
           const d = Math.hypot((c.boite[0] + c.boite[3]) / 2 - yeux[0], (c.boite[1] + c.boite[4]) / 2 - yeux[1], (c.boite[2] + c.boite[5]) / 2 - yeux[2])
           if (d < g.bande[0] * net || d >= g.bande[1] * net) continue
         }
         if (touffe && oeil) {
           const d = Math.hypot((c.boite[0] + c.boite[3]) / 2 - oeil[0], (c.boite[2] + c.boite[5]) / 2 - oeil[2]) - CARRE * 0.7
           if (d > portee) continue
-          n = Math.ceil(n * herbe)
         }
+        if (touffe) n = Math.ceil(n * herbe)
         if (nb && de + nb === c.de) nb += n
         else {
           if (nb) jeter(de, nb)
@@ -1007,6 +1012,7 @@ export class Moteur {
     for (const q of tapis) {
       gl.uniform3i(p.u.uCoin, ...G.coin(q, cam.oeil[0], cam.oeil[2], v[0], v[2]), q.n)
       gl.uniform4f(p.u.uBrin, q.pas, q.large, q.seg, q.n * q.pas * 0.55)
+      gl.uniform1f(p.u.uSouche, q.pied)
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, q.seg * 2 + 1, q.n * q.n)
     }
   }
@@ -1094,6 +1100,7 @@ export class Moteur {
     gl.enable(gl.SCISSOR_TEST)
     gl.clear(gl.DEPTH_BUFFER_BIT)
     gl.disable(gl.SCISSOR_TEST)
+    this.tranche = i
     for (const [nom, genre] of [['ombre', 'bati'], ['ombreGens', 'gens']] as const) {
       const p = this.progs[nom]
       gl.useProgram(p.p)

@@ -161,6 +161,9 @@ export class Regard {
   /** une conversation est ouverte : on ne marche pas en parlant */
   occupe = false
   touches = new Set<string>()
+  /** la manette : le stick gauche (x à droite, y vers soi), et la course */
+  pousse: [number, number] = [0, 0]
+  presse = false
   douve = false
   mur = true
   obstacles: Obstacles | null = null
@@ -562,8 +565,8 @@ export class Regard {
     if (this.trajet) return this.suivre(dt, this.trajet)
     const t = this.touches
     const ici = (...k: string[]) => (k.some((c) => t.has(c)) ? 1 : 0)
-    const av = this.occupe ? 0 : ici('KeyW', 'ArrowUp') - ici('KeyS', 'ArrowDown')
-    const lat = this.occupe ? 0 : ici('KeyD') - ici('KeyA')
+    const av = this.occupe ? 0 : ici('KeyW', 'ArrowUp') - ici('KeyS', 'ArrowDown') || -this.pousse[1]
+    const lat = this.occupe ? 0 : ici('KeyD') - ici('KeyA') || this.pousse[0]
     this.giro += ((ici('ArrowRight') - ici('ArrowLeft')) * 2 - this.giro) * (1 - Math.exp(-dt * 10))
     this.plac += this.giro * dt
     // qui file de côté voit la caméra venir doucement derrière lui, tant que sa main ne la tient pas
@@ -572,7 +575,8 @@ export class Regard {
     const fz = -Math.cos(this.plac)
     let dx = fx * av - fz * lat
     let dz = fz * av + fx * lat
-    let cible = ici('ShiftLeft', 'ShiftRight') ? 6 : 2.6
+    // les touches vont au pas ou à la course ; un stick à demi poussé, à demi-pas
+    let cible = (this.presse || ici('ShiftLeft', 'ShiftRight') ? 6 : 2.6) * Math.min(1, Math.hypot(av, lat) || 1)
     this.main += dt
     if (av || lat) this.arreter()
     else if (!this.occupe) {

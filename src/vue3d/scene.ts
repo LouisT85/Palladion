@@ -22,6 +22,8 @@ import { Bataille, BLEU } from './bataille'
 import { apparent, Casse } from './casse'
 import { Effroi } from './effroi'
 import { MODELES, selonDistance } from './engins'
+import { Drape } from './drape'
+import { lireManette } from './manette'
 import { Divin } from './divin'
 import { exercer, rangsDExercice } from './exercice'
 import { dansLeCadre, monter, PAS_DE_RONDE, type Logis } from './releve'
@@ -79,6 +81,7 @@ const ECHELONS: readonly [palier: number, echelle: number][] = [[3, 1.5], [3, 1.
 
 export class Scene3D {
   readonly m: Moteur
+  private drape = new Drape()
   readonly regard = new Regard()
   /** l'enceinte, refaite tranche par tranche, et ceux qui la défendent */
   private pans = new Pans((k, m) => this.divin.remplacer(k, m), (k) => this.m.objet(k))
@@ -779,6 +782,8 @@ export class Scene3D {
     const sol = this.marcher('chef', r.px, r.pz, 1.06, dt)
     // sur l'échelle il ne parcourt aucun sol : c'est le regard qui compte ses pas
     const va = r.trajet ? { pas: r.foulee, marche: Math.max(0.3, sol.marche) } : sol
+    this.drape.avancer([r.px, r.py, r.pz], r.corps, 1.06, this.amb.vent, dt)
+    this.m.cape = this.drape.ecarts
     if (r.mode !== 'pied' || r.visible) F.chef.mettre(r.px, r.py, r.pz, r.corps, this.teinteChef, 1.06, (va.pas - t * cadence(va.marche)) % TAU, va.marche, 0, enPaix(1, this.fixer(r.corps, dt)))
     this.proche = this.guetter(s)
     // treuils, soufflets et charges : ils s'arrêtent avec l'ouvrage
@@ -958,6 +963,7 @@ export class Scene3D {
     // hors du ciel on ne filme pas, mais on retient ce qui arrive
     const vue = this.cadreur.image(s, dt, (id) => this.bataille.ou(id))
     this.regard.suivi = this.regard.mode === 'survol' ? vue : null
+    lireManette(this.regard, dt, !s.panel && !s.popOuvert)
     this.cam = this.divin.trembler(this.regard.camera(dt, w / h), w / h)
     this.m.sujet = this.regard.sujet
     this.m.pied = this.regard.mode === 'pied' ? [this.regard.px, this.regard.py, this.regard.pz] : [0, -99, 0]

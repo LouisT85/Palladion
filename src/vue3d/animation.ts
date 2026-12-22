@@ -332,21 +332,28 @@ Bras brasDe(float s, float a, float e){
   b.e=b.s+b.r1*((E0-S0)*k); b.m=b.e+b.r2*((M0-E0)*k); b.r3=b.r2; return b;
 }
 /** la cape pend des épaules, s'envole avec la course, et ne rentre jamais dans la jambe qui traîne */
+uniform vec4 uCape[18]; uniform float uCapeVive;   // celle du chef obéit à son étoffe : voir drape.ts
+vec3 trainer(float x, float t){
+  float s=t*5., i=floor(s+.5), f=s-i+.5, c=clamp(-x/.2,-1.,1.); int r=int(i); vec3 w=vec3(.5*(1.-f)*(1.-f),0.,.5*f*f), h=vec3(c*(c-1.)*.5,1.-c*c,c*(c+1.)*.5), e=vec3(0.); w.y=1.-w.x-w.z;
+  for(int j=0;j<3;j++){ int l=clamp(r+j-1,0,5)*3; e+=w[j]*(uCape[l].xyz*h.x+uCape[l+1].xyz*h.y+uCape[l+2].xyz*h.z); }
+  return vec3(-e.x,e.yz); }
 void cape(inout vec3 p, inout vec3 n){
   float y=p.y, t=clamp((.955-y)/.76,0.,1.); vec3 q=p; tronc(p,n,0.); vec3 a=q; a.y+=bp.y*(1.-.4*t); a.xz+=bp.xz;
   a.z+=(p.z-q.z-bp.z)*(1.-t); a.x+=(p.x-q.x-bp.x)*(1.-t*.6);
   p=mix(p,a,smoothstep(.14,.52,t));
   float dos=smoothstep(.03,-.05,q.z), v=min(1.5,gM);
   float jz=min(ecart(jg,y).y,ecart(jd,y).y)*smoothstep(.62,.4,y);
-  p.z+=dos*min(0.,jz-bp.z)*.95-(t*t*(.03+.2*v*v+.05*uMod.z)+.045*min(1.,v)*smoothstep(.02,.16,t))*dos; p.y+=t*t*(.07*v*v);
-  float o=uT*(2.6+v*3.4)+gr;
-  p.z+=dos*t*(.012+.028*v+.018*uMod.z)*sin(o-t*5.5+q.x*7.)*(1.+.8*t*min(1.,v)); p.x+=t*(.008+.018*v+.02*uMod.z)*sin(o*.7-t*3.6+q.x*3.);
+  float o=uT*(2.6+v*3.4)+gr, onde=1.; vec3 tr=vec3(0.);
+  if(uCapeVive>.5){ // la jambe qui recule ne pousse que ce que l'air n'a pas déjà écarté
+    tr=trainer(q.x,t); tr.xz*=mix(.55,1.,dos); p+=tr; p.z+=dos*min(0.,jz-bp.z-min(tr.z,0.))*.95; onde=.3; }
+  else { p.z+=dos*min(0.,jz-bp.z)*.95-(t*t*(.03+.2*v*v+.05*uMod.z)+.045*min(1.,v)*smoothstep(.02,.16,t))*dos; p.y+=t*t*(.07*v*v); }
+  p.z+=onde*dos*t*(.012+.028*v+.018*uMod.z)*sin(o-t*5.5+q.x*7.)*(1.+.8*t*min(1.,v)); p.x+=onde*t*(.008+.018*v+.02*uMod.z)*sin(o*.7-t*3.6+q.x*3.);
   // le bras qui recule soulève l'étoffe au lieu de la percer
   float s=q.x<0.?-1.:1.; Bras b=brasDe(s,s>0.?qp.d:qp.g,s>0.?qp.cd:qp.cg); float leve=0.;
   for(int i=0;i<2;i++){ vec3 h=i==0?b.s:b.e, c=i==0?b.e:b.m; h=mix(h,c,clamp((h.y-p.y)/max(h.y-c.y,.03),0.,1.));
     leve=min(leve,(h.z-(i==0?.078:.062)-p.z)*smoothstep(.15,.06,abs(p.x-h.x))*smoothstep(.17,.05,abs(p.y-h.y))); }
   p.z+=leve*smoothstep(.05,-.01,q.z); p.x+=s*.016*smoothstep(.12,.17,abs(q.x))*min(1.,v*2.); p.y+=.012*smoothstep(.09,.15,abs(q.x))*smoothstep(.3,.1,t)*min(1.,v*2.);
-  p.y=max(p.y,.014); n=normalize(n+vec3(0.,.35*t*v,0.));
+  p.y=max(p.y,.014); n=normalize(n+vec3(0.,uCapeVive>.5?clamp(-tr.z*1.3-.1,-.2,.8)*t:.35*t*v,0.));
 }
 /** la main va au point c ; f dit combien elle y tient. Le coude se range dehors et en bas. */
 void tendre(inout Bras b, float s, vec3 c, vec3 axe, float f){

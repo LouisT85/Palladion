@@ -19,6 +19,8 @@ import { Moteur, type Ambiance } from '../moteur'
 import { Obstacles } from '../obstacles'
 import * as G from '../personnages'
 import * as B from '../plantes'
+import { Drape } from '../drape'
+import { lireManette } from '../manette'
 import { Regard, type Mode, type Pose } from '../regard'
 import { maillerDouve, R_MUR, SOL_PX, Y_DOUVE, Y_EAU } from '../terrain'
 import { bourgDe, camper, navires, type Bourg, type Piece } from './decor'
@@ -49,6 +51,7 @@ const MACONNES = /maison|entrepot|puits|temple|donjon|corps|tour-[oe]|greniers/
 /** le bras de fer devant une place étrangère, tel que le moteur de bataille le calcule */
 export class SceneExpedition {
   readonly m: Moteur
+  private drape = new Drape()
   readonly regard = new Regard()
   pret = false
   duree = 16
@@ -341,6 +344,8 @@ export class SceneExpedition {
     this.bataille.image(s, dt, now, { b: exp.battle, n: this.v.mur, tours: 0, gagne: exp.result ? (exp.result.victoire ? 'attaque' : 'defense') : null })
     const { t } = this
     const r = this.regard
+    this.drape.avancer([r.px, r.py, r.pz], r.corps, 1.06, this.amb.vent, dt)
+    this.m.cape = this.drape.ecarts
     if (r.mode !== 'pied' || r.visible) F.chef.mettre(r.px, r.py, r.pz, r.corps, this.teinteChef, 1.06, (r.foulee - t * 7.5 * (0.4 + r.allure)) % (Math.PI * 2), r.allure, 0)
     this.proche = this.ecouter()
     for (const [x, z, a, k] of this.flotte) {
@@ -376,6 +381,7 @@ export class SceneExpedition {
     this.divin.image(dt, this.amb.vent)
     this.amb = this.divin.ciel(this.amb)
 
+    lireManette(r, dt, !s.panel && !s.popOuvert)
     const cam = this.divin.trembler(r.camera(dt, w / h), w / h)
     this.oeil = cam.oeil
     this.m.feux = foyers(lumieres, cam.oeil[0] * 0.35 + cam.cible[0] * 0.65, cam.oeil[2] * 0.35 + cam.cible[2] * 0.65)

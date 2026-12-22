@@ -20,6 +20,8 @@ float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fra
 uniform sampler2D uBruit;
 float bruit(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return textureLod(uBruit,(i+f+.5)/256.,0.).r; }
 float fbm(vec2 p){ return .5*bruit(p)+.25*bruit(p*2.03+vec2(17.1,9.7))+.125*bruit(p*4.12+vec2(51.8,29.4))+.0625*bruit(p*8.37+vec2(122.3,69.4)); }
+// la matière des nuages, vue du ciel : elle les dessine, et porte leur ombre au sol
+float masse(vec2 p){ return bruit(p*.55+3.)*.62+bruit(p*1.25+vec2(9.1,4.7))*.3+bruit(p*2.7+vec2(1.3,7.9))*.13; }
 `
 
 /**
@@ -73,6 +75,7 @@ float carte(vec3 c, float k, float px){
   for(int j=0;j<3;j++) for(int i=0;i<3;i++) s+=wu[i]*wv[j]*textureLod(uOmbre,vec3((b.x+du[i]+k)/3.,b.y+dv[j],c.z),0.);
   return s/144.;
 }
+uniform vec3 uNues;       // dérive des nuages, seuil où ils prennent corps, force de leur ombre
 float ombre(vec3 P, vec3 N){
   float s=1., reste=1.;
   for(int i=0;i<3;i++){
@@ -82,7 +85,8 @@ float ombre(vec3 P, vec3 N){
     float w=1.-smoothstep(.44,.49,bord);
     s-=reste*w*(1.-carte(vec3(c.xy,c.z-uCasc[i].y),float(i),uCasc[i].z)); reste*=1.-w;
   }
-  return s;
+  vec2 nu=(P.xz+uSoleil.xz/max(uSoleil.y,.25)*80.)*.0181+vec2(uNues.x,0.);
+  return s*(1.-uNues.z*smoothstep(uNues.y-.02,uNues.y+.13,masse(nu)));
 }
 `
 
@@ -90,7 +94,7 @@ float ombre(vec3 P, vec3 N){
 export const TOITS = /* glsl */ `
 uniform sampler2D uToits;   // r dessus des volumes, b sol
 uniform sampler2D uVoute;   // r part de ciel visible du sol
-const float TOITS_U=136.;
+const float TOITS_U=170.;
 vec2 enToits(vec2 w){ return w/TOITS_U+.5; }
 // ce qui couvre ce point, pesé sur neuf cases : une seule dessinerait son escalier en dents de scie sur les murs en pente
 vec2 couvre(vec2 w, float y){
@@ -203,7 +207,7 @@ export const FS_VOUTE = /* glsl */ `#version 300 es
 precision highp float; in vec2 vQ; out vec4 o; uniform sampler2D uA;
 void main(){ vec4 c=textureLod(uA,vQ,0.); float y=c.b, s=0.;
   for(int i=0;i<14;i++){ float a=float(i)*.4488+.2, m=0.; vec2 d=vec2(cos(a),sin(a));
-    for(int j=1;j<=7;j++){ float r=.12+float(j*j)*.075; float h=textureLod(uA,vQ+d*r/136.,0.).r-y; m=max(m,h/sqrt(h*h+r*r)); }
+    for(int j=1;j<=7;j++){ float r=.12+float(j*j)*.075; float h=textureLod(uA,vQ+d*r/170.,0.).r-y; m=max(m,h/sqrt(h*h+r*r)); }
     s+=1.-m*m; }
   float couvert=smoothstep(.7,1.6,c.r-y); o=vec4(s/14.*mix(1.,.5,couvert),0,0,1); }`
 
@@ -506,7 +510,6 @@ ${CIEL}
 // des cumulus : une masse, festonnée de bouillons, sur une base plate
 float nuage(vec2 p){ float m=fbm(p*.5+3.)*1.07; vec2 w=p*2.3; float b=0., a=.5; for(int i=0;i<4;i++){ b+=a*abs(bruit(w)*2.-1.); w=w*2.13+vec2(5.2,1.3); a*=.5; } return m*1.05-b*.34+.1; }
 // le même, en volume : une base plate, un sommet qui bourgeonne ; h : 0 en bas, 1 en haut
-float masse(vec2 p){ return bruit(p*.55+3.)*.62+bruit(p*1.25+vec2(9.1,4.7))*.3+bruit(p*2.7+vec2(1.3,7.9))*.13; }
 float volume(vec2 p, float h, float seuil){ float m=masse(p)-seuil-h*h*.3-.05*smoothstep(.12,0.,h); if(m<-.02) return 0.;
   float e=abs(bruit(p*4.6+vec2(h*3.1,-h*2.3))*2.-1.)*.62+abs(bruit(p*10.3+vec2(-h*5.7,h*6.1))*2.-1.)*.38; return max(m-e*.16*(.35+h),0.); }
 void main(){

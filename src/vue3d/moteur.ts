@@ -1,6 +1,6 @@
 import { alea } from '../components/map/art'
 import { MAT, PAS, type Maillage } from './maillage'
-import { add, borne, cross, inverse, mul, norm, ortho, perspective, produit, projeter, regarder, sub, type M4, type V3 } from './maths'
+import { add, borne, cross, inverse, mix, mul, norm, ortho, perspective, produit, projeter, regarder, sub, type M4, type V3 } from './maths'
 import { COUCHES, ETENDUE, FS_CUISSON, FS_GUIDE, FS_PENTE, type Couche } from './matieres'
 import * as G from './gazon'
 import * as S from './shaders'
@@ -116,7 +116,7 @@ export interface Manifeste {
 const FEUX_MAX = 24
 /** côté d'un carré de tri des exemplaires, et relevé des toits : étendue (voir TOITS_U), définition */
 const CARRE = 18
-const TOITS_U = 136
+const TOITS_U = 170
 const TOITS_PX = 2048
 
 /**
@@ -249,6 +249,8 @@ export class Moteur {
   private apres: Cible | null = null
   /** ce que l'on suit des yeux et le rayon à dégager devant lui : voir `Regard.sujet` */
   sujet: [number, number, number, number] = [0, 0, 0, 0]
+  /** l'étoffe du chef : voir drape.ts */
+  cape: Float32Array | null = null
   /** embrasement du ciel par la foudre, 0..1 */
   flash = 0
   vp: M4 = new Float32Array(16)
@@ -812,6 +814,8 @@ export class Moteur {
     f1('uPlage', a.plage ?? 0)
     f1('uT', t)
     f1('uEclair', this.flash)
+    // les mêmes nuages qu'au-dessus : voir FS_CIEL
+    f3('uNues', [t * 0.006, mix(0.56, 0.2, a.couvert), this.qualite > 1 ? 0.6 * (1 - a.nuit) * (1 - a.couvert) : 0])
     if (u.uBeni) gl.uniform2f(u.uBeni, ...(this.divin?.beni ?? [0, 0] as const))
     if (u.uOmbre) {
       const n = this.cascades.length
@@ -932,9 +936,11 @@ export class Moteur {
     gl.uniform4f(p.u.uMod, 1, 1e4, a.vent, 0)
     if (p.u.uSurvol) gl.uniform1f(p.u.uSurvol, 0)
     const { herbe, portee } = PALIERS[this.qualite]
+    if (p.u.uCape && this.cape) gl.uniform4fv(p.u.uCape, this.cape)
     for (const [cle, g] of this.groupes) {
       if (!g.nb || (ombre && !g.ombre) || (g.genre !== genre && !(ombre && genre === 'bati' && g.genre === 'herbe'))) continue
       const touffe = cle === 'touffe'
+      if (p.u.uCapeVive) gl.uniform1f(p.u.uCapeVive, cle === 'chef' && this.cape ? 1 : 0)
       gl.bindVertexArray(g.vao)
       gl.bindBuffer(gl.ARRAY_BUFFER, g.inst)
       const jeter = (de: number, nb: number) => {

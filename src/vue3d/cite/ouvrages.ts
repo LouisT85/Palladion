@@ -249,7 +249,7 @@ function enCiterne(x: number, z: number): [number, number] {
   const [c, s] = [cos(CITERNE.a), sin(CITERNE.a)]
   return [-x * s + z * c, x * c + z * s - CITERNE.r]
 }
-const dansCiterne = (x: number, z: number): boolean => {
+export const dansCiterne = (x: number, z: number): boolean => {
   const [u, v] = enCiterne(x, z)
   return Math.abs(u) < 1.2 && v > 0.45 && v < 7
 }

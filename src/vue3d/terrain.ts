@@ -1,9 +1,11 @@
+import { alea } from '../components/map/art'
 import { MAP } from '../game/data'
 import { type BuildingId } from '../game/types'
 import { MAT, Maillage } from './maillage'
 import { borne, bruit, fbm, lisse, mix, norm } from './maths'
 import { creuser, DE, evaser, JONCTION, lointain } from './horizon'
-import { courbe, ecart } from './voirie'
+import { DEMI_RUE, PORTE, SEUIL_PORTE, voirie as tracerVoirie, type Voirie } from './rues'
+import { courbe, DEMI_VOIE, type Point } from './voirie'
 
 /*
  * ═══════════════════════════ LA TROADE EN RELIEF ═══════════════════════════
@@ -61,6 +63,8 @@ export function hauteur(x: number, z: number, douve = false): number {
 /** le terrain tel qu'il est creusé, fond de douve compris */
 export function lit(x: number, z: number, douve = false): number {
   const r = Math.hypot(x, z)
+  // la ville est bâtie sur du plat : inutile d'y chercher des collines
+  if (r < 34) return 0
   const m = auLarge(x, z)
   // au large, il n'y a que le fond, et la mer en demande des milliers de points
   if (m >= 15 && r > DE) return -5.5 - Math.min(9, m * 0.05)
@@ -86,8 +90,9 @@ export function lit(x: number, z: number, douve = false): number {
 /** rayons du maillage ; l'horizon en a un multiple, pour que les deux se joignent */
 export const ANG = 384
 function rayons(): number[] {
-  const l: number[] = [0.01]
-  for (let r = 2; r < 34; r += 2) l.push(r)
+  const l: number[] = [0.01, 2, 4]
+  // sous la ville, un demi-pas : c'est ce qu'il faut pour creuser le lit d'une rue
+  for (let r = 4.5; r < 32.1; r += 0.5) l.push(r)
   for (let r = 34; r < 40.2; r += 0.28) l.push(r)
   for (let r = 41; r < 72; r += 0.9) l.push(r)
   // au-delà, un maillage plus fin prend le relais : voir lointains.ts
@@ -95,7 +100,8 @@ function rayons(): number[] {
   return [...l, JONCTION]
 }
 
-export function maillerTerrain(douve: boolean): Maillage {
+/** `v` : la voirie, dont le lit se creuse d'un pouce ; le pied se pose sur le DESSUS des pierres, et la terre reste entre elles */
+export function maillerTerrain(douve: boolean, v?: Voirie): Maillage {
   const m = new Maillage(1)
   const R = rayons()
   const e = 0.35
@@ -104,7 +110,7 @@ export function maillerTerrain(douve: boolean): Maillage {
       const a = (i / ANG) * Math.PI * 2
       const x = Math.cos(a) * r
       const z = Math.sin(a) * r
-      const y = lit(x, z, douve) - (douve && surPont(x, z, 0.4) ? 0 : encaisse(x, z))
+      const y = lit(x, z, douve) - (!v || r > 90 || (douve && surPont(x, z, 0.4)) ? 0 : 0.07 * v.lit(x, z))
       const d = e + r * 0.004
       const n = norm([lit(x - d, z, douve) - lit(x + d, z, douve), 2 * d, lit(x, z - d, douve) - lit(x, z + d, douve)])
       m.sommet([x, y, z], n, [255, 255, 255], x, z, MAT.SOL)
@@ -212,20 +218,17 @@ export function versRoute(x: number, z: number): number {
   return d
 }
 
-/** le lit de la chaussée, creusé d'un pouce : le pied se pose sur le DESSUS des pavés, et la terre reste entre eux */
-let voie: ReturnType<typeof courbe> | null = null
-export function encaisse(x: number, z: number): number {
-  if (x < 4 || Math.abs(z) > 14) return 0
-  return 0.07 * lisse(2.7, 1.7, ecart((voie ??= courbe(ROUTES[0], 0.4)), x, z).d)
-}
+export const voirie = (niv: Record<BuildingId, number>): Voirie => tracerVoirie(niv, ROUTES as Point[][], LIEUX.temple.lacet)
 
 export interface PlanSol {
   px: Uint8Array
   /** vrai si l'herbe peut pousser là */
   herbe: (x: number, z: number) => boolean
-  /** vrai sur une place dallée */
-  dalle?: (x: number, z: number) => boolean
+  /** les rues et les places que ce plan dessine */
+  voirie?: Voirie
 }
+/** la valeur du calque des dalles qui veut dire « lit de pose » : voir FS_SOL */
+const LIT = '#333333'
 
 /** les quatre calques du dernier plan, chacun avec ce dont il dépendait */
 const peints: { cle: string; v: Uint8Array }[] = []
@@ -282,8 +285,9 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
   // les flous sont en pixels du canvas : on les pense en unités du monde
   const flou = (u: number) => `blur(${((u * SOL_PX) / SOL_U).toFixed(1)}px)`
   const bati = ids.reduce((n, b) => n + Math.min(1, niv[b]), 0) / ids.length
+  const V = voirie(niv)
   // la rue mène à la porte et s'use à mesure qu'on y passe : large en ville, piste au dehors
-  calque(0, [ids.map((b) => niv[b] > 0), niv.remparts > 0], (g) => {
+  calque(0, [ids.map((b) => niv[b] > 0), niv.remparts > 0, V.cle], (g) => {
     // le sol foulé de la ville : l'herbe n'y tient que par îlots
     const gris = Math.round(55 + 50 * bati)
     g.filter = flou(3)
@@ -309,25 +313,61 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
         g.arc(0, 0, q, 0, 7)
         g.stroke()
       }
-  })
-  // la valeur décide dalle par dalle : le flou n'adoucit pas le bord, il l'ébrèche
-  calque(1, [Math.max(1, Math.min(3, niv.agora)), niv.temple >= 3], (g) => {
-    g.filter = flou(0.55)
+    // au bord des chemins l'herbe avance par langues, et une crête verte tient entre les deux ornières
+    // (trois tracés en tout, et sans flou : tache par tache, chacune paierait son calque et le lancement dix secondes)
+    const R = alea(1931)
+    const taches = [new Path2D(), new Path2D(), new Path2D()]
+    const tache = (x: number, z: number, a: number, b: number, l: number) => {
+      const p = taches[Math.floor(R() * 3)]
+      p.moveTo(x + a * Math.cos(l), z + a * Math.sin(l))
+      p.ellipse(x, z, a, b, l, 0, 7)
+    }
+    ROUTES.slice(6).forEach((r) => {
+      const l = courbe(r, 0.36)
+      for (const p of l) {
+        if (p.s < 2.4 || p.s > l[l.length - 1].s - 5) continue
+        const e = (R() < 0.5 ? -1 : 1) * (1.02 + R() * 0.34)
+        if (R() < 0.55) tache(p.x - p.dz * e, p.z + p.dx * e, 0.22 + R() * 0.5, 0.12 + R() * 0.16, Math.atan2(p.dz, p.dx))
+        if (bruit(p.s * 0.35 + 4, p.x * 0.2) > 0.42) tache(p.x + (R() - 0.5) * 0.12, p.z + (R() - 0.5) * 0.12, 0.3 + R() * 0.3, 0.09 + R() * 0.1, Math.atan2(p.dz, p.dx))
+      }
+    })
+    g.filter = 'none'
+    taches.forEach((p, i) => {
+      g.fillStyle = `rgba(0,0,0,${0.32 + i * 0.18})`
+      g.fill(p)
+    })
+    // sous les dalles, rien ne pousse
+    g.filter = flou(0.15)
     g.fillStyle = '#fff'
-    g.strokeStyle = '#fff'
-    if (niv.agora >= 3) rect(g, -1, 1.2, 17.5, 12.5, 0)
-    else if (niv.agora === 2) rect(g, -1, 1.5, 11, 8, 0)
-    if (niv.temple >= 3) rect(g, -11, -15, 17.5, 15.5, LIEUX.temple.lacet)
+    for (const p of V.places) rect(g, p.x, p.z, p.w + 0.5, p.d + 0.5, p.a)
+  })
+  // le dallage de volume repose sur un lit de terre noire que FS_SOL reconnaît à sa valeur ; au-delà, il peindrait des dalles à plat
+  calque(1, V.cle, (g) => {
+    g.filter = flou(0.1)
+    g.fillStyle = g.strokeStyle = LIT
+    for (const p of V.places) rect(g, p.x, p.z, p.w + 0.2, p.d + 0.2, p.a)
+    const rue = (r: [number, number][], large: number, x0: number, x1: number) => {
+      g.save()
+      g.beginPath()
+      g.rect(x0, -90, x1 - x0, 180)
+      g.clip()
+      g.lineWidth = large * 2
+      tracer(g, r)
+      g.restore()
+    }
+    // hors les murs le bord des pierres avance et recule : là où elles manquent, la terre du chemin reprend
+    rue(ROUTES[0], DEMI_VOIE - 0.28, V.voute ? SEUIL_PORTE[1] : PORTE, 90)
+    if (V.rang >= 3) ROUTES.slice(0, 6).forEach((r, i) => rue(r, i ? DEMI_RUE : DEMI_VOIE, -90, PORTE))
   })
   // les ornières : deux sillons à l'écart d'un essieu, là où passent les chars
   calque(2, 0, (g) => {
     g.filter = flou(0.12)
     for (const r of ROUTES.slice(6)) {
       g.strokeStyle = '#fff'
-      g.lineWidth = 1.5
+      g.lineWidth = 1.42
       tracer(g, r)
       g.strokeStyle = '#000'
-      g.lineWidth = 0.9
+      g.lineWidth = 0.86
       tracer(g, r)
     }
   })
@@ -354,6 +394,6 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
       const i = (v * SOL_PX + u) * 4
       return px[i] < 118 && px[i + 1] < 40 && px[i + 3] < 60
     },
-    dalle: (x, z) => dalles[Math.floor((z / SOL_U + 0.5) * SOL_PX) * SOL_PX + Math.floor((x / SOL_U + 0.5) * SOL_PX)] > 110,
+    voirie: V,
   })
 }

@@ -163,9 +163,11 @@ const CORPS: Record<Couche, string> = {
   a=mix(a,vec3(.35,.29,.21)*(.5+.9*s1.y),s1.z*.6); a=mix(a,vec3(.37,.32,.245)*(.5+.85*s2.y),s2.z*.85); a=mix(a,vec3(.36,.315,.25)*(.6+.6*s3.y)*(.85+.3*f),s3.z*.9);
   a*=2.; r=.96; c=.72+.28*smoothstep(.2,.6,g2)-.18*(1.-s2.z)*step(.001,s2.x);`,
 
+  // du gravier roulé, de toutes les tailles, à demi pris dans la poussière
   GRAVIER: /* glsl */ `
-  vec2 w=(vec2(fb(q*7.,vec2(7.),1.),fb(q*7.,vec2(7.),2.))-.5)*.5; Pave v=pav(q*22.+w,vec2(22.),.9,3.), v2=pav(q*47.+w,vec2(47.),.95,4.); float f=fb(q*70.,vec2(70.),5.); float gros=smoothstep(.02,.14,v.e)*step(.34,v.id); float pe=smoothstep(.02,.16,v2.e);
-  float k=sqrt(clamp(1.-v.d*1.3,0.,1.)); h=gros*(.012+.03*k)+(1.-gros)*pe*.011+f*.003; float id=mix(v2.id,v.id,gros), i2=fract(id*9.7); a=mix(vec3(.46,.37,.25),i2>.6?vec3(.5,.46,.39):i2<.2?vec3(.36,.27,.19):vec3(.47,.4,.3),.8)*(.5+.75*id)*(.82+.32*f); float m=max(gros,pe*.85); a=mix(vec3(.2,.15,.09),a,m); a*=2.; r=.92; c=mix(.4,1.,m);`,
+  float f=fb(q*70.,vec2(70.),5.), g=fb(q*6.,vec2(6.),1.); vec3 s0=galets(q*13.,vec2(13.),.34,3.), s1=galets(q*23.,vec2(23.),.7,4.), s2=galets(q*34.+.5,vec2(34.),.75,7.), s3=galets(q*61.,vec2(61.),.8,9.);
+  float k0=s0.x*.115, k1=s1.x*.075, k2=s2.x*.052, k3=s3.x*.03; vec3 s=k0>max(k1,max(k2,k3))?s0:k1>max(k2,k3)?s1:k2>k3?s2:s3; h=max(max(k0,k1),max(k2,k3))+g*.012+f*.003;
+  float i2=fract(s.y*9.7); vec3 t=mix(vec3(.235,.165,.095),vec3(.33,.24,.145),g)*(.82+.36*f); a=mix(t,(i2>.55?vec3(.4,.365,.305):i2<.22?vec3(.37,.27,.175):vec3(.405,.345,.255))*(.62+.62*s.y)*(.84+.3*f),s.z*.92); a*=2.; r=.92; c=mix(.62,1.,s.z);`,
 
   // herbe rase : des brins couchés en tous sens, par nappes
   HERBE: /* glsl */ `

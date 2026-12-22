@@ -4,6 +4,7 @@ import { foulee } from './travail'
 import { hauteurVolee, type Enceinte, type Guet, type Volee } from './cite/murs'
 import type { Camera } from './moteur'
 import type { Obstacles } from './obstacles'
+import type { Haies } from './voirie'
 import type { Cible } from './paroles'
 import { Itineraire, percee, type Pied, type Prise, type Relief, type Trace } from './suivi'
 import { DOUVE, hauteur, R_MUR, Y_EAU } from './terrain'
@@ -175,6 +176,8 @@ export class Regard {
   douve = false
   mur = true
   obstacles: Obstacles | null = null
+  /** la clôture du chemin : elle n'arrête que le chef, l'ennemi l'a couchée avant de passer */
+  haies: Haies | null = null
   /** cadrage à retrouver après l'assaut ; oublié dès que le joueur prend la main */
   private avant: Pose | null = null
 
@@ -453,6 +456,7 @@ export class Regard {
       return x > 0 && Math.abs(z) < l ? { y: Math.max(this.pays.fond, this.pays.hauteur(x, z, this.douve)), large: true } : null
     }
     for (const [bx, bz, br] of this.ronde?.bornes ?? []) if (Math.hypot(x - bx, z - bz) < br + 0.35) return null
+    if (this.haies?.dedans(x, z)) return null
     const o = this.obstacles
     const sec = Math.max(this.pays.hauteur(x, z, this.douve), o?.sol(x, z, depuis) ?? -9)
     const y = Math.max(this.pays.fond, sec)
@@ -887,6 +891,8 @@ export class Regard {
       else if (o.libre(this.px, z, this.py)) x = this.px
       else return [this.px, this.pz]
     }
+    // la perche du haut est à mi-cuisse : qui saute passe par-dessus
+    if (this.haies && !this.perche && this.py < this.pays.hauteur(this.px, this.pz, this.douve) + 0.36) [x, z] = this.haies.glisser(this.px, this.pz, x, z)
     if (!this.perche)
       for (const [bx, bz, br] of this.ronde?.bornes ?? []) {
         const d = Math.hypot(x - bx, z - bz)

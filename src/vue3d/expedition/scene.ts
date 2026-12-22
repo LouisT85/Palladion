@@ -19,7 +19,7 @@ import { Moteur, type Ambiance } from '../moteur'
 import { Obstacles } from '../obstacles'
 import * as G from '../personnages'
 import * as B from '../plantes'
-import { Dosage } from '../dosage'
+import { Dosage, tailler } from '../dosage'
 import { Drape } from '../drape'
 import { lireManette } from '../manette'
 import { Regard, type Mode, type Pose } from '../regard'
@@ -327,8 +327,7 @@ export class SceneExpedition {
     const dt = Math.min(0.06, brut / 1000)
     this.t += dt
     this.dosage.doser(brut)
-    const dpr = Math.min(2, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1)
-    this.m.dimensionner(w * dpr, h * dpr, Math.min(this.dosage.echelle, Math.sqrt(4.6e6 / (w * h * dpr * dpr))))
+    this.m.dimensionner(...tailler(w, h, this.dosage.echelle, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1))
     // le store bat à 4 Hz : on prolonge son horloge entre deux battements
     if (this.horloge.tic !== s.lastSeen) this.horloge = { tic: s.lastSeen, a: ms }
     const now = s.lastSeen + Math.min(400, ms - this.horloge.a)

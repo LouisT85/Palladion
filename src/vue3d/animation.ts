@@ -311,6 +311,7 @@ void jambe(Jambe j, float s, float pied, inout vec3 p, inout vec3 n){
   v.x-=CHEV; v=rot(j.p*wa)*v; v.x+=CHEV-GENOU; v=rot(j.e*wk)*v; v.x+=GENOU-HANCHE; p.yz=rot(j.a)*v+j.h; n.yz=rot(j.a+j.e*wk+j.p*wa)*n.yz;
   deCote(j,HANCHE*(1.-t),p);
 }
+uniform vec4 uCape[18]; uniform float uCapeVive;   // celle du chef obéit à son étoffe : voir drape.ts
 /** l'étoffe tombe de la taille ; les jambes la poussent, l'air la retient */
 void etoffe(inout vec3 p, inout vec3 n){
   vec3 q=p; float y=p.y, w=smoothstep(.67,.45,y); tronc(p,n,0.); if(w<=0.) return;
@@ -322,6 +323,7 @@ void etoffe(inout vec3 p, inout vec3 n){
   float ac=mix(jg.a,jd.a,c), couche=smoothstep(.3,.85,-ac)*(1.-mix(0.,1.,smoothstep(0.,.16,gM)))*smoothstep(-.25,.35,f);
   q.y+=couche*(sin(-ac)*(max(q.z,0.)+.012)+mix(g.x,d.x,c)-e.x); q.z+=couche*.018;
   q.z+=e.y-bas*gM*.03+bas*.012*(.4+uMod.z)*sin(air+y*7.); if(cote!=0.){ float d=(e.y-bp.z)*smoothstep(0.,.16,gM); q.x-=d*sin(cote); q.z-=d*(1.-cos(cote)); }
+  if(uCapeVive>.5) q.z+=.02*bas*smoothstep(0.,-.6,f); // sous la cape, la tunique colle un peu plus aux jambes
   q.y+=e.x+bp.y*.12; q.x+=bp.x+mix(jg.x,jd.x,c)*.7+bas*(.012*sin(phase()-.7)*min(1.,gM*2.)+.008*uMod.z*sin(air*1.3));
   p=mix(p,q,w); p.y=max(p.y,.012); n.yz=rot(mix(jg.a+jg.e*.5,jd.a+jd.e*.5,c)*w*.6)*n.yz;
 }
@@ -332,7 +334,6 @@ Bras brasDe(float s, float a, float e){
   b.e=b.s+b.r1*((E0-S0)*k); b.m=b.e+b.r2*((M0-E0)*k); b.r3=b.r2; return b;
 }
 /** la cape pend des épaules, s'envole avec la course, et ne rentre jamais dans la jambe qui traîne */
-uniform vec4 uCape[18]; uniform float uCapeVive;   // celle du chef obéit à son étoffe : voir drape.ts
 vec3 trainer(float x, float t){
   float s=t*5., i=floor(s+.5), f=s-i+.5, c=clamp(-x/.2,-1.,1.); int r=int(i); vec3 w=vec3(.5*(1.-f)*(1.-f),0.,.5*f*f), h=vec3(c*(c-1.)*.5,1.-c*c,c*(c+1.)*.5), e=vec3(0.); w.y=1.-w.x-w.z;
   for(int j=0;j<3;j++){ int l=clamp(r+j-1,0,5)*3; e+=w[j]*(uCape[l].xyz*h.x+uCape[l+1].xyz*h.y+uCape[l+2].xyz*h.z); }
@@ -345,7 +346,7 @@ void cape(inout vec3 p, inout vec3 n){
   float jz=min(ecart(jg,y).y,ecart(jd,y).y)*smoothstep(.62,.4,y);
   float o=uT*(2.6+v*3.4)+gr, onde=1.; vec3 tr=vec3(0.);
   if(uCapeVive>.5){ // la jambe qui recule ne pousse que ce que l'air n'a pas déjà écarté
-    tr=trainer(q.x,t); tr.xz*=mix(.55,1.,dos); p+=tr; p.z+=dos*min(0.,jz-bp.z-min(tr.z,0.))*.95; onde=.3; }
+    tr=trainer(q.x,t); tr.xz*=mix(.55,1.,dos); p+=tr; p.z+=dos*(min(0.,jz-bp.z-min(tr.z,0.))*.95-.05*smoothstep(.01,-.04,jz-bp.z)); onde=.3; }
   else { p.z+=dos*min(0.,jz-bp.z)*.95-(t*t*(.03+.2*v*v+.05*uMod.z)+.045*min(1.,v)*smoothstep(.02,.16,t))*dos; p.y+=t*t*(.07*v*v); }
   p.z+=onde*dos*t*(.012+.028*v+.018*uMod.z)*sin(o-t*5.5+q.x*7.)*(1.+.8*t*min(1.,v)); p.x+=onde*t*(.008+.018*v+.02*uMod.z)*sin(o*.7-t*3.6+q.x*3.);
   // le bras qui recule soulève l'étoffe au lieu de la percer

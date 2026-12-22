@@ -230,6 +230,9 @@ export class Moteur {
   private halo: Cible[] = []
   private W = 0
   private H = 0
+  get taille(): [number, number] {
+    return [this.W, this.H]
+  }
   /** palier de qualité en cours, 0 à 3 */
   qualite = 2
   /** les pieds du chef, qui couchent l'herbe */
@@ -339,6 +342,8 @@ export class Moteur {
     const e = gl.getExtension('WEBGL_debug_renderer_info')
     const nom = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
     if (/swiftshader|llvmpipe|basic render|software/i.test(nom)) return 0
+    // les puces de téléphone récentes valent un portable de bureau : Snapdragon 8 Gen 2 et suivants, Immortalis
+    if (/adreno \(tm\) (7[4-9]|8)\d|immortalis/i.test(nom)) return 2
     if (/intel(?!.*arc)|mali|adreno|powervr|videocore|tegra|vega \d|radeon\(tm\) graphics/i.test(nom)) return 1
     return /rtx|radeon rx|apple m\d|arc/i.test(nom) ? 3 : 2
   }

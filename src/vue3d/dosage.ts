@@ -9,12 +9,37 @@ export const ECHELONS: readonly [palier: number, echelle: number][] = [[3, 1.5],
 /** le calme qu'il faut avant de retenter l'échelon qui a échoué, en secondes ; il double à chaque échec */
 const PATIENCE = 20
 
+/** ce que le joueur peut imposer, faute de quoi le jeu règle lui-même */
+export const QUALITES = { auto: null, sobre: 6, fine: 3, maximale: 0 } as const
+export type Qualite = keyof typeof QUALITES
+const CLE = 'palladion-qualite'
+export function qualiteChoisie(): Qualite {
+  try {
+    const q = localStorage.getItem(CLE)
+    return q && q in QUALITES ? (q as Qualite) : 'auto'
+  } catch {
+    return 'auto'
+  }
+}
+
+/**
+ * La taille de la toile et ce qu'on calcule par pixel de toile. Un écran de téléphone
+ * a trois pixels par point : on part de deux, et la finesse gagnée va à ses vrais pixels.
+ */
+export function tailler(w: number, h: number, echelle: number, dense: number): [w: number, h: number, k: number] {
+  const base = Math.min(2, dense)
+  const dpr = Math.min(dense, base * Math.max(1, echelle))
+  // un écran dense n'a pas besoin qu'on suréchantillonne en plus : on borne le nombre de pixels calculés
+  return [w * dpr, h * dpr, Math.min((base * echelle) / dpr, Math.sqrt(4.6e6 / (w * h * dpr * dpr)))]
+}
+
 type Reglable = Pick<Moteur, 'qualite' | 'force' | 'gpu' | 'regler' | 'oublierMesures'>
 
 /**
  * Le réglage automatique monte et descend l'échelle. Il suit le temps de la carte
- * graphique quand elle le donne ; sinon la seule cadence, qui ne dit jamais s'il
- * reste de la marge : on ne fait alors que descendre.
+ * graphique quand elle le donne. Bien des téléphones ne le donnent pas : la cadence
+ * seule ne dit pas s'il reste de la marge, alors on essaie, et l'on redescend si
+ * l'image accroche. L'attente entre deux essais double à chaque échec.
  */
 export class Dosage {
   echelle = 1
@@ -29,9 +54,30 @@ export class Dosage {
   private mesures: number[] = []
   constructor(private m: Reglable) {}
 
+  /** le choix du joueur, gardé d'une visite à l'autre */
+  choisir(q: Qualite): void {
+    try {
+      localStorage.setItem(CLE, q)
+    } catch {
+      // stockage refusé : le choix vaut pour cette visite
+    }
+    this.imposer(q)
+  }
+  private imposer(q: Qualite): void {
+    const i = QUALITES[q]
+    this.m.force = i !== null
+    this.calme = 0
+    this.plafond = 0
+    this.attente = PATIENCE
+    if (i !== null) this.graduer(i)
+  }
+
   doser(ms: number): void {
     const { m } = this
-    if (this.echelon < 0) this.graduer(ECHELONS.findIndex(([q]) => q === m.qualite) + (m.qualite === 3 ? 2 : 0))
+    if (this.echelon < 0) {
+      this.graduer(ECHELONS.findIndex(([q]) => q === m.qualite) + (m.qualite === 3 ? 2 : 0))
+      if (qualiteChoisie() !== 'auto') this.imposer(qualiteChoisie())
+    }
     if (ms > 250) return
     this.mesures.push(ms)
     if (this.mesures.length < 50) return
@@ -41,10 +87,10 @@ export class Dosage {
     if (m.force) return
     const { gpu } = m
     // une carte au repos baisse sa fréquence, et son chrono compte l'attente de l'écran : tant que la cadence tient, rien ne presse
-    // au-dessus de x1, une image qui déborde du balayage de l'écran coûte la moitié de la cadence : la finesse ne le vaut pas
+    // au-delà du beau, une image qui déborde du balayage de l'écran coûte la moitié de la cadence : le mieux ne le vaut pas
     this.rythme = Math.min(this.rythme, this.duree)
-    const saute = this.echelle > 1 && this.duree > Math.max(this.rythme, 6) * 1.5
-    const lent = gpu === null ? this.duree > 23 : gpu > 9 && (this.duree > 19.5 || saute)
+    const saute = this.echelon < 3 && this.duree > Math.max(this.rythme, 6) * 1.5
+    const lent = gpu === null ? this.duree > 23 || saute : gpu > 9 && (this.duree > 19.5 || saute)
     if (lent) {
       this.calme = 0
       if (this.echelon === ECHELONS.length - 1) return
@@ -52,13 +98,13 @@ export class Dosage {
       if (this.echelon < this.plafond) this.attente = Math.min(this.attente * 2, 600)
       this.plafond = this.echelon + 1
       this.graduer(this.echelon + 1)
-    } else if (gpu !== null && this.duree < 19.5 && this.echelon > 0) {
+    } else if (this.duree < 19.5 && this.echelon > 0) {
       this.calme += passe
       // une autre application a pu voler la carte un moment : l'échec d'hier ne condamne pas toute la partie
-      if (this.echelon <= this.plafond && this.calme < this.attente) return
+      if (this.calme < (this.echelon <= this.plafond ? this.attente : gpu === null ? 5 : 0)) return
       // un palier de plus coûte aussi quand la finesse, elle, redescend
       const surface = Math.max(1.15, (ECHELONS[this.echelon - 1][1] / ECHELONS[this.echelon][1]) ** 2)
-      if (Math.min(gpu, this.duree) * surface < 11) {
+      if (gpu === null || Math.min(gpu, this.duree) * surface < 11) {
         // s'il tient, le suivant n'attend plus que quelques secondes
         this.calme = this.attente - 4
         this.graduer(this.echelon - 1)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Dosage, ECHELONS } from './dosage'
+import { Dosage, ECHELONS, tailler } from './dosage'
 
 /** une carte d'une puissance donnée : son temps suit le palier et le nombre de pixels */
 function carte(force: number, chrono = true) {
@@ -44,14 +44,41 @@ describe('le réglage automatique', () => {
     c.jouer(600)
     expect(c.bouge() - a).toBeLessThanOrEqual(6)
   })
-  it('sans chronomètre de carte, on descend sans jamais remonter', () => {
+  it('sans chronomètre de carte, on descend, puis on remonte par essais', () => {
     const c = carte(0.4, false)
     c.jouer(30)
-    const bas = c.d.echelon
-    expect(bas).toBeGreaterThan(2)
+    expect(c.d.echelon).toBeGreaterThan(2)
     c.poser(5)
-    c.jouer(200)
-    expect(c.d.echelon).toBe(bas)
+    c.jouer(400)
+    expect(c.d.echelon).toBe(0)
+  })
+  it('sans chronomètre et trop juste, les essais s’espacent', () => {
+    const c = carte(0.62, false)
+    c.jouer(300)
+    const a = c.bouge()
+    c.jouer(600)
+    expect(c.bouge() - a).toBeLessThanOrEqual(6)
+  })
+  it('la qualité choisie tient et se retrouve à la visite suivante', () => {
+    const c = carte(3)
+    c.jouer(5)
+    c.d.choisir('sobre')
+    c.jouer(60)
+    expect(c.d.echelon).toBe(6)
+    const d = carte(3)
+    d.jouer(30)
+    expect(d.d.echelon).toBe(6)
+    d.d.choisir('auto')
+    d.jouer(60)
+    expect(d.d.echelon).toBe(0)
+  })
+  it('la toile d’un écran très dense suit la finesse, celle d’un écran courant ne bouge pas', () => {
+    expect(tailler(400, 800, 1, 3.5)).toEqual([800, 1600, 1])
+    expect(tailler(400, 800, 1.5, 3.5)).toEqual([1200, 2400, 1])
+    const [w, , k] = tailler(1600, 900, 1.5, 1)
+    expect([w, k]).toEqual([1600, 1.5])
+    const [a, b, q] = tailler(1600, 900, 1.5, 2)
+    expect(a * b * q * q).toBeLessThan(4.7e6)
   })
   it('un palier imposé ne bouge pas', () => {
     const c = carte(0.2)

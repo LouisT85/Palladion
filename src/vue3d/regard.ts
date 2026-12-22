@@ -164,6 +164,8 @@ export class Regard {
   /** la manette : le stick gauche (x à droite, y vers soi), et la course */
   pousse: [number, number] = [0, 0]
   presse = false
+  /** le stick à l'écran, sous le pouce : même repère, et s'il court */
+  pouce: [number, number, boolean] = [0, 0, false]
   douve = false
   mur = true
   obstacles: Obstacles | null = null
@@ -177,7 +179,7 @@ export class Regard {
       this.p = { x: this.px, y: this.py + 1, z: this.pz, lacet: -this.plac, site: 0.2, dist: 5 }
       this.but = { ...DEPART, lacet: -this.plac + tour(DEPART.lacet + this.plac) }
     }
-    if (m === 'portrait') this.face = this.corps
+    if (m === 'portrait') this.poserDevant()
     if (m !== de && m !== 'portrait' && de !== 'portrait' && this.derniere) this.passage = { de: this.derniere, t: 0, d: m === 'pied' ? 1.25 : 0.7 }
     if (m === 'pied') this.oeilY = this.py + 1.12
     this.elan = 0
@@ -186,6 +188,22 @@ export class Regard {
     this.suivi = null
     this.arreter()
     this.touches.clear()
+  }
+  /** pour son portrait, le chef se tourne là où rien ne passe entre lui et l'œil */
+  private poserDevant(): void {
+    const libre = (a: number) => {
+      const [s, c] = [Math.sin(a + 0.18), Math.cos(a + 0.18)]
+      let q = 0.5
+      while (q < 3.8 && ![0.3, 0.8, 1.2].some((h) => [-0.35, 0, 0.35].some((l) => this.masque(this.px + s * q + c * l, this.py + h, this.pz + c * q - s * l)))) q += 0.15
+      return q
+    }
+    let [mieux, a0] = [0, this.corps]
+    for (let i = 0; i < 16; i++) {
+      const a = this.corps + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 8)
+      const q = libre(a)
+      if (q > mieux + 0.2) [mieux, a0] = [q, a]
+    }
+    this.face = this.corps = a0
   }
   /** la caméra vole-t-elle encore entre le ciel et le chef ? */
   get enVol(): boolean {
@@ -565,8 +583,8 @@ export class Regard {
     if (this.trajet) return this.suivre(dt, this.trajet)
     const t = this.touches
     const ici = (...k: string[]) => (k.some((c) => t.has(c)) ? 1 : 0)
-    const av = this.occupe ? 0 : ici('KeyW', 'ArrowUp') - ici('KeyS', 'ArrowDown') || -this.pousse[1]
-    const lat = this.occupe ? 0 : ici('KeyD') - ici('KeyA') || this.pousse[0]
+    const av = this.occupe ? 0 : ici('KeyW', 'ArrowUp') - ici('KeyS', 'ArrowDown') || -this.pousse[1] || -this.pouce[1]
+    const lat = this.occupe ? 0 : ici('KeyD') - ici('KeyA') || this.pousse[0] || this.pouce[0]
     this.giro += ((ici('ArrowRight') - ici('ArrowLeft')) * 2 - this.giro) * (1 - Math.exp(-dt * 10))
     this.plac += this.giro * dt
     // qui file de côté voit la caméra venir doucement derrière lui, tant que sa main ne la tient pas
@@ -576,7 +594,7 @@ export class Regard {
     let dx = fx * av - fz * lat
     let dz = fz * av + fx * lat
     // les touches vont au pas ou à la course ; un stick à demi poussé, à demi-pas
-    let cible = (this.presse || ici('ShiftLeft', 'ShiftRight') ? 6 : 2.6) * Math.min(1, Math.hypot(av, lat) || 1)
+    let cible = (this.presse || this.pouce[2] || ici('ShiftLeft', 'ShiftRight') ? 6 : 2.6) * Math.min(1, Math.hypot(av, lat) || 1)
     this.main += dt
     if (av || lat) this.arreter()
     else if (!this.occupe) {
@@ -919,11 +937,12 @@ export class Regard {
     if (this.mode === 'portrait') {
       // de face, légèrement décalé : le panneau de création occupe la droite
       const a = this.face + 0.18
-      const c = this.cadre
-      const y = this.py + 0.62 + (1 - Math.min(1, (c - 0.9) / 1.7)) * 0.42
+      const y = this.py + 0.62 + (1 - Math.min(1, (this.cadre - 0.9) / 1.7)) * 0.42
+      // en hauteur, le panneau prend le bas : on recule un peu, on ouvre l'angle, et le chef monte dans ce qui reste
+      const c = ratio > 1 ? this.cadre : this.cadre * 1.3
       const cote = ratio > 1 ? c * 0.3 : 0
-      const cible: V3 = [this.px - Math.cos(a) * -cote, y - (ratio > 1 ? 0 : c * 0.22), this.pz + Math.sin(a) * -cote]
-      return { oeil: [cible[0] + Math.sin(a) * c, y + 0.12, cible[2] + Math.cos(a) * c], cible, fov: 0.62 }
+      const cible: V3 = [this.px - Math.cos(a) * -cote, y - (ratio > 1 ? 0 : c * 0.29), this.pz + Math.sin(a) * -cote]
+      return { oeil: [cible[0] + Math.sin(a) * c, y + 0.12, cible[2] + Math.cos(a) * c], cible, fov: ratio > 1 ? 0.62 : 0.98 }
     }
     if (this.mode === 'pied') {
       const f = 1 - Math.exp(-dt * 26)

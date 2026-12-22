@@ -3,6 +3,7 @@ import { VILLAGES_PAR_ID } from '../../game/expeditions'
 import { useGame } from '../../game/store'
 import { Picto } from '../../components/ui/Picto'
 import { hauteurPiece } from './decor'
+import { Tactile } from '../Tactile'
 import { crier } from './crier'
 import { SceneExpedition } from './scene'
 import '../vue3d.css'
@@ -10,6 +11,11 @@ import '../vue3d.css'
 const AIDES = {
   pied: 'ZQSD ou clic : marcher · Maj : courir · E : parler · molette : reculer',
   survol: 'Glisser : tourner · clic droit ou Maj : déplacer · molette : approcher',
+}
+
+const AIDES_DOIGT = {
+  pied: 'Pouce gauche : marcher, plus loin pour courir. Glisser ailleurs : regarder',
+  survol: 'Glisser : tourner. Deux doigts : déplacer, pincer pour approcher',
 }
 
 /** l'assaut d'une place étrangère en relief ; titre, ordres et résultat se posent par-dessus */
@@ -20,6 +26,7 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
   const scene = useRef<SceneExpedition | null>(null)
   const sortie = useRef(quitter)
   sortie.current = quitter
+  const images = useRef(0)
   const [mode, setMode] = useState<'pied' | 'survol'>('pied')
   const [pret, setPret] = useState(false)
   const [dit, setDit] = useState<{ nom: string; texte: string } | null>(null)
@@ -27,6 +34,8 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
   parole.current = dit
   const id = useGame((s) => s.expedition?.villageId)
   const v = id ? VILLAGES_PAR_ID[id] : null
+  const fini = useGame((s) => !!s.expedition?.result)
+  const auDoigt = window.matchMedia?.('(pointer: coarse)').matches ?? false
   const ouvrages = useGame((s) => s.expedition?.ouvrages)
 
   const clore = () => {
@@ -115,6 +124,12 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
   function nommer(sc: SceneExpedition, b: HTMLDivElement) {
     const exp = useGame.getState().expedition
     if (!exp) return
+    // debout, les ordres tiennent le bas et changent de taille : le pouce se pose juste au-dessus
+    if (auDoigt && images.current++ % 20 === 0) {
+      const o = b.parentElement?.querySelector('.exp3d-commandes')?.getBoundingClientRect()
+      const bas = b.getBoundingClientRect().bottom
+      b.style.setProperty('--bas', `${o && o.bottom > bas - 40 ? Math.round(bas - o.top + 12) : 12}px`)
+    }
     const poser = (el: HTMLElement | null | undefined, p: [number, number, number] | null, texte = '', part = 1) => {
       if (!el) return
       const [x, y, , w] = p ? sc.projeter(p) : [0, 0, 0, -1]
@@ -238,9 +253,10 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
           <b>{dit.nom}</b> {dit.texte}
         </section>
       )}
+      {auDoigt && pret && mode === 'pied' && !fini && <Tactile regard={() => scene.current?.regard} debut={clore} />}
       {!pret && <div className="v3d-attente">La colonne approche…</div>}
       <div className="exp3d-vues">
-        <p className="v3d-aide">{AIDES[mode]}</p>
+        <p className="v3d-aide">{auDoigt ? AIDES_DOIGT[mode] : AIDES[mode]}</p>
         <div className="v3d-groupe" role="group" aria-label="Caméra">
           <button aria-pressed={mode === 'pied'} onClick={() => changer('pied')}>
             Votre chef

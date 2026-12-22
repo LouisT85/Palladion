@@ -17,3 +17,8 @@ createRoot(document.getElementById('root')!).render(
     <GardeFou>{apercu ? <PreviewArt /> : <App />}</GardeFou>
   </StrictMode>,
 )
+
+// une fois visité, le jeu s'ouvre sans réseau ; absent en développement, où il servirait du vieux code
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}))
+}

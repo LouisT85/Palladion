@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { BUILDING_IDS, BUILDINGS, GOD_IDS, SECTEURS } from '../game/data'
 import { postesPourvus, postesTotal, useGame } from '../game/store'
 import { ETAPES } from '../game/tutoriel'
@@ -12,6 +12,9 @@ import type { But, Mode } from './regard'
 import { Scene3D } from './scene'
 import { etatPan, posteDe, vuesDe, type Destination, type Vue } from './suivi'
 import { SuiviBataille, type Filme } from './SuiviBataille'
+import { ECHELONS, qualiteChoisie, type Qualite } from './dosage'
+import { empiler } from './etiquettes'
+import { Tactile } from './Tactile'
 import { hauteur, LIEUX, R_MUR } from './terrain'
 import './vue3d.css'
 
@@ -37,12 +40,27 @@ const TOUCHES: Record<'pied' | 'survol' | 'visite' | 'assaut', [string, string][
 }
 /** au doigt, pas de clavier : seulement les gestes */
 const GESTES: typeof TOUCHES = {
-  pied: [['Toucher le sol', 'aller là, deux fois : en courant'], ['Glisser', 'regarder autour'], ['Pincer', 'reculer la caméra']],
+  pied: [['Pouce gauche', 'marcher ; au-delà du cercle : courir'], ['Toucher le sol', 'aller là, deux fois : en courant'], ['Glisser', 'regarder autour'], ['Pincer', 'reculer la caméra']],
   survol: [['Glisser', 'tourner'], ['Deux doigts', 'se déplacer'], ['Pincer', 'approcher, reculer'], ['Toucher un édifice', 'l’ouvrir']],
   visite: [['Glisser', 'reprendre la caméra']],
   assaut: [],
 }
 const RAPPEL_MS = 7000
+
+/** ce que la carte graphique tient en ce moment : de quoi choisir sa qualité en connaissance */
+function Cadence({ scene }: { scene: RefObject<Scene3D | null> }) {
+  const [dit, setDit] = useState('…')
+  useEffect(() => {
+    const lire = () => {
+      const s = scene.current
+      if (s) setDit(`${Math.round(1000 / s.dosage.duree)} images/s, ${s.m.taille[0]} × ${s.m.taille[1]}, finesse ${ECHELONS.length - s.dosage.echelon}/${ECHELONS.length}`)
+    }
+    lire()
+    const id = setInterval(lire, 1000)
+    return () => clearInterval(id)
+  }, [scene])
+  return <p className="v3d-cadence">{dit}</p>
+}
 
 /** la cité en relief : même partie, mêmes clics, un autre regard */
 export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPause: boolean }) {
@@ -69,6 +87,8 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
   const [filme, setFilme] = useState<Filme>({ id: null, seul: false, dit: '' })
   const [lieux, setLieux] = useState(false)
   const [touches, setTouches] = useState(false)
+  const [plus, setPlus] = useState(false)
+  const [finesse, setFinesse] = useState<Qualite>(qualiteChoisie)
   const [rappel, setRappel] = useState(true)
   const [noir, setNoir] = useState(false)
   const [mot, setMot] = useState('')
@@ -139,6 +159,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
   /** pose les étiquettes au-dessus des domaines, sans passer par React */
   function nommer(sc: Scene3D, b: HTMLDivElement) {
     const s = useGame.getState()
+    const petit = Math.min(b.clientWidth, b.clientHeight) < 500
     if (image.current++ % 24 === 0) {
       // les panneaux du jeu mordent sur l'image : le sujet se tient dans ce qui reste
       const w = b.clientWidth
@@ -192,6 +213,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       const px = Math.min(b.clientWidth - demi, Math.max(demi, (x * 0.5 + 0.5) * b.clientWidth))
       el.style.transform = `translate(-50%,-100%) translate(${px.toFixed(1)}px,${((0.5 - y * 0.5) * b.clientHeight).toFixed(1)}px)`
     })
+    const poses: [number, number, number][] = []
     for (const k of BUILDING_IDS) {
       const el = etiquettes.current[k]
       if (!el) continue
@@ -208,7 +230,8 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
         continue
       }
       const nom = BUILDINGS[k].nom
-      const texte = chantier ? `${nom} : chantier niv. ${e.targetLevel}` : e.level === 0 ? `Bâtir : ${nom}` : manque > 0 ? `${nom} : ${manque} poste${manque > 1 ? 's' : ''} libre${manque > 1 ? 's' : ''}` : `${nom}, niveau ${e.level}/4`
+      // au téléphone, le trait pointillé dit déjà « à bâtir » et l'orangé « il manque du monde »
+      const texte = petit && !chantier && s.tutoriel === null && (e.level === 0 || manque > 0) ? (manque > 0 ? `${nom} · ${manque}` : nom) : chantier ? `${nom} : chantier niv. ${e.targetLevel}` : e.level === 0 ? `Bâtir : ${nom}` : manque > 0 ? `${nom} : ${manque} poste${manque > 1 ? 's' : ''} libre${manque > 1 ? 's' : ''}` : `${nom}, niveau ${e.level}/4`
       if (el.textContent !== texte) el.textContent = texte
       const montre = s.tutoriel !== null && !!ETAPES[s.tutoriel]?.cibles?.includes(`carte-${k}`)
       el.className = `v3d-nom${montre ? ' montre' : ''}${e.level === 0 ? ' libre' : manque > 0 && !chantier ? ' manque' : ''}`
@@ -217,7 +240,13 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       // un nom ne sort pas de l'image ni ne glisse sous un panneau : sept pixels par lettre, à peu près
       const demi = montre ? 0 : texte.length * 3.6 + 12
       const bx = Math.min((1 - md) * b.clientWidth - demi, Math.max(mg * b.clientWidth + demi, px))
-      el.style.transform = `translate(-50%,-100%) translate(${bx.toFixed(1)}px,${((0.5 - y * 0.5) * b.clientHeight).toFixed(1)}px)`
+      // deux noms au même endroit : le second se pose au-dessus du premier
+      let by = (0.5 - y * 0.5) * b.clientHeight
+      if (!montre) {
+        by = empiler(poses, bx, by, demi, petit ? 38 : 28)
+        poses.push([bx, by, demi])
+      }
+      el.style.transform = `translate(-50%,-100%) translate(${bx.toFixed(1)}px,${by.toFixed(1)}px)`
     }
   }
 
@@ -299,6 +328,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     setMode(m)
     setRappel(true)
     setLieux(false)
+    setPlus(false)
     if (m !== 'survol') useGame.getState().select(null)
   }
   const image = useRef(0)
@@ -576,6 +606,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
           fermer={() => faconner(false)}
         />
       )}
+      {auDoigt && !enPause && pret && !panne && mode === 'pied' && !creation && !echange && <Tactile regard={() => scene.current?.regard} />}
       {!pret && !panne && <div className="v3d-attente">On taille la pierre…</div>}
       {panne && (
         <div className="v3d-panne">
@@ -605,7 +636,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
         </section>
       )}
       <div className={`v3d-barre${assaut ? ' assaut' : ''}`} hidden={creation}>
-        {rappel && !touches && !echange && <p className="v3d-aide">{auDoigt && mode !== 'visite' ? (mode === 'pied' ? 'Toucher le sol pour marcher, glisser pour regarder' : 'Glisser pour tourner, deux doigts pour se déplacer, pincer pour approcher') : MODES.find((m) => m.id === mode)?.aide}</p>}
+        {rappel && !touches && !echange && <p className="v3d-aide">{auDoigt && mode !== 'visite' ? (mode === 'pied' ? 'Pouce gauche : marcher, plus loin pour courir. Glisser ailleurs : regarder' : 'Glisser pour tourner, deux doigts pour se déplacer, pincer pour approcher') : MODES.find((m) => m.id === mode)?.aide}</p>}
         <div className="v3d-groupe" role="group" aria-label="Caméra">
           {MODES.map((m) => (
             <button key={m.id} aria-pressed={mode === m.id} onClick={() => changer(m.id)}>
@@ -613,6 +644,10 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
             </button>
           ))}
         </div>
+        <button className="v3d-suite" aria-expanded={plus} onClick={() => setPlus(!plus)}>
+          Plus
+        </button>
+        <div className={`v3d-plus${plus ? ' ouvert' : ''}`}>
         <select
           aria-label="Heure affichée"
           value={HEURES.findIndex((h) => h.v === heure)}
@@ -628,17 +663,33 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
             </option>
           ))}
         </select>
+        <select
+          aria-label="Qualité de l’image"
+          value={finesse}
+          onChange={(e) => {
+            const q = e.target.value as Qualite
+            setFinesse(q)
+            scene.current?.dosage.choisir(q)
+          }}
+        >
+          <option value="auto">Image : auto</option>
+          <option value="maximale">Image : maximale</option>
+          <option value="fine">Image : fine</option>
+          <option value="sobre">Image : sobre</option>
+        </select>
+        {plus && <Cadence scene={scene} />}
         {chef && (
-          <button className="v3d-apparence" onClick={() => faconner(true)} disabled={!pret}>
+          <button className="v3d-apparence" onClick={() => { setPlus(false); faconner(true) }} disabled={!pret}>
             Apparence
           </button>
         )}
-        <button aria-expanded={touches} onClick={() => { setTouches(!touches); setLieux(false) }}>
+        <button aria-expanded={touches} onClick={() => { setTouches(!touches); setLieux(false); setPlus(false) }}>
           Commandes
         </button>
         <button className="v3d-carte" onClick={quitter}>
           <Picto id="carte" /> Carte 2D
         </button>
+        </div>
       </div>
     </div>
   )

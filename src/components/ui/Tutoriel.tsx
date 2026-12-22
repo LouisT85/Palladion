@@ -169,6 +169,8 @@ export function Tutoriel() {
   useLayoutEffect(() => {
     if (!etape) return
     let raf = 0
+    // au téléphone, le bandeau défile : ce que Zeus montre doit d'abord y être visible
+    for (const c of cibles) document.querySelector(`.hud [data-tuto="${c}"]`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     const suivre = () => {
       raf = requestAnimationFrame(suivre)
       const c = cadresDe(cibles)

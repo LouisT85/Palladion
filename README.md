@@ -13,7 +13,10 @@ amélioration, à chaque saison, à chaque brèche. Puis publiez votre cité en 
 vingt caractères, et laissez un ami venir s'y casser les dents.
 
 **100 % front-end** (React + TypeScript + SVG + WebGL 2), sauvegarde locale, déployable en statique.
-Zéro image, zéro son téléchargé : **tout est dessiné et synthétisé par le code**.
+Zéro image, zéro son téléchargé : **tout est dessiné et synthétisé par le code** (seules les icônes
+d'installation sont des PNG, tirées d'un dessin vectoriel).
+
+**Jouer, sur téléphone ou ordinateur : <https://palladion.mtsoutienscolaire.workers.dev>**
 
 | Du hameau…                                             | …à la cité de légende                                              |
 | ------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -163,11 +166,23 @@ dégâts invisibles sur les bâtiments, trois dieux sur quatre sans image, messa
 sur un combat, image figée jusqu'à 3 s à l'ouverture et 0,5 s à chaque chantier fini (0,2 s au
 plus désormais).
 
+**Au téléphone** : un stick sous le pouce gauche (au-delà du cercle, le chef court), « Sauter » et
+l'action du moment sous le droit, et l'on tourne la tête d'un autre doigt sans s'arrêter. Le bandeau
+défile, les ordres d'assaut et d'expédition se rangent selon que l'appareil est debout ou couché, et
+la leçon de Zeus fait glisser le bandeau vers ce qu'elle montre. Le jeu s'installe sur l'écran
+d'accueil et se rouvre sans réseau. L'image vise les vrais pixels de l'écran : le jeu part d'après la
+puce, puis monte tant que la cadence tient. « Plus » permet d'imposer une qualité et affiche la
+cadence mesurée. Trouvé en testant : des noms superposés pouvaient figer la page, un pilier cachait le
+chef pendant sa création, la tunique perçait la cape.
+
+![Création du chef, marche, assaut et expédition au format téléphone](docs/telephone.jpg)
+
 **Limites connues** : dans un navigateur vierge, la vue s'ouvre en 7,5 à 8 s, dont 1,4 s d'image
 figée au tout début. Sur une RTX 5060 en 1920 × 1080, la carte graphique calcule une image en 6,5 à
 9,2 ms selon la vue, dont 0 à 1,1 ms pour l'herbe, les nuages et la cape, avec quelques images de 35 à 90 ms pendant un assaut ; la finesse baisse d'elle-même
 si la carte peine, puis remonte après un temps de calme ; au palier le plus sobre, l'herbe disparaît. Rien n'a été
-essayé sur un poste modeste, un vrai téléphone ni avec une manette réelle (seulement simulée). Quand le
+essayé sur un poste modeste ni avec une manette réelle (seulement simulée). Le téléphone a été testé
+en émulation dans Chrome sur PC, debout et couché : ni la chauffe, ni la cadence d'un vrai appareil n'ont été mesurées. Quand le
 suivi saute d'un front à l'autre, un toit peut traverser l'image une seconde ou deux. Soldats et
 habitants se croisent parfois devant une porte, et les gravats d'une brèche disparaissent d'un coup
 quand Poséidon la referme. Les duels n'ont pas de scène de bataille. Piste à creuser : faire progresser le chef, et le laisser combattre.
@@ -470,7 +485,7 @@ et ce qui le fait bouger. Et tout menu se referme de trois façons : sa **croix*
 | **Contenu** | **41 dilemmes**, **55 missions** en 5 actes verrouillés, **54 hauts faits**, campagne en 5 actes |
 | **Modes** | bac à sable, **campagne « La Chute »**, **siège sans fin**, **défi hebdomadaire** à graine partagée, plus **Nouvelle Partie +** |
 | **Temps** | saisons × 6 météos, cycle jour/nuit, vitesses ×1→×8, résolution hors-ligne jusqu'à 8 h |
-| **Tests** | **1 763 tests** Vitest et **7 parcours** Playwright de bout en bout |
+| **Tests** | **1 771 tests** Vitest et **7 parcours** Playwright de bout en bout |
 | **Sauvegarde** | `localStorage`, 3 emplacements, export/import en texte - aucun serveur, aucun compte |
 
 ## Stack
@@ -494,7 +509,7 @@ npm run dev:test  # mode test : ressources illimitées, chantiers/recrues instan
                   #    bouton « Attaque » pour déclencher un assaut à la demande
 npm run build     # production dans dist/ (châssis, art et récit en trois morceaux)
 npm run preview   # tester le build
-npm test          # 1 763 tests Vitest sur les règles du jeu
+npm test          # 1 771 tests Vitest sur les règles du jeu
 ```
 
 Les sept parcours de bout en bout sont en Playwright **Python** - la technologie déjà présente au
@@ -503,6 +518,12 @@ dépôt plutôt qu'une dépendance de plus :
 ```bash
 npm run dev:test -- --port 5199 --strictPort   # dans un terminal
 python3 scripts/e2e.py                         # dans un autre
+```
+
+La version en ligne est servie par Cloudflare (fichiers statiques, voir `wrangler.jsonc`) :
+
+```bash
+npm run build && npx wrangler deploy
 ```
 
 ### Regénérer les captures du README
@@ -527,7 +548,7 @@ Le détail vit dans [`docs/ROADMAP.md`](docs/ROADMAP.md). En résumé :
   gênant : palette daltonisme, taille de texte, `prefers-reduced-motion`, focus clavier
 - **Équilibrage d'ensemble** - une vingtaine de systèmes se sont ajoutés en peu de temps, et leurs
   multiplicateurs se cumulent : il faut un banc d'essai qui joue mille minutes sans écran
-- **Tactile et mobile** - la carte s'y prête déjà, le HUD et les panneaux non
+- **Mobile** - à éprouver sur de vrais appareils ; les grands panneaux restent denses au doigt
 - **Localisation EN** de l'interface (la structure des textes est déjà centralisée)
 
 ---

@@ -12,7 +12,10 @@ breach. Then publish your city as a hundred-and-twenty-character code, and let a
 break his teeth on it.
 
 **100% front-end** (React + TypeScript + SVG + WebGL 2), local saves, deployable as a static site.
-Not one image, not one sound downloaded: **everything is drawn and synthesised by the code**.
+Not one image, not one sound downloaded: **everything is drawn and synthesised by the code** (only the
+install icons are PNG files, rendered from a vector drawing).
+
+**Play, on phone or computer: <https://palladion.mtsoutienscolaire.workers.dev>**
 
 | From a hamlet…                                     | …to a city of legend                                          |
 | --------------------------------------------------- | ------------------------------------------------------------- |
@@ -157,12 +160,23 @@ invisible damage on buildings, three gods out of four with no visual, event pop-
 fight, a picture frozen for up to 3 s on opening and 0.5 s whenever a building was finished (0.2 s
 at most now).
 
+**On a phone**: a stick under the left thumb (push past the ring to run), "Jump" and the current
+action under the right one, and another finger turns the head without stopping. The top bar scrolls,
+assault and expedition orders rearrange for portrait or landscape, and Zeus's lesson slides the bar to
+whatever it points at. The game installs on the home screen and reopens offline. The picture aims for
+the screen's real pixels: it starts from the chip's name, then climbs while the frame rate holds.
+"Plus" lets you force a quality and shows the measured rate. Found while testing: overlapping labels
+could freeze the page, a pillar hid the chief during creation, the tunic poked through the cape.
+
+![Chief creation, walking, assault and expedition at phone size](docs/telephone.jpg)
+
 **Known limits**: in a fresh browser the view opens in 7.5 to 8 s, including 1.4 s of frozen picture
 at the very start. On an RTX 5060 at 1920 × 1080 the GPU spends 6.5 to 9.2 ms per frame depending on
 the view, 0 to 1.1 ms of it on grass, clouds and cape, with a few frames of 35 to 90 ms during an
 assault; detail drops by itself when the card struggles, then climbs back after a calm spell; at the
-lowest tier the grass is gone. Nothing was tried on a modest machine, a real phone or a physical
-gamepad (only a simulated one). When the follow camera jumps from one
+lowest tier the grass is gone. Nothing was tried on a modest machine or a physical gamepad
+(only a simulated one). The phone was tested by emulation in desktop Chrome, portrait and landscape:
+neither heat nor frame rate were measured on a real device. When the follow camera jumps from one
 front to another, a roof may cross the picture for a second or two. Soldiers and townsfolk sometimes
 walk through each other near a door, and the rubble of a breach vanishes at once when Poseidon
 closes it. Duels have no battle scene. An idea to explore: letting the chief progress, and
@@ -459,7 +473,7 @@ moves it. And every menu closes three ways: its **cross**, the **Esc** key, or a
 | **Content** | **41 dilemmas**, **55 missions** across 5 gated acts, **54 feats**, a campaign in 5 acts |
 | **Modes** | sandbox, **"The Fall" campaign**, **endless siege**, **weekly challenge** on a shared seed, plus **New Game +** |
 | **Time** | 4 seasons × 6 weathers, day/night cycle, ×1→×8 speeds, offline resolution up to 8 h |
-| **Tests** | **1,763** Vitest tests and **7** end-to-end Playwright journeys |
+| **Tests** | **1,771** Vitest tests and **7** end-to-end Playwright journeys |
 | **Saves** | `localStorage`, 3 slots, text export/import - no server, no account |
 
 ## Stack
@@ -483,7 +497,7 @@ npm run dev:test  # test mode: unlimited resources, instant builds and recruits,
                   #    an "Attack" button to trigger an assault on demand
 npm run build     # production into dist/ (shell, art and story in three chunks)
 npm run preview   # test the build
-npm test          # 1,763 Vitest tests on the game rules
+npm test          # 1,771 Vitest tests on the game rules
 ```
 
 The seven end-to-end journeys are in Playwright **Python** - the technology already present in
@@ -492,6 +506,12 @@ the repo rather than one more dependency:
 ```bash
 npm run dev:test -- --port 5199 --strictPort   # in one terminal
 python3 scripts/e2e.py                         # in another
+```
+
+The online version is served by Cloudflare (static files, see `wrangler.jsonc`):
+
+```bash
+npm run build && npx wrangler deploy
 ```
 
 ### Regenerating the README screenshots
@@ -516,7 +536,7 @@ Details live in [`docs/ROADMAP.md`](docs/ROADMAP.md). In short:
   colour-blind palette, text size, `prefers-reduced-motion`, keyboard focus
 - **Overall balance** - some twenty systems have piled up in a short time and their multipliers
   compound: this needs a test bench that plays a thousand minutes without a screen
-- **Touch and mobile** - the map is already suited to it, the HUD and panels are not
+- **Mobile** - to be proven on real devices; the large panels are still dense under a finger
 - **English localisation** of the interface itself (the text structure is already centralised)
 
 ---

@@ -18,6 +18,7 @@ import { FLAMME_FANAL, Haies, type Point } from './voirie'
 import { Defense } from './defense'
 import { BETES, Betail, rangDe, souches, vivre, type Vie } from './cite/vie'
 import { Atelier } from './cite/commun'
+import { Finitions } from './cite/finitions'
 import { Maillage } from './maillage'
 import { hex, MAT } from './maillage'
 import { borne, inverse, lisse, projeter, type V3 } from './maths'
@@ -116,6 +117,7 @@ export class Scene3D {
     return this.dosage.duree
   }
   private decors: Decors = {}
+  private finitions: Finitions
   /** les voisins, leurs jardins et leurs bêtes : voir cite/vie.ts */
   private vie: Vie | null = null
   private betail: Betail | null = null
@@ -160,6 +162,7 @@ export class Scene3D {
   constructor(canvas: HTMLCanvasElement) {
     this.m = new Moteur(canvas)
     this.dosage = new Dosage(this.m)
+    this.finitions = new Finitions(this.m)
     this.regard.relief = this.relief
     this.regard.prise = () => this.cadreur.lacher()
     this.m.grouper('repere', repere(), false)
@@ -406,6 +409,13 @@ export class Scene3D {
       if (b === 'remparts' || !change(`toit-${b}`, this.cles[b] ?? '')) continue
       yield
       this.relief.poser(b, b === 'vie' ? (this.vie?.dur.m ?? null) : niv[b] > 0 ? (this.decors[b]?.m ?? null) : null)
+    }
+    // le petit mobilier vient après les murs, et s'en va avec eux
+    for (const b of [...BUILDING_IDS, 'vie'] as const) {
+      if (b === 'remparts') continue
+      const entier = b === 'vie' || (niv[b] > 0 && !this.travaux.has(b) && !s.buildings[b].ruine && this.casse.palier(b) === 0 && (this.pousse[b] ?? 1) >= 1)
+      this.finitions.montrer(b, this.cles[b] ?? '', entier, () => (b === 'vie' ? this.vie?.dur : this.decors[b]))
+      if (premier) yield
     }
     const n = niv.remparts
     this.regard.barree = !!s.battle && !this.defense.sort
@@ -1034,6 +1044,7 @@ export class Scene3D {
     this.divin.image(dt, this.amb.vent)
     this.amb = this.divin.ciel(this.amb)
     this.regard.itineraire?.avancer(1.2)
+    this.finitions.avancer(2)
     // hors du ciel on ne filme pas, mais on retient ce qui arrive
     const vue = this.cadreur.image(s, dt, (id) => this.bataille.ou(id))
     this.regard.suivi = this.regard.mode === 'survol' ? vue : null

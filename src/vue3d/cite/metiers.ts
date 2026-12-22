@@ -858,11 +858,10 @@ function colosse(a: Atelier, x: number, y: number, z: number, h: number): void {
     const sol = m.monde([0, 0, 0])[1]
     m.sommet = (p, n, _c, u, v) => {
       const socle = m.monde([0, 0, 0])[1] < sol + 0.01
-      const hampe = Math.hypot(p[0] - 0.268, p[2] - 0.142) < 0.0245 && (p[1] < 0.01 || p[1] > 1.3)
-      return poser.call(m, socle ? [0, 0, 0] : hampe ? [0.268, 0.745, 0.142] : p, n, t, u, v, MAT.MARBRE)
+      return poser.call(m, socle ? [0, 0, 0] : p, n, t, u, v, MAT.MARBRE)
     }
     const H = (h * 0.98) / 0.65
-    a.statue(0, 0, 0.02 - H * 0.22, H)
+    a.statue(0, 0, 0.02 - H * 0.22, H, false, true)
     m.sommet = poser
   })
 }

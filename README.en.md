@@ -117,22 +117,43 @@ appears. Expeditions are played in relief too: eight kinds of places, four terra
 
 ![Melee in the city, assault from the sky, siege of a fortress, storming of a hamlet](docs/3d-batailles.jpg)
 
+**Gods, damage, defences.** Zeus, Poseidon, Athena and Ares appear above the front and act on the
+stone and the soldiers. A building that is hit cracks, burns, falls into ruin, then rises again
+behind scaffolding. Acropolis, bastion, galleries, postern and cistern are real structures you can
+enter and shoot from. During an assault the camera can follow the action by itself: ram, breach,
+hero or plain soldier.
+
+![Before and after: the four gods, a damaged building, a breach](docs/3d-dieux-degats.jpg)
+
+Two rules changed along the way: in peacetime, damaged buildings and walls repair themselves in two
+minutes of game time; a ruin left by a god is cleared away, but the lost level is gone for good.
+
 | Control | Effect |
 | --- | --- |
-| **WASD** (by key position), arrows or click | walk |
+| **WASD** (by key position), arrows or click | walk; double-click to run there |
 | **Shift** / **Space** | run / jump |
 | **E** | talk, climb, interact with a place |
 | **Esc** | switch to the sky view |
+| **G**, or the mini-map | go to a place |
+| **Q** / **E** (by key position), **C** (sky view) | rotate / re-centre the city |
+| **V** / **B** / **F** (assault) | follow the action / next viewpoint / most threatened front |
+| **5** to **8** (assault) | Zeus, Poseidon, Athena, Ares |
 | **Carte 2D** | back to the original map, also the fallback without WebGL 2 |
 
 **Flaws found by looking at the images, then fixed**: forest losing its leaves from the sky, cape
 pierced by the arm, fighters inside walls, floating passers-by, leather-looking grass, a tree in
-the middle of a street, gate left open during an assault, works finished ahead of time.
+the middle of a street, gate left open during an assault, works finished ahead of time. Then:
+invisible damage on buildings, three gods out of four with no visual, event pop-ups covering a
+fight, a picture frozen for up to 3 s on opening and 0.5 s whenever a building was finished (0.2 s
+at most now).
 
-**Known limits**: the first opening usually takes 3 to 5.5 s (8.3 s at worst). On an RTX 5060 a
-frame takes about 7 ms, probably capped by the display; detail drops by itself when the card
-struggles, but nothing was tried on a modest machine or a phone. From the sky, the camera can
-enter a building. Duels have no battle scene. An idea to explore: letting the chief progress, and
+**Known limits**: in a fresh browser the view opens in 7.5 to 8 s, including 1.4 s of frozen picture
+at the very start. On an RTX 5060 at 1920 × 1080 a frame takes 7 ms (median), capped by the display,
+with a few frames of 35 to 90 ms during an assault; detail drops by itself when the card struggles,
+but nothing was tried on a modest machine or a real phone. When the follow camera jumps from one
+front to another, a roof may cross the picture for a second or two. Soldiers and townsfolk sometimes
+walk through each other near a door, and the rubble of a breach vanishes at once when Poseidon
+closes it. Duels have no battle scene. An idea to explore: letting the chief progress, and
 fight.
 
 ### Four seasons and a sky that changes everything
@@ -426,7 +447,7 @@ moves it. And every menu closes three ways: its **cross**, the **Esc** key, or a
 | **Content** | **41 dilemmas**, **55 missions** across 5 gated acts, **54 feats**, a campaign in 5 acts |
 | **Modes** | sandbox, **"The Fall" campaign**, **endless siege**, **weekly challenge** on a shared seed, plus **New Game +** |
 | **Time** | 4 seasons × 6 weathers, day/night cycle, ×1→×8 speeds, offline resolution up to 8 h |
-| **Tests** | **1,616** Vitest tests and **7** end-to-end Playwright journeys |
+| **Tests** | **1,743** Vitest tests and **7** end-to-end Playwright journeys |
 | **Saves** | `localStorage`, 3 slots, text export/import - no server, no account |
 
 ## Stack
@@ -450,7 +471,7 @@ npm run dev:test  # test mode: unlimited resources, instant builds and recruits,
                   #    an "Attack" button to trigger an assault on demand
 npm run build     # production into dist/ (shell, art and story in three chunks)
 npm run preview   # test the build
-npm test          # 1,616 Vitest tests on the game rules
+npm test          # 1,743 Vitest tests on the game rules
 ```
 
 The seven end-to-end journeys are in Playwright **Python** - the technology already present in

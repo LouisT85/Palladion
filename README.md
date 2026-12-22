@@ -122,23 +122,44 @@ types de places, quatre terrains.
 
 ![Mêlée dans la cité, assaut vu du ciel, siège d'une forteresse, prise d'un hameau](docs/3d-batailles.jpg)
 
+**Les dieux, la casse, les défenses.** Zeus, Poséidon, Athéna et Arès apparaissent au-dessus du
+front et agissent sur la pierre et les soldats. Un bâtiment touché se fissure, brûle, tombe en
+ruine, puis se relève derrière un échafaudage. Acropole, bastion, galeries, poterne et citerne
+sont de vrais ouvrages, où l'on entre et d'où l'on tire. Pendant l'assaut, la caméra peut suivre
+seule l'action : bélier, brèche, héros ou simple soldat.
+
+![Avant et après : les quatre dieux, un bâtiment touché, une brèche](docs/3d-dieux-degats.jpg)
+
+Deux règles ont changé avec ce lot : en temps de paix, les édifices et le mur entamés se réparent
+en deux minutes de jeu ; une ruine laissée par un dieu se déblaie, mais le niveau perdu l'est
+pour de bon.
+
 | Commande | Effet |
 | --- | --- |
-| **ZQSD**, flèches ou clic | marcher |
+| **ZQSD**, flèches ou clic | marcher ; un double-clic y va en courant |
 | **Maj** / **Espace** | courir / sauter |
 | **E** | parler, monter, agir sur un lieu |
 | **Échap** | passer à la vue du ciel |
+| **G**, ou la mini-carte | aller à un lieu |
+| **A** / **E**, **C** (vue du ciel) | pivoter / recentrer la cité |
+| **V** / **B** / **F** (assaut) | suivre l'action / point de vue suivant / front le plus menacé |
+| **5** à **8** (assaut) | Zeus, Poséidon, Athéna, Arès |
 | **Carte 2D** | revenir à la carte d'origine, qui sert aussi de repli sans WebGL 2 |
 
 **Défauts trouvés en regardant les images, puis corrigés** : forêt dépouillée vue du ciel, cape
 percée par le bras, combattants dans les murs, passants qui flottaient, herbe à l'aspect de cuir,
-arbre au milieu d'une rue, porte ouverte en plein assaut, ouvrages terminés avant l'heure.
+arbre au milieu d'une rue, porte ouverte en plein assaut, ouvrages terminés avant l'heure. Puis :
+dégâts invisibles sur les bâtiments, trois dieux sur quatre sans image, message d'événement posé
+sur un combat, image figée jusqu'à 3 s à l'ouverture et 0,5 s à chaque chantier fini (0,2 s au
+plus désormais).
 
-**Limites connues** : la première ouverture prend le plus souvent 3 à 5,5 s (8,3 s au pire relevé).
-Sur une RTX 5060, une image sort en 7 ms environ, sans doute plafonnée par l'écran ; la finesse
-baisse d'elle-même si la carte peine, mais rien n'a été essayé sur un poste modeste ni un
-téléphone. En vue du ciel, la caméra peut entrer dans un bâtiment. Les duels n'ont pas de scène de
-bataille. Piste à creuser : faire progresser le chef, et le laisser combattre.
+**Limites connues** : dans un navigateur vierge, la vue s'ouvre en 7,5 à 8 s, dont 1,4 s d'image
+figée au tout début. Sur une RTX 5060 en 1920 × 1080, une image sort en 7 ms (médiane), plafonnée
+par l'écran, avec quelques images de 35 à 90 ms pendant un assaut ; la finesse baisse d'elle-même
+si la carte peine, mais rien n'a été essayé sur un poste modeste ni un vrai téléphone. Quand le
+suivi saute d'un front à l'autre, un toit peut traverser l'image une seconde ou deux. Soldats et
+habitants se croisent parfois devant une porte, et les gravats d'une brèche disparaissent d'un coup
+quand Poséidon la referme. Les duels n'ont pas de scène de bataille. Piste à creuser : faire progresser le chef, et le laisser combattre.
 
 ### Quatre saisons et un ciel qui change tout
 
@@ -438,7 +459,7 @@ et ce qui le fait bouger. Et tout menu se referme de trois façons : sa **croix*
 | **Contenu** | **41 dilemmes**, **55 missions** en 5 actes verrouillés, **54 hauts faits**, campagne en 5 actes |
 | **Modes** | bac à sable, **campagne « La Chute »**, **siège sans fin**, **défi hebdomadaire** à graine partagée, plus **Nouvelle Partie +** |
 | **Temps** | saisons × 6 météos, cycle jour/nuit, vitesses ×1→×8, résolution hors-ligne jusqu'à 8 h |
-| **Tests** | **1 616 tests** Vitest et **7 parcours** Playwright de bout en bout |
+| **Tests** | **1 743 tests** Vitest et **7 parcours** Playwright de bout en bout |
 | **Sauvegarde** | `localStorage`, 3 emplacements, export/import en texte - aucun serveur, aucun compte |
 
 ## Stack
@@ -462,7 +483,7 @@ npm run dev:test  # mode test : ressources illimitées, chantiers/recrues instan
                   #    bouton « Attaque » pour déclencher un assaut à la demande
 npm run build     # production dans dist/ (châssis, art et récit en trois morceaux)
 npm run preview   # tester le build
-npm test          # 1 616 tests Vitest sur les règles du jeu
+npm test          # 1 743 tests Vitest sur les règles du jeu
 ```
 
 Les sept parcours de bout en bout sont en Playwright **Python** - la technologie déjà présente au

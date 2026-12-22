@@ -647,7 +647,7 @@ void main(){
   creux*=1.-.4*smoothstep(.12,.0,abs(pc-.34-(gu.z-.5)*.5))*(1.-posee)*pres;
 
   // ── lit de pose : une terre noire et tassée, où la mousse tient à l'écart des pas
-  A=mix(A,cT*mix(vec3(.19,.155,.12),vec3(.17,.2,.085),smoothstep(.48,.66,fbm(W*.8+17.))*.75)*(.75+.5*n3),pose*.97); creux*=1.-.68*pose; pente*=1.-.5*pose; // au fond d'un joint, le soleil n'entre qu'à demi
+  A=mix(A,cT*mix(vec3(.5,.43,.34),vec3(.34,.4,.17),smoothstep(.48,.66,fbm(W*.8+17.))*.75)*(.75+.5*n3),pose*.97); creux*=1.-.45*pose; pente*=1.-.5*pose; // au fond d'un joint, le soleil n'entre qu'à demi
 
   // ── la campagne : blés verts, puis d'or, puis chaumes ; guérets, pistes, et l'ombre au pied des arbres
   float lo=vC.a, cav=mix(.5,vC.r,lo);

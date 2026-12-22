@@ -43,15 +43,18 @@ describe('la campagne et l’horizon', () => {
     const l = [...maillerHorizon()].filter((m): m is Maillage => !!m)
     expect(l.reduce((s, m) => s + m.n, 0)).toBeLessThan(90_000)
     let bord = 0
-    for (const m of l)
+    for (const m of l) {
+      const o = m.tampon()
+      const s = new Float32Array(o.buffer, o.byteOffset, m.n * 8)
       for (let i = 0; i < m.n; i++) {
-        const [x, y, z] = m['f'].subarray(i * 8, i * 8 + 3)
+        const [x, y, z] = s.subarray(i * 8, i * 8 + 3)
         const r = Math.hypot(x, z)
         if (r > JONCTION + 0.01) continue
         bord++
         // sur la corde entre deux rayons, le sol peut s'écarter un peu de sa formule, jamais d'un pas
         expect(Math.abs(y - lit(x, z))).toBeLessThan(0.35)
       }
+    }
     expect(bord).toBeGreaterThan(400)
   })
 

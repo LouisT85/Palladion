@@ -253,7 +253,7 @@ export class Scene3D {
       let i = 0
       for (const m of L.maillerHorizon()) {
         if (m) this.m.poser(`horizon${i++}`, m)
-        yield
+        if (!m || i % 3 === 0) yield
       }
       for (const [k, m] of Object.entries(L.batirCampagne())) this.m.poser(k, m)
       yield

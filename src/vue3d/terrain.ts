@@ -2,6 +2,7 @@ import { MAP } from '../game/data'
 import { type BuildingId } from '../game/types'
 import { MAT, Maillage } from './maillage'
 import { borne, bruit, fbm, lisse, mix, norm } from './maths'
+import { creuser, DE, evaser, JONCTION, lointain } from './horizon'
 import { courbe, ecart } from './voirie'
 
 /*
@@ -60,34 +61,21 @@ export function hauteur(x: number, z: number, douve = false): number {
 /** le terrain tel qu'il est creusé, fond de douve compris */
 export function lit(x: number, z: number, douve = false): number {
   const r = Math.hypot(x, z)
-  let h = 0
-  // des ondulations, nulles sous la ville
-  const hors = lisse(40, 78, r)
-  // jamais sous le niveau de la plaine : une cuvette passerait pour une grève
-  h += hors * (Math.log(1 + Math.exp((fbm(x * 0.028 + 5, z * 0.028, 4) - 0.44) * 12)) * 1.5 - 0.35 + (fbm(x * 0.11, z * 0.11 + 7, 2) - 0.3) * 0.9)
-  h = Math.max(h, -0.05)
-  // la chaîne de l'Ida au nord, des collines ailleurs
-  const nord = lisse(-0.05, 0.62, -z / (r || 1) + (bruit(x * 0.01, z * 0.01) - 0.5) * 0.3)
-  if (r > 90) {
-    let cr = 0
-    let a = 0.55
-    let px = x * 0.0088 + 3.3
-    let pz = z * 0.0088
-    for (let i = 0; i < 5; i++) {
-      const n = 1 - Math.abs(bruit(px, pz) * 2 - 1)
-      cr += n * n * a
-      a *= 0.47
-      px = px * 2.05 + 7
-      pz = pz * 2.05 + 3
-    }
-    h += lisse(100, 310, r) * (nord * cr * 46 + (1 - nord) * cr * 19)
-    const ida = Math.exp(-((x + 30) ** 2 + (z + 330) ** 2) / 6200)
-    h += ida * (30 + cr * 34) * lisse(120, 220, r)
-  }
   const m = auLarge(x, z)
+  // au large, il n'y a que le fond, et la mer en demande des milliers de points
+  if (m >= 15 && r > DE) return -5.5 - Math.min(9, m * 0.05)
+  let h = 0
+  // des ondulations, nulles sous la ville, et que la montagne n'a plus besoin qu'on lui compte
+  const hors = lisse(40, 78, r) * (r > DE ? lisse(320, 280, r) : 1)
+  // jamais sous le niveau de la plaine : une cuvette passerait pour une grève
+  if (hors > 0) h += hors * (Math.log(1 + Math.exp((fbm(x * 0.028 + 5, z * 0.028, 4) - 0.44) * 12)) * 1.5 - 0.35 + (fbm(x * 0.11, z * 0.11 + 7, 2) - 0.3) * 0.9)
+  h = Math.max(h, -0.05)
+  // passé la plaine : coteaux, piémont, l'Ida et son fleuve, voir horizon.ts
+  if (r > DE) h = evaser(h + lointain(x, z, r), x, z, r)
   const mer = lisse(-6, 15, m)
   // les reliefs s'effacent en approchant de la côte
   h = mix(h * lisse(2, -38, m), -5.5 - Math.min(9, Math.max(0, m) * 0.05), mer)
+  if (r > DE) h = creuser(h, x, z, r)
   if (douve && r > DOUVE[0] - 0.8 && r < DOUVE[1] + 0.8) {
     const c = lisse(DOUVE[0] - 0.4, DOUVE[0] + 0.5, r) * lisse(DOUVE[1] + 0.4, DOUVE[1] - 0.5, r)
     h -= c * 1.9
@@ -95,14 +83,16 @@ export function lit(x: number, z: number, douve = false): number {
   return h
 }
 
-const ANG = 384
+/** rayons du maillage ; l'horizon en a un multiple, pour que les deux se joignent */
+export const ANG = 384
 function rayons(): number[] {
   const l: number[] = [0.01]
   for (let r = 2; r < 34; r += 2) l.push(r)
   for (let r = 34; r < 40.2; r += 0.28) l.push(r)
   for (let r = 41; r < 72; r += 0.9) l.push(r)
-  for (let r = 72, p = 1; r < 760; r += p, p *= 1.036) l.push(r)
-  return l
+  // au-delà, un maillage plus fin prend le relais : voir lointains.ts
+  for (let r = 72, p = 1; r < JONCTION - 0.6; r += p, p *= 1.036) l.push(r)
+  return [...l, JONCTION]
 }
 
 export function maillerTerrain(douve: boolean): Maillage {
@@ -134,7 +124,8 @@ export function maillerMer(): [Float32Array, Uint32Array] {
   const cx = -45
   const cz = 45
   const R: number[] = [0]
-  for (let r = 1.2, p = 1.2; r < 760; r += p, p *= 1.03) R.push(r)
+  // jusqu'à toucher le ciel : vue de haut, une mer trop courte montre son bord
+  for (let r = 1.2, p = 1.2; r < 1280; r += p, p *= 1.03) R.push(r)
   const N = 220
   for (const r of R)
     for (let i = 0; i <= N; i++) {

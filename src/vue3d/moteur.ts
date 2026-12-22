@@ -228,6 +228,8 @@ export class Moteur {
   private voute: Cible
   private toitsVieux = true
   private sol: WebGLTexture
+  /** la campagne lointaine : voir lointains.ts */
+  private pays: WebGLTexture
   private hasard: WebGLTexture
   private ms: { fb: WebGLFramebuffer; c: WebGLRenderbuffer; d: WebGLRenderbuffer } | null = null
   private hdr: (Cible & { prof: WebGLTexture }) | null = null
@@ -331,6 +333,11 @@ export class Moteur {
     if (an) this.anisoMax = gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number
 
     this.sol = gl.createTexture()!
+    // tant que personne n'a peint la campagne, elle est en friche
+    this.pays = gl.createTexture()!
+    gl.bindTexture(gl.TEXTURE_2D, this.pays)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
     // la table de hasard où puisent tous les shaders : 256 × 256 octets tirés ici
     this.hasard = gl.createTexture()!
     const R = alea(9)
@@ -556,6 +563,18 @@ export class Moteur {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+  }
+
+  /** le plan des cultures, autour de la plaine ; vu de biais presque toujours, il lui faut l'anisotropie */
+  poserPays(c: TexImageSource): void {
+    const gl = this.gl
+    gl.bindTexture(gl.TEXTURE_2D, this.pays)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, c)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+    for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, w, gl.CLAMP_TO_EDGE)
+    const e = gl.getExtension('EXT_texture_filter_anisotropic')
+    if (e) gl.texParameterf(gl.TEXTURE_2D, e.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, this.anisoMax))
   }
 
   private sommets(vbo: WebGLBuffer): void {
@@ -850,6 +869,7 @@ export class Moteur {
     if (u.uVoute) this.lier(5, this.voute.tex, u.uVoute)
     if (u.uSol) this.lier(1, this.sol, u.uSol)
     if (u.uGuide) this.lier(6, this.guide!, u.uGuide)
+    if (u.uPays) this.lier(8, this.pays, u.uPays)
     f1('uPortee', PALIERS[this.qualite].portee)
     if (u.uNbFeux) {
       const n = Math.min(FEUX_MAX, this.feux.length)
@@ -1215,7 +1235,7 @@ export class Moteur {
     gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
     this.communs(p, a, cam, t)
     for (const [cle, e] of this.eaux) {
-      gl.uniform1f(p.u.uDort, cle === 'douve' ? 1 : 0)
+      gl.uniform1f(p.u.uDort, cle === 'douve' ? 1 : cle === 'fleuve' ? 2 : 0)
       gl.bindVertexArray(e.vao)
       gl.drawElements(gl.TRIANGLES, e.n, gl.UNSIGNED_INT, 0)
     }
@@ -1390,6 +1410,7 @@ export class Moteur {
     for (const t of [this.ombreTex, this.matA, this.matN, this.guide, this.toits.tex, this.voute.tex]) this.gl.deleteTexture(t)
     this.chrono?.file.forEach((q) => this.gl.deleteQuery(q))
     this.gl.deleteTexture(this.sol)
+    this.gl.deleteTexture(this.pays)
     this.gl.deleteTexture(this.hasard)
     // on ne force PAS la perte du contexte : React rejoue ses effets en
     // développement, et le même canvas doit pouvoir resservir

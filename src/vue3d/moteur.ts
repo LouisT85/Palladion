@@ -69,6 +69,8 @@ export interface Objet {
   /** depuis combien de secondes l'édifice s'effondre */
   chute: number
   survol: number
+  /** où commence et finit ce qu'on en lit de loin comme de près : voir `Maillage.ranger` */
+  bornes?: [number, number, number]
 }
 export type Bande = [number, number, number?]
 interface Groupe {
@@ -633,7 +635,9 @@ export class Moteur {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo)
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.appret?.idx ?? m.indices(), gl.STATIC_DRAW)
     gl.bindVertexArray(null)
-    if (m.appret) return { vao, vbo, ibo, n: m.appret.idx.length, boite: m.appret.boite, genre: 'bati' as Genre }
+    // une liste retaillée depuis, par un chantier, n'a plus ni loin ni près
+    const bornes = m.bornes?.[2] === (m.appret?.idx ?? m.idx).length ? m.bornes : undefined
+    if (m.appret) return { vao, vbo, ibo, n: m.appret.idx.length, boite: m.appret.boite, genre: 'bati' as Genre, bornes }
     const boite: Boite = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]
     const o = m.tampon()
     const f = new Float32Array(o.buffer, o.byteOffset, m.n * (PAS / 4))
@@ -652,7 +656,7 @@ export class Moteur {
       if (o[i * PAS + 29]) os = true
     }
     const genre: Genre = herbe ? 'herbe' : sol ? 'sol' : os ? 'gens' : 'bati'
-    return { vao, vbo, ibo, n: m.idx.length, boite, genre }
+    return { vao, vbo, ibo, n: m.idx.length, boite, genre, bornes }
   }
 
   poser(cle: string, m: Maillage | null): Objet | null {
@@ -996,6 +1000,12 @@ export class Moteur {
       gl.uniform4fv(p.u.uPans, d)
     }
     if (p.u.uFondu) gl.uniform3f(p.u.uFondu, 0, 1, 0)
+    const { herbe, portee } = PALIERS[this.qualite]
+    const net = [0.5, 0.75, 1, 1.3][this.qualite]
+    const { yeux } = this
+    // au-delà, clous et joints passent sous le pixel ; leur ombre, bien avant
+    const detail = 38 * net * (ombre ? 0.55 : 1)
+    const loinDe = (b: Boite) => Math.hypot(...[0, 1, 2].map((k) => Math.max(b[k] - yeux[k], 0, yeux[k] - b[k + 3]))) > detail
     for (const [cle, o] of this.objets) {
       if (o.genre !== genre && !(ombre && genre === 'bati' && o.genre === 'herbe')) continue
       if (!vu(o.boite)) continue
@@ -1003,14 +1013,12 @@ export class Moteur {
       if (p.u.uSurvol) gl.uniform1f(p.u.uSurvol, o.survol)
       if (p.u.uGraine) gl.uniform1f(p.u.uGraine, (cle.charCodeAt(0) * 7 + cle.length * 13) % 11)
       gl.bindVertexArray(o.vao)
-      gl.drawElements(gl.TRIANGLES, o.n, gl.UNSIGNED_INT, 0)
+      const [de, fin] = !o.bornes ? [0, o.n] : loinDe(o.boite) ? [0, o.bornes[1]] : [o.bornes[0], o.n]
+      gl.drawElements(gl.TRIANGLES, fin - de, gl.UNSIGNED_INT, de * 4)
     }
     gl.uniform4f(p.u.uMod, 1, 1e4, a.vent, 0)
     if (p.u.uSurvol) gl.uniform1f(p.u.uSurvol, 0)
     if (p.u.uFondu) gl.uniform3f(p.u.uFondu, 0, 1, 0)
-    const { herbe, portee } = PALIERS[this.qualite]
-    const net = [0.5, 0.75, 1, 1.3][this.qualite]
-    const { yeux } = this
     if (p.u.uCape && this.cape) gl.uniform4fv(p.u.uCape, this.cape)
     for (const [cle, g] of this.groupes) {
       if (!g.nb || (ombre && !g.ombre) || (g.genre !== genre && !(ombre && genre === 'bati' && (g.genre === 'herbe' || (g.genre === 'fleur' && !this.tranche))))) continue

@@ -3,6 +3,8 @@ import { cross, norm, sub, type V3 } from '../maths'
 import { R_MUR } from '../terrain'
 import { cos, nuancer, P, PI, sin, type Atelier } from './commun'
 import { ecart, presDe, trancheDe, type Enceinte } from './murs'
+import { arc, bloc } from './parement'
+import { bossage, brin, tournure } from './sculpture'
 
 const R = R_MUR
 
@@ -159,12 +161,34 @@ export class Macon {
       this.anneau(x + d * 0.1, x + d, R + v0 + 0.05, R + v1, y, y + h * (0.1 + de(graine, 9) * 0.35), mat, nuancer(c, 0.85), true)
       return
     }
+    // le gel et les sièges d'avant : l'un a perdu sa tête, l'autre l'a refaite en brique
+    const sort = de(graine, 11)
     if (forme === 'gradins') {
-      this.anneau(x - d, x + d, R + v0, R + v1, y, y + h * 0.45, mat === MAT.PIERRE ? MAT.ENDUIT : mat, c, true)
-      this.anneau(x - d * 0.52, x + d * 0.52, R + v0, R + v1, y + h * 0.45, y + h, MAT.ENDUIT, nuancer(c, 1.05), true)
+      const ym = y + h * 0.45
+      this.anneau(x - d, x + d, R + v0, R + v1, y, ym, mat === MAT.PIERRE ? MAT.ENDUIT : mat, c, true)
+      this.m.dePres(() => this.anneau(x - d * 1.1, x + d * 1.1, R + v0 - 0.025, R + v1 + 0.025, ym - 0.02, ym + 0.035, MAT.ENDUIT, nuancer(clair, k * 1.03), true, true))
+      if (sort < 0.09) {
+        this.anneau(x - d * 0.5, x - d * 0.05, R + v0 + 0.03, R + v1, ym, ym + h * 0.3, MAT.ENDUIT, nuancer(c, 0.86), true)
+        this.anneau(x - d * 0.05, x + d * 0.42, R + v0, R + v1 - 0.05, ym, ym + h * 0.13, MAT.ENDUIT, nuancer(c, 0.8), true)
+      } else if (sort < 0.2) {
+        for (let j = 0; j < 3; j++) for (const [a, b] of j % 2 ? [[-0.5, 0], [0.02, 0.5]] : [[-0.5, -0.27], [-0.25, 0.25], [0.27, 0.5]])
+          this.anneau(x + d * a * 1.04, x + d * b * 1.04, R + v0 + 0.015 * (j % 2), R + v1, ym + 0.035 + j * 0.082, ym + 0.11 + j * 0.082, MAT.ENDUIT, nuancer(hex('#a8794e'), 0.82 + de(graine * 5 + j, a * 9) * 0.3), true)
+      } else {
+        this.anneau(x - d * 0.52, x + d * 0.52, R + v0, R + v1, ym, y + h, MAT.ENDUIT, nuancer(c, 1.05), true)
+        this.m.dePres(() => this.anneau(x - d * 0.64, x + d * 0.64, R + v0 - 0.025, R + v1 + 0.025, y + h - 0.02, y + h + 0.035, MAT.ENDUIT, nuancer(clair, k * 1.05), true, true))
+      }
       return
     }
-    this.anneau(x - d, x + d, R + v0, R + v1, y, y + h, mat, c, true)
+    if (sort < 0.09) {
+      this.anneau(x - d, x + d * 0.2, R + v0, R + v1, y, y + h * 0.8, mat, c, true)
+      this.anneau(x + d * 0.2, x + d, R + v0 + 0.04, R + v1, y, y + h * 0.35, mat, nuancer(c, 0.85), true)
+      return
+    }
+    if (sort < 0.2) {
+      // la reprise n'est ni de la même carrière, ni de la même main
+      this.anneau(x - d, x + d, R + v0, R + v1, y, y + h * 0.5, mat, c, true)
+      this.anneau(x - d * 0.96, x + d * 0.96, R + v0 + 0.02, R + v1 - 0.02, y + h * 0.5, y + h, MAT.MOELLON, nuancer(clair, k), true)
+    } else this.anneau(x - d, x + d, R + v0, R + v1, y, y + h, mat, c, true)
     const [x0, x1, vm] = [x - d * 1.08, x + d * 1.08, (v0 + v1) / 2]
     const pc: Point[] = [[v1 + 0.04, y + h - 0.02, MAT.ENDUIT, clair], [v1 + 0.04, y + h + 0.04, MAT.ENDUIT, clair], [vm, y + h + 0.17, MAT.ENDUIT, clair], [v0 - 0.04, y + h + 0.04, MAT.ENDUIT, clair], [v0 - 0.04, y + h - 0.02]]
     this.pan(x0, x1, pc)
@@ -178,7 +202,7 @@ export class Macon {
   arche(r: number, xg: number, xd: number, yb: number, ys: number, yt: number, z0: number, z1: number, mat = this.p.mat, t = this.p.t, claveaux = true): void {
     const { m } = this
     const { clair, sombre } = this.p
-    const K = 11
+    const K = 22
     const X = (i: number) => -cos((i / K) * PI) * r
     const Y = (i: number) => ys + sin((i / K) * PI) * r
     for (const [z, s] of [[z1, 1], [z0, -1]] as const) {
@@ -190,14 +214,14 @@ export class Macon {
       if (xd > r + 0.01) f(r, xd, yb, yb)
       for (let i = 0; i < K; i++) f(X(i), X(i + 1), Y(i), Y(i + 1))
       if (!claveaux) continue
-      for (let i = 0; i < K; i++) {
-        const cle = i === (K - 1) / 2
-        const g = Math.min(cle ? 0.46 : 0.34, r * 0.4)
-        const [b0, b1] = [(i / K) * PI, ((i + 1) / K) * PI]
-        const q = (b: number, d: number): V3 => [-cos(b) * d, ys + sin(b) * d, z + s * 0.02]
-        const v: [V3, V3, V3, V3] = [q(b0, r), q(b1, r), q(b1, r + g), q(b0, r + g)]
-        // chacun est d'un seul bloc : les joints sont ceux des claveaux eux-mêmes
-        this.facette(s > 0 ? v : [v[1], v[0], v[3], v[2]], cle ? clair : this.nuance(i % 2 ? nuancer(sombre, 1.12) : clair, 0.05), MAT.PIERRE, 1, RIVE.TOUTES)
+      const nb = 11
+      const sur = arc(r, ys, z, s)
+      for (let i = 0; i < nb; i++) {
+        // taillés un par un, longs et courts tour à tour, la clef plus forte que les autres
+        const cle = i === (nb - 1) / 2
+        const g = Math.min(cle ? 0.5 : i % 2 ? 0.38 : 0.3, r * (cle ? 0.46 : 0.4))
+        const l = (PI * r) / nb
+        bloc(m, sur, i * l, (i + 1) * l, r, r + g, cle ? 0.1 : 0.045, MAT.ENDUIT, cle ? clair : this.nuance(i % 2 ? nuancer(sombre, 1.12) : clair, 0.05), Math.round(r * 50) + i * 3 + s, 0.55)
       }
     }
     for (let i = 0; i < K; i++) m.quad([X(i + 1), Y(i + 1), z0], [X(i), Y(i), z0], [X(i), Y(i), z1], [X(i + 1), Y(i + 1), z1], mat, t)
@@ -265,14 +289,8 @@ export class Macon {
     for (let i = 0; i < S; i++) m.idx.push(base + i * 2, base + i * 2 + 3, base + i * 2 + 1, base + i * 2, base + i * 2 + 2, base + i * 2 + 3)
   }
   /** un disque bombé plaqué sur une face tournée vers +Z */
-  disque(x: number, y: number, z: number, r: number, t: Teinte = C.bronze, S = 10): void {
-    const { m } = this
-    const c = m.sommet([x, y, z + r * 0.35], [0, 0, 1], t, 0, 0, MAT.BRONZE)
-    for (let i = 0; i <= S; i++) {
-      const b = (i / S) * 2 * PI
-      m.sommet([x + cos(b) * r, y + sin(b) * r, z], norm([cos(b), sin(b), 0.7]), t, cos(b) * r, sin(b) * r, MAT.BRONZE)
-    }
-    for (let i = 0; i < S; i++) m.idx.push(c, c + 1 + i, c + 2 + i)
+  disque(x: number, y: number, z: number, r: number, t: Teinte = C.bronze, S = 12): void {
+    bossage(this.m, x, y, z, r, 1, t, S)
   }
   /** bloc équarri tombé n'importe comment */
   bloc(x: number, y: number, z: number, s: number, c: Teinte, mt: number = this.n === 2 ? MAT.ROCHE : MAT.ENDUIT): void {
@@ -315,16 +333,37 @@ export class Macon {
   }
   /** du lierre qui grimpe en s'élargissant puis s'épuise ; `v(y)` : où est la face */
   lierre(x: number, y0: number, haut: number, v: (y: number) => number, graine: number): void {
-    const nb = Math.round(haut * 7)
+    // les tiges d'abord, puis la feuille : de près chacune est découpée, de loin ce n'est qu'une masse
+    this.m.dePres(() => {
+      for (let t = 0; t < 3; t++) {
+        const p: V3[] = [0, 0.3, 0.6, 0.95].map((q) => { const y = y0 + q * haut; return [x + (t - 1) * 0.42 * q + sin(q * 5 + graine + t) * 0.12, y, v(y) + 0.015] })
+        brin(this.m, p, (q) => 0.022 * (1 - q * 0.75), 4, MAT.BOIS, C.boisSombre, 3)
+      }
+      const nf = Math.round(haut * 34)
+      for (let i = 0; i < nf; i++) {
+        const q = (i + de(graine, i)) / nf
+        const y = y0 + q * haut
+        const u = x + (de(graine, i + 250) - 0.5) * (0.4 + 1.15 * sin(q * PI)) + sin(q * 5 + graine) * 0.16
+        const s = 0.058 + de(graine, i + 390) * 0.05
+        const b = -PI / 2 + (de(graine, i + 170) - 0.5) * 2
+        const z = v(y) + 0.045 + de(graine, i + 120) * 0.05
+        const c = nuancer(de(graine, i + 60) < 0.12 ? hex('#7c8a45') : hex('#3f5a2c'), 0.72 + de(graine, i + 333) * 0.6)
+        const nn = norm([(de(graine, i + 5) - 0.5) * 0.9, 0.5, 1])
+        const o = this.m.sommet([u, y, z + 0.02], nn, nuancer(c, 1.15), 0, 0, MAT.UNI)
+        for (const [a, d] of [[0, 1.2], [0.62, 0.62], [1.25, 1.0], [2.3, 0.72], [-2.3, 0.72], [-1.25, 1.0], [-0.62, 0.62]]) this.m.sommet([u + cos(b + a) * d * s, y + sin(b + a) * d * s, z], nn, nuancer(c, 0.85), 0, 0, MAT.UNI)
+        for (let j = 0; j < 7; j++) this.m.idx.push(o, o + 1 + j, o + 1 + ((j + 1) % 7))
+      }
+    })
+    const nb = Math.round(haut * 9)
     for (let i = 0; i < nb; i++) {
       const k = (i + de(graine, i)) / nb
       const y = y0 + k * haut
       const u = x + (de(graine, i + 50) - 0.5) * (0.35 + 1.1 * sin(k * PI)) + sin(k * 5 + graine) * 0.2
       const s = 0.13 + de(graine, i + 90) * 0.13
-      const z = v(y) + 0.03 + de(graine, i + 20) * 0.05
+      const z = v(y) + 0.015 + de(graine, i + 20) * 0.025
       const b = de(graine, i + 70) * 6.28
       const [c, d] = [cos(b) * s, sin(b) * s]
-      this.m.panneau([[u - c + d, y - d - c, z], [u + c + d, y + d - c, z + 0.03], [u + c - d, y + d + c, z + 0.05], [u - c - d, y - d + c, z + 0.02]], [[-1, -1], [1, -1], [1, 1], [-1, 1]], norm([(de(graine, i + 5) - 0.5) * 0.7, 0.45, 1]), MAT.FEUILLE, nuancer(hex('#55682f'), 0.75 + de(graine, i + 33) * 0.55), [20, 20, 45, 45])
+      this.m.panneau([[u - c + d, y - d - c, z], [u + c + d, y + d - c, z + 0.03], [u + c - d, y + d + c, z + 0.05], [u - c - d, y - d + c, z + 0.02]], [[-1, -1], [1, -1], [1, 1], [-1, 1]], norm([(de(graine, i + 5) - 0.5) * 0.7, 0.45, 1]), MAT.FEUILLE, nuancer(hex('#435a2a'), 0.6 + de(graine, i + 33) * 0.4), [20, 20, 45, 45])
     }
   }
   /** une lézarde : une ligne brisée qui s'amincit en montant, avec une branche */
@@ -387,11 +426,26 @@ export class Macon {
     }
   }
   /** un bouclier d'aspis pendu à plat, face à `s` (1 : la plaine, -1 : la ville) */
-  bouclier(x: number, y: number, z: number, r: number, s: 1 | -1, c: Teinte): void {
+  bouclier(x: number, y: number, z: number, r: number, s: 1 | -1, c: Teinte, g = Math.round(x * 7 + y * 11 + r * 40)): void {
     const { m } = this
-    m.poutre([x, y, z], [x, y, z + s * 0.03], r, MAT.BRONZE, C.bronze, 14, r)
-    m.poutre([x, y, z + s * 0.03], [x, y, z + s * 0.09], r * 0.86, MAT.ENDUIT, c, 14, r * 0.45)
-    m.sphere(x, y, z + s * 0.08, r * 0.24, MAT.BRONZE, C.or, 7)
+    const [b, e] = [MAT.BRONZE, MAT.ENDUIT]
+    const c2 = nuancer(c, 0.8)
+    tournure(m, x, y, z, r, s, [[1, 0, C.bronze, b], [1, 0.07, C.bronze, b], [0.93, 0.13, C.or, b], [0.85, 0.1, nuancer(C.bronze, 0.6), b], [0.84, 0.11, c2, e], [0.62, 0.22, c, e], [0.32, 0.29, c, e], [0.24, 0.3, nuancer(C.bronze, 0.7), b], [0.2, 0.37, C.bronze, b], [0, 0.42, C.or, b]], r > 0.4 ? 24 : 16)
+    // l'emblème : à chacun le sien, on se reconnaît dans la mêlée
+    m.dePres(() => {
+      const clair = c[0] + c[1] + c[2] > 440 ? P.rouge : P.creme
+      const q = Math.floor(de(g, 77) * 3)
+      const nb = [8, 5, 3][q]
+      for (let i = 0; i < nb; i++) {
+        const w = (i / nb) * 2 * PI + 0.3
+        const pt = (a: number, d: number, h: number): V3 => [x + cos(w + a) * d * r * s, y + sin(w + a) * d * r, z + s * (h * r + 0.008)]
+        const l = [[0.13, 0.36, 0.76], [0.3, 0.34, 0.8], [0.7, 0.36, 0.7]][q]
+        const o = m.sommet(pt(-l[0], l[1], 0.29), [0, 0, s], clair, 0, 0, MAT.ENDUIT)
+        m.sommet(pt(l[0], l[1], 0.29), [0, 0, s], clair, 0.1, 0, MAT.ENDUIT)
+        m.sommet(pt(q === 2 ? l[0] * 0.5 : 0, l[2], 0.19), [0, 0, s], clair, 0, 0.1, MAT.ENDUIT)
+        m.idx.push(o, o + 1, o + 2)
+      }
+    })
   }
   /** le chaudron de poix, sur son feu, avec son bâton et sa louche */
   marmite(x: number, y: number, z: number): void {

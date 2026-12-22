@@ -103,8 +103,9 @@ float ombre(vec3 P, vec3 N){
       vec3 e=(uVPO[i+1]*vec4(P+N*uCasc[i+1].x,1.)).xyz*.5+.5; vec2 q=abs(e.xy-.5); float dans=1.-smoothstep(.42,.48,max(q.x,q.y));
       // HAUT : on ne compte plus que ce qui se dresse à plus de trois mètres
       float mou=dans>0.?carteMolle(vec3(e.xy,e.z-uCasc[i+1].y-HAUT),float(i+1),uCasc[i+1].z):1.;
-      // en pleine ombre haute, rien à départager : on s'épargne la dernière lecture
-      if(mou<.998) net=mix(net,mou<.002?0.:min(mou,1.-clamp(carteMolle(vec3(c.xy,c.z-uCasc[i].y-HAUT),float(i),uCasc[i].z)-net,0.,1.)),dans);
+      // sans seuil sur mou : là où la carte lointaine ne voit plus rien, la fine garderait son ombre dure, en marches d'escalier
+      // au grand jour comme en pleine ombre haute, rien à départager : on s'épargne la dernière lecture
+      if(dans>0.) net=mix(net,min(mou,net>.998||mou<.002?1.:1.-clamp(carteMolle(vec3(c.xy,c.z-uCasc[i].y-HAUT),float(i),uCasc[i].z)-net,0.,1.)),dans);
     }
     s-=reste*w*(1.-net); reste*=1.-w;
   }

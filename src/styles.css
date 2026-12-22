@@ -917,6 +917,10 @@ button.ordres-pli.actif {
   justify-content: center;
   margin-top: 7px;
 }
+/* le nom ne se lit que sur les gros boutons du téléphone ; à la souris, il est dans la bulle */
+.dieux-rapides .qui {
+  display: none;
+}
 .dieux-rapides button {
   font-size: 12px;
   padding: 4px 9px;

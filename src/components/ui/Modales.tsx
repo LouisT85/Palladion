@@ -269,8 +269,9 @@ export function ModaleAide() {
             porte pas les armes ; un <b>ancien</b> (plus de 56 ans) rend moins, et l’âge finit par l’emporter - son
             métier s’éteint alors avec lui. Chaque habitant appartient à une <b>maison</b>, et deux adultes libres de
             maisons différentes <b>font foyer</b>. Un enfant né dans un foyer <b>apprend le métier d’un de ses
-            parents</b> : marier son forgeron, c’est se donner des forgerons. Sans foyer, le village ne grandit que par
-            les arrivants de la côte, dont on ne choisit pas le métier. Le recensement montre la pyramide des âges, les
+            parents</b> : marier son forgeron, c’est se donner des forgerons. Sans foyer, ou quand un habitant sur quatre
+            est déjà un enfant, le village grandit par les arrivants de la côte, adultes, dont on ne choisit pas le
+            métier. Si la guerre emporte les adultes, les aînés prennent leur place sans attendre. Le recensement montre la pyramide des âges, les
             foyers et les maisons.
           </p>
         </div>

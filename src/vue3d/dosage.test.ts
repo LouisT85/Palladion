@@ -52,6 +52,27 @@ describe('le réglage automatique', () => {
     c.jouer(400)
     expect(c.d.echelon).toBe(0)
   })
+  it('une lenteur qui ne vient pas de la carte ne coûte pas la finesse', () => {
+    // un téléphone puissant, mais tenu à trente images par la chaleur ou l'économie d'énergie
+    const c = carte(3, false)
+    c.jouer(20)
+    const avant = c.d.echelon
+    let bas = 0
+    let total = 0
+    for (let t = 0; t < 600; t += 1 / 30) {
+      c.d.doser(1000 / 30)
+      total++
+      if (c.d.echelon > avant + 1) bas++
+    }
+    expect(c.d.echelon).toBeLessThanOrEqual(avant + 1)
+    expect(bas / total).toBeLessThan(0.12)
+  })
+  it('une carte vraiment faible descend, elle, jusqu’à tenir la cadence', () => {
+    const c = carte(0.16, false)
+    c.jouer(60)
+    expect(c.d.echelon).toBeGreaterThan(5)
+    expect(c.d.duree).toBeLessThan(23)
+  })
   it('sans chronomètre et trop juste, les essais s’espacent', () => {
     const c = carte(0.62, false)
     c.jouer(300)

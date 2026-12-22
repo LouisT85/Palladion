@@ -32,6 +32,8 @@ export const auMur = (a: number, u: number, v: number): [number, number] => {
   const r = R_MUR + v
   return [Math.cos(a) * r + Math.sin(a) * u, Math.sin(a) * r - Math.cos(a) * u]
 }
+/** un point de la plaine, en x et z, et l'altitude à laquelle on l'a pris */
+type Sol = [x: number, z: number, h: number]
 const tour = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 /** un ressort amorti au plus juste : il rejoint `but` en `temps` secondes, sans à-coup ni dépassement. [place, vitesse] */
 export const ressort = (x: number, v: number, but: number, temps: number, dt: number): [number, number] => {
@@ -94,6 +96,8 @@ export class Regard {
   private elan = 9
   private leve = 0
   private glisse = { x: 0, z: 0, l: 0 }
+  /** le point de la plaine que tient le doigt */
+  private tenue: Sol | null = null
   /** ce que montre le cadreur de la bataille, quand il tient la caméra */
   suivi: (Prise & { x: number; y: number; z: number }) | null = null
   /** part de la largeur que les panneaux couvrent, à gauche et à droite : le sujet se tient dans ce qui reste */
@@ -161,6 +165,8 @@ export class Regard {
   /** une conversation est ouverte : on ne marche pas en parlant */
   occupe = false
   touches = new Set<string>()
+  /** un doigt tient la caméra : elle le suit au plus près, sans traîner */
+  tenu = false
   /** la manette : le stick gauche (x à droite, y vers soi), et la course */
   pousse: [number, number] = [0, 0]
   presse = false
@@ -277,10 +283,84 @@ export class Regard {
     this.but.z -= (-dx * s + dy * c) * k
     this.border()
   }
+  /** ce que vaut un geste de (dx, dy) sur la plaine, pour un écran de 900 de haut */
+  private sousLeDoigt(dx: number, dy: number): [number, number] {
+    const k = (this.but.dist * 2 * Math.tan(FOV / 2)) / 900
+    // vu de biais, le sol défile plus vite en profondeur ; au ras de l'horizon il filerait à l'infini
+    const v = dy / Math.max(0.45, Math.sin(this.but.site))
+    const c = Math.cos(this.but.lacet)
+    const s = Math.sin(this.but.lacet)
+    return [-(dx * c + v * s) * k, -(-dx * s + v * c) * k]
+  }
+  /**
+   * Le point de la plaine sous (nx, ny), de -1 à 1, pour la pose qu'on VISE et non pour celle
+   * qu'on voit : la caméra traîne un peu, et s'y fier ferait courir la plaine après le doigt.
+   * `h` : l'altitude du plan qu'on tient ; sans elle, celle du terrain à cet endroit. Tant que
+   * le geste dure elle ne change plus : sur une montagne, la prise sauterait d'un pli à l'autre.
+   */
+  solSous(nx: number, ny: number, ratio: number, h?: number): Sol {
+    const { x, y, z, lacet, site, dist } = this.but
+    const [m0, m1] = this.marges
+    const d = dist * (ratio < 1.35 ? Math.min(2, 1.35 / ratio) : 1) * (1 + (m0 + m1) * 0.6)
+    const [s, c] = [Math.sin(lacet), Math.cos(lacet)]
+    const [si, ci] = [Math.sin(site), Math.cos(site)]
+    const t = Math.tan(FOV / 2)
+    const lat = nx * t * ratio
+    const haut = ny * t
+    const e = (m1 - m0) * d * t * ratio
+    // près de l'horizon la plaine filerait à l'infini : on la tient au plus loin à huit degrés
+    const chute = Math.max(0.14, si - ci * haut)
+    const av = ci + si * haut
+    const viser = (h: number): Sol => {
+      const u = Math.max(1, y + si * d - h) / chute
+      return [x + c * e + s * ci * d + (c * lat - s * av) * u, z - s * e + c * ci * d + (-s * lat - c * av) * u, h]
+    }
+    if (h !== undefined) return viser(h)
+    const [qx, qz] = viser(0)
+    return viser(borne(this.pays.hauteur(qx, qz), this.pays.eau, 4))
+  }
+  /** un doigt se pose : c'est ce point de la plaine qu'il tient, et tout ce qui courait encore s'arrête */
+  saisir(nx: number, ny: number, ratio: number): void {
+    this.glisse.x = this.glisse.z = 0
+    this.tenue = this.mode === 'survol' ? this.solSous(nx, ny, ratio) : null
+  }
+  /** le doigt bouge : la plaine reste dessous */
+  trainer(nx: number, ny: number, ratio: number): void {
+    const suivait = this.suivi
+    this.reprendre()
+    if (suivait || !this.tenue) this.tenue = this.solSous(nx, ny, ratio)
+    // au bout du pays on reprend prise, sinon le doigt reviendrait dans le vide
+    if (this.amener(this.tenue, nx, ny, ratio)) this.tenue = this.solSous(nx, ny, ratio)
+  }
+  /** ce point de la plaine vient se placer là ; vrai s'il n'a pas pu, faute de pays */
+  amener(p: Sol, nx: number, ny: number, ratio: number): boolean {
+    let bute = false
+    for (let i = 0; i < 3; i++) {
+      const q = this.solSous(nx, ny, ratio, p[2])
+      this.but.x += p[0] - q[0]
+      this.but.z += p[1] - q[1]
+      bute = this.border()
+    }
+    return bute
+  }
+  /** le doigt a lâché la plaine en mouvement : elle court encore un peu */
+  lancer(vx: number, vy: number): void {
+    const n = Math.hypot(vx, vy)
+    if (n < 220) return
+    const [x, z] = this.sousLeDoigt(vx * Math.min(1, 2200 / n), vy * Math.min(1, 2200 / n))
+    this.glisse.x = x
+    this.glisse.z = z
+  }
+  /** deux doigts qui tournent, comme sur une carte posée à plat */
+  pivoter(a: number): void {
+    if (this.mode !== 'survol') return
+    this.reprendre()
+    this.but.lacet += a
+  }
   /** on ne perd pas la ville : plus on recule, plus elle reste au milieu */
-  private border(): void {
+  private border(): boolean {
     const b = this.but
-    const max = mix(74, 26, lisse(45, 190, b.dist))
+    const max = mix(84, 40, lisse(60, 190, b.dist))
     const r = Math.hypot(b.x, b.z)
     if (r > max) {
       b.x *= max / r
@@ -288,6 +368,7 @@ export class Regard {
     }
     // de près on vise le sol, de loin le cœur de la cité
     b.y = Math.max(0, this.pays.hauteur(b.x, b.z)) + mix(1.2, 8, lisse(24, 95, b.dist))
+    return r > max
   }
   /** `vers` : le point du sol sous le pointeur, qui ne bouge pas pendant qu'on approche */
   zoomer(f: number, vers: [number, number] | null = null): void {
@@ -1033,7 +1114,7 @@ export class Regard {
       this.but = { x: s.x, y: s.y, z: s.z, lacet: l, site: s.site, dist: s.dist }
     }
     this.elan += dt
-    const f = 1 - Math.exp(-dt * (this.mode === 'visite' ? 1.6 : mix(1, 7, lisse(0, 2, this.elan))))
+    const f = 1 - Math.exp(-dt * (this.mode === 'visite' ? 1.6 : this.tenu ? 20 : mix(1, 7, lisse(0, 2, this.elan))))
     for (const k of ['x', 'y', 'z', 'lacet', 'site', 'dist'] as const) this.p[k] = mix(this.p[k], this.but[k], f)
     const p = this.p
     // écran étroit : on recule pour garder l'enceinte dans le cadre

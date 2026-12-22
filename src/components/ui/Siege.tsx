@@ -25,12 +25,12 @@ import { Picto } from './Picto'
  * suite dans le HUD sans rien casser des autres modes.
  */
 
-function useSiege(): EtatSiege | null {
+export function useSiege(): EtatSiege | null {
   return useGame((s) => (s as { siege?: EtatSiege | null }).siege ?? null)
 }
 
 /** une horloge locale : le bandeau doit égrener les secondes du répit */
-function useMaintenant(actif: boolean): number {
+export function useMaintenant(actif: boolean): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!actif) return
@@ -40,7 +40,7 @@ function useMaintenant(actif: boolean): number {
   return now
 }
 
-function mmss(ms: number): string {
+export function mmss(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000))
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }

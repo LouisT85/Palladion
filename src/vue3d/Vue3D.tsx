@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { BUILDING_IDS, BUILDINGS, GOD_IDS, SECTEURS } from '../game/data'
 import { postesPourvus, postesTotal, useGame } from '../game/store'
 import { ETAPES } from '../game/tutoriel'
 import type { BuildingId } from '../game/types'
+import { useTelephone, useVolet } from '../components/ui/feuille'
 import { Picto } from '../components/ui/Picto'
 import { CreationChef } from './CreationChef'
 import { aborder, famille, invite, nouvelles, placeLibre, rapport, vivant, LIEU_DIT, type Cible, type Echange, type Geste } from './paroles'
+import { Doigts, regardRetenu, retenirRegard } from './doigts'
 import { Marques } from './marques'
 import { Plan } from './Plan'
 import type { But, Mode } from './regard'
@@ -40,8 +43,8 @@ const TOUCHES: Record<'pied' | 'survol' | 'visite' | 'assaut', [string, string][
 }
 /** au doigt, pas de clavier : seulement les gestes */
 const GESTES: typeof TOUCHES = {
-  pied: [['Pouce gauche', 'marcher ; au-delà du cercle : courir'], ['Toucher le sol', 'aller là, deux fois : en courant'], ['Glisser', 'regarder autour'], ['Pincer', 'reculer la caméra']],
-  survol: [['Glisser', 'tourner'], ['Deux doigts', 'se déplacer'], ['Pincer', 'approcher, reculer'], ['Toucher un édifice', 'l’ouvrir']],
+  pied: [['Pouce gauche', 'marcher ; au-delà du cercle : courir'], ['Toucher le sol', 'aller là, deux fois : en courant'], ['Pouce droit', 'regarder autour'], ['Pincer', 'reculer la caméra']],
+  survol: [['Un doigt', 'déplacer la cité'], ['Pincer', 'approcher, reculer'], ['Tourner à deux doigts', 'pivoter'], ['Glisser à deux doigts', 'pencher, tourner'], ['Toucher un édifice', 'l’ouvrir'], ['Toucher deux fois', 'aller à cet endroit']],
   visite: [['Glisser', 'reprendre la caméra']],
   assaut: [],
 }
@@ -94,6 +97,13 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
   const [mot, setMot] = useState('')
   const auDoigt = window.matchMedia?.('(pointer: coarse)').matches ?? false
   const aides = auDoigt ? GESTES : TOUCHES
+  const tel = useTelephone()
+  const telephone = useRef(tel)
+  telephone.current = tel
+  const prise = useVolet((v) => v.prise)
+  const doigts = useRef<Doigts | null>(null)
+  /** le nom touché au téléphone : la toile prend le geste, au cas où l'on ferait glisser */
+  const nomme = useRef<BuildingId | null>(null)
   const assaut = useGame((s) => s.battle !== null)
   const [panne, setPanne] = useState<string | null>(null)
 
@@ -332,6 +342,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     if (m !== 'survol') useGame.getState().select(null)
   }
   const image = useRef(0)
+  const toucher = useRef<(e: PointerEvent) => void>(() => {})
   /** se rendre quelque part : à pied le chef y va, du ciel la caméra y vole */
   const aller = (d: Destination, plan = false) => {
     const sc = scene.current
@@ -352,6 +363,13 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     if (sc.regard.mode !== 'survol') changer('survol')
     sc.cadreur.choisir(v)
   }
+  // au téléphone, le volet couvre la droite : le bâtiment choisi vient se placer à côté
+  const choisi = useGame((s) => s.selected)
+  useEffect(() => {
+    const r = scene.current?.regard
+    if (!tel || !r || r.mode !== 'survol' || !choisi || choisi === 'remparts' || useGame.getState().tutoriel !== null) return
+    r.allerVoir(LIEUX[choisi].x, LIEUX[choisi].z, Math.min(48, r.but.dist))
+  }, [choisi, tel])
   const suivreAction = () => {
     const sc = scene.current
     if (!sc || !useGame.getState().battle) return
@@ -385,9 +403,17 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     const i = l.findIndex((v) => v.id === scene.current?.cadreur.vue?.id)
     regarder(l[(i + 1) % l.length])
   }
+  /** la bascule du téléphone : ce choix-là se retient */
+  const basculer = (m: Mode) => {
+    retenirRegard(m)
+    fermerVolet()
+    changer(m)
+  }
+  const fermerVolet = () => useVolet.getState().ouvrir(null)
   const ouvrirLieux = (v: boolean) => {
     setLieux(v)
     if (v) setTouches(false)
+    if (v && tel) fermerVolet()
   }
   // les écouteurs vivent aussi longtemps que la vue : ils lisent ici les gestes du moment
   const gestes = useRef({ rappeler, suivreAction, suivante, menace, lieux: () => {} })
@@ -409,7 +435,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     if (lecon) return changer('survol')
     // la scène s'ouvre toujours du ciel : la quitter pour la carte 2D puis y revenir laissait
     // « Votre chef » allumé sans jamais redescendre. En plein assaut, on reste au-dessus.
-    if (!aFaconner) changer(useGame.getState().battle || useGame.getState().mode === null ? 'survol' : 'pied')
+    if (!aFaconner) changer(useGame.getState().battle || useGame.getState().mode === null || (tel && regardRetenu() === 'survol') ? 'survol' : 'pied')
   }, [pret, lecon]) // eslint-disable-line react-hooks/exhaustive-deps
   // et la caméra va d'elle-même au lieu dont il parle
   const vise = useGame((s) => (s.tutoriel === null ? undefined : BUILDING_IDS.find((b) => ETAPES[s.tutoriel!]?.cibles?.includes(`carte-${b}`))))
@@ -420,7 +446,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     else r.recentrer()
   }, [pret, lecon, vise])
   const faconner = (oui: boolean) => {
-    changer(oui ? 'portrait' : 'pied')
+    changer(oui ? 'portrait' : tel ? regardRetenu() : 'pied')
     setCreation(oui)
     if (scene.current && !oui) scene.current.essai = null
   }
@@ -431,55 +457,43 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
   // ── souris, doigts, clavier ────────────────────────────────────────────────
   useEffect(() => {
     const c = toile.current!
-    const doigts = new Map<number, { x: number; y: number }>()
-    let trajet = 0
-    let ecart = 0
     let dernier = -1e9
     const point = (e: MouseEvent): [number, number] => {
       const r = c.getBoundingClientRect()
       return [((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2]
     }
     const viser = (e: PointerEvent): BuildingId | null => scene.current?.viser(...point(e)) ?? null
+    const mains = (doigts.current = new Doigts(
+      c,
+      () => scene.current?.regard,
+      () => {
+        if (scene.current?.regard.mode === 'visite') changer('survol')
+        setRappel(false)
+      },
+    ))
     const bas = (e: PointerEvent) => {
-      c.setPointerCapture(e.pointerId)
-      doigts.set(e.pointerId, { x: e.clientX, y: e.clientY })
-      if (doigts.size === 1) trajet = 0
-      ecart = 0
+      nomme.current = null
+      mains.bas(e)
     }
     const bouge = (e: PointerEvent) => {
       const sc = scene.current
       if (!sc) return
-      const d = doigts.get(e.pointerId)
-      if (!d) {
-        sc.survol = sc.regard.mode === 'survol' ? viser(e) : null
-        c.style.cursor = sc.survol ? 'pointer' : 'grab'
-        return
-      }
-      const dx = e.clientX - d.x
-      const dy = e.clientY - d.y
-      d.x = e.clientX
-      d.y = e.clientY
-      trajet += Math.abs(dx) + Math.abs(dy)
-      if (trajet < 5) return
-      if (sc.regard.mode === 'visite') changer('survol')
-      if (doigts.size === 2) {
-        const [a, b] = [...doigts.values()]
-        const n = Math.hypot(a.x - b.x, a.y - b.y)
-        if (ecart) sc.regard.zoomer(ecart / n)
-        ecart = n
-        sc.regard.glisser(dx / 2, dy / 2)
-      } else if (sc.regard.mode === 'survol' && (e.buttons & 6 || e.shiftKey)) sc.regard.glisser(dx, dy)
-      else sc.regard.tourner(dx, dy)
+      if (mains.bouge(e) || e.pointerType !== 'mouse') return
+      sc.survol = sc.regard.mode === 'survol' ? viser(e) : null
+      c.style.cursor = sc.survol ? 'pointer' : 'grab'
     }
     const haut = (e: PointerEvent) => {
-      const seul = doigts.size === 1
-      doigts.delete(e.pointerId)
-      ecart = 0
       // un clic n'est un clic que si la main n'a pas bougé
+      if (mains.haut(e)) toucher.current(e)
+    }
+    toucher.current = (e) => {
       const sc = scene.current
-      if (e.type !== 'pointerup' || !seul || trajet >= 5 || e.button !== 0 || !sc) return
+      if (!sc) return
+      // toucher la cité referme d'abord le volet ouvert à côté
+      const volet = useVolet.getState()
+      if (telephone.current && volet.ouverte) return volet.ouvrir(null)
       if (sc.regard.mode === 'survol') {
-        useGame.getState().select(viser(e))
+        useGame.getState().select(nomme.current ?? viser(e))
       } else if (sc.regard.mode === 'pied') {
         if (parole.current) return clore()
         const d = sc.viserSol(...point(e))
@@ -571,11 +585,63 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     }
   }, [])
 
+  /** l'heure, la finesse, les commandes : derrière « Plus » à l'ordinateur, dans le menu au téléphone */
+  const reglages = (
+    <>
+      <select
+        aria-label="Heure affichée"
+        value={HEURES.findIndex((h) => h.v === heure)}
+        onChange={(e) => {
+          const v = HEURES[Number(e.target.value)].v
+          setHeure(v)
+          if (scene.current) scene.current.heure = v
+        }}
+      >
+        {HEURES.map((h, i) => (
+          <option key={h.nom} value={i}>
+            {h.nom}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Qualité de l’image"
+        value={finesse}
+        onChange={(e) => {
+          const q = e.target.value as Qualite
+          setFinesse(q)
+          scene.current?.dosage.choisir(q)
+        }}
+      >
+        <option value="auto">Image : auto</option>
+        <option value="maximale">Image : maximale</option>
+        <option value="fine">Image : fine</option>
+        <option value="sobre">Image : sobre</option>
+      </select>
+      {(plus || tel) && <Cadence scene={scene} />}
+      {tel && <button onClick={() => { fermerVolet(); changer('visite') }}>Visite guidée</button>}
+      {chef && (
+        <button className="v3d-apparence" onClick={() => { setPlus(false); fermerVolet(); faconner(true) }} disabled={!pret}>
+          Apparence
+        </button>
+      )}
+      <button aria-expanded={touches} onClick={() => { setTouches(!touches); setLieux(false); setPlus(false); fermerVolet() }}>
+        Commandes
+      </button>
+      <button className="v3d-carte" onClick={quitter}>
+        <Picto id="carte" /> Carte 2D
+      </button>
+    </>
+  )
+
   return (
     <div className="v3d" ref={boite}>
       <canvas ref={toile} role="img" aria-label="Vue 3D de la cité" />
       {BUILDING_IDS.map((b) => (
-        <button key={b} ref={(el) => { etiquettes.current[b] = el }} className="v3d-nom" data-tuto={`carte-${b}`} style={{ display: 'none' }} onClick={() => useGame.getState().select(b)} />
+        <button key={b} ref={(el) => { etiquettes.current[b] = el }} className="v3d-nom" data-tuto={`carte-${b}`} style={{ display: 'none' }} onClick={() => useGame.getState().select(b)} onPointerDown={(e) => {
+          if (e.pointerType === 'mouse' || !doigts.current) return
+          nomme.current = b
+          doigts.current.bas(e.nativeEvent)
+        }} />
       ))}
       {SECTEURS.map((q, i) => (
         <div key={q.id} ref={(el) => { pans.current[i] = el }} className="v3d-pan" style={{ display: 'none' }} />
@@ -606,7 +672,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
           fermer={() => faconner(false)}
         />
       )}
-      {auDoigt && !enPause && pret && !panne && mode === 'pied' && !creation && !echange && <Tactile regard={() => scene.current?.regard} />}
+      {auDoigt && !enPause && pret && !panne && mode === 'pied' && !creation && !echange && <Tactile regard={() => scene.current?.regard} debut={() => setRappel(false)} toucher={(e) => toucher.current(e.nativeEvent)} />}
       {!pret && !panne && <div className="v3d-attente">On taille la pierre…</div>}
       {panne && (
         <div className="v3d-panne">
@@ -617,8 +683,25 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       <div ref={flottants} />
       {!creation && pret && !panne && (
         <>
-          <Plan scene={scene} mode={mode} aller={aller} ouvert={lieux} ouvrir={ouvrirLieux} />
-          <SuiviBataille mode={mode} filme={filme} regarder={regarder} rejoindre={rejoindre} suivre={suivreAction} />
+          <Plan scene={scene} mode={mode} aller={aller} ouvert={lieux} ouvrir={ouvrirLieux} changer={tel ? basculer : undefined} />
+          <SuiviBataille mode={mode} filme={filme} regarder={regarder} rejoindre={rejoindre} suivre={suivreAction} tel={tel} />
+          {tel && mode === 'survol' && (
+            <button
+              className="tel-tour"
+              aria-label="Tourner la vue : tenir appuyé"
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId)
+                scene.current?.regard.touches.add('KeyE')
+              }}
+              onPointerUp={() => scene.current?.regard.touches.delete('KeyE')}
+              onPointerCancel={() => scene.current?.regard.touches.delete('KeyE')}
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+                <path d="M19 12a7 7 0 1 1-2.2-5.1M17 3v4.4h-4.4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          )}
         </>
       )}
       <div className={`v3d-noir${noir ? ' tire' : ''}`} aria-hidden="true" />
@@ -635,62 +718,31 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
           </dl>
         </section>
       )}
-      <div className={`v3d-barre${assaut ? ' assaut' : ''}`} hidden={creation}>
-        {rappel && !touches && !echange && <p className="v3d-aide">{auDoigt && mode !== 'visite' ? (mode === 'pied' ? 'Pouce gauche : marcher, plus loin pour courir. Glisser ailleurs : regarder' : 'Glisser pour tourner, deux doigts pour se déplacer, pincer pour approcher') : MODES.find((m) => m.id === mode)?.aide}</p>}
-        <div className="v3d-groupe" role="group" aria-label="Caméra">
-          {MODES.map((m) => (
-            <button key={m.id} aria-pressed={mode === m.id} onClick={() => changer(m.id)}>
-              {m.nom}
-            </button>
-          ))}
-        </div>
-        <button className="v3d-suite" aria-expanded={plus} onClick={() => setPlus(!plus)}>
-          Plus
-        </button>
-        <div className={`v3d-plus${plus ? ' ouvert' : ''}`}>
-        <select
-          aria-label="Heure affichée"
-          value={HEURES.findIndex((h) => h.v === heure)}
-          onChange={(e) => {
-            const v = HEURES[Number(e.target.value)].v
-            setHeure(v)
-            if (scene.current) scene.current.heure = v
-          }}
-        >
-          {HEURES.map((h, i) => (
-            <option key={h.nom} value={i}>
-              {h.nom}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Qualité de l’image"
-          value={finesse}
-          onChange={(e) => {
-            const q = e.target.value as Qualite
-            setFinesse(q)
-            scene.current?.dosage.choisir(q)
-          }}
-        >
-          <option value="auto">Image : auto</option>
-          <option value="maximale">Image : maximale</option>
-          <option value="fine">Image : fine</option>
-          <option value="sobre">Image : sobre</option>
-        </select>
-        {plus && <Cadence scene={scene} />}
-        {chef && (
-          <button className="v3d-apparence" onClick={() => { setPlus(false); faconner(true) }} disabled={!pret}>
-            Apparence
+      {tel ? (
+        <>
+          {rappel && !assaut && !touches && !echange && !creation && mode !== 'visite' && (
+            <p className="tel-geste" role="status">
+              {mode === 'pied' ? 'Pouce gauche : marcher. Pouce droit : regarder autour.' : 'Un doigt déplace la cité. Deux doigts tournent et approchent.'}
+            </p>
+          )}
+          {prise && createPortal(reglages, prise)}
+        </>
+      ) : (
+        <div className={`v3d-barre${assaut ? ' assaut' : ''}`} hidden={creation}>
+          {rappel && !touches && !echange && <p className="v3d-aide">{auDoigt && mode !== 'visite' ? (mode === 'pied' ? 'Pouce gauche : marcher, plus loin pour courir. Glisser ailleurs : regarder' : 'Glisser pour tourner, deux doigts pour se déplacer, pincer pour approcher') : MODES.find((m) => m.id === mode)?.aide}</p>}
+          <div className="v3d-groupe" role="group" aria-label="Caméra">
+            {MODES.map((m) => (
+              <button key={m.id} aria-pressed={mode === m.id} onClick={() => changer(m.id)}>
+                {m.nom}
+              </button>
+            ))}
+          </div>
+          <button className="v3d-suite" aria-expanded={plus} onClick={() => setPlus(!plus)}>
+            Plus
           </button>
-        )}
-        <button aria-expanded={touches} onClick={() => { setTouches(!touches); setLieux(false); setPlus(false) }}>
-          Commandes
-        </button>
-        <button className="v3d-carte" onClick={quitter}>
-          <Picto id="carte" /> Carte 2D
-        </button>
+          <div className={`v3d-plus${plus ? ' ouvert' : ''}`}>{reglages}</div>
         </div>
-      </div>
+      )}
     </div>
   )
 }

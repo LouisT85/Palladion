@@ -4,7 +4,9 @@ import { HERO_IDS } from './game/heros'
 import { missionsActives } from './game/missions'
 import { herosDisponible, totalEtoiles, useGame } from './game/store'
 import { VillageMap } from './components/map/VillageMap'
+import { useTelephone } from './components/ui/feuille'
 import { Paysage } from './components/ui/Paysage'
+import { BarreTelephone, OrdresTelephone, VoletTelephone } from './components/ui/Telephone'
 import { BandeauAlerte, BarreRessources, BoutonPleinEcran, JetonsEtat, Toasts } from './components/ui/Hud'
 import { BandeauSiege, ModaleFinSiege } from './components/ui/Siege'
 import { AlerteColere, PanneauOracles, PanneauReliques } from './components/ui/Divin'
@@ -74,6 +76,8 @@ export default function App() {
       // stockage refusé : on choisira de nouveau la prochaine fois
     }
   }
+  const tel = useTelephone()
+  const enAssaut = useGame((s) => s.battle !== null)
   const lecon = useGame((s) => s.tutoriel !== null)
   const vue3D = en3D
   const init = useGame((s) => s.init)
@@ -118,128 +122,132 @@ export default function App() {
   }, [init])
 
   return (
-    <div className="app">
+    <div className={`app${tel ? ' tel' : ''}`}>
       {/*
         Deux rangs, deux idées : en haut ce que le village POSSÈDE, en bas ce qui
         lui ARRIVE - avec les boutons qui ouvrent les grands panneaux. Tout tenait
         sur une ligne, et rien ne s'y lisait plus.
       */}
-      <header className="hud">
-        <div className="hud-rang">
-          <div className="logo">
-            PALLADION
-            <small>guerre de Troie</small>
+      {tel ? (
+        <BarreTelephone />
+      ) : (
+        <header className="hud">
+          <div className="hud-rang">
+            <div className="logo">
+              PALLADION
+              <small>guerre de Troie</small>
+            </div>
+            <BarreRessources />
           </div>
-          <BarreRessources />
-        </div>
-        <div className="hud-rang">
-        {/* les libellés s'effacent sur écran étroit : les pictogrammes suffisent */}
-        <div className="hud-actions">
-          <Astuce
-            titre="Expéditions"
-            resume="Les huit places fortes de la Troade : les piller pour leur butin, ou les secourir pour en faire des alliés. Et ce que chacune pense de vous."
-            note={appel ? 'Un village assiégé appelle à l’aide - la fenêtre se referme vite.' : undefined}
-          >
-            <button
-              data-tuto="bouton-expeditions"
-              onClick={() => openPanel('expeditions')}
-              className={appel ? 'appelle' : undefined}
-            >
-              <Picto id="carte" /><span className="lbl"> Expéditions</span>
-              {/* un émoji seul ne disait rien à qui ne le remarquait pas : on écrit le mot */}
-              {appel ? <span className="badge-secours">SECOURS</span> : etoiles > 0 ? ` ★${etoiles}` : ''}
-            </button>
-          </Astuce>
-          <Astuce
-            titre="Le Panthéon"
-            resume="Quatre Olympiens, leurs bénédictions, et l’arbre de faveur : la relation à un dieu se dépense en grâces permanentes."
-          >
-            <button data-tuto="bouton-pantheon" onClick={() => openPanel('pantheon')}>
-              <Picto id="foudre" /><span className="lbl"> Panthéon</span>
-            </button>
-          </Astuce>
-          <Astuce
-            titre="Les héros"
-            resume="Les huit noms de la matière troyenne : les recruter, les faire monter, trancher leurs dilemmes. Ce sont des hôtes exigeants, pas une collection."
-            note={herosARecruter > 0 ? `${herosARecruter} héros accepteraient de vous servir dès maintenant.` : undefined}
-          >
-            <button
-              data-tuto="bouton-heros"
-              onClick={() => openPanel('heros')}
-              className={herosARecruter > 0 ? 'appelle' : undefined}
-            >
-              <Picto id="casque" /><span className="lbl"> Héros</span>
-              {herosARecruter > 0 ? ` ${herosARecruter}` : ''}
-            </button>
-          </Astuce>
-          {!campagne && (
+          <div className="hud-rang">
+          {/* les libellés s'effacent sur écran étroit : les pictogrammes suffisent */}
+          <div className="hud-actions">
             <Astuce
-              titre="Le fil rouge"
-              resume="Cinquante-cinq missions à récompense, acte par acte : la main courante du bac à sable, qui vous montre ce qu’il reste à découvrir."
-              note={missionsPretes > 0 ? `${missionsPretes} récompense(s) vous attendent.` : undefined}
+              titre="Expéditions"
+              resume="Les huit places fortes de la Troade : les piller pour leur butin, ou les secourir pour en faire des alliés. Et ce que chacune pense de vous."
+              note={appel ? 'Un village assiégé appelle à l’aide - la fenêtre se referme vite.' : undefined}
             >
               <button
-                data-tuto="bouton-missions"
-                onClick={() => openPanel('missions')}
-                className={missionsPretes > 0 ? 'appelle' : undefined}
+                data-tuto="bouton-expeditions"
+                onClick={() => openPanel('expeditions')}
+                className={appel ? 'appelle' : undefined}
               >
-                <Picto id="laurier" /><span className="lbl"> Missions</span>
-                {missionsPretes > 0 && <span className="pastille-nb">{missionsPretes}</span>}
+                <Picto id="carte" /><span className="lbl"> Expéditions</span>
+                {/* un émoji seul ne disait rien à qui ne le remarquait pas : on écrit le mot */}
+                {appel ? <span className="badge-secours">SECOURS</span> : etoiles > 0 ? ` ★${etoiles}` : ''}
               </button>
             </Astuce>
-          )}
-          {/*
-            « La Chute » se voit dans LES DEUX MODES. Auparavant ce bouton
-            n'apparaissait qu'une fois la campagne commencée, et l'on n'y entrait
-            que par le bas de l'aide : un joueur de bac à sable pouvait régner
-            cent journées sans soupçonner qu'une campagne existe.
-          */}
-          <Astuce
-            titre="« La Chute »"
-            resume={
-              campagne
-                ? 'Les cinq actes qui suivent l’Iliade, du débarquement achéen à la nuit du cheval - et où vous en êtes.'
-                : 'L’autre façon de régner : cinq chapitres écrits, des objectifs imposés, une situation héritée d’un acte à l’autre. On peut y perdre un acte - on le reprend, pas la campagne.'
-            }
-            note={campagne ? undefined : 'Vous jouez en bac à sable : entrer dans la campagne remplacera votre cité.'}
-          >
-            <button onClick={() => openPanel('campagne')} className={campagne ? undefined : 'campagne-decouverte'}>
-              <Picto id="cheval" /><span className="lbl"> La Chute</span>
-            </button>
-          </Astuce>
-          <Astuce
-            titre="Hauts faits et prestige"
-            resume="Cinquante et un hauts faits, du premier mur à la légende. C’est aussi d’ici qu’on abdique pour voir le bilan de son règne."
-          >
-            <button onClick={() => openPanel('hauts-faits')}>
-              <Picto id="etoile" /><span className="lbl"> Hauts faits</span>
-            </button>
-          </Astuce>
-          <Astuce
-            titre="Le journal"
-            resume="Rapports de bataille, dilemmes tranchés, arrivées et départs : tout ce qui s’est passé, dans l’ordre où c’est arrivé."
-          >
-            <button onClick={() => openPanel('journal')}>
-              <Picto id="parchemin" /><span className="lbl"> Journal</span>
-            </button>
-          </Astuce>
-          <Astuce
-            titre="Les annales"
-            resume="Les courbes du règne : greniers, menace, garnison, ambiance, prestige. Un relevé toutes les trente secondes - de quoi voir venir une pente avant qu’elle ne coûte cher."
-          >
-            <button onClick={() => openPanel('annales')}>
-              <Picto id="tablette" /><span className="lbl"> Annales</span>
-            </button>
-          </Astuce>
-          <Astuce titre="Comment jouer" resume="Toutes les règles, dans l’ordre où elles servent - et de quoi refaire la leçon de Zeus.">
-            <button className="bouton-aide" onClick={() => openPanel('aide')}>?</button>
-          </Astuce>
-          <ControleSon />
-          <BoutonPleinEcran />
+            <Astuce
+              titre="Le Panthéon"
+              resume="Quatre Olympiens, leurs bénédictions, et l’arbre de faveur : la relation à un dieu se dépense en grâces permanentes."
+            >
+              <button data-tuto="bouton-pantheon" onClick={() => openPanel('pantheon')}>
+                <Picto id="foudre" /><span className="lbl"> Panthéon</span>
+              </button>
+            </Astuce>
+            <Astuce
+              titre="Les héros"
+              resume="Les huit noms de la matière troyenne : les recruter, les faire monter, trancher leurs dilemmes. Ce sont des hôtes exigeants, pas une collection."
+              note={herosARecruter > 0 ? `${herosARecruter} héros accepteraient de vous servir dès maintenant.` : undefined}
+            >
+              <button
+                data-tuto="bouton-heros"
+                onClick={() => openPanel('heros')}
+                className={herosARecruter > 0 ? 'appelle' : undefined}
+              >
+                <Picto id="casque" /><span className="lbl"> Héros</span>
+                {herosARecruter > 0 ? ` ${herosARecruter}` : ''}
+              </button>
+            </Astuce>
+            {!campagne && (
+              <Astuce
+                titre="Le fil rouge"
+                resume="Cinquante-cinq missions à récompense, acte par acte : la main courante du bac à sable, qui vous montre ce qu’il reste à découvrir."
+                note={missionsPretes > 0 ? `${missionsPretes} récompense(s) vous attendent.` : undefined}
+              >
+                <button
+                  data-tuto="bouton-missions"
+                  onClick={() => openPanel('missions')}
+                  className={missionsPretes > 0 ? 'appelle' : undefined}
+                >
+                  <Picto id="laurier" /><span className="lbl"> Missions</span>
+                  {missionsPretes > 0 && <span className="pastille-nb">{missionsPretes}</span>}
+                </button>
+              </Astuce>
+            )}
+            {/*
+              « La Chute » se voit dans LES DEUX MODES. Auparavant ce bouton
+              n'apparaissait qu'une fois la campagne commencée, et l'on n'y entrait
+              que par le bas de l'aide : un joueur de bac à sable pouvait régner
+              cent journées sans soupçonner qu'une campagne existe.
+            */}
+            <Astuce
+              titre="« La Chute »"
+              resume={
+                campagne
+                  ? 'Les cinq actes qui suivent l’Iliade, du débarquement achéen à la nuit du cheval - et où vous en êtes.'
+                  : 'L’autre façon de régner : cinq chapitres écrits, des objectifs imposés, une situation héritée d’un acte à l’autre. On peut y perdre un acte - on le reprend, pas la campagne.'
+              }
+              note={campagne ? undefined : 'Vous jouez en bac à sable : entrer dans la campagne remplacera votre cité.'}
+            >
+              <button onClick={() => openPanel('campagne')} className={campagne ? undefined : 'campagne-decouverte'}>
+                <Picto id="cheval" /><span className="lbl"> La Chute</span>
+              </button>
+            </Astuce>
+            <Astuce
+              titre="Hauts faits et prestige"
+              resume="Cinquante et un hauts faits, du premier mur à la légende. C’est aussi d’ici qu’on abdique pour voir le bilan de son règne."
+            >
+              <button onClick={() => openPanel('hauts-faits')}>
+                <Picto id="etoile" /><span className="lbl"> Hauts faits</span>
+              </button>
+            </Astuce>
+            <Astuce
+              titre="Le journal"
+              resume="Rapports de bataille, dilemmes tranchés, arrivées et départs : tout ce qui s’est passé, dans l’ordre où c’est arrivé."
+            >
+              <button onClick={() => openPanel('journal')}>
+                <Picto id="parchemin" /><span className="lbl"> Journal</span>
+              </button>
+            </Astuce>
+            <Astuce
+              titre="Les annales"
+              resume="Les courbes du règne : greniers, menace, garnison, ambiance, prestige. Un relevé toutes les trente secondes - de quoi voir venir une pente avant qu’elle ne coûte cher."
+            >
+              <button onClick={() => openPanel('annales')}>
+                <Picto id="tablette" /><span className="lbl"> Annales</span>
+              </button>
+            </Astuce>
+            <Astuce titre="Comment jouer" resume="Toutes les règles, dans l’ordre où elles servent - et de quoi refaire la leçon de Zeus.">
+              <button className="bouton-aide" onClick={() => openPanel('aide')}>?</button>
+            </Astuce>
+            <ControleSon />
+            <BoutonPleinEcran />
+            </div>
+            <JetonsEtat />
           </div>
-          <JetonsEtat />
-        </div>
-      </header>
+        </header>
+      )}
 
       {/*
        * Pendant une expédition, la scène du raid occupe tout l'écran et la carte
@@ -265,15 +273,24 @@ export default function App() {
             )}
           </>
         )}
-        <BandeauAlerte />
-        {/* le siège tient son propre compte à rebours : il rend null hors du mode */}
-        <BandeauSiege />
-        {/* un dieu courroucé s'annonce avant de frapper : la colère doit se voir */}
-        <AlerteColere />
-        {/* le défi de la semaine annonce sa graine et son objectif */}
-        <BandeauDefi />
-        {/* en campagne, l'acte remplace le fil rouge : c'est lui qui dit pourquoi on joue */}
-        {campagne ? <SuiviActe /> : <MissionsTracker />}
+        {tel ? (
+          <>
+            {enAssaut && !expedition && <OrdresTelephone />}
+            <VoletTelephone />
+          </>
+        ) : (
+          <>
+            <BandeauAlerte />
+            {/* le siège tient son propre compte à rebours : il rend null hors du mode */}
+            <BandeauSiege />
+            {/* un dieu courroucé s'annonce avant de frapper : la colère doit se voir */}
+            <AlerteColere />
+            {/* le défi de la semaine annonce sa graine et son objectif */}
+            <BandeauDefi />
+            {/* en campagne, l'acte remplace le fil rouge : c'est lui qui dit pourquoi on joue */}
+            {campagne ? <SuiviActe /> : <MissionsTracker />}
+          </>
+        )}
         <PanneauBatiment />
         <Toasts />
       </main>

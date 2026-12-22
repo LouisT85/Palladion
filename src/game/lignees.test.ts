@@ -8,17 +8,19 @@ import {
   ANS_PAR_JOUR,
   LIGNEES,
   ageDe,
+  ainesAppeles,
   estAdulte,
   foyersFeconds,
   ligneeLibre,
   metierTransmis,
+  peutNaitre,
   pyramide,
   rendementAge,
   risqueDeMort,
   saisonDeVie,
   trouverParti,
 } from './lignees'
-import { efficaciteDe, jourDe, useGame } from './store'
+import { efficaciteDe, enrolables, jourDe, popCap, useGame } from './store'
 import type { BuildingId, Villageois } from './types'
 
 /*
@@ -154,6 +156,23 @@ describe('les maisons', () => {
   })
 })
 
+describe('la part des enfants', () => {
+  const foule = (adultes: number, enfants: number) => [
+    ...Array.from({ length: adultes }, (_, i) => hab(`a${i}`, { neLe: 0 })),
+    ...Array.from({ length: enfants }, (_, i) => hab(`e${i}`, { neLe: 100 - i * 0.1 })),
+  ]
+  it('laisse naître jusqu’au quart du village, et toujours au moins deux enfants', () => {
+    expect(peutNaitre(foule(4, 1), 100)).toBe(true)
+    expect(peutNaitre(foule(4, 2), 100)).toBe(false)
+    expect(peutNaitre(foule(16, 4), 100)).toBe(true)
+    expect(peutNaitre(foule(15, 5), 100)).toBe(false)
+  })
+  it('n’appelle les aînés que passé le tiers, du plus vieux au plus jeune', () => {
+    expect(ainesAppeles(foule(15, 7), 100)).toHaveLength(0)
+    expect(ainesAppeles(foule(7, 15), 100).map((v) => v.id)).toEqual(['e14', 'e13', 'e12', 'e11', 'e10', 'e9', 'e8', 'e7'])
+  })
+})
+
 describe('le village vivant, dans le store', () => {
   beforeEach(() => {
     useGame.getState().reset()
@@ -193,6 +212,34 @@ describe('le village vivant, dans le store', () => {
     expect(useGame.getState().recruitQueue).toHaveLength(0)
     // le message doit DIRE pourquoi, sinon le joueur croit à un bogue
     expect(useGame.getState().toasts.some((t) => t.msg.includes('enfant'))).toBe(true)
+  })
+
+  it('après un désastre, un village qui n’a plus que des enfants retrouve de quoi se défendre', () => {
+    const jour = jourDe(useGame.getState())
+    const villageois = [
+      ...Array.from({ length: 7 }, (_, i) => hab(`a${i}`, { neLe: jour - 15, poste: 'ferme' })),
+      ...Array.from({ length: 15 }, (_, i) => hab(`e${i}`, { neLe: jour - i * 0.2 })),
+    ]
+    useGame.setState((s) => ({ villageois, pop: 22, buildings: { ...s.buildings, ferme: { ...s.buildings.ferme, level: 4 }, maisons: { ...s.buildings.maisons, level: 4 } } }))
+    expect(enrolables(useGame.getState())).toHaveLength(0)
+    useGame.getState().tick()
+    expect(pyramide(useGame.getState().villageois, jour).enfant).toBeLessThanOrEqual(7)
+    expect(enrolables(useGame.getState()).length).toBeGreaterThanOrEqual(8)
+  })
+
+  it('se repeuple aussi d’adultes, même quand un foyer pourrait enfanter', () => {
+    const jour = jourDe(useGame.getState())
+    const villageois = [
+      hab('a', { neLe: jour - 12, conjoint: 'b' }),
+      hab('b', { neLe: jour - 12, conjoint: 'a', lignee: 'Éacides' }),
+    ]
+    useGame.setState((s) => ({ villageois, pop: 20, buildings: { ...s.buildings, maisons: { ...s.buildings.maisons, level: 4 } } }))
+    expect(popCap(useGame.getState())).toBeGreaterThanOrEqual(20)
+    useGame.getState().tick()
+    const p = pyramide(useGame.getState().villageois, jour)
+    expect(p.enfant).toBeGreaterThan(0)
+    expect(p.enfant).toBeLessThanOrEqual(5)
+    expect(p.adulte).toBeGreaterThanOrEqual(15)
   })
 
   it('marie les adultes libres quand la journée tourne, et pas dans la même maison', () => {

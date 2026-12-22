@@ -142,9 +142,10 @@ export function HerosRapides() {
             <button
               disabled={faveur < def.capacite.cout || cd > 0 || boude}
               onClick={() => capacite(h)}
+              aria-label={`${def.nom}, ${def.capacite.nom} : ${boude ? 'indisponible' : cd > 0 ? `prêt dans ${Math.ceil(cd / 1000)} s` : `${def.capacite.cout} de faveur`}`}
               style={{ borderColor: `${def.couleur}88` }}
             >
-              <Picto e={def.emoji} />{' '}
+              <Picto e={def.emoji} /> <span className="qui">{def.nom}</span>
               {boude ? <Picto id="masque-tragique" titre="boude" /> : cd > 0 ? `${Math.ceil(cd / 1000)}s` : <Montant n={def.capacite.cout} id="faveur" taille={13} />}
             </button>
           </Astuce>

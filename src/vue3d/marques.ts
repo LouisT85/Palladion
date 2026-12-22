@@ -101,10 +101,12 @@ export class Marques {
   private border(sc: Scene3D, s: Etat, w: number, h: number): void {
     const l = this.rappels(sc, s)
     const etroit = w < 760
+    // téléphone couché : la ligne de suivi en haut, les ordres en bas, le plan à droite
+    const couche = h < 460 && !etroit
     const g = sc.regard.marges[0] * w + 12
-    const d = w - (etroit ? 12 : Math.max(168, sc.regard.marges[1] * w + 12))
-    const haut = s.battle ? (etroit ? 290 : 118) : etroit ? 165 : 20
-    const bas = h - (etroit ? (s.battle ? 290 : 110) : 66)
+    const d = w - (etroit ? 12 : couche ? 106 : Math.max(168, sc.regard.marges[1] * w + 12))
+    const haut = couche ? (s.battle ? 72 : 24) : s.battle ? (etroit ? 290 : 118) : etroit ? 165 : 20
+    const bas = h - (couche ? (s.battle ? 122 : 24) : etroit ? (s.battle ? 290 : 110) : 66)
     const pris: [number, number][] = []
     let n = 0
     for (const q of l) {

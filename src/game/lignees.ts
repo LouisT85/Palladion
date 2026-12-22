@@ -134,6 +134,32 @@ export function foyersFeconds(tous: Villageois[], jour: number): Villageois[] {
 }
 
 /**
+ * LA PART DES ENFANTS. Il suffisait d'un foyer pour que TOUT nouvel habitant soit un
+ * nourrisson, et il faut huit journées pour en faire un homme : une heure de jeu.
+ * Après un assaut perdu, le village se repeuplait donc d'enfants, la caserne restait
+ * vide, et l'assaut suivant trouvait les murs nus. On ne pouvait plus se relever.
+ *
+ * Un quart : c'est ce qu'il faut d'enfants pour remplacer ceux qui vieillissent, sans
+ * désarmer les murs. Au-delà, les nouveaux venus arrivent adultes, de la côte.
+ */
+export const PART_NAISSANCES = 1 / 4
+/** au-delà d'un tiers - les adultes sont morts au combat - les aînés grandissent d'un coup */
+export const PART_ENFANTS_MAX = 1 / 3
+
+/** y a-t-il place pour un nourrisson de plus ? Deux enfants sont toujours permis. */
+export function peutNaitre(tous: Villageois[], jour: number): boolean {
+  return pyramide(tous, jour).enfant < Math.max(2, Math.floor(tous.length * PART_NAISSANCES))
+}
+
+/** les aînés qui prennent leur place d'adulte sans attendre l'âge, du plus vieux au plus jeune */
+export function ainesAppeles(tous: Villageois[], jour: number): Villageois[] {
+  const enfants = tous.filter((v) => !estAdulte(v, jour))
+  const trop = enfants.length - Math.max(2, Math.floor(tous.length * PART_ENFANTS_MAX))
+  if (trop <= 0) return []
+  return enfants.sort((a, b) => (a.neLe ?? 0) - (b.neLe ?? 0)).slice(0, trop)
+}
+
+/**
  * Le métier qu'un enfant apprend. Deux fois sur trois celui d'un parent - on
  * apprend d'abord de son père et de sa mère - sinon celui qui manque le plus au
  * village, parce qu'une génération entière de forgerons affamerait la cité.

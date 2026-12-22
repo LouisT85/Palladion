@@ -4,6 +4,7 @@ import App from './App'
 import { GardeFou } from './components/ui/Garde'
 import { PreviewArt } from './PreviewArt'
 import './styles.css'
+import './telephone.css'
 
 // atelier d'aperçu graphique : /?apercu=temple (voir PreviewArt.tsx)
 const apercu = new URLSearchParams(location.search).has('apercu')

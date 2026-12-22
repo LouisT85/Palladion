@@ -11,7 +11,7 @@ watch your village **genuinely change appearance** with every upgrade, every sea
 breach. Then publish your city as a hundred-and-twenty-character code, and let a friend come
 break his teeth on it.
 
-**100% front-end** (React + TypeScript + SVG), local saves, deployable as a static site.
+**100% front-end** (React + TypeScript + SVG + WebGL 2), local saves, deployable as a static site.
 Not one image, not one sound downloaded: **everything is drawn and synthesised by the code**.
 
 | From a hamlet…                                     | …to a city of legend                                          |
@@ -81,6 +81,59 @@ tie-beam ends and stairs inside. The same holds for the ten other domains. Damag
 **stays**: cracks, collapsed sections, torn gates - but after an assault, felled buildings
 **raise themselves** over five seconds back to the level they had. And the village **lives**:
 villagers strolling, an ox cart, goats, sheep, smoke and braziers.
+
+### The city in relief, and the chief you embody
+
+The village can now be explored **in 3D**. You compose your chief (outfit, build, hair, beard,
+headgear), then walk the city: talk to its people, watch the forge and the quarry at work, step
+into the temple, climb the ramparts and towers, stand in the middle of an assault. The chief
+**does not fight**. The engine is written for this game, in WebGL 2, with no 3D library and no
+image: shapes, materials and movements all come from code.
+
+Left to right: the 2D map, the first 3D version, the current one.
+
+![2D map, first 3D, current version: full city, early game, winter](docs/3d-avant-apres.jpg)
+
+**Four levels rebuilt for every element.** 2D above, 3D below, from level 1 to level 4.
+
+![Gate, agora, temple and houses, levels 1 to 4, in 2D then 3D](docs/3d-niveaux-ville.jpg)
+
+<details><summary>Forge, quarry, harbour and farm</summary>
+
+![Forge, quarry, harbour and farm, levels 1 to 4, in 2D then 3D](docs/3d-niveaux-metiers.jpg)
+
+</details>
+
+![Chief creation, agora, forge, top of a tower](docs/3d-chef.jpg)
+
+**A living town.** It grows denser with the average level, from hamlet to capital, and its plaster
+peels less and less. Craftsmen and farmers perform real gestures, building sites rise in stages,
+walls keep the marks of assaults. Dogs, cats, hens and pigeons live in the streets; season,
+weather and time of day change the light.
+
+**Battles at ground level.** Fighters walk around buildings and only enter through the breach or
+the gate. The melee forms a crescent around the breach, and the winners cheer before the report
+appears. Expeditions are played in relief too: eight kinds of places, four terrains.
+
+![Melee in the city, assault from the sky, siege of a fortress, storming of a hamlet](docs/3d-batailles.jpg)
+
+| Control | Effect |
+| --- | --- |
+| **WASD** (by key position), arrows or click | walk |
+| **Shift** / **Space** | run / jump |
+| **E** | talk, climb, interact with a place |
+| **Esc** | switch to the sky view |
+| **Carte 2D** | back to the original map, also the fallback without WebGL 2 |
+
+**Flaws found by looking at the images, then fixed**: forest losing its leaves from the sky, cape
+pierced by the arm, fighters inside walls, floating passers-by, leather-looking grass, a tree in
+the middle of a street, gate left open during an assault, works finished ahead of time.
+
+**Known limits**: the first opening usually takes 3 to 5.5 s (8.3 s at worst). On an RTX 5060 a
+frame takes about 7 ms, probably capped by the display; detail drops by itself when the card
+struggles, but nothing was tried on a modest machine or a phone. From the sky, the camera can
+enter a building. Duels have no battle scene. An idea to explore: letting the chief progress, and
+fight.
 
 ### Four seasons and a sky that changes everything
 
@@ -373,14 +426,14 @@ moves it. And every menu closes three ways: its **cross**, the **Esc** key, or a
 | **Content** | **41 dilemmas**, **55 missions** across 5 gated acts, **54 feats**, a campaign in 5 acts |
 | **Modes** | sandbox, **"The Fall" campaign**, **endless siege**, **weekly challenge** on a shared seed, plus **New Game +** |
 | **Time** | 4 seasons × 6 weathers, day/night cycle, ×1→×8 speeds, offline resolution up to 8 h |
-| **Tests** | **1,525** Vitest tests and **7** end-to-end Playwright journeys |
+| **Tests** | **1,616** Vitest tests and **7** end-to-end Playwright journeys |
 | **Saves** | `localStorage`, 3 slots, text export/import - no server, no account |
 
 ## Stack
 
 - [Vite](https://vitejs.dev) + [React 18](https://react.dev) + TypeScript (strict)
 - [zustand](https://github.com/pmndrs/zustand) + immer for game state (4 Hz tick)
-- 100% **code-drawn SVG** rendering - zero external assets, zero graphics dependency
+- **SVG and WebGL 2 rendering, entirely by code** - zero external assets, zero graphics dependency
 - 100% **Web Audio synthesised** sound - zero samples
 - No backend: playable as a static site, saves stay local
 
@@ -397,7 +450,7 @@ npm run dev:test  # test mode: unlimited resources, instant builds and recruits,
                   #    an "Attack" button to trigger an assault on demand
 npm run build     # production into dist/ (shell, art and story in three chunks)
 npm run preview   # test the build
-npm test          # 1,525 Vitest tests on the game rules
+npm test          # 1,616 Vitest tests on the game rules
 ```
 
 The seven end-to-end journeys are in Playwright **Python** - the technology already present in

@@ -12,7 +12,7 @@ les dieux - et regardez votre village **changer réellement d'apparence** à cha
 amélioration, à chaque saison, à chaque brèche. Puis publiez votre cité en un code de cent
 vingt caractères, et laissez un ami venir s'y casser les dents.
 
-**100 % front-end** (React + TypeScript + SVG), sauvegarde locale, déployable en statique.
+**100 % front-end** (React + TypeScript + SVG + WebGL 2), sauvegarde locale, déployable en statique.
 Zéro image, zéro son téléchargé : **tout est dessiné et synthétisé par le code**.
 
 | Du hameau…                                             | …à la cité de légende                                              |
@@ -85,6 +85,60 @@ dix autres domaines. Les dégâts se voient et **restent** : fissures, pans effo
 arrachés - mais après un assaut, les bâtiments abattus **se relèvent d'eux-mêmes** en cinq
 secondes jusqu'à leur niveau d'avant. Et le village **vit** : villageois qui flânent, char à
 bœufs, chèvres, moutons, fumées et braseros.
+
+### La cité en relief, et le chef que l'on incarne
+
+Le village se visite désormais **en 3D**. Vous composez votre chef (tenue, carrure, cheveux,
+barbe, parure), puis vous marchez dans la cité : parler aux habitants, regarder travailler la
+forge et la carrière, entrer dans le temple, monter aux remparts et aux tours, vous tenir au
+milieu d'un assaut. Le chef **ne combat pas**. Le moteur est écrit pour ce jeu, en WebGL 2, sans
+bibliothèque 3D ni image : formes, matières et mouvements sortent du code.
+
+De gauche à droite : la carte 2D, la première 3D, la version actuelle.
+
+![Carte 2D, première 3D, version actuelle : cité complète, début de partie, hiver](docs/3d-avant-apres.jpg)
+
+**Quatre niveaux refaits pour chaque élément.** En haut la 2D, dessous la 3D, du niveau 1 au niveau 4.
+
+![Porte, agora, temple et maisons, niveaux 1 à 4, en 2D puis en 3D](docs/3d-niveaux-ville.jpg)
+
+<details><summary>Forge, carrière, port et ferme</summary>
+
+![Forge, carrière, port et ferme, niveaux 1 à 4, en 2D puis en 3D](docs/3d-niveaux-metiers.jpg)
+
+</details>
+
+![Création du chef, agora, forge, sommet d'une tour](docs/3d-chef.jpg)
+
+**Une ville qui vit.** Elle se densifie avec la moyenne des niveaux, du hameau à la capitale, et
+ses enduits s'écaillent de moins en moins. Artisans et paysans font de vrais gestes, les
+chantiers montent par étapes, les murs gardent les traces des assauts. Chiens, chats, poules et
+pigeons habitent les rues ; saisons, météo et heure changent la lumière.
+
+**Des batailles au sol.** Les combattants contournent les bâtiments et n'entrent que par la
+brèche ou la porte. La mêlée se forme en croissant autour de la brèche, et les vainqueurs
+acclament avant que le rapport ne s'affiche. Les expéditions se jouent aussi en relief : huit
+types de places, quatre terrains.
+
+![Mêlée dans la cité, assaut vu du ciel, siège d'une forteresse, prise d'un hameau](docs/3d-batailles.jpg)
+
+| Commande | Effet |
+| --- | --- |
+| **ZQSD**, flèches ou clic | marcher |
+| **Maj** / **Espace** | courir / sauter |
+| **E** | parler, monter, agir sur un lieu |
+| **Échap** | passer à la vue du ciel |
+| **Carte 2D** | revenir à la carte d'origine, qui sert aussi de repli sans WebGL 2 |
+
+**Défauts trouvés en regardant les images, puis corrigés** : forêt dépouillée vue du ciel, cape
+percée par le bras, combattants dans les murs, passants qui flottaient, herbe à l'aspect de cuir,
+arbre au milieu d'une rue, porte ouverte en plein assaut, ouvrages terminés avant l'heure.
+
+**Limites connues** : la première ouverture prend le plus souvent 3 à 5,5 s (8,3 s au pire relevé).
+Sur une RTX 5060, une image sort en 7 ms environ, sans doute plafonnée par l'écran ; la finesse
+baisse d'elle-même si la carte peine, mais rien n'a été essayé sur un poste modeste ni un
+téléphone. En vue du ciel, la caméra peut entrer dans un bâtiment. Les duels n'ont pas de scène de
+bataille. Piste à creuser : faire progresser le chef, et le laisser combattre.
 
 ### Quatre saisons et un ciel qui change tout
 
@@ -384,14 +438,14 @@ et ce qui le fait bouger. Et tout menu se referme de trois façons : sa **croix*
 | **Contenu** | **41 dilemmes**, **55 missions** en 5 actes verrouillés, **54 hauts faits**, campagne en 5 actes |
 | **Modes** | bac à sable, **campagne « La Chute »**, **siège sans fin**, **défi hebdomadaire** à graine partagée, plus **Nouvelle Partie +** |
 | **Temps** | saisons × 6 météos, cycle jour/nuit, vitesses ×1→×8, résolution hors-ligne jusqu'à 8 h |
-| **Tests** | **1 525 tests** Vitest et **7 parcours** Playwright de bout en bout |
+| **Tests** | **1 616 tests** Vitest et **7 parcours** Playwright de bout en bout |
 | **Sauvegarde** | `localStorage`, 3 emplacements, export/import en texte - aucun serveur, aucun compte |
 
 ## Stack
 
 - [Vite](https://vitejs.dev) + [React 18](https://react.dev) + TypeScript (strict)
 - [zustand](https://github.com/pmndrs/zustand) + immer pour l'état du jeu (battement à 4 Hz)
-- Rendu 100 % **SVG dessiné par code** - zéro asset externe, zéro dépendance graphique
+- Rendu **SVG et WebGL 2, entièrement par code** - zéro asset externe, zéro dépendance graphique
 - Son 100 % **synthétisé en Web Audio** - zéro échantillon
 - Aucun backend : jouable en statique, sauvegarde locale
 
@@ -408,7 +462,7 @@ npm run dev:test  # mode test : ressources illimitées, chantiers/recrues instan
                   #    bouton « Attaque » pour déclencher un assaut à la demande
 npm run build     # production dans dist/ (châssis, art et récit en trois morceaux)
 npm run preview   # tester le build
-npm test          # 1 525 tests Vitest sur les règles du jeu
+npm test          # 1 616 tests Vitest sur les règles du jeu
 ```
 
 Les sept parcours de bout en bout sont en Playwright **Python** - la technologie déjà présente au

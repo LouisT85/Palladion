@@ -40,6 +40,8 @@ export interface Ambiance {
   vent: number
   /** l'heure dorée, 0..1 : brume de miel, halo plus large */
   dor?: number
+  /** les feuilles rousses que le vent d'automne emporte, 0..1 */
+  feuilles?: number
   /** cote où le sable remplace la terre ; 0, le bord de mer de la cité */
   plage?: number
 }
@@ -118,10 +120,14 @@ export interface Manifeste {
 }
 
 const FEUX_MAX = 24
+/** les deux plans de coupe de la caméra */
+const PRES = 0.25
+const LOIN = 1400
 /** côté d'un carré de tri des exemplaires, et relevé des toits : étendue (voir TOITS_U), définition */
 const CARRE = 18
 const TOITS_U = 170
 const TOITS_PX = 2048
+const REBOND_PX = 256
 
 /**
  * Les paliers, du plus sobre au plus beau. `reglages` est public : on peut les
@@ -139,14 +145,14 @@ export interface Palier {
   /** côté des matières cuites */
   matiere: number
   aniso: number
-  /** ce que lisent les shaders : 0 ombres dures et enduits lisses */
+  /** ce que lisent les shaders : 0 ombres dures et enduits lisses, 1 ombres filtrées, 2 pénombres qui s'élargissent */
   finesse: number
 }
 export const PALIERS: readonly Palier[] = [
   { ombre: 1024, cascades: 2, echantillons: 2, occlusion: false, halo: false, herbe: 0.25, portee: 34, matiere: 512, aniso: 2, finesse: 0 },
   { ombre: 1024, cascades: 3, echantillons: 4, occlusion: false, halo: true, herbe: 0.5, portee: 48, matiere: 512, aniso: 4, finesse: 1 },
-  { ombre: 2048, cascades: 3, echantillons: 4, occlusion: true, halo: true, herbe: 0.8, portee: 64, matiere: 1024, aniso: 8, finesse: 1 },
-  { ombre: 2048, cascades: 3, echantillons: 4, occlusion: true, halo: true, herbe: 1, portee: 90, matiere: 1024, aniso: 16, finesse: 1 },
+  { ombre: 2048, cascades: 3, echantillons: 4, occlusion: true, halo: true, herbe: 0.8, portee: 64, matiere: 1024, aniso: 8, finesse: 2 },
+  { ombre: 2048, cascades: 3, echantillons: 4, occlusion: true, halo: true, herbe: 1, portee: 90, matiere: 1024, aniso: 16, finesse: 2 },
 ]
 
 type Prog = { p: WebGLProgram; u: Record<string, WebGLUniformLocation> }
@@ -227,12 +233,17 @@ export class Moteur {
   private toits: Cible
   private voute: Cible
   private toitsVieux = true
+  /** où le soleil tape, au sol et sur les murs ; et pour quel soleil on l'a calculé */
+  private rebond: Cible[]
+  private rebondPour: V3 = [0, 0, 0]
   private sol: WebGLTexture
   private hasard: WebGLTexture
   private ms: { fb: WebGLFramebuffer; c: WebGLRenderbuffer; d: WebGLRenderbuffer } | null = null
   private hdr: (Cible & { prof: WebGLTexture }) | null = null
   private ao: Cible[] = []
   private halo: Cible[] = []
+  /** les nuages, à demi-définition */
+  private nuees: Cible | null = null
   private W = 0
   private H = 0
   get taille(): [number, number] {
@@ -280,12 +291,14 @@ export class Moteur {
     P('fleur', S.VS_FLEUR, S.FS_FLEUR)
     P('toits', S.VS_OMBRE, S.FS_TOITS)
     P('voute', S.VS_PLEIN, S.FS_VOUTE)
+    P('rebond', S.VS_PLEIN, S.FS_REBOND)
     for (const c of COUCHES) P(`c-${c}`, S.VS_PLEIN, FS_CUISSON[c])
     P('c-guide', S.VS_PLEIN, FS_GUIDE)
     P('c-pente', S.VS_PLEIN, FS_PENTE)
     P('gens', S.VS_GENS, S.FS_SCENE)
     P('ombre', S.VS_OMBRE, S.FS_OMBRE)
     P('ombreGens', S.VS_OMBRE_GENS, S.FS_OMBRE)
+    P('nuages', S.VS_PLEIN, S.FS_NUAGES)
     P('ciel', S.VS_PLEIN, S.FS_CIEL)
     P('eau', S.VS_EAU, S.FS_EAU)
     P('part', S.VS_PART, S.FS_PART)
@@ -299,6 +312,8 @@ export class Moteur {
     P('flou', S.VS_PLEIN, S.FS_FLOU)
     P('seuil', S.VS_PLEIN, S.FS_SEUIL)
     P('flouG', S.VS_PLEIN, S.FS_FLOUG)
+    P('champ', S.VS_PLEIN, S.FS_CHAMP)
+    P('rais', S.VS_PLEIN, S.FS_RAIS)
     P('final', S.VS_PLEIN, S.FS_FINAL)
 
     this.vide = gl.createVertexArray()!
@@ -322,6 +337,7 @@ export class Moteur {
     this.ombreFb = gl.createFramebuffer()!
     this.toits = this.cible(TOITS_PX, TOITS_PX)
     this.voute = this.cible(TOITS_PX / 4, TOITS_PX / 4, gl.R8)
+    this.rebond = [0, 1].map(() => this.cible(REBOND_PX, REBOND_PX, gl.RGBA8))
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2') as { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null
     if (ext) this.chrono = { ext, file: [], ms: [], actif: false }
@@ -738,13 +754,13 @@ export class Moteur {
     }
     if (this.hdr) gl.deleteTexture(this.hdr.prof)
     if (this.corps) gl.deleteTexture(this.corps.prof)
-    for (const c of [this.hdr, this.corps, this.apres, ...this.ao, ...this.halo])
+    for (const c of [this.hdr, this.corps, this.apres, this.nuees, ...this.ao, ...this.halo])
       if (c) {
         gl.deleteTexture(c.tex)
         gl.deleteFramebuffer(c.fb)
       }
     this.ms = null
-    this.hdr = this.corps = this.apres = null
+    this.hdr = this.corps = this.apres = this.nuees = null
     this.ao = []
     this.halo = []
   }
@@ -793,7 +809,8 @@ export class Moteur {
     this.hdr = this.creuser(hdr)
     const m = (v: number, k: number) => Math.max(1, v >> k)
     this.ao = [this.cible(m(w, 1), m(h, 1)), this.cible(m(w, 1), m(h, 1))]
-    this.halo = [2, 2, 4, 4, 2, 2].map((k) => this.cible(m(w, k), m(h, k)))
+    this.halo = [2, 2, 4, 4, 2, 2, 2, 2].map((k) => this.cible(m(w, k), m(h, k)))
+    this.nuees = this.cible(m(w, 1), m(h, 1))
   }
 
   private lier(unite: number, tex: WebGLTexture, u?: WebGLUniformLocation): void {
@@ -842,12 +859,15 @@ export class Moteur {
       gl.uniformMatrix4fv(u.uVPO, false, m)
       gl.uniform4fv(u.uCasc, c)
       gl.uniform1i(u.uNbCasc, n)
-      gl.uniform1i(u.uQualite, PALIERS[this.qualite].finesse)
+      // un brin d'herbe n'a que faire d'une pénombre : elle coûterait trois fois les lectures
+      const brin = p === this.progs.gazon || p === this.progs.herbe || p === this.progs.fleur
+      gl.uniform1i(u.uQualite, Math.min(brin ? 1 : 2, PALIERS[this.qualite].finesse))
       this.lier(0, this.ombreTex!, u.uOmbre)
     }
     if (u.uMatA) this.lierMatieres(p)
     if (u.uToits) this.lier(4, this.toits.tex, u.uToits)
     if (u.uVoute) this.lier(5, this.voute.tex, u.uVoute)
+    if (u.uRebond) this.lier(8, this.rebond[0].tex, u.uRebond)
     if (u.uSol) this.lier(1, this.sol, u.uSol)
     if (u.uGuide) this.lier(6, this.guide!, u.uGuide)
     f1('uPortee', PALIERS[this.qualite].portee)
@@ -1053,6 +1073,30 @@ export class Moteur {
     this.plein(v, this.voute)
     this.lier(0, this.toits.tex, v.u.uA)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+    this.rebondPour = [0, 0, 0]
+  }
+
+  /** ce que le sol et les murs renvoient : refait quand le soleil a tourné d'un demi-degré */
+  private rebondir(a: Ambiance): void {
+    const { astre } = a
+    const vu = this.rebondPour
+    if (astre[0] * vu[0] + astre[1] * vu[1] + astre[2] * vu[2] > 0.99996) return
+    this.rebondPour = astre
+    const gl = this.gl
+    gl.disable(gl.BLEND)
+    gl.disable(gl.DEPTH_TEST)
+    const p = this.progs.rebond
+    this.plein(p, this.rebond[0])
+    this.lier(0, this.toits.tex, p.u.uA)
+    gl.uniform3f(p.u.uSoleil, ...astre)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    const q = this.progs.flouG
+    for (const [de, vers2, dx, dy] of [[0, 1, 1, 0], [1, 0, 0, 1]] as const) {
+      this.plein(q, this.rebond[vers2])
+      this.lier(0, this.rebond[de].tex, q.u.uA)
+      gl.uniform2f(q.u.uDir, dx / REBOND_PX, dy / REBOND_PX)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+    }
   }
 
   /**
@@ -1142,7 +1186,7 @@ export class Moteur {
   rendre(cam: Camera, a: Ambiance, t: number): void {
     const gl = this.gl
     if (gl.isContextLost() || !this.ms || !this.hdr) return
-    const proj = perspective(cam.fov, this.W / this.H, 0.25, 1400)
+    const proj = perspective(cam.fov, this.W / this.H, PRES, LOIN)
     const vue = regarder(cam.oeil, cam.cible)
     this.vp = produit(proj, vue)
     this.inv = inverse(this.vp)
@@ -1161,6 +1205,7 @@ export class Moteur {
       c.actif = true
     }
     if (this.toitsVieux) this.relever(a)
+    this.rebondir(a)
 
     // ── 1. L'ombre, en trois tranches de plus en plus larges
     this.dresserOmbres(q.ombre)
@@ -1175,6 +1220,19 @@ export class Moteur {
     this.cadrer(cam, a, t)
     gl.disable(gl.POLYGON_OFFSET_FILL)
     const montre = !!this.divin?.dieu && this.incarner(this.divin.dieu, a, cam, t)
+    const pas = [0, 16, 32, 44][this.qualite]
+    if (pas) {
+      const n = this.progs.nuages
+      gl.disable(gl.DEPTH_TEST)
+      gl.depthMask(false)
+      this.plein(n, this.nuees)
+      gl.uniformMatrix4fv(n.u.uInv, false, this.inv)
+      gl.uniform1i(n.u.uPas, pas)
+      this.communs(n, a, cam, t)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      gl.depthMask(true)
+      gl.enable(gl.DEPTH_TEST)
+    }
 
     // ── 2. La scène : le bâti d'abord, il cache beaucoup de sol
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.ms.fb)
@@ -1202,8 +1260,9 @@ export class Moteur {
     gl.useProgram(p.p)
     gl.bindVertexArray(this.vide)
     gl.uniformMatrix4fv(p.u.uInv, false, this.inv)
-    gl.uniform1i(p.u.uPas, [0, 0, 14, 22][this.qualite])
+    gl.uniform1i(p.u.uPas, pas)
     this.communs(p, a, cam, t)
+    this.lier(4, this.nuees!.tex, p.u.uNuees)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
 
     // ── 3. L'eau, puis ce qui flotte dans l'air
@@ -1253,7 +1312,13 @@ export class Moteur {
       gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
       gl.uniform3f(p.u.uDroite, ...droite)
       gl.uniform3f(p.u.uHautCam, ...haut)
-      gl.uniform3f(p.u.uLum, ...lumi)
+      gl.uniform3f(p.u.uLum, ...mul(a.ambHaut, 1.05))
+      gl.uniform3f(p.u.uSol, ...mul(a.lumiere, 0.3))
+      const cx = droite[0] * a.astre[0] + droite[1] * a.astre[1] + droite[2] * a.astre[2]
+      const cy = haut[0] * a.astre[0] + haut[1] * a.astre[1] + haut[2] * a.astre[2]
+      gl.uniform2f(p.u.uCote, cx, cy)
+      gl.uniform1f(p.u.uT, t)
+      this.lier(7, this.hasard, p.u.uBruit)
       gl.bindVertexArray(this.partVao)
       gl.bindBuffer(gl.ARRAY_BUFFER, this.partBuf)
       gl.bufferData(gl.ARRAY_BUFFER, v, gl.DYNAMIC_DRAW)
@@ -1274,17 +1339,25 @@ export class Moteur {
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.DYNAMIC_DRAW)
       gl.drawArrays(gl.TRIANGLES, 0, v.length / 4)
     }
-    if (a.chute) {
+    // ce qui tombe du ciel, puis ce que l'air tient en suspens : la poussière quand on regarde vers un soleil bas, les feuilles en automne
+    const face = avant[0] * a.astre[0] + avant[2] * a.astre[2]
+    const airs: [number, number, V3][] = []
+    if (a.chute) airs.push([a.chute - 1, a.chute === 1 ? 16000 : 9000, lumi])
+    if ((a.dor ?? 0) > 0.1 && face > 0.05 && this.qualite > 0) airs.push([2, 420, mul(a.lumiere, (a.dor ?? 0) * borne(face * 2, 0, 1))])
+    if (a.feuilles && cam.oeil[1] < 20) airs.push([3, Math.round(260 * a.feuilles), add(mul(a.lumiere, 0.34), a.ambHaut)])
+    if (airs.length) {
       p = this.progs.meteo
       gl.useProgram(p.p)
       gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
-      gl.uniform3f(p.u.uOeil, ...cam.oeil)
+      this.communs(p, a, cam, t)
       gl.uniform3f(p.u.uDroite, ...droite)
       gl.uniform1f(p.u.uT, t % 1000)
-      gl.uniform1f(p.u.uType, a.chute - 1)
-      gl.uniform3f(p.u.uLum, ...lumi)
       gl.bindVertexArray(this.vide)
-      gl.drawArrays(gl.TRIANGLES, 0, (a.chute === 1 ? 16000 : 9000) * 6)
+      for (const [type, nb, lum] of airs) {
+        gl.uniform1f(p.u.uType, type)
+        gl.uniform3f(p.u.uLum, ...lum)
+        gl.drawArrays(gl.TRIANGLES, 0, nb * 6)
+      }
     }
     gl.disable(gl.BLEND)
     gl.disable(gl.DEPTH_TEST)
@@ -1343,7 +1416,27 @@ export class Moteur {
     gl.uniform1f(p.u.uSeuil, 0)
     trois()
     flouter(2, 3, 3)
-    if (this.champ > 0) flouter(4, 5, 1)
+    if (this.champ > 0) {
+      p = this.progs.champ
+      this.plein(p, this.halo[5])
+      this.lier(0, this.halo[4].tex, p.u.uA)
+      this.lier(1, this.hdr.prof, p.u.uProf)
+      gl.uniform2f(p.u.uPlans, PRES, LOIN)
+      trois()
+      flouter(5, 4, 1)
+    }
+    }
+    // les rais, seulement quand le soleil est dans le cadre ou tout près
+    const as = projeter(this.vp, add(cam.oeil, mul(a.astre, 500)))
+    const vu = q.halo && as[3] > 0 ? borne(1.5 - Math.max(Math.abs(as[0]), Math.abs(as[1])), 0, 1) * (1 - a.couvert) * (1 - a.nuit * 0.8) : 0
+    if (vu > 0.01) {
+      p = this.progs.rais
+      this.plein(p, this.halo[6])
+      this.lier(0, this.hdr.prof, p.u.uProf)
+      this.lier(1, this.nuees!.tex, p.u.uNuees)
+      gl.uniform3f(p.u.uAstreEcran, as[0] * 0.5 + 0.5, as[1] * 0.5 + 0.5, this.W / this.H)
+      trois()
+      flouter(6, 7, 1)
     }
 
     // on arrête le chrono avant de toucher au canvas : l'attente de l'écran s'y compterait comme du travail
@@ -1360,16 +1453,14 @@ export class Moteur {
     this.lier(2, this.halo[0].tex, p.u.uB1)
     this.lier(3, this.halo[2].tex, p.u.uB2)
     this.lier(4, this.hdr.prof, p.u.uProf)
-    const as = projeter(this.vp, add(cam.oeil, mul(a.astre, 500)))
-    const vu = as[3] > 0 ? borne(1.5 - Math.max(Math.abs(as[0]), Math.abs(as[1])), 0, 1) : 0
-    gl.uniform2f(p.u.uAstreEcran, as[0] * 0.5 + 0.5, as[1] * 0.5 + 0.5)
     gl.uniform1f(p.u.uForceAO, q.occlusion ? 1 : 0)
     gl.uniform1f(p.u.uHalo, q.halo ? 1 : 0)
-    this.lier(5, this.halo[4].tex, p.u.uFlou)
+    this.lier(5, this.halo[5].tex, p.u.uFlou)
+    this.lier(6, this.halo[6].tex, p.u.uRais)
     gl.uniform2f(p.u.uChamp, q.halo ? this.champ : 0, a.dor ?? 0)
-    gl.uniform2f(p.u.uPlans, 0.25, 1400)
+    gl.uniform2f(p.u.uPlans, PRES, LOIN)
     gl.uniform1f(p.u.uPique, borne(1.1 - (0.55 * this.W) / this.canvas.width, 0.25, 0.7))
-    gl.uniform1f(p.u.uRayons, (q.halo ? vu : 0) * 0.075 * (1 - a.couvert) * (1 - a.nuit * 0.8))
+    gl.uniform1f(p.u.uRayons, vu * 0.55)
     gl.uniform3f(p.u.uTeinte, ...a.lumiere)
     gl.uniform1f(p.u.uExpo, a.expo)
     gl.uniform1f(p.u.uNuit, a.nuit)
@@ -1386,8 +1477,8 @@ export class Moteur {
     for (const p of [...Object.values(this.progs), ...this.enCours]) this.gl.deleteProgram(p.p)
     for (const g of this.groupes.values()) this.gl.deleteBuffer(g.inst)
     this.gl.deleteFramebuffer(this.ombreFb)
-    for (const c of [this.toits, this.voute]) this.gl.deleteFramebuffer(c.fb)
-    for (const t of [this.ombreTex, this.matA, this.matN, this.guide, this.toits.tex, this.voute.tex]) this.gl.deleteTexture(t)
+    for (const c of [this.toits, this.voute, ...this.rebond]) this.gl.deleteFramebuffer(c.fb)
+    for (const t of [this.ombreTex, this.matA, this.matN, this.guide, this.toits.tex, this.voute.tex, ...this.rebond.map((c) => c.tex)]) this.gl.deleteTexture(t)
     this.chrono?.file.forEach((q) => this.gl.deleteQuery(q))
     this.gl.deleteTexture(this.sol)
     this.gl.deleteTexture(this.hasard)

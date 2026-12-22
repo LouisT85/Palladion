@@ -112,7 +112,7 @@ def etape_reclamer_la_mission(sc: Scene) -> None:
         "le-pain-d-abord" not in sc.etat()["missionsReclamees"],
         "la mission est déjà réclamée avant qu’on y touche",
     )
-    sc.clic_bouton("🏅 Missions")
+    sc.clic_bouton("Missions")
     sc.attendre_texte("Le fil rouge du village", "le panneau des missions ne s’ouvre pas")
 
     ligne = sc.page.locator(".mission-ligne-tout", has_text="Le pain d’abord").first

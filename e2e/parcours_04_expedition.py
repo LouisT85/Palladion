@@ -45,7 +45,7 @@ def ouvrir_la_troade(sc: Scene) -> None:
         sc.etat()["expeditions"].get("camp-pillards", {}).get("etoiles", 0) == 0,
         "le camp de pillards a déjà été pillé - la sauvegarde de départ est mauvaise",
     )
-    sc.clic_bouton("🗺️ Expéditions")
+    sc.clic_bouton("Expéditions")
     sc.attendre_texte("la Troade à feu et à sang", "la carte des expéditions ne s’ouvre pas")
 
     carte = sc.page.locator(".exp-village").filter(has_text=CIBLE).first

@@ -1,4 +1,4 @@
-import { FLEURS, fleur } from './fleurs'
+import { FLEUR_LOIN, FLEURS, fleur } from './fleurs'
 import type { Moteur } from './moteur'
 import { marche, MODELES_RUE } from './rues'
 import { about, caillasse, caniveau, cloture, CLOTURES, fanal, pave, VARIANTES } from './voirie'

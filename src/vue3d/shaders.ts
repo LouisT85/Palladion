@@ -113,6 +113,25 @@ float ombre(vec3 P, vec3 N){
 }
 `
 
+/**
+ * La même ombre, lue au SOMMET d'un brin ou d'un pétale : une lecture suffit à ce
+ * qui est plus étroit que la pénombre, et le pixel n'a plus rien à chercher.
+ * texture() et non textureLod() : dans un shader de sommets, ANGLE traduit la seconde
+ * par SampleCmp, que Direct3D n'admet qu'au pixel ; le contexte tombe au premier dessin.
+ */
+export const OMBRE_SOMMET = /* glsl */ `
+uniform sampler2DShadow uOmbre;
+uniform mat4 uVPO[3];
+uniform vec4 uCasc[3];
+uniform int uNbCasc;
+uniform vec3 uNues, uSoleil;
+float ombreSommet(vec3 P){
+  vec3 a=(uVPO[0]*vec4(P+vec3(0.,uCasc[0].x,0.),1.)).xyz*.5+.5, b=(uVPO[1]*vec4(P+vec3(0.,uCasc[1].x,0.),1.)).xyz*.5+.5, c=(uVPO[2]*vec4(P+vec3(0.,uCasc[2].x,0.),1.)).xyz*.5+.5;
+  bool A=max(abs(a.x-.5),abs(a.y-.5))<.475, B=max(abs(b.x-.5),abs(b.y-.5))<.475||uNbCasc<3; vec3 q=A?a:B?b:c; float k=A?0.:B?1.:2., pr=A?uCasc[0].y:B?uCasc[1].y:uCasc[2].y;
+  float s=texture(uOmbre,vec3((clamp(q.x,.004,.996)+k)/3.,q.y,min(q.z-pr,1.))); s=max(s,smoothstep(.47,.49,max(abs(q.x-.5),abs(q.y-.5))));
+  return s*(1.-uNues.z*smoothstep(uNues.y-.02,uNues.y+.13,masse((P.xz+uSoleil.xz/max(uSoleil.y,.25)*80.)*.0181+vec2(uNues.x,0.)))); }
+`
+
 /** ce qui surplombe : hauteur du plus haut volume et du sol, puis part de ciel visible */
 export const TOITS = /* glsl */ `
 uniform sampler2D uToits;   // r dessus des volumes, b sol
@@ -287,6 +306,35 @@ vec3 mouillure(vec3 P, vec3 N, vec3 V, float film){
   for(int i=0;i<uNbFeux;i++){ vec3 d=uFeux[i].xyz-P; float q2=dot(d,d); if(q2<400.) c+=vec3(1.,.47,.15)*(.25+.75*uNuit)*pow(max(dot(R,normalize(d)),0.),48.)*2.4/(2.+q2*.09); }
   return c*film;
 }
+`
+
+/**
+ * Le pré se décrit une seule fois. Le brin, la touffe et le sol peint au loin lisent
+ * les mêmes nappes et s'éclairent de la même main : là où s'arrête l'un, l'autre
+ * reprend, et la couture ne se voit pas. Demande BRUIT, uHerbeA, uHerbeB et uSec.
+ */
+export const PRE = /* glsl */ `
+// herbe haute, herbe rase et trèfle, foin sec, fleurs : ce que porte ce coin de pré
+vec4 nappes(vec2 W, float n2){
+  float ha=smoothstep(.44,.68,bruit(W*.085+vec2(71.,13.))*.68+n2*.36), ra=smoothstep(.56,.76,bruit(W*.17+vec2(5.,47.)))*(1.-ha);
+  return vec4(ha,ra,smoothstep(.5,.8,bruit(W*.21+vec2(31.,88.))),smoothstep(.5,.74,bruit(W*.115+vec2(21.,3.))+(n2-.47)*.3)); }
+vec3 verdure(float n1, float n2, float n3, vec4 q){
+  vec3 g=mix(uHerbeA,uHerbeB,smoothstep(.26,.66,n1*.6+n2*.4))*mix(vec3(.82,.9,.8),vec3(1.22,1.07,.82),smoothstep(.25,.7,n3));
+  g*=mix(vec3(1.),vec3(.78,.98,.86),q.x*.55); g=mix(g,g*vec3(.74,.94,1.05),q.y*.6);
+  return mix(g,vec3(dot(g,vec3(.5,.6,.1)))*vec3(1.55,1.22,.58),clamp(q.z*uSec*.62+uSec*.08,0.,.7)); }
+// la corolle du lieu : une nappe, une espèce ; h mêle quelques voisines. Au printemps blanc, or, mauve et ponceau ; l'été s'éteint, l'automne a ses colchiques
+vec3 corolles(vec2 W, float h){ float k=bruit(W*.075+vec2(5.,60.))*1.5-.25+(h-.5)*.34;
+  if(uSec<.4) return k<.3?vec3(.84,.82,.76):k<.52?vec3(.86,.58,.04):k<.72?vec3(.5,.33,.74):vec3(.74,.045,.03);
+  if(uSec>.9) return k<.42?vec3(.82,.6,.12):k<.68?vec3(.52,.37,.68):vec3(.8,.74,.58);
+  return k<.56?vec3(.6,.34,.66):vec3(.82,.52,.07); }
+float floraison(){ return uSec<.4?1.:uSec>.9?.6:uSec>.6?.5:0.; }
+`
+/** un brin : il prend le soleil debout, le laisse passer en jaune quand on regarde vers lui, et son pied reste dans l'ombre des autres. Demande CIEL et LUMIERE. */
+export const BRIN = /* glsl */ `
+vec3 brin(vec3 A, vec3 N, vec3 V, float s, float h, float pied, float petale){
+  vec3 L=uSoleil; float dos=max(dot(-V,L),0.), ras=1.-clamp(L.y*1.15,0.,1.); dos=dos*dos*(.35+.65*dos);
+  vec3 T=mix(A*vec3(1.5,1.28,.4),A*vec3(1.2,1.12,1.1),petale);
+  return uSoleilCol*s*(A*(max(dot(N,L),0.)+.3*ras*h)*mix(.3,1.,pied)+T*(.1+1.05*dos)*h*pied)+A*ambiante(N)*pied; }
 `
 
 export const FS_SCENE = /* glsl */ `#version 300 es
@@ -466,7 +514,7 @@ in vec3 vP; in vec3 vN;
 in vec4 vC; in vec2 vUv; // ce que l'horizon sait de lui-même (creux, forêt, neige, 1) et ce qui lui cache le soleil : voir lointains.ts
 out vec4 o;
 uniform vec3 uOeil, uHerbeA, uHerbeB;
-uniform float uNeige, uMouille, uBrume, uSec, uPlage; // uPlage : cote du rivage
+uniform float uNeige, uMouille, uBrume, uSec, uPlage, uTapis; // uPlage : cote du rivage ; uTapis : jusqu'où poussent les brins, voir gazon.ts
 uniform sampler2D uSol;        // r terre, g dallage, b ornières, a labours
 uniform sampler2D uGuide;      // vers le centre de la dalle, hasard, distance au joint
 uniform sampler2D uPays;       // hors de la plaine : r blés, g terre nue, b ombre des arbres
@@ -481,6 +529,8 @@ ${FEUX}
 ${LUMIERE}
 ${REBOND}
 ${MOUILLURE}
+${PRE}
+${BRIN}
 void main(){
   vec3 V=uOeil-vP; float dist=length(V); V/=dist; vec2 W=vP.xz; vec3 Ng=normalize(vN);
   float n1=fbm(W*.07), n2=fbm(W*.55+9.), n3=fbm(W*2.1+3.); float pres=1.-smoothstep(18.,42.,dist);
@@ -512,14 +562,18 @@ void main(){
   float vou=dedans?textureLod(uVoute,enToits(W),0.).r:1.; float abri=dedans?vt.r-vP.y:-1.;
 
   // ── herbe : verte ou brûlée selon la saison, éclaircie par plaques
-  vec3 teinte=mix(uHerbeA,uHerbeB,smoothstep(.26,.66,n1*.6+n2*.4)); teinte*=mix(vec3(.82,.9,.8),vec3(1.25,1.08,.8),smoothstep(.25,.7,n3));
-  teinte=mix(teinte,vec3(dot(teinte,vec3(.35,.5,.15)))*vec3(1.1,1.,.72),.15); vec3 cH=teinte*mix(aHERBE.rgb,h2.rgb,.3)*2.; float hH=aHERBE.a;
+  vec4 pq=nappes(W,n2); vec3 teinte=verdure(n1,n2,n3,pq); float hH=aHERBE.a;
+  // passé le tapis, plus aucun brin : le relief des touffes et la couleur des nappes se peignent, et s'effacent avant de papilloter
+  float pas=max(length(dFdx(W)),length(dFdy(W))), net1=1.-smoothstep(.14,.6,pas), net2=1.-smoothstep(.05,.22,pas), brins=uTapis>0.?smoothstep(uTapis*.92,uTapis*.58,dist)*smoothstep(15.,9.,uOeil.y-vP.y):0.;
+  float b0=bruit(W*1.55+11.), b1=bruit(W*4.1+5.); vec2 touffu=vec2(bruit(W*1.55+vec2(11.45,11.)),bruit(W*1.55+vec2(11.,11.45)))-b0;
+  float mou=(b0-.5)*net1*.62+(b1-.5)*net2*.6; vec3 cH=teinte*mix(mix(aHERBE.rgb,h2.rgb,.3)*2.,vec3(.98),.42*(1.-pres))*(1.+mou*(1.-brins*.5));
+  float grain=mix(.3,smoothstep(.42,.78,bruit(W*2.3+40.)*.62+b1*.38),net1); cH=mix(cH,corolles(W,.5)*.92,pq.w*floraison()*(.02+.34*grain)*(1.-brins*.8)*(1.-.5*pq.x));
   vec3 cT=mix(aTERRE.rgb,t2.rgb,.4)*1.62*mix(vec3(.84,.82,.8),vec3(1.1,1.03,.94),n2);
   // ── terre : le chemin, les plaques sèches, le pied des murs où rien ne pousse
   float sec=smoothstep(.46,.82,fbm(W*.11+31.)+n3*.16)*uSec*.62; float murs=smoothstep(.86,.55,vou)*.75;
   float tt=max(max(s.r,sec),murs)+(n2-.5)*.42+(n3-.5)*.34+(aTERRE.a-hH)*.22*pres;
   float terre=smoothstep(.3,.72,tt);
-  vec3 A=mix(cH,cT,terre); vec2 pente=mix((nHERBE.xy*2.-1.)*.3,mix(nTERRE.xy,t3.xy,.3)*2.-1.,terre); float creux=mix(mix(1.,nHERBE.w,.5),nTERRE.w,terre), rug=.95; /* vue de près, une herbe trop creusée tourne au cuir froissé */ float hau=mix(hH,aTERRE.a,terre);
+  vec3 A=mix(cH,cT,terre); vec2 pente=mix((nHERBE.xy*2.-1.)*.3+touffu*(1.1*net1)*(1.-brins),mix(nTERRE.xy,t3.xy,.3)*2.-1.,terre); float creux=mix(mix(1.,nHERBE.w,.5),nTERRE.w,terre), rug=.95; /* vue de près, une herbe trop creusée tourne au cuir froissé */ float hau=mix(hH,aTERRE.a,terre);
   // un liseré de gravier là où les pas poussent les cailloux, et au bord des murs
   float gr=smoothstep(.55,.75,fbm(W*.42+77.)+smoothstep(.8,.5,vou)*.25-abs(s.r-.62)*.35)*terre*(.35+.65*smoothstep(-.05,.12,aGRAVIER.a-hau+.05));
   A=mix(A,aGRAVIER.rgb*2.,gr*.6); pente=mix(pente,nGRAVIER.xy*2.-1.,gr*.6); creux=mix(creux,nGRAVIER.w,gr*.6);
@@ -530,7 +584,9 @@ void main(){
   vec4 cra=textureGrad(uMatA,vec3(W*.83,C_DALLE),dFdx(W)*.83,dFdy(W)*.83); float bou=smoothstep(.56,.62,fbm(W*.5+13.)+s.b*.1+(.45-hau)*.12)*smoothstep(.62,.9,terre*s.r)*(1.-uMouille)*pres;
   A=mix(A,cT*vec3(1.16,1.17,1.2)*mix(.5,1.,smoothstep(.12,.3,cra.a)),bou*.75); pente*=1.-.75*bou; creux=mix(creux,mix(.6,1.,smoothstep(.12,.3,cra.a)),bou);
   // ── labours
-  float ph=vP.z*7.2; float sil=.5+.5*sin(ph); A=mix(A,cT*vec3(.62,.52,.44)*(.55+.65*sil),s.a); pente.y+=-cos(ph)*.42*s.a*pres;
+  // un sillon par rang de blé (voir semer) ; entre les rangs, selon la saison, l'ombre verte, la paille ou l'éteule
+  float ph=vP.z*14.28, net=1.-smoothstep(.1,.26,pas), sil=mix(.5,.5+.5*sin(ph),net); vec3 rang=uSec<.4?vec3(.14,.27,.055):uSec>.9?vec3(.36,.26,.12):uSec>.6?vec3(.4,.29,.13):cT*.6;
+  A=mix(A,mix(cT*vec3(.6,.5,.42)*(.5+.6*sil)*(.8+.4*b1),rang*(.55+.6*b1),(uSec<.4?.92:uSec>.9?.35:uSec>.6?.5:0.)*smoothstep(.6,.97,s.a)*smoothstep(uSec<.4?-.15:.1,.7,sil+(n3-.5)*.8)),s.a); pente.y+=-cos(ph)*.5*s.a*pres*net;
 
   // ── dallage : une dalle est posée entière ou absente, l'herbe et la terre tiennent les joints
   float posee=smoothstep(.0,.05,pc-.34-(gu.z-.5)*.5); float loin=smoothstep(.3,.62,dal+(n3-.5)*.2);
@@ -565,13 +621,16 @@ void main(){
   A=mix(A,vec3(.58,.41,.03)*(.35+1.1*n3),lo*avril*smoothstep(.45,.62,n1*.55+n2*.45)*smoothstep(.5,.6,cime*.4+n3*.6+(aHERBE.a-.5)*.12)*(1.-bois)*(1.-roc)*(1.-max(pa.r,pa.g))*smoothstep(1.5,5.,vP.y)*.85);
   float nv=mix(smoothstep(40.,52.,vP.y+n2*16.+(rl.a-.45)*34.+(ro.a-.45)*12.-inc*(46.+max(vP.y,0.)*1.1)),smoothstep(.42,.56,vC.b+(rl.a-.45)*.55+(ro.a-.45)*.3+(n2-.5)*.2)*smoothstep(.04,.24,vC.b),lo); A=mix(A,vec3(.84,.88,.95),nv); pente*=1.-nv*.7;
 
+  // ce qui reste d'herbe ici : sous les brins elle est dans leur ombre, au loin elle s'éclaire comme eux
+  float pre=(1.-terre)*(1.-s.a)*(1.-mix(loin,posee,pres))*(1.-roc)*(1.-greve)*(1.-nv)*(1.-bois*.92)*(1.-gr*.6)*(1.-max(pa.r,pa.g)); A*=mix(vec3(1.),mix(vec3(.66,.84,.56),vec3(.36,.5,.3),smoothstep(12.,4.,dist)),pre*brins);
+
   // sur une paroi, le relief de la roche se lit debout : les vires au jour, leurs dessous à l'ombre
   vec3 dn=lo>.5&&Ng.y<=.8?(abs(Ng.x)>abs(Ng.z)?vec3(0.,pente.y,pente.x):vec3(pente.x,pente.y,0.)):vec3(pente.x,0.,pente.y);
   vec3 N=normalize(Ng+dn*mix(1.,.55,smoothstep(20.,90.,dist))*1.15);
   float flaque=0.;
   if(uNeige>0.&&vP.y-uPlage>-.25){
     float nq=fbm(W*.32+5.); float nn=smoothstep(.0,.3,Ng.y-.42+(nq-.55)*.9)*uNeige; nn*=1.-max(pa.g*.55,pa.r*.25)-bois*lo*.45*smoothstep(.35,.6,cime); nn*=1.-.8*smoothstep(.35,.75,s.r+(n3-.5)*.5)*step(abs(W.x),84.); nn*=1.-smoothstep(.3,.9,abri); nn*=smoothstep(.1,.5,nn+(1.-hau)*.3);
-    A=mix(A,vec3(.8,.85,.94)*(.9+.14*nq),nn); creux=mix(creux,1.,nn*.8); N=normalize(mix(N,Ng+vec3(n3-.5,0.,n2-.5)*.12,nn*.8)); rug=mix(rug,.7,nn);
+    A=mix(A,vec3(.8,.85,.94)*(.9+.14*nq),nn); creux=mix(creux,1.,nn*.8); N=normalize(mix(N,Ng+vec3(n3-.5,0.,n2-.5)*.12,nn*.8)); rug=mix(rug,.7,nn); pre*=1.-nn;
   }
   if(uMouille>0.){
     float mo=uMouille*(1.-smoothstep(.3,.9,abri)); A*=1.-mo*.42; rug=mix(rug,.45,mo*.7);
@@ -579,7 +638,7 @@ void main(){
     N=normalize(mix(N,vec3(0,1,0)+vec3(sin(bruit(W*9.+uT*3.)*12.),0.,cos(bruit(W*9.-uT*3.)*12.))*.03,flaque)); A*=1.-flaque*.5; rug=mix(rug,.06,flaque); creux=mix(creux,1.,flaque);
   }
   vec3 L=uSoleil; float nl=dot(N,L); float om=ombre(vP,Ng); float az=uSoleil.x/max(length(uSoleil.xz),.01), hz=mix(vUv.y,vUv.x,az*.5+.5); om*=mix(1.,smoothstep(-.04,.14,uSoleil.y/max(length(uSoleil.xz),.01)-hz),lo); vec3 dir=uSoleilCol*om; float ao=vou*mix(1.,creux,.85)*mix(1.,.5+cav,lo);
-  vec3 col=A*(dir*max(nl,0.)*mix(1.,creux,.5)+ambiante(N)*ao);
+  vec3 col=mix(A*(dir*max(nl,0.)*mix(1.,creux,.5)+ambiante(N)*ao),brin(A,N,V,om,mix(.7,.3,brins),.88*ao,0.),pre);
   if(dedans) col+=A*rebond(vP,N,0.)*creux;
   float fr=pow(1.-max(dot(N,V),0.),5.)*(1.-rug), F=.025+.975*fr*.7; col+=dir*max(nl,0.)*F*reflet(N,V,L,rug);
   if(uMouille>0.) col+=mouillure(vP,N,V,uMouille*(1.-smoothstep(.3,.9,abri))*max(flaque,(pave*.75+terre*.14)*mix(.4,1.,creux))*ao);
@@ -587,64 +646,63 @@ void main(){
   o=vec4(serrer(voiler(col,V,dist,uBrume)),1.);
 }`
 
-/** un brin d'herbe ne vaut pas un pixel cher : sa couleur se décide au sommet */
+/** la touffe : un brin ne vaut pas un pixel cher, sa couleur se décide au sommet */
 export const VS_HERBE = /* glsl */ `#version 300 es
 precision highp float;
-uniform mat4 uVP; uniform vec3 uOeil, uHerbeA, uHerbeB; uniform float uSec, uPortee;
+precision highp sampler2DShadow;
+uniform mat4 uVP; uniform vec3 uOeil, uHerbeA, uHerbeB; uniform float uSec, uPortee, uNeige, uMouille;
 ${PLACER_FIXE}
 ${BRUIT}
-out vec3 vP; out vec3 vA; out float vH;
+${OMBRE_SOMMET}
+${PRE}
+out vec3 vP; out vec3 vA; out vec3 vN; out vec4 vH; // hauteur dans la touffe, clarté du pied, 1 pour un pétale, part de soleil
 void main(){
   deballer(); vec3 P,N; placer(P,N); vec2 W=iPos.xz; float g=fract(iAnim.x*3.7);
-  // passé la portée, la touffe rentre dans le sol au lieu de disparaître d'un coup
-  float d=length(uOeil-iPos.xyz); if(iCol.r<1.5) P.y-=(P.y-iPos.y)*smoothstep(uPortee*(.55+.35*g),uPortee*(.65+.35*g),d);
-  float n1=fbm(W*.07), n2=fbm(W*.55+9.); vec3 h=mix(uHerbeA,uHerbeB,smoothstep(.26,.66,n1*.6+n2*.4)); h=mix(h,vec3(.42,.33,.15),clamp(uSec*.55*smoothstep(.25,.8,g)+smoothstep(.5,.78,fbm(W*.11+31.))*uSec*.4,0.,.85));
-  vA=iCol.r>1.5?mix(vec3(.3,.17,.05),vec3(.78,.53,.18),aCol.a):h*mix(.5,1.25,aCol.a)*(.8+.4*fract(iAnim.x)); vP=P; vH=aCol.a; gl_Position=uVP*vec4(P,1.);
+  // le blé garde sa couleur et se voit de partout ; le reste, passé la portée, rentre dans le sol au lieu de disparaître d'un coup
+  bool ble=iCol.r>1.5; float d=length(uOeil-iPos.xyz); if(!ble) P.y-=(P.y-iPos.y)*smoothstep(uPortee*(.55+.35*g),uPortee*(.65+.35*g),d);
+  float n1=fbm(W*.07), n2=fbm(W*.55+9.), n3=fbm(W*2.1+3.); vec4 q=nappes(W,n2);
+  // une teinte blanche prend la couleur du pré ; toute autre est celle d'un épi ou d'une tige morte
+  vec3 propre=pow(aCol.rgb,vec3(2.2)), h=mix(propre,verdure(n1,n2,n3,q)*(.84+.34*g),ble?0.:step(.985,min(aCol.r,aCol.b)));
+  if(ble) h*=mix(vec3(.9,.86,.8),vec3(1.1,1.08,1.),bruit(W*.6+3.));
+  vA=mix(h*mix(.8,1.22,aCol.a),vec3(.8,.85,.93),uNeige*smoothstep(.35,1.,aCol.a)*.55)*(1.-uMouille*.3); vN=N; vP=P;
+  vH=vec4(aCol.a,mix(ble?.42:.36,1.,smoothstep(0.,ble?.75:.6,aCol.a)),ble&&uSec>.6?.42:0.,ombreSommet(P+vec3(0.,.02,0.))); gl_Position=uVP*vec4(P,1.);
 }`
-export const FS_HERBE = /* glsl */ `#version 300 es
-precision highp float; precision highp sampler2DShadow;
-in vec3 vP; in vec3 vA; in float vH; out vec4 o;
-uniform vec3 uOeil; uniform float uBrume, uNeige, uMouille;
-${BRUIT}
-${PLAGE}
-${CIEL}
-${OMBRES}
-${FEUX}
-${LUMIERE}
-void main(){ vec3 V=uOeil-vP; float dist=length(V); V/=dist; vec3 A=mix(vA,vec3(.8,.85,.93),uNeige*smoothstep(.35,1.,vH)*.7)*(1.-uMouille*.3);
-  float s=ombre(vP,vec3(0,1,0)); vec3 col=A*(uSoleilCol*s*(max(uSoleil.y,0.)*.8+.12+.45*pow(max(dot(-V,uSoleil),0.),3.)*vH)+uAmbHaut*mix(.45,1.,vH)+lueurs(vP,vec3(0,1,0)));
-  o=vec4(serrer(voiler(col,V,dist,uBrume)),1.); }`
-
 /** les talus fleuris : la feuille prend la couleur du pré, le pétale garde la sienne ; tout se décide au sommet */
 export const VS_FLEUR = /* glsl */ `#version 300 es
 precision highp float;
-uniform mat4 uVP; uniform vec3 uOeil, uHerbeA, uHerbeB, uPied; uniform float uSec, uPortee;
+precision highp sampler2DShadow;
+uniform mat4 uVP; uniform vec3 uOeil, uHerbeA, uHerbeB, uPied; uniform float uSec, uPortee, uNeige, uMouille;
 ${PLACER_FIXE}
 ${BRUIT}
-out vec3 vP; out vec3 vA; out vec3 vN; out vec2 vH; // hauteur dans la touffe, et 1 pour un pétale
+${OMBRE_SOMMET}
+${PRE}
+out vec3 vP; out vec3 vA; out vec3 vN; out vec4 vH; // hauteur dans la touffe, clarté du pied, 1 pour un pétale, part de soleil
 void main(){
   deballer(); vec3 P,N; placer(P,N); vec2 W=iPos.xz; float g=fract(iAnim.x*3.7), d=length(uOeil-iPos.xyz);
   P=mix(P,iPos.xyz-vec3(0.,.02,0.),smoothstep(uPortee*(.6+.3*g),uPortee*(.7+.3*g),d));
   vec2 e=P.xz-uPied.xz; float le=length(e), foule=smoothstep(.5,.12,le)*step(abs(iPos.y-uPied.y),.4)*aCol.a; P.xz+=e/max(le,.03)*foule*.22; P.y-=(P.y-iPos.y)*foule*.7;
-  float pet=step(17.,aMat.x), n1=fbm(W*.07), n2=fbm(W*.55+9.);
-  vec3 h=mix(uHerbeA,uHerbeB,smoothstep(.26,.66,n1*.6+n2*.4)); h=mix(h,vec3(.46,.36,.15),uSec*.5*smoothstep(.35,.9,g));
-  vA=mix(h*aCol.rgb*mix(.6,1.5,aCol.a),pow(aCol.rgb,vec3(2.2))*iCol.rgb,pet); vN=N; vP=P; vH=vec2(aCol.a,pet); gl_Position=uVP*vec4(P,1.);
+  float pet=step(17.,aMat.x), n1=fbm(W*.07), n2=fbm(W*.55+9.), n3=fbm(W*2.1+3.);
+  vec3 h=verdure(n1,n2,n3,nappes(W,n2)); h=mix(h,vec3(.46,.36,.15),uSec*.4*smoothstep(.4,.95,g));
+  vec3 A=mix(h*aCol.rgb*mix(.82,1.3,aCol.a),pow(aCol.rgb,vec3(2.2))*iCol.rgb,pet); A=mix(A,vec3(.8,.85,.93),uNeige*smoothstep(.3,1.,aCol.a)*.6)*(1.-uMouille*.25);
+  // au pied, tiges et feuilles se font de l'ombre : c'est elle qui assoit la touffe
+  vA=A; vN=N; vP=P; vH=vec4(aCol.a,mix(mix(.2,1.,smoothstep(0.,.16,P.y-iPos.y)),1.,pet*.85),pet,ombreSommet(P+vec3(0.,.03,0.))); gl_Position=uVP*vec4(P,1.);
 }`
-export const FS_FLEUR = /* glsl */ `#version 300 es
-precision highp float; precision highp sampler2DShadow;
-in vec3 vP; in vec3 vA; in vec3 vN; in vec2 vH; out vec4 o;
-uniform vec3 uOeil; uniform float uBrume, uNeige, uMouille;
-${BRUIT}
+/** tapis, touffes et fleurs partagent ce pinceau. L'ombre vient du sommet : au pixel, sa tente coûtait plus que tout le reste de l'herbe */
+export const FS_VERDURE = /* glsl */ `#version 300 es
+precision highp float;
+in vec3 vP; in vec3 vA; in vec3 vN; in vec4 vH; out vec4 o;
+uniform vec3 uOeil; uniform float uBrume, uMouille;
 ${PLAGE}
 ${CIEL}
-${OMBRES}
 ${FEUX}
 ${LUMIERE}
-void main(){ vec3 V=uOeil-vP; float dist=length(V); V/=dist; vec3 L=uSoleil, N=normalize(vN), A=mix(vA,vec3(.8,.85,.93),uNeige*smoothstep(.3,1.,vH.x)*.7)*(1.-uMouille*.25);
-  float s=ombre(vP+vec3(0.,.03,0.),vec3(0,1,0)), dos=max(dot(-V,L),0.); dos*=dos*dos;
-  // ce qui traverse la feuille en sort jaune, ce qui traverse le pétale garde sa couleur
-  vec3 T=mix(A*vec3(1.35,1.2,.5),A*1.1,vH.y); float nl=.3+.45*abs(dot(N,L))+.3*max(L.y,0.);
-  vec3 col=uSoleilCol*s*(A*nl*mix(.55,1.,vH.x)+T*(.12+.85*dos)*(.35+.65*vH.x))+A*(ambiante(vec3(0.,1.,0.))*mix(.42,1.,vH.x)+lueurs(vP,vec3(0,1,0)));
+${BRIN}
+void main(){ vec3 V=uOeil-vP; float dist=length(V), s=vH.w, pet=vH.z; V/=dist; vec3 N=normalize(vN), A=vA;
+  // un pétale n'a pas d'envers : il s'éclaire des deux faces, et le jour le traverse
+  if(pet>.5){ if(dot(N,V)<0.) N=-N; N=normalize(N+vec3(0.,.55,0.)); }
+  vec3 col=brin(A,N,V,s,max(vH.x,.75*pet),vH.y,pet)+A*(uSoleilCol*s*.2+uAmbHaut*.35)*pet;
+  if(uNuit>.02) col+=A*lueurs(vP,vec3(0.,1.,0.))*vH.y;
+  col+=uSoleilCol*s*reflet(N,V,uSoleil,mix(.5,.3,uMouille))*.04*vH.x*(1.-pet);
   o=vec4(serrer(voiler(col,V,dist,uBrume)),1.); }`
 
 export const VS_PLEIN = /* glsl */ `#version 300 es

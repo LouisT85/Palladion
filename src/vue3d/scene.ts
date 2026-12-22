@@ -180,9 +180,9 @@ export class Scene3D {
     this.m.grouper('brasier', feu.m, false)
     this.files.brasier = new File12()
     this.m.grouper('rocher', B.rocher())
-    this.m.grouper('touffe', B.touffe(false), false)
+    this.m.grouper('touffe', B.touffe(), false, undefined, [0, 28])
+    this.m.grouper('touffe~', B.touffe(true), false, undefined, [28, 1e9])
     border(this.m)
-    this.m.grouper('ble', B.touffe(true))
     for (const o of OUTILS) this.m.grouper(`o-${o}`, G.incarner(modelerOutil(o)))
     for (const k of ['chef', ...OUTILS.map((o) => `o-${o}`), ...G.GENRES.flatMap((g) => [g, `${g}~`]), ...MODELES.map(([k]) => k), ...MODELES_ATELIER.map(([k]) => k), ...BETES.map(([k]) => k), 'mouton', 'mouette', ...PIECES.map(([k]) => k)]) this.files[k] = new File12()
     for (const [k, f, ombre] of PIECES_DEFENSE) this.m.grouper(k, f(), ombre)
@@ -266,6 +266,8 @@ export class Scene3D {
       yield
       if (sol !== this.plan) this.m.poserSol((this.plan = sol).px, T.SOL_PX)
       if (change('saison', s.saison)) {
+        this.m.grouper('ble', B.moisson(s.saison), false, undefined, [0, 26])
+        this.m.grouper('ble~', B.moisson(s.saison, true), true, undefined, [26, 1e9])
         for (const e of B.ESSENCES) {
           yield
           const fleuri = B.FLEURIS.find((f) => f === e)

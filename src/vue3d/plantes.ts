@@ -5,7 +5,7 @@ import { borne, bruit, cross, fbm, mix, norm, sub, type V3 } from './maths'
 import { arbre, ARBRES, type Arbre } from './vergers'
 import { border as margeller, MARGELLES, pierrer } from './rues'
 import { CLOTURES, clore, courbe, DEMI_VOIE, ecart, VARIANTES, type Point } from './voirie'
-import { fleurir, fleurirPre, FLEURS } from './fleurs'
+import { fleurir, fleurirPre, FLEURS, herbesFolles, lame } from './fleurs'
 import { ROUTES, surPont, LIEUX, auLarge, hauteur, lit, parcelles, ENCLOS, versRoute, voirie, type PlanSol } from './terrain'
 import type { Voirie } from './rues'
 
@@ -230,64 +230,67 @@ export function dresser(m: Maillage, e: Essence, saison: Saison3D): void {
   } else if (e === 'grenadier') {
     arbre(m, e, saison)
   } else {
-    // les herbes folles : hautes, penchées, montées en graine
-    for (let i = 0; i < 13; i++) {
-      const a = R() * 6.28
-      const r = 0.26 * Math.sqrt(R())
-      const [x, z] = [Math.cos(a) * r, Math.sin(a) * r]
-      const h = 0.34 + R() * 0.42
-      const [px, pz] = [Math.cos(a) * (0.08 + R() * 0.2), Math.sin(a) * (0.08 + R() * 0.2)]
-      const b = R() * 3.14
-      const [dx, dz] = [Math.cos(b) * 0.014, Math.sin(b) * 0.014]
-      const mi: V3 = [x + px * 0.35, h * 0.6, z + pz * 0.35]
-      m.panneau([[x - dx, -0.03, z - dz], [x + dx, -0.03, z + dz], [mi[0] + dx, mi[1], mi[2] + dz], [mi[0] - dx, mi[1], mi[2] - dz]], [[0, 0], [1, 0], [1, 0.6], [0, 0.6]], [0, 1, 0], MAT.HERBE, [255, 255, 255], [0, 0, 170, 170])
-      m.panneau([[mi[0] - dx, mi[1], mi[2] - dz], [mi[0] + dx, mi[1], mi[2] + dz], [x + px + dx * 0.2, h, z + pz], [x + px - dx * 0.2, h, z + pz]], [[0, 0.6], [1, 0.6], [1, 1], [0, 1]], [0, 1, 0], MAT.HERBE, [255, 255, 255], [170, 170, 255, 255])
-      if (i % 2) continue
-      const g = 0.035 + R() * 0.02
-      const c: RVB = hiver ? [150, 134, 104] : i === 4 ? [186, 156, 74] : i === 8 ? [168, 150, 112] : [158, 132, 82]
-      m.panneau([[x + px - dx * 2.4, h - g * 2.4, z + pz - dz * 2.4], [x + px + dx * 2.4, h - g * 2.4, z + pz + dz * 2.4], [x + px * 1.12 + dx * 2.4, h + g * 1.6, z + pz * 1.12 + dz * 2.4], [x + px * 1.12 - dx * 2.4, h + g * 1.6, z + pz * 1.12 - dz * 2.4]], [[-1, -1], [1, -1], [1, 1], [-1, 1]], [0, 1, 0], MAT.FEUILLE, c, [230, 230, 255, 255])
-    }
+    // les herbes folles : hautes, penchées, montées en graine ; rien que des brins fins, voir fleurs.ts
+    herbesFolles(m, { n: 11, r: 0.28, h: 0.66, mat: MAT.HERBE, sec: hiver ? 0.95 : saison === 'printemps' ? 0.2 : 0.6, graine: 911 })
   }
 }
 
-export function touffe(ble: boolean): Maillage {
-  const m = new Maillage(ble ? 31 : 30)
-  const R = m.rnd
-  /** une lame du point p au point q, large de w puis de v ; a, b : clarté en bas et en haut, qui dit aussi la prise au vent */
-  const lame = (p: V3, q: V3, a: number, w: number, v: number, bas: number, haut: number) => {
-    const [dx, dz] = [Math.cos(a), Math.sin(a)]
-    m.panneau(
-      [[p[0] - dx * w, p[1], p[2] - dz * w], [p[0] + dx * w, p[1], p[2] + dz * w], [q[0] + dx * v, q[1], q[2] + dz * v], [q[0] - dx * v, q[1], q[2] - dz * v]],
-      [[0, 0], [1, 0], [1, 1], [0, 1]],
-      [0, 1, 0], MAT.HERBE, [255, 255, 255], [bas, bas, haut, haut],
-    )
+/** la touffe du pré : elle porte l'herbe au-delà du tapis (gazon.ts), et l'épaissit par endroits sous les pas */
+export function touffe(loin = false): Maillage {
+  const m = new Maillage(30)
+  const R = alea(130)
+  for (let i = 0; i < 9; i++) {
+    const a = R() * 6.28
+    const r = 0.13 * Math.sqrt(R())
+    const [h, l, b, g] = [0.13 + R() * 0.17, 0.03 + R() * 0.1, a + (R() - 0.5) * 1.4, 0.0048 + R() * 0.003]
+    if (!loin || i % 2 === 0) lame(m, [Math.cos(a) * r, -0.03, Math.sin(a) * r], b, h, l, loin ? g * 2.6 : g, 2, 0.28)
   }
-  if (!ble) {
-    for (let i = 0; i < 6; i++) {
-      const [a, x, z, h] = [R() * 6.28, (R() - 0.5) * 0.36, (R() - 0.5) * 0.36, 0.12 + R() * 0.2]
-      lame([x, -0.03, z], [x + (R() - 0.5) * 0.22, h, z + (R() - 0.5) * 0.22], a, 0.011, 0.0015, 0, 255)
+  return m
+}
+
+/** une poignée de blé, selon la saison : vert et feuillu au printemps, d'or et l'épi lourd l'été, coupé ras l'automne. Il garde sa propre couleur. */
+export function moisson(saison: Saison3D, loin = false): Maillage {
+  const m = new Maillage(31)
+  const R = alea(131)
+  const haut = 0.85
+  if (saison === 'automne' || saison === 'hiver') {
+    // l'éteule : des chaumes sciés à la faucille, clairs à la coupe, et l'herbe qui revient entre eux
+    for (let i = 0; i < 15; i++) {
+      const [x, z, h, a, q] = [(R() - 0.5) * 0.34, (R() - 0.5) * 0.15, 0.11 + R() * 0.08, R() * 6.28, R()]
+      if (loin && i % 3) continue
+      if (i < 12) lame(m, [x, -0.02, z], a, h, 0.03 * q, loin ? 0.02 : 0.0048, 1, 0.16, [222, 190, 122], 0)
+      else lame(m, [x, -0.02, z], a, h * 0.8, 0.07, loin ? 0.016 : 0.005, 2, 0.2, [136, 148, 66])
     }
     return m
   }
-  // une tige fine, une feuille qui retombe, et l'épi, barbu, qui penche sous son poids
-  for (let i = 0; i < 13; i++) {
-    const [a, x, z, h] = [R() * 6.28, (R() - 0.5) * 0.46, (R() - 0.5) * 0.46, 0.6 + R() * 0.2]
-    const [px, pz] = [(R() - 0.5) * 0.14, (R() - 0.5) * 0.14]
-    const cou: V3 = [x + px, h, z + pz]
-    lame([x, -0.03, z], cou, a, 0.0065, 0.0045, 0, 190)
-    const l = 0.1 + R() * 0.045
-    const p = Math.hypot(px, pz) || 1
-    const bout: V3 = [cou[0] + (px / p) * l * 0.5, h + l * 0.86, cou[2] + (pz / p) * l * 0.5]
-    const mil: V3 = [mix(cou[0], bout[0], 0.4), mix(cou[1], bout[1], 0.5), mix(cou[2], bout[2], 0.4)]
-    for (const q of [a, a + 1.57]) {
-      lame(cou, mil, q, 0.007, 0.0165, 190, 225)
-      lame(mil, bout, q, 0.0165, 0.004, 225, 255)
+  const vert = saison === 'printemps'
+  const [tigeT, feuilleT, epiT]: RVB[] = vert ? [[104, 132, 62], [86, 124, 56], [138, 158, 88]] : [[214, 182, 116], [204, 174, 112], [234, 198, 124]]
+  const nuance = (t: RVB, k: number): RVB => teinte(t[0] * k, t[1] * k, t[2] * k)
+  for (let i = 0; i < 11; i++) {
+    const [a, x, z] = [R() * 6.28, (R() - 0.5) * 0.36, (R() - 0.5) * 0.17]
+    const h = (vert ? 0.42 : 0.6) + R() * 0.16
+    const [p, k, u, w] = [0.03 + R() * 0.06, 0.88 + R() * 0.24, R() * 6.28, R()]
+    if (loin && i % 3) continue
+    // de loin, une seule large lame vaut la tige, sa feuille et son épi
+    if (loin) {
+      lame(m, [x, -0.03, z], a, h + 0.1, 0.12, 0.036, 2, haut, nuance(vert ? [168, 192, 98] : epiT, k * 0.96), 0.2)
+      continue
     }
-    lame(bout, [bout[0] + (px / p) * 0.05, bout[1] + 0.075, bout[2] + (pz / p) * 0.05], a, 0.007, 0.001, 235, 255)
-    if (i % 2) {
-      const b = R() * 6.28
-      const y = h * (0.35 + R() * 0.3)
-      lame([x + px * 0.5, y, z + pz * 0.5], [x + px * 0.5 + Math.cos(b) * 0.13, y + 0.05, z + pz * 0.5 + Math.sin(b) * 0.13], b + 1.57, 0.007, 0.001, 110, 170)
+    const cou: V3 = [x + Math.cos(a) * p, h, z + Math.sin(a) * p]
+    lame(m, [x, -0.03, z], a, h * 1.06, p * 1.4, 0.0036, 2, haut, nuance(tigeT, k), 0)
+    for (let j = 0; j < (vert ? 3 : 1); j++) {
+      const y = h * (0.16 + 0.24 * j + 0.1 * w)
+      lame(m, [x + Math.cos(a) * p * 0.2, y, z + Math.sin(a) * p * 0.2], u + j * 2.3, 0.15 + 0.05 * w, 0.13, vert ? 0.0072 : 0.005, 3, haut, nuance(feuilleT, k * (0.9 + 0.1 * j)), vert ? 0.35 : 1.1)
+    }
+    // l'épi : deux rangs de grains sur leurs barbes, qui penche sous son poids une fois mûr
+    const [l, c] = [0.085 + 0.03 * w, vert ? 0.25 : 0.75]
+    const d = norm([Math.cos(a) * c, 1, Math.sin(a) * c])
+    const bout: V3 = [cou[0] + d[0] * l, cou[1] + d[1] * l, cou[2] + d[2] * l]
+    for (const q of [a, a + 1.57]) {
+      const e: V3 = [Math.cos(q) * (vert ? 0.0064 : 0.0088), 0, Math.sin(q) * (vert ? 0.0064 : 0.0088)]
+      const mil: V3 = [mix(cou[0], bout[0], 0.42), mix(cou[1], bout[1], 0.42), mix(cou[2], bout[2], 0.42)]
+      m.panneau([cou, [mil[0] - e[0], mil[1], mil[2] - e[2]], bout, [mil[0] + e[0], mil[1], mil[2] + e[2]]], [[0, 0], [0, 1], [1, 1], [1, 0]], norm([Math.cos(q + 1.57), 0.7, Math.sin(q + 1.57)]), MAT.HERBE, nuance(epiT, k * (q === a ? 1.04 : 0.9)), [200, 225, 255, 225])
+      for (const s of [-1, 1]) m.panneau([[mil[0] + e[0] * s, mil[1], mil[2] + e[2] * s], [mil[0] + e[0] * s * 0.5, mil[1] + 0.01, mil[2] + e[2] * s * 0.5], [bout[0] + e[0] * s * 1.9, bout[1] + 0.05, bout[2] + e[2] * s * 1.9], [bout[0] + e[0] * s * 1.9, bout[1] + 0.05, bout[2] + e[2] * s * 1.9]], [[0, 0], [0, 1], [1, 1], [1, 0]], [0, 1, 0], MAT.HERBE, nuance(epiT, k * 1.08), [225, 225, 255, 255])
     }
   }
   return m
@@ -373,21 +376,24 @@ export function semer(niv: Record<BuildingId, number>, saison: Saison3D, sol: Pl
     if (y < -0.2 || (douve && surPont(x, z, 0.5))) continue
     l.touffe.push(x, y, z, R() * 6.28, 1, 1, 1, (0.65 + f * 1.15) * (saison === 'hiver' ? 0.65 : 1), R() * 6.28, 0, 0, 0)
   }
-  // les blés : verts au printemps, d'or en été, chaumes en automne, rien l'hiver
-  if (saison !== 'hiver')
+  // les blés, semés au sommet des sillons que peint FS_SOL (un tous les 0,44) : verts au printemps, d'or en été, éteule en automne, rien l'hiver
+  if (saison !== 'hiver') {
+    const G = alea(4407)
+    const rang = 6.2832 / 14.28
     for (const p of parcelles(niv.ferme)) {
-      const c = Math.cos(p.a)
-      const s = Math.sin(p.a)
-      for (let u = -p.w / 2 + 0.3; u < p.w / 2; u += 0.3)
-        for (let v = -p.d / 2 + 0.3; v < p.d / 2; v += 0.36) {
-          if (saison === 'automne' && u > 0) continue
-          const du = u + (R() - 0.5) * 0.16
-          const x = p.x + du * c + v * s
-          const z = p.z - du * s + v * c
-          const g = saison === 'printemps' ? 1 : 2
-          l.ble.push(x, hauteur(x, z), z, R() * 6.28, g, 1, 1, (saison === 'printemps' ? 0.55 : 0.95) * (0.9 + R() * 0.25), R() * 6.28, 0, 0, 0)
+      const [c, s] = [Math.cos(p.a), Math.sin(p.a)]
+      const [ex, ez] = [(p.w * c + p.d * Math.abs(s)) / 2, (p.w * Math.abs(s) + p.d * c) / 2]
+      for (let k = Math.ceil((p.z - ez) / rang); k * rang < p.z + ez; k++)
+        for (let u = -ex; u < ex; u += 0.25) {
+          const [x, z] = [p.x + u + (G() - 0.5) * 0.1, (k + 0.25) * rang + (G() - 0.5) * 0.07]
+          const [lu, lv] = [(x - p.x) * c - (z - p.z) * s, (x - p.x) * s + (z - p.z) * c]
+          if (Math.abs(lu) > p.w / 2 - 0.14 || Math.abs(lv) > p.d / 2 - 0.14 || G() < 0.03) continue
+          // le champ ondule : la terre n'est pas égale partout
+          const f = bruit(x * 0.35 + 6, z * 0.35)
+          l.ble.push(x, hauteur(x, z), z, (G() - 0.5) * 0.7 + (G() < 0.5 ? 3.14 : 0), 2, 1, 1, 0.78 + f * 0.34 + G() * 0.12, G() * 6.28, 0, 0, 0)
         }
     }
+  }
   return Object.fromEntries(Object.entries(l).map(([k, v]) => [k, new Float32Array(v)]))
 }
 
@@ -407,7 +413,7 @@ function border(l: Record<string, number[]>, niv: Record<BuildingId, number>, sa
   const champs = (x: number, z: number) => parcelles(4).some((p) => Math.abs(x - p.x) < p.w / 2 + 1 && Math.abs(z - p.z) < p.d / 2 + 1)
   const autres = ROUTES.slice(1).map((r) => courbe(r, 0.4))
   const herbeux = (x: number, z: number) => Math.hypot(x, z) > 40.5 && !champs(x, z) && auLarge(x, z) < -7 && autres.every((c) => ecart(c, x, z).d > 1.6)
-  fleurir(l, route, saison, { y, libre: (x, z) => herbeux(x, z) && ecart(axe, x, z).d > DEMI_VOIE - 0.1, demi: DEMI_VOIE, large: 2.6, dense: 17 }, 51)
+  fleurir(l, route, saison, { y, libre: (x, z) => herbeux(x, z) && ecart(axe, x, z).d > DEMI_VOIE - 0.1, demi: DEMI_VOIE, large: 2.6, dense: 24 }, 51)
   for (const i of [6, 7, 8]) {
     const moi = courbe(ROUTES[i], 0.4)
     fleurir(l, ROUTES[i], saison, { y, libre: (x, z) => Math.hypot(x, z) > 40.5 && !champs(x, z) && auLarge(x, z) < -7 && ecart(moi, x, z).d > 1.1 && ecart(axe, x, z).d > 2.6 && sol.herbe(x, z), demi: 1.15, large: 1.7, dense: 5 }, 52 + i)

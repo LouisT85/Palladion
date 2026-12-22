@@ -148,7 +148,7 @@ export interface Palier {
   /** côté des matières cuites */
   matiere: number
   aniso: number
-  /** ce que lisent les shaders : 0 ombres dures et enduits lisses, 1 ombres filtrées, 2 pénombres qui s'élargissent */
+  /** ce que lisent les shaders : 0 ombres dures et enduits lisses, 1 ombres filtrées, 2 pénombres qui s'élargissent et joints de pierre creusés sous le regard */
   finesse: number
 }
 export const PALIERS: readonly Palier[] = [

@@ -608,7 +608,8 @@ void main(){
   vec2 centre=W+(gu.xy*2.-1.); float pc=plan?clamp(textureLod(uSol,centre/170.+.5,0.).g*1.6-.6,0.,1.):0.; float dal=clamp(s.g*1.6-.6,0.,1.), pose=smoothstep(.05,.17,s.g)*(1.-smoothstep(.0,.1,dal));
 
   vec4 vt=textureLod(uToits,enToits(W),0.); bool dedans=max(abs(W.x),abs(W.y))<TOITS_U*.49;
-  float vou=dedans?textureLod(uVoute,enToits(W),0.).r:1.; float abri=dedans?vt.r-vP.y:-1.;
+  float fond=smoothstep(-.45,-1.,vP.y-uPlage)*step(39.,length(W)); /* le fond de la mer : le jour y arrive de partout, un quai n'y fait ni pénombre ni ombre nette */
+  float vou=mix(dedans?textureLod(uVoute,enToits(W),0.).r:1.,1.,fond); float abri=dedans?vt.r-vP.y:-1.;
 
   // ── herbe : verte ou brûlée selon la saison, éclaircie par plaques
   vec4 pq=nappes(W,n2); vec3 teinte=verdure(n1,n2,n3,pq); float hH=aHERBE.a;
@@ -660,7 +661,9 @@ void main(){
   // le calcaire de l'Ida : plus gris que nos rochers, et rayé de haut en bas par ce que l'eau y a laissé
   if(lo>0.&&roc>0.){ float ru=bruit(vec2(qr.x*.3+n2*1.8,vP.y*.03))*.6+bruit(vec2(qr.x*.85+n2*2.4,vP.y*.06+9.))*.4; cR=mix(cR,mix(vec3(.25,.25,.24),vec3(.42,.4,.36),n1)*mix(vec3(1),ro.rgb*2.,.6)*mix(vec3(1),rl.rgb*2.,.5)*mix(1.,.38+1.2*ru,smoothstep(.2,.42,inc)),lo); }
   A=mix(A,cR,roc); pente=mix(pente,(rn.xy*2.-1.)*1.5+(rm.xy*2.-1.)*2.2*lo,roc); creux=mix(creux,rn.w*mix(1.,rm.w,lo),roc);
-  float greve=smoothstep(.05,-.45,vP.y-uPlage+(n2-.5)*.35); A=mix(A,mix(vec3(.5,.39,.25),aGRAVIER.rgb*2.,smoothstep(.5,.7,n3)*.55)*(.8+.35*n2),greve); A*=mix(1.,.45,smoothstep(-.42,-.7,vP.y-uPlage));
+  float greve=smoothstep(.05,-.45,vP.y-uPlage+(n2-.5)*.35); A=mix(A,mix(vec3(.5,.39,.25),aGRAVIER.rgb*2.,smoothstep(.5,.7,n3)*.55)*(.8+.35*n2),greve); 
+  // le sable mouillé : la laisse ondule, l'eau s'y retire en laissant un miroir
+  float hum=greve*smoothstep(-.3,-.47,vP.y-uPlage+(fbm(W*.45+3.)-.5)*.22); A*=mix(1.,.52,hum); pente*=1.-hum*.75; rug=mix(rug,.32,hum); creux=mix(creux,1.,hum*.7);
   float bois=smoothstep(2.5,10.,vP.y)*(1.-smoothstep(24.,38.,vP.y+n1*12.)), cime=.5;
   if(lo>0.||bois>0.){ cime=bruit(W*.42)*.6+bruit(W*1.1)*.4; bois=mix(bois*smoothstep(.42,.5,fbm(W*.035+7.)+cime*.12),smoothstep(.3,.62,vC.g+(cime-.5)*.5)*(1.-max(pa.r,pa.g)),lo); }
   // chaque houppier a son côté du soleil : sans cela, une forêt n'est qu'une mousse
@@ -686,11 +689,12 @@ void main(){
     flaque=mo*smoothstep(.45,.53,fbm(W*.5+13.)+s.b*.16+(.45-hau)*.16)*smoothstep(.25,.6,max(s.r,pave*.8))*step(Ng.y,1.1)*smoothstep(.97,.995,Ng.y); // l'eau tient dans les creux des chemins
     N=normalize(mix(N,vec3(0,1,0)+vec3(sin(bruit(W*9.+uT*3.)*12.),0.,cos(bruit(W*9.-uT*3.)*12.))*.03,flaque)); A*=1.-flaque*.5; rug=mix(rug,.06,flaque); creux=mix(creux,1.,flaque);
   }
-  vec3 L=uSoleil; float nl=dot(N,L); float om=ombre(vP,Ng); float az=uSoleil.x/max(length(uSoleil.xz),.01), hz=mix(vUv.y,vUv.x,az*.5+.5); om*=mix(1.,smoothstep(-.04,.14,uSoleil.y/max(length(uSoleil.xz),.01)-hz),lo); vec3 dir=uSoleilCol*om; float ao=vou*mix(1.,creux,.85)*mix(1.,.5+cav,lo);
+  vec3 L=uSoleil; float nl=dot(N,L); float om=mix(ombre(vP,Ng),.75,fond*.8); float az=uSoleil.x/max(length(uSoleil.xz),.01), hz=mix(vUv.y,vUv.x,az*.5+.5); om*=mix(1.,smoothstep(-.04,.14,uSoleil.y/max(length(uSoleil.xz),.01)-hz),lo); vec3 dir=uSoleilCol*om; float ao=vou*mix(1.,creux,.85)*mix(1.,.5+cav,lo);
   vec3 col=mix(A*(dir*max(nl,0.)*mix(1.,creux,.5)+ambiante(N)*ao),brin(A,N,V,om,mix(.7,.3,brins),.88*ao,0.),pre);
   if(dedans) col+=A*rebond(vP,N,0.)*creux;
   float fr=pow(1.-max(dot(N,V),0.),5.)*(1.-rug), F=.025+.975*fr*.7; col+=dir*max(nl,0.)*F*reflet(N,V,L,rug);
   if(uMouille>0.) col+=mouillure(vP,N,V,uMouille*(1.-smoothstep(.3,.9,abri))*max(flaque,(pave*.75+terre*.14)*mix(.4,1.,creux))*ao);
+  if(hum>0.){ vec3 R=reflect(-V,N); col+=cielBase(vec3(R.x,abs(R.y),R.z))*F*ao*(1.-rug)*1.1*hum; } // le miroir du sable mouillé
   col+=A*lueurs(vP,N)*mix(1.,creux,.5);
   o=vec4(serrer(voiler(col,V,dist,uBrume)),1.);
 }`
@@ -841,8 +845,12 @@ void main(){
 export const VS_EAU = /* glsl */ `#version 300 es
 precision highp float;
 layout(location=0) in vec4 aP;   // xyz, profondeur du fond
-uniform mat4 uVP; out vec3 vP; out float vF;
-void main(){ vP=aP.xyz; vF=aP.w; gl_Position=uVP*vec4(aP.xyz,1.); }`
+uniform mat4 uVP; uniform float uT, uDort; out vec3 vP; out float vF;
+// la mer respire : la même houle qui soulève les navires (voir animerRivage), sans quoi ils glisseraient dessus ; la laisse avance et recule d'autant
+void main(){ float y=uDort>.5?0.:sin(uT*.9+aP.x*.3+aP.z*.2)*.07; vP=aP.xyz+vec3(0.,y,0.); vF=aP.w+y; gl_Position=uVP*vec4(vP,1.); }`
+
+/** combien de coques l'eau connaît : elle s'y brise, et les reflète */
+export const COQUES_MAX = 7
 
 export const FS_EAU = /* glsl */ `#version 300 es
 precision highp float;
@@ -850,17 +858,22 @@ precision highp sampler2DShadow;
 in vec3 vP; in float vF; out vec4 o;
 uniform vec3 uOeil; uniform float uT, uBrume;
 uniform vec3 uAmbHaut; uniform int uNbFeux; uniform vec4 uFeux[24]; uniform float uDort; // 0 la mer, 1 l'eau d'un fossé, 2 un fleuve
+uniform int uNbCoques; uniform vec4 uCoques[${COQUES_MAX}]; uniform vec3 uBaux[${COQUES_MAX}]; // x, z, lacet, demi-longueur ; demi-largeur à l'eau, hauteur du bord, 1 s'il fait route
 ${BRUIT}
 ${PLAGE}
 ${CIEL}
 ${OMBRES}
 ${TOITS}
-float houle(vec2 p){
-  float h=0., a=.5; vec2 d=vec2(.8,.6);
-  for(int i=0;i<5;i++){ float f=pow(1.85,float(i))*.55; float s=sin(dot(p,d)*f+uT*(.7+float(i)*.35)+bruit(p*f*.3)*3.);
-    h+=a*(1.-abs(s)); a*=.52; d=mat2(.62,.785,-.785,.62)*d; }
-  return h;
-}
+const vec2 VENTS[8]=vec2[8](vec2(.68,-.73),vec2(.95,-.31),vec2(.2,-.98),vec2(.99,.12),vec2(-.35,-.94),vec2(.55,-.84),vec2(.86,.51),vec2(-.7,-.71));
+/** huit trains de vagues, chacun bousculé par les précédents. px : l'emprise d'un pixel sur l'eau ; ce qui passe dessous ne se dessine plus, mais ternit le miroir.
+ *  rend la hauteur, les deux pentes, et la part perdue */
+vec4 vagues(vec2 p, float px){
+  float f=.5, a=1., v=.85, h=0., w=0., perdu=0.; vec2 g=vec2(0.); int n=uQualite<1?5:8;
+  for(int i=0;i<n;i++){ vec2 d=VENTS[i]; float x=dot(p,d)*f-uT*v+float(i)*1.7, e=exp(sin(x)-1.), c=e*cos(x)*a, net=clamp((2.3-f*px)*.8,0.,1.), q=f*a;
+    g+=d*(c*f*net); p-=d*c*.3; h+=e*a*net; w+=a; perdu+=(1.-net*net)*q*q*.12; f*=1.6; a*=.69; v*=1.28; }
+  return vec4(h/w,g/w,perdu/(w*w)); }
+/** la dentelle que laisse une lame : des mailles qui s'ouvrent */
+float dentelle(vec2 p){ float a=abs(bruit(p*1.9)*2.-1.), b=abs(bruit(p*4.3+11.)*2.-1.), c=abs(bruit(p*9.7+5.)*2.-1.); return smoothstep(.42,.98,1.-a*.42-b*.34-c*.3); }
 // k : finesse et force du reflet, lueur autour
 vec3 braises(vec3 V, vec3 N, vec3 k){ vec3 c=vec3(0);
   for(int i=0;i<uNbFeux;i++){ vec3 d=uFeux[i].xyz-vP; float q2=dot(d,d); if(q2>700.) continue;
@@ -897,28 +910,55 @@ void main(){
   vec3 V=uOeil-vP; float dist=length(V); V/=dist; vec2 p=vP.xz;
   if(uDort>1.5){ vec4 d=vive(V,dist); o=vec4(serrer(voiler(d.rgb,V,dist,uBrume)),d.a); return; }
   if(uDort>.5){ vec4 d=dormante(V,dist); o=vec4(serrer(voiler(d.rgb,V,dist,uBrume)),d.a); return; }
-  // les risées : au large, le vent ne ride pas partout pareil, et l'eau change de couleur avec lui
-  float ris=bruit(p*vec2(.013,.024)+uT*.012)*.62+bruit(p*.061-uT*.02)*.38;
-  float e=.06+dist*.0035; float k=.22/(1.+dist*.012)*mix(1.,mix(.4,1.5,ris),smoothstep(30.,140.,dist));
-  float h=houle(p), hx=houle(p+vec2(e,0)), hz=houle(p+vec2(0,e));
-  vec3 N=normalize(vec3(-(hx-h)/e*k,1.,-(hz-h)/e*k));
-  float s=ombre(vP+vec3(N.x,0.,N.z)*.2,vec3(0,1,0));
-  float jour=clamp(dot(uSoleilCol,vec3(.33)),0.,3.);
-  vec3 ec=uSoleilCol*max(uSoleil.y,.06)*(.45+.55*s)+uAmbHaut;
-  float pr=1.-exp(-vF*1.15);
-  vec3 fond=mix(vec3(.10,.27,.25),mix(vec3(.006,.052,.098),vec3(.012,.105,.13),exp(-vF*.17)*.8+(ris-.5)*.35),pr)*ec*.5;
-  fond+=vec3(.01,.07,.07)*ec*h*.35*(1.-pr*.6);
-  float fr=.02+.98*pow(1.-max(dot(N,V),0.),5.);
-  vec3 R=reflect(-V,N); R.y=abs(R.y); vec3 col=mix(fond,cielBase(R),fr*.85);
-  vec3 H=normalize(uSoleil+V);
-  col+=uSoleilCol*pow(max(dot(N,H),0.),420.)*5.*s*(1.-uCouvert*.9);
-  // l'écume vient mourir sur le sable par vagues successives
-  float v=vF*3.2+bruit(p*1.3)*.9; float l=sin(v*2.6+uT*1.1)*.5+.5;
-  float ecume=smoothstep(.95,.1,vF)*smoothstep(.55,.95,l*(.55+.75*bruit(p*4.+uT*.25)));
-  ecume=max(ecume,smoothstep(.2,.02,vF)*.75);
-  col=mix(col,vec3(.86,.92,.92)*ec*.62,ecume);
-  col+=braises(V,N,vec3(70.,6.,.25));
-  o=vec4(serrer(voiler(col,V,dist,uBrume)),mix(.35,1.,smoothstep(0.,.55,vF+ecume)));
+  // ── la surface : les risées la foncent par plaques, la côte la calme
+  float px=dist*.0009/max(V.y,.02), ris=smoothstep(.32,.7,bruit(p*.038+vec2(uT*.025,-uT*.02))*.6+bruit(p*.011+7.)*.4);
+  float force=mix(.3,.64,ris)*mix(.35,1.,smoothstep(.1,3.,vF)); vec4 v=vagues(p,px); vec2 n=v.yz*force; float s2=.0026+v.w*force*force;
+  n+=(vec2(bruit(p*10.7+vec2(uT*.7,-uT*.5)),bruit(p*10.7+vec2(37.-uT*.6,19.+uT*.8)))-.5)*.36*clamp(1.-px*6.,0.,1.)*(.45+.55*ris);
+  // ── le ressac : des lames qui montent au rivage, raides devant, et leur dentelle derrière
+  float peu=smoothstep(1.3,.12,vF), u=vF*1.25+uT*.17+(bruit(p*.13)-.5)*1.6, c=fract(u), large=smoothstep(.22,.62,bruit(p*.19+floor(u)*5.3));
+  n+=vec2(-.684,.729)*(smoothstep(0.,.03,c)*smoothstep(.12,.05,c)*.3-exp(-c*4.)*.12)*peu*large;
+  float couv=smoothstep(0.,.06,c)*exp(-c*3.6)*peu*large*1.15+smoothstep(-.02,.015,vF)*smoothstep(.13,.02,vF)*.7+smoothstep(.55,0.,vF)*.22;
+  // ── ce qui trempe dans l'eau : quais, môle, rochers ; la houle y claque
+  bool pres=vF<9.&&max(abs(p.x),abs(p.y))<84.; float bat=.55+.45*sin(uT*.9+p.x*.3+p.y*.2+.8), mur=0., mur2=0.;
+  if(pres) for(int i=0;i<4;i++){ vec2 d=i<2?vec2(.73,.684):vec2(-.684,.73); d*=(i&1)==0?1.:-1.;
+    mur+=smoothstep(-5.,-1.,textureLod(uToits,enToits(p+d*.17),0.).r); mur2+=smoothstep(-5.,-1.,textureLod(uToits,enToits(p+d*.5),0.).r); }
+  couv+=(min(mur,1.4)*.52+min(mur2,1.6)*.2)*bat;
+  // les moutons, au large et sous les risées seulement
+  couv+=smoothstep(.6,.86,v.x)*smoothstep(.7,1.,ris)*smoothstep(3.,7.,vF)*.55;
+  vec3 N=normalize(vec3(-n.x,1.,-n.y)); vec3 R=reflect(-V,N); R=normalize(vec3(R.x,abs(R.y)+sqrt(s2)*.7,R.z));
+  // ── les coques : l'eau s'y brise, et leur flanc s'y mire
+  float bord=0.; vec3 flanc=vec3(0.);
+  for(int i=0;i<uNbCoques;i++){ vec4 q=uCoques[i]; vec3 b=uBaux[i]; vec2 e=p-q.xy; if(dot(e,e)>q.w*q.w*(b.z>.5?30.:5.)+14.) continue;
+    float cs=cos(q.z), sn=sin(q.z); vec2 k=1./vec2(b.x,q.w), l=vec2(e.x*cs-e.y*sn,e.x*sn+e.y*cs)*k, r=vec2(R.x*cs-R.z*sn,R.x*sn+R.z*cs)*k; float m=length(l), sd=m*(m-1.)/max(length(l*k),.01);
+    couv+=(smoothstep(.12,.02,sd)*.75+smoothstep(.6,.05,sd)*.38)*(b.z>.5?1.4:bat);
+    if(b.z>.5){ float ar=.7-l.y, ev=.7+max(ar,0.)*1.1; couv+=step(0.,ar)*(smoothstep(.8,.0,abs(abs(l.x)-ev))*exp(-ar*.7)*.75+smoothstep(1.1,.2,abs(l.x))*exp(-ar*.45)*.5); }
+    float A=dot(r,r), B=dot(l,r), D=B*B-A*(m*m-1.); if(m>1.&&B<0.&&D>0.){ float y=R.y*(-B-sqrt(D))/A, z=smoothstep(b.y*1.15,b.y*.8,y); if(z>bord){ bord=z; flanc=mix(vec3(.022,.016,.012),i%2==0?vec3(.2,.05,.025):vec3(.03,.075,.13),smoothstep(.42,.6,y/b.y)); } } }
+  // ── la lumière
+  float s=ombre(vP+vec3(n.x,0.,n.y)*1.6,vec3(0,1,0)); vec3 ec=uSoleilCol*max(uSoleil.y,.06)*(.62+.38*s)+uAmbHaut; // l'ombre d'un mât se brise sur la houle, et la lumière passe dessous
+  float nv=max(dot(N,V),0.), fr=.02+.98*pow(1.-nv,5.*exp(-2.7*sqrt(s2)))/(1.+16.*pow(s2,.75));
+  // le ciel, ses nuages, et ce qui se dresse au bord
+  vec3 ciel=cielBase(R); ciel=mix(ciel,uHorizon*.7+uSoleilCol*.13,smoothstep(uNues.y-.03,uNues.y+.22,masse(R.xz/(R.y+.12)*1.45+vec2(uNues.x,0.)))*.5*(1.-uNuit));
+  if(pres&&uQualite>0){ float m=0., t=.45+.3*bruit(p*7.); for(int i=0;i<6;i++){ vec3 q=vP+R*t; if(max(abs(q.x),abs(q.z))<TOITS_U*.49) m=max(m,smoothstep(-.4,.5,textureLod(uToits,enToits(q.xz),0.).r-q.y)*smoothstep(10.,2.,t)); t*=1.7; } ciel=mix(ciel,vec3(.23,.185,.12)*(uAmbHaut*.6+uSoleilCol*.12),m*.9); }
+  ciel=mix(ciel,flanc*(uAmbHaut*1.1+uSoleilCol*.16),bord*.92);
+  // l'eau même : verte sur le sable, bleue passé l'herbier, presque noire au large ; la crête laisse filtrer le jour
+  float herbier=smoothstep(.47,.6,fbm(p*.075+21.))*smoothstep(.7,1.7,vF)*smoothstep(7.5,3.5,vF);
+  vec3 eau=mix(mix(vec3(.085,.33,.29),vec3(.014,.135,.185),smoothstep(.3,2.4,vF)),vec3(.0045,.034,.088),smoothstep(1.6,6.5,vF+(bruit(p*.05)-.5)*1.5));
+  eau=mix(eau,vec3(.008,.05,.055),herbier*.62)*mix(1.12,.84,ris); eau+=vec3(.012,.085,.075)*v.x*v.x*(.45+1.6*pow(max(dot(-V,uSoleil),0.),3.))*mix(1.,.45,smoothstep(1.,6.,vF));
+  // le chemin du regard sous l'eau : le fond plonge vers le large, un rayon rasant ne le rejoint jamais ; sans cela le pied des quais paraîtrait en plein jour
+  float vy=max(V.y,.1), lg=max(vF,0.)/vy; if(max(abs(p.x),abs(p.y))<74.) for(int i=0;i<2;i++) lg=clamp((vP.y-textureLod(uToits,enToits(p-V.xz*lg),0.).b)/vy,lg*.7,9.);
+  float T=exp(-lg*.62-max(vF,0.)*.5);
+  vec3 S=(1.-fr)*(1.-T)*eau*ec*.62+fr*ciel;
+  // les réseaux de lumière qui courent sur le fond
+  float ca=pow(1.-abs(bruit(p*1.7+n*1.5+uT*.22)*2.-1.),7.)+pow(1.-abs(bruit(p*2.5-uT*.19+9.)*2.-1.),7.); S+=(1.-fr)*T*(1.-T)*ca*uSoleilCol*s*vec3(.05,.075,.05)*max(uSoleil.y,.1);
+  // le chemin du soleil : large quand l'eau est loin, éclats détachés quand elle est près
+  vec3 H=normalize(uSoleil+V); float nh=max(dot(N,H),.05), t2=(1.-nh*nh)/(nh*nh), G=exp(-t2/(2.*s2))/(6.283*s2*nh*nh*nh*nh);
+  vec3 ec2=uSoleilCol*min((.02+.98*pow(1.-max(dot(H,V),0.),5.))*G*.25/max(nv,.2),1.9)*s*(1.-uCouvert*.9); S+=ec2;
+  float A=1.-(1.-fr)*T; A=max(A,min(max(ec2.r,ec2.g),1.));
+  // ── l'écume
+  float d=dentelle(p*mix(1.,.6,smoothstep(20.,60.,dist))+n*.6), ec1=couv>.02?smoothstep(1.-couv,1.16-couv*.9,d)*min(couv*2.4,1.):0.; ec1=mix(ec1,clamp(couv*.7,0.,.75),smoothstep(.05,.2,px));
+  S=mix(S,vec3(.88,.93,.92)*ec*.62,ec1*.94); A=mix(A,1.,ec1*.94);
+  S+=braises(V,N,vec3(70.,6.,.25))*(1.-ec1);
+  A=clamp(A*smoothstep(-.02,.03,vF),.004,1.); o=vec4(serrer(voiler(S/max(A,.12),V,dist,uBrume)),A);
 }`
 
 /** particules : fumées, poussières, étincelles - des disques bruités face à l'œil */

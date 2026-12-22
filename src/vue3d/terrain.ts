@@ -301,6 +301,12 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
     })
     g.fillStyle = '#d0d0d0'
     for (const b of ids) if (niv[b] > 0 && b !== 'port') rond(g, LIEUX[b].x, LIEUX[b].z, LIEUX[b].r * 0.95)
+    // le port n'a pas de cour : on y décharge devant, entre la route et le quai
+    if (niv.port > 0) {
+      const { x, z, lacet } = LIEUX.port
+      const [c, i] = [Math.cos(lacet), Math.sin(lacet)]
+      for (const [u, v, rx, rz] of [[-1.2, -4.9, 5.6, 1.5], [-4.6, -5.3, 2.2, 1.4], [2.2, -5.4, 2.6, 1.6]]) rond(g, x + u * c + v * i, z - u * i + v * c, rx, rz, -lacet)
+    }
     g.filter = flou(1.8)
     g.fillStyle = '#b4b4b4'
     rond(g, 0, 3, 14, 9.5)

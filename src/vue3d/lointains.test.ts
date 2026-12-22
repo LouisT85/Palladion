@@ -45,7 +45,7 @@ describe('la campagne et l’horizon', () => {
     let bord = 0
     for (const m of l)
       for (let i = 0; i < m.n; i++) {
-        const [x, y, z] = m.f.subarray(i * 8, i * 8 + 3)
+        const [x, y, z] = m['f'].subarray(i * 8, i * 8 + 3)
         const r = Math.hypot(x, z)
         if (r > JONCTION + 0.01) continue
         bord++

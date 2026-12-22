@@ -1,18 +1,13 @@
 import { C, hex, MAT, Maillage, type Teinte } from '../maillage'
 import { cross, lisse, norm, sub, type V3 } from '../maths'
 import { LIEUX, Y_EAU } from '../terrain'
-import { nuancer, P, PI, cos, sin } from './commun'
+import { ancre, aplat, aviron, BORDE, ballot, cedres, CHANVRE, corde, disque, GARANCE, glene, LIN, lingots, nappe, pendre, PIN, pithos, POIX, rapiecer, tasDeFilet, tourne, tube, vase } from './armement'
+import { meler, nuancer, P, PI, cos, sin } from './commun'
 
 /*
  * CE QUI FLOTTE, CE QUI PEND, CE QUI TOURNE. Un édifice est un bloc figé ; ces
  * pièces-ci sont des exemplaires, reposés à chaque image par `animerRivage`.
  */
-
-const PIN = hex('#9a7449')
-const POIX = hex('#2e2620')
-const CHANVRE = hex('#b59a68')
-const LIN = hex('#d9cba6')
-const GARANCE = hex('#9b4231')
 
 // ── Les coques ───────────────────────────────────────────────────────────────
 
@@ -35,133 +30,211 @@ const flanc = (g: Gabarit, q: number, v: number, s: number, k = 1): V3 => {
   return [s * w * Math.pow(v, g.galbe) * k, g.quille * (1 - 0.35 * Math.pow(Math.abs(q), 4)) * (1 - v) + g.bord(q) * v, q * g.l * fuite]
 }
 
-/** une coque bordée à clins : chaque virure recouvre un peu la suivante */
-function coque(m: Maillage, g: Gabarit, sections = 20): void {
-  for (let j = 0; j < g.virures; j++) {
-    const [v0, v1] = [j / g.virures, (j + 1) / g.virures]
-    for (let i = 0; i < sections; i++) {
-      const [q0, q1] = [(i / sections) * 2 - 1, ((i + 1) / sections) * 2 - 1]
-      // les abouts des planches tombent rarement ensemble
-      const t = nuancer(g.teinte(j), 0.86 + (((i + j * 3) >> 2) * 37 % 10) * 0.028)
-      for (const s of [-1, 1]) {
-        const e = 0.014 * s
-        const p: V3[] = [flanc(g, q0, v0, s), flanc(g, q1, v0, s), flanc(g, q1, v1, s), flanc(g, q0, v1, s)]
-        p[2][0] += e
-        p[3][0] += e
-        const d: V3[] = [flanc(g, q0, v0, s, 0.93), flanc(g, q1, v0, s, 0.93), flanc(g, q1, v1, s, 0.93), flanc(g, q0, v1, s, 0.93)]
-        if (s < 0) {
-          m.quad(p[0], p[1], p[2], p[3], MAT.BOIS, t)
-          m.quad(d[1], d[0], d[3], d[2], MAT.BOIS, nuancer(PIN, 0.62))
-        } else {
-          m.quad(p[1], p[0], p[3], p[2], MAT.BOIS, t)
-          m.quad(d[0], d[1], d[2], d[3], MAT.BOIS, nuancer(PIN, 0.62))
-        }
-      }
-    }
-  }
-  // le plat-bord, et la quille qui remonte en étrave
-  for (let i = 0; i < sections; i++) {
-    const [q0, q1] = [(i / sections) * 2 - 1, ((i + 1) / sections) * 2 - 1]
-    for (const s of [-1, 1]) m.poutre(flanc(g, q0, 1, s, 0.98), flanc(g, q1, 1, s, 0.98), 0.038, MAT.BOIS, nuancer(PIN, 1.05), 5)
-    m.poutre(flanc(g, q0, 0, 1), flanc(g, q1, 0, 1), 0.05, MAT.BOIS, POIX, 5)
-  }
-  for (const q of [-1, 1]) for (let j = 0; j < 5; j++) m.poutre(flanc(g, q, j / 5, 1, 0), flanc(g, q, (j + 1) / 5, 1, 0), 0.06, MAT.BOIS, nuancer(PIN, 0.8), 6)
+/** le même point, soulevé de `e` au-dessus du bordé */
+const surBord = (g: Gabarit, q: number, v: number, s: number, e: number): V3 => {
+  const n = dehors(g, q, v, s)
+  const p = flanc(g, q, v, s)
+  return [p[0] + n[0] * e, p[1] + n[1] * e, p[2] + n[2] * e]
 }
-/** un pont de planches en travers, de `q0` à `q1` */
+const dehors = (g: Gabarit, q: number, v: number, s: number): V3 => {
+  const n = norm(cross(sub(flanc(g, q + 0.02, v, s), flanc(g, q - 0.02, v, s)), sub(flanc(g, q, v + 0.05, s), flanc(g, q, v - 0.05, s))))
+  return n[0] * s < 0 ? [-n[0], -n[1], -n[2]] : n
+}
+
+/** une coque bordée à clins : chaque virure recouvre un peu la suivante, et court d'un seul fil de la poupe à la proue */
+function coque(m: Maillage, g: Gabarit, sections = 20): void {
+  const Q = Array.from({ length: sections + 1 }, (_, i) => (i / sections) * 2 - 1)
+  const fil = { extra: () => BORDE }
+  for (const s of [-1, 1]) {
+    // vu du large, la proue est à droite par bâbord, à gauche par tribord
+    const O = s < 0 ? Q : [...Q].reverse()
+    const D = [...O].reverse()
+    const ligne = (l: number[], v: number, e: number, k = 1): V3[] => l.map((q): V3 => { const p = flanc(g, q, v, s, k); return [p[0] + e * s, p[1], p[2]] })
+    for (let j = 0; j < g.virures; j++) {
+      const [v0, v1] = [j / g.virures, (j + 1) / g.virures]
+      const bas = ligne(O, v0, j ? 0.024 : 0)
+      const haut = ligne(O, v1, 0)
+      const lame = ((j * 3 + (s > 0 ? 5 : 0)) % 8) * 0.24
+      const uv = (i: number, r: number): [number, number] => [O[i] * g.l + j * 1.37, lame + (r ? 0.226 : 0.014)]
+      const t = g.teinte(j)
+      nappe(m, [bas, haut], MAT.BOIS, (i, r) => {
+        // la carène verdit à la flottaison, le sel blanchit juste au-dessus
+        const y = (r ? haut : bas)[i][1]
+        const c = nuancer(t, (0.86 + (((i * 5 + j * 3) >> 2) * 37 % 10) * 0.03) * (r ? 1.04 : 0.86))
+        return y < 0.05 ? meler(c, [52, 62, 40], 0.45) : y < 0.2 ? meler(c, [150, 144, 126], 0.22) : c
+      }, { uv, ...fil })
+      if (j) nappe(m, [ligne(O, v0, -0.002), bas], MAT.BOIS, nuancer(t, 0.42), fil)
+    }
+    nappe(m, [0, 0.34, 0.67, 1].map((v) => ligne(D, v, 0, 0.93)), MAT.BOIS, (i, j) => nuancer(PIN, 0.44 + j * 0.09 + (i % 3) * 0.02), { uv: (i, j) => [D[i] * g.l, j * 0.24 * Math.max(1, Math.round(g.virures / 4))], ...fil })
+    // le plat-bord : une lisse large, que les mains et les cordages ont arrondie
+    const lisse = (e: number, h: number): V3[] => O.map((q): V3 => { const p = flanc(g, q, 1, s); return [s * Math.max(0, Math.abs(p[0]) + e), p[1] + h, p[2]] })
+    const tl = nuancer(PIN, 1.12)
+    for (const [a, b, k] of [[lisse(0.034, -0.045), lisse(0.044, 0.022), 0.86], [lisse(0.044, 0.022), lisse(-0.062, 0.026), 1.1], [lisse(-0.062, 0.026), lisse(-0.062, -0.04), 0.72]] as [V3[], V3[], number][]) nappe(m, [a, b], MAT.BOIS, (i) => nuancer(tl, k * (0.94 + (i % 4) * 0.035)), { uv: (i, r) => [O[i] * g.l, 0.03 + r * 0.1], ...fil })
+  }
+  // la quille, qui remonte en étrave et en étambot
+  tube(m, Q.map((q): V3 => [0, flanc(g, q, 0, 1)[1], flanc(g, q, 0, 1)[2]]), 0.05, MAT.BOIS, POIX, 5)
+  for (const q of [-1, 1]) tube(m, [0, 0.25, 0.5, 0.75, 1.03].map((v): V3 => [0, flanc(g, q, v, 1)[1], flanc(g, q, v, 1)[2] + q * 0.02]), 0.062, MAT.BOIS, nuancer(PIN, 0.82), 6)
+}
+/** les membrures qu'on voit du dedans quand rien ne ponte la coque */
+function membrures(m: Maillage, g: Gabarit, q0: number, q1: number, nb: number, v0 = 0.04): void {
+  for (let i = 0; i <= nb; i++) for (const s of [-1, 1]) tube(m, [v0, 0.3, 0.62, 0.97].map((v) => flanc(g, q0 + ((q1 - q0) * i) / nb, v, s, 0.9)), 0.019, MAT.BOIS, nuancer(PIN, 0.74), 4)
+}
+/** une frise de vagues peinte au bordé, entre les hauteurs `v0` et `v1` ; elles courent toutes vers la proue */
+function frise(m: Maillage, g: Gabarit, v0: number, v1: number, q0: number, q1: number, nb: number, t: Teinte): void {
+  const c: [number, number][] = [[0, 0], [0.98, 0], [0.98, 0.1], [0.72, 0.34], [0.66, 0.62], [0.74, 0.84], [0.9, 0.8], [0.86, 0.98], [0.62, 1], [0.4, 0.78], [0.24, 0.42]]
+  for (const s of [-1, 1]) for (let i = 0; i < nb; i++) {
+    const o = m.n
+    for (const [u, v] of c) {
+      const [q, h] = [q0 + ((q1 - q0) * (i + u)) / nb, v0 + (v1 - v0) * v]
+      m.sommet(surBord(g, q, h, s, 0.028), dehors(g, q, h, s), t, u, v, MAT.UNI)
+    }
+    for (const [a, b, d] of [[0, 1, 2], [0, 2, 3], [0, 3, 10], [10, 3, 4], [10, 4, 9], [9, 4, 5], [9, 5, 8], [8, 5, 6], [8, 6, 7]]) m.idx.push(o + a, o + (s < 0 ? b : d), o + (s < 0 ? d : b))
+  }
+}
+/** un pont de planches en travers, de `q0` à `q1` : aucune n'est tout à fait à plat, le noir de la cale paraît entre elles */
 function ponter(m: Maillage, g: Gabarit, y: number, q0: number, q1: number, pas = 0.16): void {
+  const large = (q: number) => flanc(g, q, Math.min(1, (y - g.quille) / (g.bord(q) - g.quille)), 1, 0.95)[0]
+  const L = Array.from({ length: 9 }, (_, i) => q0 + ((q1 - q0) * i) / 8)
+  nappe(m, [1, -1].map((s) => L.map((q): V3 => [s * large(q), y - 0.028, q * g.l])).reverse().map((r) => [...r].reverse()), MAT.UNI, C.noir)
   for (let q = q0; q < q1; q += pas / g.l) {
-    const v = (y - g.quille) / (g.bord(q) - g.quille)
-    const w = flanc(g, q, Math.min(1, v), 1, 0.95)[0]
-    m.boite(0, y - 0.03, q * g.l, w * 2, 0.03, pas - 0.012, MAT.BOIS, nuancer(PIN, 0.9 + m.rnd() * 0.3))
+    const [a, b] = [q * g.l + 0.007, q * g.l + pas - 0.007]
+    const [w0, w1] = [large(q), large(q + pas / g.l)]
+    const [h, k] = [y - 0.004 + m.rnd() * 0.01, (m.rnd() - 0.5) * 0.008]
+    const t = nuancer(PIN, 0.86 + m.rnd() * 0.36)
+    m.quad([-w1, h + k, b], [w1, h - k, b], [w0, h - k, a], [-w0, h + k, a], MAT.BOIS, t, m.rnd() * 3, 0.05)
+    m.quad([-w1, h - 0.03, b], [w1, h - 0.03, b], [w1, h - k, b], [-w1, h + k, b], MAT.BOIS, nuancer(t, 0.6))
   }
 }
 /** l'œil de proue : le navire doit voir où il va */
 function oeil(m: Maillage, g: Gabarit, q: number, v: number, r: number): void {
   for (const s of [-1, 1]) {
-    const p = flanc(g, q, v, s)
-    const n = norm(cross(sub(flanc(g, q + 0.02, v, s), p), sub(flanc(g, q, v + 0.05, s), p)))
-    const k = Math.sign(n[0]) === s ? 1 : -1
-    const a = (e: number): V3 => [p[0] + n[0] * k * e, p[1] + n[1] * k * e, p[2] + n[2] * k * e]
-    m.poutre(a(-0.01), a(0.035), r * 1.18, MAT.UNI, C.noir, 16)
-    m.poutre(a(-0.01), a(0.042), r, MAT.UNI, [226, 214, 186], 16)
-    m.poutre(a(-0.01), a(0.05), r * 0.55, MAT.UNI, P.bleu, 14)
-    m.poutre(a(-0.01), a(0.057), r * 0.27, MAT.UNI, C.noir, 10)
-    const b = flanc(g, q - 0.05, v + 0.13, s)
-    const c = flanc(g, q + 0.05, v + 0.1, s)
-    m.poutre([b[0] + s * 0.03, b[1], b[2]], [c[0] + s * 0.03, c[1], c[2]], 0.02, MAT.UNI, C.noir, 5)
+    const n = dehors(g, q, v, s)
+    const o = flanc(g, q, v, s)
+    // l'axe de l'œil suit le bordé, vers la proue
+    const w = norm(sub(flanc(g, q + 0.03, v, s), flanc(g, q - 0.03, v, s)))
+    const h = cross(w, n).map((c) => c * s) as V3
+    const en = (a: number, b: number, e: number): V3 => [0, 1, 2].map((d) => o[d] + w[d] * a + h[d] * b + n[d] * e) as V3
+    const amande = (k: number, e: number, t: Teinte) => {
+      const c = m.sommet(en(0, 0, e + 0.012), n, t, 0, 0, MAT.UNI)
+      for (let i = 0; i <= 14; i++) {
+        const a = (i / 14) * 2 * PI
+        m.sommet(en(cos(a) * r * 1.75 * k, sin(a) * Math.pow(Math.abs(sin(a)), 0.35) * r * k, e), n, t, 0, 0, MAT.UNI)
+        if (i) m.idx.push(c, s < 0 ? c + i + 1 : c + i, s < 0 ? c + i : c + i + 1)
+      }
+    }
+    amande(1.24, 0.03, C.noir)
+    amande(1, 0.038, [232, 222, 196])
+    disque(m, en(r * 0.1, 0, 0.056), n, r * 0.62, MAT.UNI, P.bleu, 12)
+    disque(m, en(r * 0.1, 0, 0.062), n, r * 0.32, MAT.UNI, C.noir, 9)
+    disque(m, en(r * 0.24, r * 0.2, 0.067), n, r * 0.09, MAT.UNI, [250, 246, 232], 5)
+    // le sourcil, et le fard qui file vers la tempe
+    tube(m, [en(-r * 2.1, r * 0.7, 0.03), en(-r, r * 1.45, 0.034), en(r * 0.3, r * 1.62, 0.034), en(r * 1.9, r * 0.95, 0.03)], r * 0.13, MAT.UNI, C.noir, 4)
+    tube(m, [en(-r * 1.9, 0, 0.03), en(-r * 3.1, r * 0.2, 0.026)], (u) => r * 0.12 * (1.1 - u), MAT.UNI, C.noir, 4)
   }
 }
 /** la poupe en éventail, l'aphlaston */
 function eventail(m: Maillage, y: number, z: number, k: number, t: Teinte): void {
-  for (let i = 0; i < 4; i++) {
-    const p = (u: number): V3 => [0, y + sin(u * (1.5 + i * 0.12)) * (0.95 - i * 0.13) * k, z - 0.12 * k + (1 - cos(u * (2.1 - i * 0.1))) * (0.52 + i * 0.05) * k]
-    for (let j = 0; j < 7; j++) m.poutre(p(j / 7), p((j + 1) / 7), 0.05 * k * (1 - j * 0.08), MAT.BOIS, i % 2 ? t : C.or, 5, 0.05 * k * (1 - (j + 1) * 0.08))
+  for (let i = 0; i < 5; i++) {
+    const p = (u: number): V3 => [(i - 2) * 0.012 * u, y + sin(u * (1.5 + i * 0.12)) * (0.95 - i * 0.13) * k, z - 0.12 * k + (1 - cos(u * (2.1 - i * 0.1))) * (0.52 + i * 0.05) * k]
+    tube(m, Array.from({ length: 9 }, (_, j) => p(j / 8)), (u) => 0.055 * k * (1 - u * 0.62), MAT.BOIS, (u) => (u > 0.82 ? C.or : i % 2 ? t : meler(C.or, PIN, 0.25)), 5)
   }
+  // la ligature de bronze à leur naissance
+  tourne(m, 0, y + 0.02 * k, z - 0.11 * k, [[0.085 * k, -0.05 * k], [0.1 * k, 0], [0.085 * k, 0.05 * k]], 9, MAT.BRONZE, C.bronze)
 }
 /** les deux rames de gouverne */
 function gouverne(m: Maillage, x: number, y: number, z: number): void {
   for (const s of [-1, 1]) {
-    m.poutre([s * x * 0.86, y + 0.5, z + 0.35], [s * (x + 0.16), y - 0.75, z - 0.25], 0.03, MAT.BOIS, PIN, 6)
-    m.poutre([s * (x + 0.11), y - 0.4, z - 0.09], [s * (x + 0.18), y - 0.95, z - 0.34], 0.05, MAT.BOIS, nuancer(PIN, 0.85), 4, 0.12)
-    m.poutre([s * x * 0.86, y + 0.48, z + 0.34], [s * x * 0.5, y + 0.5, z + 0.36], 0.018, MAT.BOIS, C.boisSombre, 4)
+    const [a, b]: V3[] = [[s * x * 0.86, y + 0.55, z + 0.37], [s * (x + 0.2), y - 1.02, z - 0.37]]
+    aviron(m, a, b, GARANCE, 1.75, [0, 0.2, 1])
+    tube(m, [[s * x * 0.86, y + 0.48, z + 0.34], [s * x * 0.45, y + 0.5, z + 0.36]], 0.018, MAT.BOIS, C.boisSombre, 5)
+    // l'estrope qui la tient au bordé
+    for (const u of [0.42, 0.47]) tourne(m, a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, [[0.034, -0.02], [0.046, 0], [0.034, 0.02]], 6, MAT.UNI, CHANVRE)
   }
 }
-/** une corde droite */
-const brin = (m: Maillage, a: V3, b: V3, r = 0.011) => m.poutre(a, b, r, MAT.UNI, CHANVRE, 3)
 
-/** la voile carrée, que le vent creuse ; ses cargues la quadrillent */
+/** la voile carrée, que le vent creuse : des lés cousus, un ris, et les pièces qu'on y a mises */
 function voile(m: Maillage, l: number, haut: number, bas: number, z: number, creux: number): void {
   const [N, M] = [14, 9]
-  const p = (i: number, j: number): V3 => {
-    const [u, v] = [i / N, j / M]
-    const b = Math.pow(sin(u * PI), 0.7) * sin(Math.pow(v, 0.8) * PI * 0.86 + 0.12)
-    return [(u - 0.5) * l * (1 - 0.1 * v * sin(u * PI)) * (1 + 0.06 * v), haut - (haut - bas) * v + 0.18 * v * Math.pow(Math.abs(u * 2 - 1), 2) * -1 + 0.14 * v, z + b * creux]
+  const q = (u: number, v: number): V3 => {
+    const b = Math.pow(Math.max(0, sin(u * PI)), 0.7) * sin(Math.pow(v, 0.8) * PI * 0.86 + 0.12)
+    return [(u - 0.5) * l * (1 - 0.1 * v * sin(u * PI)) * (1 + 0.06 * v), haut - (haut - bas) * v - 0.18 * v * Math.pow(Math.abs(u * 2 - 1), 2) + 0.14 * v, z + b * creux]
   }
-  const base = m.n
-  for (let j = 0; j <= M; j++)
-    for (let i = 0; i <= N; i++) {
-      const n = norm(cross(sub(p(i + 1, j), p(i - 1, j)), sub(p(i, j - 0.5), p(i, j + 0.5))))
-      const lisiere = j >= M - 0.5 || i === 0 || i === N
-      const c = lisiere ? GARANCE : j === 3 || j === 4 ? nuancer(GARANCE, 1.05) : nuancer(LIN, 0.94 + ((i * 7 + j * 3) % 5) * 0.025)
-      m.sommet(p(i, j), n, c, (i / N) * l, (j / M) * (haut - bas), MAT.TISSU)
-    }
-  for (let j = 0; j < M; j++)
-    for (let i = 0; i < N; i++) {
-      const k = base + j * (N + 1) + i
-      m.idx.push(k, k + N + 1, k + N + 2, k, k + N + 2, k + 1)
-    }
-  for (let i = 1; i < N; i += 2) for (let j = 0; j < M; j++) {
-    const [a, b] = [p(i, j), p(i, j + 1)]
-    brin(m, [a[0], a[1], a[2] + 0.012], [b[0], b[1], b[2] + 0.012], 0.007)
-  }
+  for (let i = 0; i < N; i += 2) nappe(m, Array.from({ length: M + 1 }, (_, j) => [0, 1, 2].map((k) => q((i + k) / N, 1 - j / M))), MAT.TISSU, (_, j) => (M - j >= M - 0.5 ? GARANCE : M - j === 3 || M - j === 4 ? nuancer(GARANCE, 1.05) : nuancer(LIN, 0.92 + ((i * 7) % 5) * 0.035)))
+  for (let i = 0; i <= N; i += 2) tube(m, Array.from({ length: 7 }, (_, j): V3 => { const p = q(i / N, j / 6); return [p[0], p[1], p[2] + 0.012] }), 0.008, MAT.UNI, CHANVRE, 3)
+  rapiecer(m, q, [0.32, 0.66], [0.13, 0.16], hex('#b99f74'))
+  rapiecer(m, q, [0.71, 0.2], [0.1, 0.12], hex('#c9ab7c'))
 }
-/** la même, serrée sur sa vergue */
+/** la même, carguée : ses rabans la serrent à la vergue, elle bouffe entre eux */
 function carguee(m: Maillage, l: number, y: number, z: number): void {
-  const N = 14
-  const r = (i: number) => 0.075 + 0.045 * Math.abs(sin(i * 1.9)) + (i === 0 || i === N ? -0.03 : 0)
-  for (let i = 0; i < N; i++) {
-    const [a, b] = [(i / N - 0.5) * l, ((i + 1) / N - 0.5) * l]
-    m.poutre([a, y - r(i) * 1.05, z + 0.02], [b, y - r(i + 1) * 1.05, z + 0.02], r(i), MAT.TISSU, i % 5 === 2 ? GARANCE : nuancer(LIN, 0.88 + (i % 3) * 0.06), 9, r(i + 1))
-    if (i % 2) m.poutre([a - 0.015, y - r(i), z + 0.02], [a + 0.015, y - r(i), z + 0.02], r(i) + 0.025, MAT.UNI, CHANVRE, 9)
+  const B = Math.round(l / 0.46)
+  const [N, M] = [B * 5, 8]
+  const g = m.rnd() * 9
+  const p = (i: number, j: number): V3 => {
+    const u = i / 5
+    const [f, b] = [Math.pow(Math.abs(sin(u * PI)), 0.75), Math.min(B - 1, Math.floor(u))]
+    // un seul ventre pend, mal serré ; les autres font un boudin
+    const bouffe = b === Math.floor(B * 0.6) ? 1.15 : 0.34 + 0.16 * sin(b * 2.3 + g)
+    const [h, r] = [0.075 + 0.11 * f * bouffe, 0.072 + 0.04 * f]
+    const a = (j / M) * 2 * PI
+    const pli = 1 + 0.13 * sin(u * 13 + a * 2 + g) * f
+    return [(i / N - 0.5) * l, y - h * 0.86 - h * cos(a) * (1 + (cos(a) > 0 ? 0.5 * f * bouffe : 0)), z + 0.02 + r * sin(a) * pli]
   }
+  nappe(m, Array.from({ length: M + 1 }, (_, j) => Array.from({ length: N + 1 }, (_, i) => p(i, j))), MAT.TISSU, (i) => { const b = Math.floor((i - 0.5) / 5); return b % 4 === 1 ? nuancer(GARANCE, 1.06) : nuancer(LIN, 0.82 + ((b * 7 + 3) % 5) * 0.045) })
+  for (let b = 0; b <= B; b++) {
+    const [x, k] = [(b / B - 0.5) * l, b === 0 || b === B ? 0.9 : 1]
+    tube(m, Array.from({ length: 8 }, (_, i): V3 => [x + 0.008 * sin(i), y - 0.015 - cos(i * 0.898) * 0.095 * k, z + 0.012 + sin(i * 0.898) * 0.082 * k]), 0.011, MAT.UNI, CHANVRE, 3)
+    if (b % 2) corde(m, [x, y - 0.1, z + 0.07], [x + 0.03, y - 0.42 - (b % 3) * 0.09, z + 0.08], 0.008)
+  }
+  // une pièce plus neuve, au milieu d'un ventre
+  const s = (u: number, v: number) => p(u * N, (0.14 + v * 0.26) * M)
+  rapiecer(m, s, [(Math.floor(B * 0.6) + 0.5) / B, 0.5], [0.5 / B, 0.7], hex('#c08a5a'))
 }
 /** le mât, sa vergue et tout ce qui les tient */
 function greer(m: Maillage, o: { h: number; z: number; y0: number; l: number; bau: number; av: V3; ar: V3; bas: number; tendue: boolean }): void {
   const { h, z, l } = o
-  m.poutre([0, o.y0, z], [0, h, z], 0.085, MAT.BOIS, PIN, 9, 0.055)
-  m.sphere(0, h + 0.03, z, 0.07, MAT.BRONZE, C.or, 8)
+  tube(m, [[0, o.y0, z], [0, mi(o.y0, h), z - 0.015], [0, h, z]], (u) => 0.085 - 0.03 * u, MAT.BOIS, PIN, 9)
+  // les roustures qui empêchent le bois de fendre
+  for (const u of [0.12, 0.42, 0.7]) tourne(m, 0, o.y0 + (h - o.y0) * u, z, [[0.076, -0.05], [0.096 - 0.02 * u, -0.03], [0.096 - 0.02 * u, 0.03], [0.07, 0.05]], 9, MAT.UNI, nuancer(CHANVRE, 0.85))
+  tourne(m, 0, h - 0.02, z, [[0.055, -0.03], [0.085, 0], [0.07, 0.07], [0.02, 0.12], [0, 0.17]], 8, MAT.BRONZE, C.or)
   const yv = h - 0.45
-  for (const s of [-1, 1]) m.poutre([0, yv, z + 0.1], [(s * l) / 2 + s * 0.12, yv + 0.05, z + 0.1], 0.055, MAT.BOIS, nuancer(PIN, 0.8), 7, 0.03)
-  for (let i = 0; i < 3; i++) m.poutre([-0.09, yv - 0.05 + i * 0.045, z + 0.05], [0.09, yv - 0.05 + i * 0.045, z + 0.05], 0.09, MAT.UNI, CHANVRE, 8)
-  if (o.tendue) voile(m, l, yv - 0.03, o.bas, z + 0.16, 0.95)
-  else carguee(m, l, yv - 0.03, z + 0.1)
-  brin(m, [0, h - 0.05, z], o.av, 0.014)
-  brin(m, [0, h - 0.05, z], o.ar, 0.014)
+  // la vergue : deux espars ligaturés par le gros bout, qui plient sous leur poids
   for (const s of [-1, 1]) {
-    for (const d of [-0.55, 0, 0.45]) brin(m, [s * o.bau, o.y0 + 0.26, z - 0.25 + d], [0, h - 0.25, z], 0.012)
-    brin(m, [(s * l) / 2, yv + 0.05, z + 0.1], [0, h, z], 0.009)
-    brin(m, [(s * l) / 2, yv, z + 0.1], [s * o.bau * 0.9, o.y0 + 0.2, z - 1.6], 0.009)
+    tube(m, [[-s * 0.32, yv + 0.02, z + 0.1], [s * l * 0.27, yv + 0.055, z + 0.1], [(s * l) / 2 + s * 0.14, yv + 0.03, z + 0.1]], (u) => 0.052 - 0.024 * u, MAT.BOIS, nuancer(PIN, 0.8), 7)
+    for (const x of [0.12, 0.26]) tube(m, Array.from({ length: 7 }, (_, i): V3 => [s * x, yv + 0.03 + cos(i * 1.047) * 0.072, z + 0.1 + sin(i * 1.047) * 0.072]), 0.016, MAT.UNI, CHANVRE, 3)
   }
+  // le racage : des boules de bois enfilées, pour que la vergue glisse au mât
+  tube(m, Array.from({ length: 10 }, (_, i): V3 => [cos(i * 0.349 + 3.14) * 0.11, yv + 0.02, z - 0.02 + sin(i * 0.349 + 3.14) * 0.11]), (u) => 0.022 + 0.012 * Math.abs(sin(u * PI * 4.5)), MAT.BOIS, nuancer(C.boisSombre, 1.1), 5)
+  if (o.tendue) voile(m, l, yv - 0.03, o.bas, z + 0.16, 0.95)
+  else carguee(m, l, yv - 0.015, z + 0.1)
+  corde(m, [0, h - 0.05, z], o.av, 0.015, 0.07)
+  corde(m, [0, h - 0.05, z], o.ar, 0.015, 0.09)
+  for (const s of [-1, 1]) {
+    for (const d of [-0.55, 0, 0.45]) {
+      const b: V3 = [s * o.bau, o.y0 + 0.2, z - 0.25 + d]
+      const c: V3 = [b[0] * 0.95, b[1] + 0.3, b[2]]
+      corde(m, c, [0, h - 0.25, z], 0.013, 0.03)
+      // deux caps-de-mouton et leur ride : on raidit le hauban là
+      for (const e of [b, c]) tube(m, [[e[0] - s * 0.028, e[1], e[2]], [e[0] + s * 0.028, e[1], e[2]]], 0.045, MAT.BOIS, C.boisSombre, 6)
+      for (const e of [-0.022, 0.022]) corde(m, [b[0], b[1], b[2] + e], [c[0], c[1], c[2] + e], 0.007)
+    }
+    corde(m, [(s * l) / 2, yv + 0.05, z + 0.1], [0, h, z], 0.01, 0.03)
+    corde(m, [(s * l) / 4, yv + 0.07, z + 0.1], [0, h, z], 0.008, 0.02)
+    corde(m, [(s * l) / 2, yv, z + 0.1], [s * o.bau * 0.9, o.y0 + 0.2, z - 1.6], 0.01, 0.16)
+    if (!o.tendue) corde(m, [s * l * 0.22, yv - 0.1, z + 0.16], [s * o.bau * 0.6, o.y0 + 0.1, z - 0.7], 0.008, 0.12)
+  }
+  // la flamme en tête de mât
+  for (let i = 0; i < 4; i++) {
+    const e = (k: number) => Math.round((k / 4) * 220)
+    const [a, b, w0, w1] = [i * 0.2, (i + 1) * 0.2, 0.07 - i * 0.017, 0.07 - (i + 1) * 0.017]
+    m.panneau([[0, h + 0.04 - w0, z - a], [0, h + 0.04 - w1, z - b], [0, h + 0.04 + w1, z - b], [0, h + 0.04 + w0, z - a]], [[0, 0], [1, 0], [1, 1], [0, 1]], [-1, 0, 0], MAT.TISSU, GARANCE, [e(i), e(i + 1), e(i + 1), e(i)])
+  }
+}
+const mi = (a: number, b: number) => (a + b) / 2
+/** un bourrelet de cordage tressé, pendu entre le bord et la pierre */
+const defense = (m: Maillage, g: Gabarit, q: number, s: number): void => {
+  const p = surBord(g, q, 0.72, s, 0.1)
+  corde(m, flanc(g, q, 1, s), [p[0], p[1] + 0.15, p[2]], 0.012)
+  tourne(m, p[0], p[1], p[2], [[0.03, 0.16], [0.075, 0.09], [0.09, 0], [0.075, -0.1], [0, -0.16]].reverse() as [number, number][], 7, MAT.UNI, (j) => nuancer(CHANVRE, j % 2 ? 0.66 : 0.86))
 }
 
 export const MARCHAND: Gabarit = {
@@ -173,13 +246,19 @@ export const MARCHAND: Gabarit = {
 export function navire(tendue = true): Maillage {
   const m = new Maillage(6)
   const g = MARCHAND
-  coque(m, g)
+  coque(m, g, 22)
+  frise(m, g, 0.778, 0.848, -0.86, 0.64, 25, nuancer(C.creme, 0.92))
   ponter(m, g, 0.47, -0.82, 0.82)
-  oeil(m, g, 0.78, 0.8, 0.12)
+  oeil(m, g, 0.79, 0.68, 0.092)
   eventail(m, g.bord(-1) - 0.1, -g.l + 0.05, 0.9, GARANCE)
-  m.poutre([0, g.bord(1) - 0.1, g.l], [0, g.bord(1) + 0.5, g.l + 0.12], 0.075, MAT.BOIS, nuancer(PIN, 0.8), 7, 0.05)
+  tube(m, [[0, g.bord(1) - 0.1, g.l], [0, g.bord(1) + 0.25, g.l + 0.04], [0, g.bord(1) + 0.5, g.l + 0.15]], (u) => 0.078 - 0.026 * u, MAT.BOIS, (u) => (u > 0.9 ? C.or : nuancer(PIN, 0.8)), 7)
   gouverne(m, 0.62, 0.95, -3.7)
   greer(m, { h: 5.1, z: 0.2, y0: 0.45, l: 3.7, bau: 0.98, av: [0, 1.75, 4.55], ar: [0, 1.85, -4.4], bas: 1.65, tendue })
+  // les baux, dont le bout traverse le bordé
+  for (const q of [-0.55, -0.2, 0.12, 0.46]) for (const s of [-1, 1]) {
+    const p = surBord(g, q, 0.71, s, 0)
+    m.boite(p[0] + s * 0.03, p[1] - 0.05, p[2], 0.11, 0.1, 0.12, MAT.BOIS, nuancer(PIN, 0.92), true)
+  }
   // l'écoutille, sa claie, et la cargaison calée derrière le mât
   m.boite(0, 0.47, 1.25, 0.95, 0.1, 0.95, MAT.BOIS, nuancer(PIN, 0.7))
   for (let i = 0; i < 6; i++) m.boite(-0.38 + i * 0.152, 0.57, 1.25, 0.07, 0.03, 0.85, MAT.BOIS, PIN)
@@ -187,12 +266,24 @@ export function navire(tendue = true): Maillage {
     m.boite(x, 0.47, z, k * 0.94, k * 0.86, k * 0.94, MAT.BOIS, nuancer(C.boisClair, 0.8 + m.rnd() * 0.3))
     for (const h of [0.05, 0.75]) m.boite(x, 0.47 + k * h, z, k, k * 0.13, k, MAT.BOIS, C.boisSombre)
   }
-  for (let i = 0; i < 8; i++) jarre(m, -0.5 + (i % 4) * 0.33, 0.47, -0.45 + Math.floor(i / 4) * 0.28, 0.85)
+  for (let i = 0; i < 8; i++) vase(m, -0.5 + (i % 4) * 0.31, 0.47, -0.45 + Math.floor(i / 4) * 0.29, 0.95, i * 0.9, 7)
   for (const [x, z] of [[0.5, 2.2], [0.2, 2.35], [0.36, 2.02]]) sac(m, x, 0.47, z)
-  // une glène au pied du mât, et l'ancre de pierre à la proue
-  m.tour(-0.35, 0.47, 0.5, [[0.17, 0], [0.18, 0.05], [0.16, 0.1], [0.08, 0.1], [0.07, 0]], 12, MAT.CHAUME, CHANVRE)
-  m.boite(0.18, 0.5, 3.1, 0.34, 0.14, 0.42, MAT.PIERRE, C.pierreSombre)
-  m.poutre([-0.35, 0.62, 3.1], [0.6, 0.62, 3.1], 0.035, MAT.BOIS, PIN, 5)
+  if (tendue) return m
+  // le reste ne se voit que du quai : le cuivre de Chypre, le cèdre, la laine, l'huile
+  lingots(m, -0.42, 0.47, 2.12, 1.45, 3)
+  cedres(m, -0.74, 0.44, 0.75, PI / 2, 2.3, 2, 0.075)
+  pithos(m, 0.66, 0.47, 0.42, 0.72)
+  ballot(m, 0.02, 0.47, 2.86, 0.52, 0.34, 0.4, 0.3, P.rose)
+  ballot(m, -0.52, 0.47, -2.12, 0.5, 0.36, 0.42, 1.4)
+  glene(m, -0.3, 0.47, 0.52, 0.17)
+  glene(m, 0.1, 0.47, -3.05, 0.2, 0.3)
+  // les ancres de pierre : deux parées sur l'avant, une troisième pend au bossoir
+  ancre(m, 0.2, 0.47, 3.32, 0.5, 0.9, true)
+  ancre(m, -0.3, 0.47, 3.12, -0.4, 0.85, true)
+  tube(m, [[0.2, 1.12, 3.35], [0.95, 1.26, 3.5]], 0.042, MAT.BOIS, nuancer(PIN, 0.85), 6)
+  ancre(m, 0.9, 0.42, 3.49, 1.3, 0.95)
+  corde(m, [0.9, 1.02, 3.49], [0.9, 1.25, 3.49], 0.018)
+  for (const q of [-0.42, 0.05, 0.42]) defense(m, g, q, 1)
   return m
 }
 
@@ -204,42 +295,45 @@ const TRIERE: Gabarit = {
 /** la trière : longue, basse, un bec de bronze et trois rangs de rames. `nue`, elle est au sec sous sa loge */
 export function triere(m = new Maillage(7), nue = false): Maillage {
   const g = TRIERE
-  coque(m, g, nue ? 13 : 24)
-  oeil(m, g, 0.83, 0.72, 0.13)
+  coque(m, g, nue ? 16 : 26)
+  oeil(m, g, 0.83, 0.62, 0.1)
+  frise(m, g, 0.79, 0.95, 0.63, 0.77, 3, C.or)
+  frise(m, g, 0.79, 0.95, -0.9, -0.64, 5, C.or)
   eventail(m, g.bord(-1) - 0.15, -g.l + 0.05, 1.15, GARANCE)
-  // l'éperon à trois lames, et l'étrave en volute
-  m.poutre([0, -0.02, g.l * 0.9], [0, -0.05, g.l + 0.5], 0.17, MAT.BRONZE, C.bronze, 9, 0.12)
+  // l'éperon à trois lames, coulé d'une pièce, et l'étrave en volute
+  tube(m, [[0, 0.03, g.l * 0.84], [0, -0.01, g.l * 0.94], [0, -0.045, g.l + 0.45], [0, -0.05, g.l + 0.62]], (u) => 0.19 - u * 0.07, MAT.BRONZE, (u) => nuancer(C.bronze, 0.8 + u * 0.3), 9)
   for (const y of [-0.15, -0.03, 0.09]) m.boite(0, y - 0.025, g.l + 0.68, 0.3, 0.05, 0.5, MAT.BRONZE, nuancer(C.bronze, 1.15), true)
   m.boite(0, -0.2, g.l + 0.68, 0.055, 0.36, 0.5, MAT.BRONZE, C.bronze)
-  for (let i = 0; i < 9; i++) {
-    const p = (u: number): V3 => [0, g.bord(1) - 0.1 + sin(u * 2.6) * 0.55, g.l + 0.08 - (1 - cos(u * 2.6)) * 0.17]
-    m.poutre(p(i / 9), p((i + 1) / 9), 0.06 - i * 0.003, MAT.BOIS, C.or, 6, 0.057 - i * 0.003)
-  }
+  tube(m, Array.from({ length: 11 }, (_, i): V3 => { const u = (i / 10) * 3.5; return [0, g.bord(1) - 0.1 + sin(u * 0.86) * 0.6, g.l + 0.08 - (1 - cos(u)) * 0.17] }), (u) => 0.062 - 0.032 * u, MAT.BOIS, (u) => (u > 0.5 ? C.or : meler(C.or, GARANCE, 0.6)), 6)
   // la caisse de rames, que portent des consoles
   const [z0, z1] = [-3.6, 3.6]
+  const RANGS = [[0.58, 0.92], [0.32, 0.75], [0.1, 0.7]]
   for (const s of [-1, 1]) {
     m.boite(s * 0.84, 0.5, 0, 0.16, 0.2, z1 - z0, MAT.BOIS, GARANCE, true)
     m.boite(s * 0.85, 0.7, 0, 0.2, 0.035, z1 - z0 + 0.1, MAT.BOIS, C.or, true)
     for (let i = 0; i < 17; i++) {
       const z = z0 + 0.25 + i * 0.44
-      m.poutre([s * 0.6, 0.12, z], [s * 0.84, 0.5, z], 0.022, MAT.BOIS, C.boisSombre, 4)
-      // au mouillage, les rames traînent le long du bord
-      if (!nue) for (let r = 0; r < 3; r++) {
-        const y = [0.58, 0.32, 0.1][r]
-        const x = [0.92, 0.75, 0.7][r]
+      tube(m, [[s * 0.6, 0.12, z], [s * 0.76, 0.26, z], [s * 0.84, 0.5, z]], 0.024, MAT.BOIS, C.boisSombre, 4)
+      // au mouillage, les rames traînent le long du bord ; un manchon de cuir ferme le sabord
+      if (!nue) RANGS.forEach(([y, x], r) => {
         const l = 1.2 - r * 0.12
-        const b: V3 = [s * (x + 0.34), -0.12 + (2 - r) * 0.05, z + r * 0.13 - l]
-        m.sphere(s * x, y, z + r * 0.13, 0.045, MAT.UNI, C.noir, 6)
-        m.poutre([s * x, y, z + r * 0.13], b, 0.014, MAT.BOIS, PIN, 4)
-        m.poutre(b, [b[0] + s * 0.05, b[1] - 0.05, b[2] - 0.26], 0.018, MAT.BOIS, LIN, 4, 0.045)
-      }
+        const o: V3 = [s * x, y, z + r * 0.13]
+        const b: V3 = [s * (x + 0.34), -0.12 + (2 - r) * 0.05, o[2] - l]
+        disque(m, [o[0] + s * 0.012, o[1], o[2]], [s, 0, 0], 0.052, MAT.UNI, C.noir, 7)
+        tube(m, [o, b], 0.013, MAT.BOIS, nuancer(PIN, 1.06), 3)
+        const w = (k: number, e: number): V3 => [b[0] + s * 0.05 * k, b[1] - 0.05 * k + e, b[2] - 0.3 * k]
+        nappe(m, [[w(0, -0.015), w(0.5, -0.045), w(1, -0.035)], [w(0, 0.015), w(0.5, 0.045), w(1, 0.035)]], MAT.BOIS, (k) => (k ? LIN : PIN))
+      })
     }
     // les boucliers de l'équipage
     for (let i = 0; i < (nue ? 0 : 9); i++) {
       const z = -3 + i * 0.75
-      m.poutre([s * 0.9, 0.92, z], [s * 0.95, 0.93, z], 0.2, MAT.BRONZE, C.bronze, 16, 0.18)
-      m.poutre([s * 0.94, 0.93, z], [s * 0.965, 0.93, z], 0.135, MAT.UNI, [P.bleu, GARANCE, C.creme][i % 3], 14, 0.125)
-      m.sphere(s * 0.965, 0.93, z, 0.035, MAT.BRONZE, C.or, 6)
+      const t = [P.bleu, GARANCE, C.creme][i % 3]
+      m.dans(s * 0.9, 0.93, z, s * PI / 2, () => {
+        nappe(m, [[0.2, 0.012], [0.185, 0.03], [0.13, 0.05], [0, 0.072]].map(([r, e]) => Array.from({ length: 15 }, (_, k): V3 => [cos((k / 14) * 2 * PI) * r, sin((k / 14) * 2 * PI) * r, e])), MAT.BRONZE, (_, j) => (j < 2 ? C.bronze : t), { ferme: true })
+        // l'emblème : une étoile, un croissant, une rosace
+        for (let k = 0; k < 6; k++) { const a = k * 1.047 + i; aplat(m, [[cos(a - 0.35) * 0.03, sin(a - 0.35) * 0.03], [cos(a) * 0.11, sin(a) * 0.11], [cos(a + 0.35) * 0.03, sin(a + 0.35) * 0.03]], 0.074, MAT.UNI, i % 3 === 2 ? GARANCE : C.or) }
+      })
     }
   }
   // la pavesade où l'on accroche les boucliers
@@ -247,17 +341,29 @@ export function triere(m = new Maillage(7), nue = false): Maillage {
     m.boite(s * 0.88, 0.73, -0.1, 0.035, 0.3, z1 - z0 - 0.5, MAT.BOIS, nuancer(PIN, 0.75), true)
     m.boite(s * 0.88, 1.03, -0.1, 0.07, 0.04, z1 - z0 - 0.4, MAT.BOIS, C.or, true)
   }
-  // les bancs entre les deux passavants
-  for (const s of [-1, 1]) for (let i = 0; i < 24; i++) m.boite(s * 0.52, 0.7, z0 + 0.15 + i * 0.3, 0.46, 0.035, 0.27, MAT.BOIS, nuancer(PIN, 0.9 + m.rnd() * 0.25), true)
-  for (let i = 0; i < 14; i++) m.boite(0, 0.42, z0 + 0.4 + i * 0.5, 0.7, 0.04, 0.16, MAT.BOIS, nuancer(PIN, 0.8), true)
+  // les bancs entre les deux passavants, et leurs coussins de peau
+  for (const s of [-1, 1]) for (let i = 0; i < 24; i++) {
+    const [z, t] = [z0 + 0.15 + i * 0.3, nuancer(PIN, 0.86 + m.rnd() * 0.32)]
+    m.quad([s * 0.52 - 0.23, 0.735, z + 0.135], [s * 0.52 + 0.23, 0.735, z + 0.135], [s * 0.52 + 0.23, 0.735, z - 0.135], [s * 0.52 - 0.23, 0.735, z - 0.135], MAT.BOIS, t, i, 0.03)
+    m.quad([s * 0.29, 0.69, z + s * 0.135], [s * 0.29, 0.69, z - s * 0.135], [s * 0.29, 0.735, z - s * 0.135], [s * 0.29, 0.735, z + s * 0.135], MAT.BOIS, nuancer(t, 0.7))
+  }
+  for (let i = 0; i < 14; i++) {
+    m.boite(0, 0.42, z0 + 0.4 + i * 0.5, 0.58, 0.04, 0.16, MAT.BOIS, nuancer(PIN, 0.8), true)
+    if (i % 2) tube(m, [[-0.2, 0.475, z0 + 0.4 + i * 0.5], [0, 0.49, z0 + 0.4 + i * 0.5], [0.2, 0.475, z0 + 0.4 + i * 0.5]], 0.07, MAT.TISSU, i % 4 === 1 ? P.rose : hex('#8c7355'), 6, 0.4)
+  }
   ponter(m, g, 0.72, 0.62, 0.9)
   ponter(m, g, 0.72, -0.9, -0.62)
   if (nue) return m
   gouverne(m, 0.5, 0.95, -4.7)
   greer(m, { h: 4.3, z: 0.4, y0: 0.4, l: 2.9, bau: 0.8, av: [0, 1.4, 5.7], ar: [0, 2, -5.6], bas: 1.4, tendue: false })
-  // la tente du triérarque
-  for (const s of [-1, 1]) for (const z of [-4.6, -3.8]) m.poutre([s * 0.36, 0.7, z], [s * 0.36, 1.45, z], 0.022, MAT.BOIS, PIN, 5)
-  for (const s of [-1, 1]) m.quad([0, 1.66, -4.7], [0, 1.66, -3.7], [s * 0.44, 1.4, -3.7], [s * 0.44, 1.4, -4.7], MAT.TISSU, GARANCE)
+  glene(m, 0.12, 0.72, 4.15, 0.17, 0.2)
+  ancre(m, -0.14, 0.72, 4.55, 0.2, 0.75, true)
+  // la tente du triérarque, à franges, et l'enseigne de poupe
+  for (const s of [-1, 1]) for (const z of [-4.6, -3.8]) tube(m, [[s * 0.38, 0.7, z], [s * 0.38, 1.43, z]], 0.022, MAT.BOIS, PIN, 5)
+  const voute = (u: number, v: number): V3 => [(u - 0.5) * 0.98, 1.68 - 0.27 * Math.pow(Math.abs(u * 2 - 1), 1.3) - 0.04 * sin(v * PI), -3.62 - v * 1.12]
+  for (let i = 0; i < 5; i++) nappe(m, [0, 0.5, 1].map((v) => [0, 0.34, 0.67, 1].map((u) => voute(u, (i + v) / 5))), MAT.TISSU, i % 2 ? C.creme : GARANCE)
+  tube(m, [[0, 1.5, -5.5], [0, 2.75, -5.62]], 0.02, MAT.BOIS, PIN, 5)
+  tube(m, [[-0.16, 2.6, -5.61], [0.16, 2.6, -5.61]], 0.015, MAT.BRONZE, C.or, 5)
   return m
 }
 
@@ -267,31 +373,35 @@ const BARQUE: Gabarit = {
   teinte: (j) => (j === 5 ? P.bleu : j < 2 ? POIX : nuancer(PIN, 0.95)),
 }
 /** la barque du pêcheur, ses bancs, sa ligne et ses paniers */
-export function barque(m = new Maillage(8)): Maillage {
+export function barque(m = new Maillage(8), alegee = false): Maillage {
   const g = BARQUE
-  coque(m, g, 14)
-  oeil(m, g, 0.66, 0.72, 0.055)
+  coque(m, g, alegee ? 12 : 14)
+  oeil(m, g, 0.68, 0.64, 0.042)
+  membrures(m, g, -0.74, 0.74, 7)
+  // le vaigrage du fond, où l'on marche
+  for (const x of [-0.16, 0, 0.16]) m.quad([x - 0.07, -0.1, 0.95], [x + 0.07, -0.1, 0.95], [x + 0.07, -0.1, -1], [x - 0.07, -0.1, -1], MAT.BOIS, nuancer(PIN, 0.7 + (x + 0.16) * 0.6))
   for (const q of [-0.5, 0, 0.45]) m.boite(0, 0.17, q * g.l, flanc(g, q, 0.9, 1)[0] * 1.9, 0.04, 0.2, MAT.BOIS, PIN, true)
-  for (let i = 0; i < 6; i++) for (const s of [-1, 1]) for (let j = 0; j < 3; j++) m.poutre(flanc(g, -0.7 + i * 0.28, j / 3 + 0.05, s, 0.9), flanc(g, -0.7 + i * 0.28, (j + 1) / 3, s, 0.9), 0.016, MAT.BOIS, nuancer(PIN, 0.7), 4)
   for (const s of [-1, 1]) {
-    m.poutre([s * 0.16, 0.24, -1.35], [s * 0.3, 0.26, 1.05], 0.018, MAT.BOIS, PIN, 5)
-    m.poutre([s * 0.3, 0.26, 1.05], [s * 0.32, 0.26, 1.45], 0.02, MAT.BOIS, PIN, 5, 0.06)
+    aviron(m, [s * 0.14, 0.25, -1.3], [s * 0.3, 0.26, 1.42], P.bleu, 0.85)
+    // les tolets, usés par l'estrope
+    const p = flanc(g, -0.12, 1, s)
+    tube(m, [[p[0], p[1], p[2]], [p[0], p[1] + 0.12, p[2]]], 0.014, MAT.BOIS, C.boisSombre, 5)
+    tube(m, Array.from({ length: 7 }, (_, i): V3 => [p[0] + cos(i * 1.047) * 0.03, p[1] + 0.05, p[2] + sin(i * 1.047) * 0.03]), 0.009, MAT.UNI, CHANVRE, 3)
   }
-  // le filet en tas, le panier et sa prise
-  m.galbe(0.04, -0.06, -0.42, [[0.26, 0], [0.24, 0.12], [0.12, 0.2], [0, 0.21]], 9, MAT.CHAUME, hex('#8d7a58'))
-  for (let i = 0; i < 5; i++) m.sphere(0.04 + cos(i * 1.3) * 0.2, 0.06 + (i % 2) * 0.05, -0.42 + sin(i * 1.3) * 0.2, 0.045, MAT.UNI, C.argile, 6)
-  paniers(m, 0, -0.08, 0.42, 0.8)
+  // le filet en tas, le panier et sa prise, l'écope et la pierre d'ancre
+  tasDeFilet(m, 0.02, -0.1, -0.45, 0.27)
+  // tirée à terre, on l'a allégée du reste
+  if (alegee) return m
+  paniers(m, 0, -0.1, 0.42, 0.8)
+  ancre(m, 0.02, -0.02, 1.02, 0.3, 0.42, true)
+  glene(m, 0, -0.08, -1.05, 0.12)
   return m
 }
 
 // ── Les petites choses du rivage ─────────────────────────────────────────────
 
 /** une amphore de cargaison, plus sobre que celles de l'étal */
-export function jarre(m: Maillage, x: number, y: number, z: number, k = 1): void {
-  const t = nuancer([C.argile, P.terre, P.rose][Math.floor(m.rnd() * 3)], 0.8 + m.rnd() * 0.3)
-  m.tour(x, y, z, [[0.04 * k, 0], [0.12 * k, 0.17 * k], [0.13 * k, 0.29 * k], [0.05 * k, 0.4 * k], [0.05 * k, 0.48 * k], [0.075 * k, 0.5 * k], [0, 0.49 * k]], 8, MAT.UNI, t)
-  for (const s of [-1, 1]) m.poutre([x + s * 0.05 * k, y + 0.47 * k, z], [x + s * 0.11 * k, y + 0.33 * k, z], 0.013 * k, MAT.UNI, t, 4)
-}
+export const jarre = (m: Maillage, x: number, y: number, z: number, k = 1): void => vase(m, x, y, z, k * 0.95)
 export function sac(m: Maillage, x: number, y: number, z: number, k = 1): void {
   const t = nuancer(C.stucOcre, 0.75 + m.rnd() * 0.2)
   m.galbe(x, y, z, [[0.15 * k, 0], [0.19 * k, 0.09 * k], [0.16 * k, 0.24 * k], [0.05 * k, 0.32 * k], [0.09 * k, 0.4 * k]], 9, MAT.TISSU, t, 0.85, 2)
@@ -299,10 +409,11 @@ export function sac(m: Maillage, x: number, y: number, z: number, k = 1): void {
 }
 /** un panier de poissons, têtes et queues mêlées */
 export function paniers(m: Maillage, x: number, y: number, z: number, k = 1): void {
-  m.tour(x, y, z, [[0.14 * k, 0], [0.22 * k, 0.2 * k], [0.24 * k, 0.21 * k], [0.21 * k, 0.21 * k], [0.18 * k, 0.12 * k]], 12, MAT.CHAUME, nuancer(C.chaume, 0.8))
-  for (let i = 0; i < 9; i++) {
+  tourne(m, x, y, z, [[0.13, 0], [0.19, 0.09], [0.222, 0.2], [0.235, 0.235], [0.2, 0.235], [0.17, 0.13]].map(([r, h]): [number, number] => [r * k, h * k]), 11, MAT.CHAUME, (j) => nuancer(C.chaume, [0.6, 0.76, 0.84, 0.95, 0.7, 0.4][j]))
+  for (const e of [-1, 1]) tube(m, [[-0.07, 0.22], [-0.05, 0.3], [0.05, 0.3], [0.07, 0.22]].map(([u, h]): V3 => [x + u * k, y + h * k, z + e * 0.215 * k]), 0.014 * k, MAT.CHAUME, nuancer(C.chaume, 0.7), 4)
+  for (let i = 0; i < 7; i++) {
     const a = i * 2.4
-    const r = 0.05 * Math.sqrt(i) * k
+    const r = 0.056 * Math.sqrt(i) * k
     poisson(m, [x + cos(a) * r, y + (0.18 + (i % 3) * 0.025) * k, z + sin(a) * r], a * 1.7, 0.16 * k)
   }
 }
@@ -310,9 +421,12 @@ export function poisson(m: Maillage, p: V3, a: number, l: number, debout = false
   const d: V3 = debout ? [0, -1, 0] : [cos(a), 0.12, sin(a)]
   const q = (u: number): V3 => [p[0] + d[0] * u * l, p[1] + d[1] * u * l, p[2] + d[2] * u * l]
   const t = nuancer([126, 142, 150], 0.8 + m.rnd() * 0.4)
-  m.poutre(q(-0.5), q(-0.1), l * 0.06, MAT.BRONZE, t, 5, l * 0.15)
-  m.poutre(q(-0.1), q(0.4), l * 0.15, MAT.BRONZE, t, 5, l * 0.03)
-  m.poutre(q(0.38), q(0.58), l * 0.02, MAT.BRONZE, t, 3, l * 0.12)
+  tube(m, [-0.5, -0.24, 0.12, 0.42].map(q), (u) => l * (u < 0.1 || u > 0.9 ? 0.03 : 0.15 - Math.abs(u - 0.45) * 0.1), MAT.BRONZE, (u) => nuancer(t, 0.8 + u * 0.3), 5)
+  const [o, e] = [q(0.4), q(0.6)]
+  const w: V3 = debout ? [0, 0, l * 0.12] : [0, l * 0.12, 0]
+  for (const f of [-1, 1]) m.sommet([e[0] + w[0] * f, e[1] + w[1] * f, e[2] + w[2] * f], debout ? [1, 0, 0] : [-sin(a), 0, cos(a)], t, 0, 0, MAT.BRONZE)
+  m.sommet(o, debout ? [1, 0, 0] : [-sin(a), 0, cos(a)], t, 0, 0, MAT.BRONZE)
+  m.idx.push(m.n - 1, m.n - 3, m.n - 2)
 }
 /** une mouette au repos */
 export function posee(m: Maillage, x: number, y: number, z: number, a: number): void {
@@ -344,8 +458,7 @@ function planche(): Maillage {
 function amarre(): Maillage {
   const m = new Maillage(1)
   m.os = CHARNIERE
-  const p = (u: number): V3 => [0, -0.28 * u * (1 - u), u]
-  for (let i = 0; i < 9; i++) m.poutre(p(i / 9), p((i + 1) / 9), 0.009, MAT.UNI, CHANVRE, 5)
+  tube(m, pendre([0, 0, 0], [0, 0, 1], 0.07, 12), 0.011, MAT.UNI, (u) => nuancer(CHANVRE, 0.84 + 0.2 * Math.abs(sin(u * 40))), 5)
   m.tour(0, -0.03, 0, [[0.055, 0], [0.066, 0.015], [0.055, 0.03]], 8, MAT.UNI, CHANVRE)
   return m
 }
@@ -365,18 +478,20 @@ function fleche(): Maillage {
   // la contrefiche et les haubans
   m.poutre([0, 1.9, 0], [0, h - 0.05, 1.45], 0.055, MAT.BOIS, C.bois, 6)
   m.poutre([0, h, 0], [0, h + 0.8, 0], 0.07, MAT.BOIS, C.bois, 7)
-  brin(m, [0, h + 0.75, 0], bout, 0.016)
-  brin(m, [0, h + 0.75, 0], ar, 0.016)
+  corde(m, [0, h + 0.75, 0], bout, 0.016)
+  corde(m, [0, h + 0.75, 0], ar, 0.016)
+  // le contrepoids : un bloc de rebut, élingué de deux tours de câble
   m.boite(0, h - 1.55, -1, 0.5, 0.6, 0.42, MAT.PIERRE, C.pierreSombre, true)
-  for (const s of [-1, 1]) brin(m, [s * 0.15, h - 0.95, -1], [s * 0.2, ar[1], -1], 0.014)
+  for (const x of [-0.14, 0.14]) tube(m, [[x, h - 0.94, -0.78], [x, h - 1.56, -0.78], [x, h - 1.56, -1.22], [x, h - 0.94, -1.22], [x, h - 0.94, -0.78]], 0.02, MAT.UNI, CHANVRE, 4)
+  for (const s of [-1, 1]) corde(m, [s * 0.15, h - 0.95, -1], [s * 0.2, ar[1], -1], 0.014)
   const poulie = (y: number, z: number) => {
     m.poutre([-0.05, y, z], [0.05, y, z], 0.13, MAT.BOIS, C.boisSombre, 14)
     m.poutre([-0.08, y, z], [0.08, y, z], 0.03, MAT.BRONZE, C.bronze, 7)
   }
   poulie(bout[1] - 0.05, portee)
   poulie(h - 0.25, 0.22)
-  brin(m, [0, bout[1] + 0.08, portee], [0, h - 0.12, 0.22], 0.014)
-  brin(m, [0, h - 0.3, 0.33], [0, 0.4, 0.16], 0.014)
+  corde(m, [0, bout[1] + 0.08, portee], [0, h - 0.12, 0.22], 0.014)
+  corde(m, [0, h - 0.3, 0.33], [0, 0.4, 0.16], 0.014)
   return m
 }
 /** le palan : une corde longue de 1 qu'on étire, et la caisse dans son élingue */
@@ -389,14 +504,14 @@ function elingue(pleine: boolean): Maillage {
   const m = new Maillage(1)
   m.sphere(0, 0, 0, 0.05, MAT.BRONZE, C.bronze, 7)
   if (!pleine) {
-    for (let i = 0; i < 4; i++) brin(m, [0, 0, 0], [cos(i * 1.57) * 0.06, -0.42, sin(i * 1.57) * 0.06], 0.012)
+    for (let i = 0; i < 4; i++) corde(m, [0, 0, 0], [cos(i * 1.57) * 0.06, -0.42, sin(i * 1.57) * 0.06], 0.012)
     return m
   }
   m.boite(0, -0.98, 0, 0.53, 0.52, 0.53, MAT.BOIS, C.boisClair, true)
   for (const y of [-0.98, -0.53]) m.boite(0, y, 0, 0.58, 0.08, 0.58, MAT.BOIS, C.boisSombre, true)
   for (const u of [-0.27, 0.27]) for (const v of [-0.27, 0.27]) {
     m.boite(u, -0.98, v, 0.07, 0.52, 0.07, MAT.BOIS, C.bois)
-    brin(m, [u, -0.46, v], [0, 0, 0], 0.013)
+    corde(m, [u, -0.46, v], [0, 0, 0], 0.013)
   }
   return m
 }
@@ -415,8 +530,8 @@ function ailes(): Maillage {
     // la toile, gonflée, amarrée au bras suivant
     const q = (a: number, b: number) => p(0.45 + a * 1.75, b * (0.22 + a * 0.42), 0.02 + sin(b * PI) * 0.1 + a * b * 0.06)
     for (let a = 0; a < 4; a++) for (let b = 0; b < 3; b++) m.quad(q(a / 4, b / 3), q((a + 1) / 4, b / 3), q((a + 1) / 4, (b + 1) / 3), q(a / 4, (b + 1) / 3), MAT.TISSU, nuancer(LIN, i % 2 ? 0.95 : 1.03))
-    brin(m, p(2.3, 0), [0, cos(t + PI / 3) * 2.3, sin(t + PI / 3) * 2.3], 0.01)
-    brin(m, p(2.3, 0), [0.9, 0, 0], 0.008)
+    corde(m, p(2.3, 0), [0, cos(t + PI / 3) * 2.3, sin(t + PI / 3) * 2.3], 0.01)
+    corde(m, p(2.3, 0), [0.9, 0, 0], 0.008)
   }
   m.poutre([0, 0, 0], [0.9, 0, 0], 0.03, MAT.BOIS, C.bois, 6)
   return m
@@ -460,7 +575,19 @@ const AMARRES: [bollard: V3, i: number, q: number, s: number][][] = [
   [[[-1.9, 0.72, 3.4], 0, -0.95, -1], [[5.5, 0.72, 3.4], 1, -0.95, -1], [[1.75, 0.72, 9.3], 0, 0.5, 1], [[3.45, 0.72, 9.3], 1, 0.5, -1], [[-4, 0.72, 3.4], 2, -0.85, -1]],
   [[[-1.9, 0.72, 3.4], 0, -0.95, -1], [[1.75, 0.72, 9.3], 0, 0.5, 1], [[3.45, 0.72, 9.3], 1, 0.3, -1], [[3.5, 0.72, 3.7], 1, -0.95, -1], [[-4, 0.72, 3.4], 2, -0.85, -1]],
 ]
-const GABARITS = { navireQuai: MARCHAND, triere: TRIERE, barque: BARQUE }
+const GABARITS = { navire: MARCHAND, navireQuai: MARCHAND, triere: TRIERE, barque: BARQUE }
+/** ce que l'eau sait d'une coque (voir `Moteur.coques`) : l'ovale qu'elle y découpe, la hauteur de son bord, si elle fait route */
+export function enMer(k: keyof typeof GABARITS, x: number, z: number, a: number, e: number, route = false): number[] {
+  const g = GABARITS[k]
+  const p = flanc(g, 0, -g.quille / (g.bord(0) - g.quille), 1)
+  return [x, z, a, g.l * e * 0.95, p[0] * e, g.bord(0) * e, route ? 1 : 0]
+}
+/** la flotte au mouillage, telle que l'eau la voit */
+export const aFlot = (port: number): number[][] =>
+  FLOTTE[port].map((f) => {
+    const [x, z] = local(LIEUX.port)(f.x, f.z)
+    return enMer(f.k, x, z, f.a + LIEUX.port.lacet, f.e)
+  })
 
 /** durée d'un tour de grue ; le grutier hale aussi longtemps */
 export const TOUR_DE_GRUE = 26

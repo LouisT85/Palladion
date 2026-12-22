@@ -17,6 +17,7 @@ import { appreter } from './degats'
 import { BAIE_POTERNE, vantail } from './enceintes'
 import { de, Macon, PIERRES } from './macon'
 import { tracer, type Payes } from './murs'
+import { assises, bloc, lits as litsDe, taille, type Nappe } from './parement'
 
 // ── la muraille d'acropole ──────────────────────────────────────────────────
 
@@ -161,10 +162,10 @@ function pan(k: Macon, lg: number, niveau: number, h: number, ep: number, g: num
   // le dessus clair entre deux rangs de créneaux sombres : du ciel, c'est lui qui dessine l'anneau
   m.boite(0, h - 0.08, 0, lg + 0.04, 0.12, 2 * ep + 0.1, MAT.PIERRE, nuancer(CYCLOPE_CLAIR, 1.05 + de(g, 7) * 0.12), true)
   if (niveau < 2) {
-    if (i % 3) m.boite(0, h + 0.03, 0.06, lg * 0.96, 0.42, 0.42, MAT.ROCHE, nuancer(CYCLOPE, 0.8 + de(g, 8) * 0.2))
+    if (i % 3) taille(m, 0, h + 0.03, 0.06, lg * 0.98, 0.38 + de(g, 9) * 0.12, 0.44, MAT.ROCHE, nuancer(CYCLOPE, 0.8 + de(g, 8) * 0.2), g + 11, 0.06)
   } else {
     m.boite(0, h + 0.03, ep - 0.12, lg + 0.03, 0.34, 0.3, MAT.ROCHE, nuancer(CYCLOPE, 0.85))
-    if (i % 3) m.boite(0, h + 0.36, ep - 0.12, lg * 0.98, 0.42, 0.32, MAT.ROCHE, nuancer(CYCLOPE, 0.92 + de(g, 8) * 0.16))
+    if (i % 3) taille(m, 0, h + 0.36, ep - 0.12, lg * 0.98, 0.36 + de(g, 9) * 0.1, 0.34, MAT.ROCHE, nuancer(CYCLOPE, 0.92 + de(g, 8) * 0.16), g + 11, 0.05)
     m.boite(0, h + 0.03, -ep + 0.1, lg + 0.03, 0.26, 0.2, MAT.ROCHE, nuancer(CYCLOPE, 0.85))
     // les bannières du palais, au dehors comme au dedans
     if (i % 7 === 3) for (const s of [-1, 1]) a.dans(0, 0, 0, s > 0 ? 0 : PI, () => k.tenture(0, h - 0.25, ep + 0.2, 0.62, 1.5, (g + i) % 2 ? P.rouge : P.bleu))
@@ -176,22 +177,28 @@ function pan(k: Macon, lg: number, niveau: number, h: number, ep: number, g: num
 function tourDeRue(k: Macon, niveau: number, H: number, q: number): void {
   const { m, a } = k
   if (niveau < 2) {
-    m.boite(-0.3, -0.1, 0, 1, 0.5, 1.2, MAT.ROCHE, nuancer(CYCLOPE, 0.75))
-    for (let j = 0; j < 4; j++) m.boite(-0.3, 0.38 + j * 0.5, 0, 0.88 - (j % 2) * 0.05, 0.49, 1.05 - (j % 2) * 0.05, MAT.ROCHE, nuancer(CYCLOPE, 0.88 + de(q * 9 + j, 15) * 0.22))
+    taille(m, -0.3, -0.1, 0, 1.04, 0.52, 1.24, MAT.ROCHE, nuancer(CYCLOPE, 0.75), q * 9, 0.07)
+    for (let j = 0; j < 4; j++) taille(m, -0.3, 0.38 + j * 0.5, 0, 0.92 - (j % 2) * 0.05, 0.52, 1.09 - (j % 2) * 0.05, MAT.ROCHE, nuancer(CYCLOPE, 0.88 + de(q * 9 + j, 15) * 0.22), q * 9 + j * 5, 0.06)
     m.boite(-0.3, H - 0.14, 0, 1.08, 0.14, 1.24, MAT.PIERRE, nuancer(CYCLOPE_CLAIR, 1.1), true)
     a.brasero(-0.3, 0, H, 0.7)
     return
   }
   const [x, w] = [-0.75, 2]
-  m.boite(x, -0.1, 0, w + 0.24, 0.7, w + 0.24, MAT.ROCHE, nuancer(CYCLOPE, 0.72))
   const nb = 8
   const pas = (H - 0.6) / nb
-  for (let j = 0; j < nb; j++) {
-    const c = w - j * 0.03 + (j % 2) * 0.05
-    m.boite(x, 0.6 + j * pas, 0, c, pas - 0.02, c, MAT.ROCHE, nuancer(CYCLOPE, 0.84 + de(q * 9 + j, 15) * 0.26))
+  // le noyau, puis des blocs hauts comme un homme assis : on dit que des géants les ont mis là
+  m.boite(x, 0, 0, w - 0.3, H, w - 0.3, MAT.ROCHE, nuancer(CYCLOPE, 0.5))
+  const ys = [...litsDe(-0.1, 0.6, 0.7, q), ...litsDe(0.6, H, pas, q + 3).slice(1)]
+  for (let i = 0; i < 4; i++) {
+    const f: Nappe = (u, y, e) => {
+      // le pied déborde, puis la tour s'amincit
+      const c = y < 0.62 ? w / 2 + 0.09 : w / 2 - (y - 0.6) * 0.028
+      return [(u / (w / 2)) * c, y, c - 0.07 + e]
+    }
+    a.dans(x, 0, 0, (i * PI) / 2, () => assises(m, f, -w / 2, w / 2, ys, { mat: MAT.ROCHE, t: (_, y, g) => nuancer(CYCLOPE, (y < 0.6 ? 0.74 : 0.84) + de(g, 15) * 0.28), s: 0.09, large: [0.7, 1.6], g: q * 97 + i * 31, double: 0.2 }))
   }
   m.boite(x, H - 0.02, 0, w + 0.24, 0.16, w + 0.24, MAT.PIERRE, nuancer(CYCLOPE_CLAIR, 1.1), true)
-  for (const u of [-1, 0, 1]) for (const v of [-1, 0, 1]) if (u || v) m.boite(x + u * 0.88, H + 0.12, v * 0.88, 0.46, 0.5, 0.46, MAT.ROCHE, nuancer(CYCLOPE, 0.9 + de(u + q, v + 9) * 0.2))
+  for (const u of [-1, 0, 1]) for (const v of [-1, 0, 1]) if (u || v) taille(m, x + u * 0.88, H + 0.12, v * 0.88, 0.48, 0.44 + de(u + q, v + 3) * 0.12, 0.48, MAT.ROCHE, nuancer(CYCLOPE, 0.9 + de(u + q, v + 9) * 0.2), q * 9 + u * 3 + v, 0.05)
   a.brasero(x, 0, H + 0.14, 1)
   a.drapeau(x + 0.55, H + 0.14, 0.5, 2.1, q % 2 ? P.rouge : P.bleu)
   for (const s of [-1, 1]) {
@@ -227,15 +234,8 @@ function portique(k: Macon, lg: number, niveau: number, h: number, q: number): v
 
 /** un bloc à peine équarri : ses arêtes sont rabattues, son front bombe */
 function pierreRude(m: Maillage, w: number, h: number, d: number, s: number, mat: number, t: Teinte, g: number): void {
-  const b = 0.07
-  const z0 = -d / 2
-  const z1 = d / 2
-  const v = (x: number, y: number, z: number): V3 => [x * s, y, z * s]
-  const j = (q: number) => (de(g, q) - 0.5) * 0.07
-  const front = [v(-w / 2 + b, b + j(20), z1), v(w / 2 - b, b + j(21), z1), v(w / 2 - b, h - b + j(22), z1), v(-w / 2 + b, h - b + j(23), z1)] as [V3, V3, V3, V3]
-  const bord = [v(-w / 2, 0, z0 + 0.1), v(w / 2, 0, z0 + 0.1), v(w / 2, h, z0 + 0.1), v(-w / 2, h, z0 + 0.1)]
-  m.quad(...front, mat, t, g, g * 0.7)
-  for (let i = 0; i < 4; i++) m.quad(bord[i], bord[(i + 1) % 4], front[(i + 1) % 4], front[i], mat, nuancer(t, i === 0 ? 0.72 : 0.9), g + i, g)
+  const f: Nappe = (u, y, e) => [u * s, y, (0.1 - d / 2 + e) * s]
+  bloc(m, f, -w / 2, w / 2, 0, h, d - 0.1, mat, t, g + (s > 0 ? 0 : 7), 1.25, 0.6)
 }
 
 // ── la citerne secrète ──────────────────────────────────────────────────────
@@ -308,6 +308,7 @@ export function citerne(n: number): Decor {
   const k = new Macon(a, n, tracer(n, 0, []), [], [])
   const { t, clair, sombre, mat } = PIERRES[n]
   const { demi, z0, pas, haut, marches, z1 } = CITERNE
+  const pierre = mat === MAT.MOELLON ? MAT.ROCHE : MAT.ENDUIT
   a.dans(cos(CITERNE.a) * CITERNE.r, 0, sin(CITERNE.a) * CITERNE.r, PI / 2 - CITERNE.a, () => {
     const fin = 6.7
     // les marches, creusées au milieu par les porteuses d'eau ; les dernières s'enfoncent sous l'eau
@@ -327,7 +328,11 @@ export function citerne(n: number): Decor {
         for (let i = 0; i < nb; i++) {
           const [q0, q1] = [0.5 + ((fin - 0.4) * i) / nb, 0.5 + ((fin - 0.4) * (i + 1)) / nb]
           const e = 0.62
-          m.boite(s * (demi - av + e / 2 + de(j * 9 + i, s) * 0.02), y0, (q0 + q1) / 2, e, y1 - y0, q1 - q0 - 0.012, j < 2 ? MAT.ROCHE : mat, nuancer(j < 3 ? sombre : t, (j < 2 ? 0.72 : 0.9) + de(j * 9 + i, 3 + s) * 0.16), true)
+          const c = nuancer(j < 3 ? sombre : t, (j < 2 ? 0.72 : 0.9) + de(j * 9 + i, 3 + s) * 0.16)
+          m.boite(s * (demi - av + e / 2 + 0.03), y0, (q0 + q1) / 2, e, y1 - y0, q1 - q0, j < 2 ? MAT.ROCHE : mat, nuancer(c, 0.55), true)
+          // la face qu'on frôle en descendant : chaque pierre a son bombé, polie à hauteur d'épaule
+          const x0 = demi - av + 0.03 + de(j * 9 + i, s) * 0.02
+          bloc(m, (u, y, v) => [s * (x0 - v), y, u], q0, q1, y0, y1, 0.05, j < 2 || mat === MAT.MOELLON ? MAT.ROCHE : MAT.ENDUIT, c, j * 9 + i * 3 + s, 1, 0.42)
         }
       }
     })
@@ -352,11 +357,12 @@ export function citerne(n: number): Decor {
     for (let q = 0; q < dos.length - 1; q++) m.quad(pt(S, q, 1), pt(S, q + 1, 1), pt(S, q + 1, -1), pt(S, q, -1), MAT.ROCHE, terre)
     // l'entrée : deux jambages, un linteau énorme et son triangle de décharge
     for (const s of [-1, 1]) {
-      m.boite(s * (demi + 0.34), -0.1, 0.5, 0.66, 1.62, 0.62, mat === MAT.MOELLON ? MAT.ROCHE : mat, nuancer(clair, 0.96))
-      m.boite(s * (demi + 1.02), -0.1, 0.62, 0.74, 1.15, 0.5, MAT.MOELLON, t)
-      m.boite(s * 0.9, 1.86, 0.55, 0.9, 0.34, 0.5, mat, nuancer(t, 0.94), true)
+      // trois tambours par jambage, un mur en gradins de chaque côté, et le linteau d'une seule pièce
+      for (const [j, [y0, y1]] of [[-0.1, 0.5], [0.5, 0.96], [0.96, 1.54]].entries()) taille(m, s * (demi + 0.34 + (de(j, s) - 0.5) * 0.03), y0, 0.5, 0.68, y1 - y0, 0.64, pierre, nuancer(clair, 0.88 + de(j, 20 + s) * 0.14), 31 + j * 7 + s, 0.045)
+      for (const [j, [y0, y1, l]] of [[-0.1, 0.34, 0.86], [0.34, 0.72, 0.8], [0.72, 1.06, 0.6]].entries()) taille(m, s * (demi + 0.64 + l / 2), y0, 0.62, l, y1 - y0 + 0.03, 0.54, MAT.ROCHE, nuancer(t, 0.84 + de(j, 24 + s) * 0.2), 61 + j * 7 + s, 0.055)
+      taille(m, s * 0.9, 1.86, 0.55, 0.92, 0.36, 0.52, pierre, nuancer(t, 0.94), 81 + s, 0.05)
     }
-    m.boite(0, 1.5, 0.48, 3, 0.38, 0.72, mat === MAT.MOELLON ? MAT.ROCHE : mat, clair, true)
+    taille(m, 0, 1.5, 0.46, 3.04, 0.4, 0.76, pierre, clair, 91, 0.05)
     m.quad([-0.45, 1.88, 0.6], [0.45, 1.88, 0.6], [0, 2.42, 0.62], [0, 2.42, 0.62], MAT.ENDUIT, nuancer(P.bleu, 0.9))
     // le treuil barre le palier : on puise d'ici, on ne va pas plus loin
     for (const s of [-1, 1]) m.boite(s * (demi - 0.06), -2, z1, 0.14, 1.3, 0.16, MAT.BOIS, C.boisSombre)
@@ -371,7 +377,9 @@ export function citerne(n: number): Decor {
     }
     a.amphore(-0.55, z1 - 0.25, 0.5, -haut * marches)
     for (const [x, z, q] of [[1.5, 0.05, 0.8], [1.95, -0.1, 0.62], [-1.7, 0, 0.75]]) a.amphore(x, z, q)
-    m.boite(0, -0.14, -0.05, 3.2, 0.17, 1.2, MAT.PIERRE, nuancer(clair, 0.86))
+    // le seuil : cinq dalles, la troisième creusée par les genoux de celles qui se chargent
+    for (let i = 0; i < 5; i++) taille(m, -1.29 + i * 0.645, -0.14, -0.05 + (de(i, 31) - 0.5) * 0.05, 0.65, 0.18 - (i === 2 ? 0.02 : 0), 1.16, MAT.ENDUIT, nuancer(clair, 0.78 + de(i, 32) * 0.16), 101 + i, 0.03, [0, 1, 2, 3, 4])
+    for (const s of [-1, 1]) k.touffe(s * 1.72, 0, 0.2, 0.22, 9 + s)
     a.fumee(0, 2.3, 1.2, 0.12)
   })
   return a

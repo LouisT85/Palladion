@@ -1,10 +1,9 @@
-import { FLEURS, fleur } from './fleurs'
+import { FLEUR_LOIN, FLEURS, fleur } from './fleurs'
 import type { Moteur } from './moteur'
 import { marche, MODELES_RUE } from './rues'
 import { about, caillasse, caniveau, cloture, CLOTURES, fanal, pave, VARIANTES } from './voirie'
 
-/** au-delà, l'arbre en fleurs prend son modèle d'horizon, et la pierre le sien */
-export const LISIERE = 34
+/** au-delà, la pierre prend son modèle d'horizon ; les arbres ont le leur, voir `modeler` */
 const PAVE_LOIN = 22
 /** passé cette distance, un caillou ne fait plus un pixel */
 const CAILLOU_LOIN = 24
@@ -20,7 +19,10 @@ export function border(m: Moteur): void {
   m.grouper('caniveau', caniveau(), false)
   for (const i of [0, 1]) m.grouper(`seuil${i}`, marche(i), false)
   for (let i = 0; i < 2; i++) m.grouper(`caillasse${i}`, caillasse(i), false, undefined, [0, CAILLOU_LOIN])
-  for (const f of FLEURS) m.grouper(f, fleur(f), false, 'fleur')
+  for (const f of FLEURS) {
+    m.grouper(f, fleur(f), false, 'fleur', [0, FLEUR_LOIN])
+    m.grouper(`${f}~`, fleur(f, true), true, 'fleur', [FLEUR_LOIN, 1e9])
+  }
   for (let i = 0; i < CLOTURES; i++) {
     m.grouper(`cloture${i}`, cloture(i))
     m.grouper(`cloture${i}!`, cloture(i, true))

@@ -7,17 +7,18 @@ import { jourDe, murMax, useGame } from '../game/store'
 import type { BuildingId, UnitId } from '../game/types'
 import { phaseJour } from '../components/map/Terrain'
 import { ambianceDe } from './ambiance'
-import { animerRivage, arpenter, assise, batir, batirRemparts, echafauder, inachever, ouvriers, palier, PIECES, piqueter, planter, RELAIS, RONDE, TREUIL, type Decor } from './cite'
+import { aFlot, animerRivage, arpenter, assise, batir, batirRemparts, echafauder, enMer, inachever, ouvriers, palier, PIECES, piqueter, planter, RELAIS, RONDE, TREUIL, type Decor } from './cite'
 import { animerAtelier, MODELES_ATELIER } from './cite/metiers'
 import { tracer, type Enceinte } from './cite/murs'
 import { dansCiterne, degager, elever, VANTAUX, paysCreuse, percerTerrain, PIECES_DEFENSE, vantauxDe } from './cite/ouvrages'
 import { Pans } from './cite/pans'
-import { border, LISIERE } from './abords'
+import { border } from './abords'
 import { CARREAUX, daller, passages, seuils } from './rues'
 import { FLAMME_FANAL, Haies, type Point } from './voirie'
 import { Defense } from './defense'
 import { BETES, Betail, rangDe, souches, vivre, type Vie } from './cite/vie'
 import { Atelier } from './cite/commun'
+import { Finitions } from './cite/finitions'
 import { Maillage } from './maillage'
 import { hex, MAT } from './maillage'
 import { borne, inverse, lisse, projeter, type V3 } from './maths'
@@ -33,6 +34,7 @@ import { exercer, rangsDExercice } from './exercice'
 import { dansLeCadre, monter, PAS_DE_RONDE, type Logis } from './releve'
 import { Allees, Battant, PIECES_SEUIL, porteCaserne, portesMaisons, taillerSeuil, type Porte } from './seuils'
 import { File12 } from './file'
+import { greve } from './greve'
 import { Moteur, type Ambiance, type Camera, type Particule } from './moteur'
 import type { Cible } from './paroles'
 import { enPaix, OEUVRE, PAR_RADIAN } from './animation'
@@ -116,6 +118,7 @@ export class Scene3D {
     return this.dosage.duree
   }
   private decors: Decors = {}
+  private finitions: Finitions
   /** les voisins, leurs jardins et leurs bêtes : voir cite/vie.ts */
   private vie: Vie | null = null
   private betail: Betail | null = null
@@ -160,6 +163,7 @@ export class Scene3D {
   constructor(canvas: HTMLCanvasElement) {
     this.m = new Moteur(canvas)
     this.dosage = new Dosage(this.m)
+    this.finitions = new Finitions(this.m)
     this.regard.relief = this.relief
     this.regard.prise = () => this.cadreur.lacher()
     this.m.grouper('repere', repere(), false)
@@ -180,9 +184,10 @@ export class Scene3D {
     this.m.grouper('brasier', feu.m, false)
     this.files.brasier = new File12()
     this.m.grouper('rocher', B.rocher())
-    this.m.grouper('touffe', B.touffe(false), false)
+    this.m.grouper('touffe', B.touffe(), false, undefined, [0, 28])
+    this.m.grouper('touffe~', B.touffe(true), false, undefined, [28, 1e9])
     border(this.m)
-    this.m.grouper('ble', B.touffe(true))
+    greve(this.m)
     for (const o of OUTILS) this.m.grouper(`o-${o}`, G.incarner(modelerOutil(o)))
     for (const k of ['chef', ...OUTILS.map((o) => `o-${o}`), ...G.GENRES.flatMap((g) => [g, `${g}~`]), ...MODELES.map(([k]) => k), ...MODELES_ATELIER.map(([k]) => k), ...BETES.map(([k]) => k), 'mouton', 'mouette', ...PIECES.map(([k]) => k)]) this.files[k] = new File12()
     for (const [k, f, ombre] of PIECES_DEFENSE) this.m.grouper(k, f(), ombre)
@@ -266,15 +271,15 @@ export class Scene3D {
       yield
       if (sol !== this.plan) this.m.poserSol((this.plan = sol).px, T.SOL_PX)
       if (change('saison', s.saison)) {
+        this.m.grouper('ble', B.moisson(s.saison), false, undefined, [0, 26])
+        this.m.grouper('ble~', B.moisson(s.saison, true), true, undefined, [26, 1e9])
         for (const e of B.ESSENCES) {
-          yield
-          const fleuri = B.FLEURIS.find((f) => f === e)
-          const loin = L.LOINTAINS.find((f) => f === e)
-          const relais = fleuri ? LISIERE : L.RELAIS_ARBRE
-          this.m.grouper(e, B.plante(e, s.saison), true, undefined, fleuri || loin ? [0, relais] : undefined)
-          const m = fleuri ? B.planteLoin(fleuri, s.saison) : loin && L.arbreLoin(loin, s.saison, true)
-          if (m) this.m.grouper(`${e}~`, m, true, undefined, [relais, 1e9])
+          for (const [k, m, bande] of B.modeler(e, s.saison)) {
+            this.m.grouper(k, m, true, undefined, bande)
+            yield
+          }
           // ceux des coteaux ne portent pas d'ombre : la leur est peinte à leur pied
+          const loin = L.LOINTAINS.find((f) => f === e)
           if (loin) this.m.grouper(L.nomLoin(loin), L.arbreLoin(loin, s.saison), false, undefined, [0, L.PORTEE_ARBRE])
         }
       }
@@ -290,7 +295,7 @@ export class Scene3D {
     yield
     if (change('semis', `${this.cles.sol}/${creuse}`)) {
       const semis = creuse ? degager(this.semis) : this.semis
-      for (const [k, v] of Object.entries(semis)) for (const q of [k, `${k}~`]) this.m.repartir(q, v, v.length / 12, true)
+      for (const [e, l] of Object.entries(semis)) for (const [k, v] of B.partager(e, l)) this.m.repartir(k, v, v.length / 12, true)
       this.troncs = souches(semis)
       this.relief.planter(semis)
       this.regard.haies = new Haies(semis, this.regard.haies?.chute ?? (s.battle ? 1 : 0))
@@ -406,6 +411,13 @@ export class Scene3D {
       if (b === 'remparts' || !change(`toit-${b}`, this.cles[b] ?? '')) continue
       yield
       this.relief.poser(b, b === 'vie' ? (this.vie?.dur.m ?? null) : niv[b] > 0 ? (this.decors[b]?.m ?? null) : null)
+    }
+    // le petit mobilier vient après les murs, et s'en va avec eux
+    for (const b of [...BUILDING_IDS, 'vie'] as const) {
+      if (b === 'remparts') continue
+      const entier = b === 'vie' || (niv[b] > 0 && !this.travaux.has(b) && !s.buildings[b].ruine && this.casse.palier(b) === 0 && (this.pousse[b] ?? 1) >= 1)
+      this.finitions.montrer(b, this.cles[b] ?? '', entier, () => (b === 'vie' ? this.vie?.dur : this.decors[b]))
+      if (premier) yield
     }
     const n = niv.remparts
     this.regard.barree = !!s.battle && !this.defense.sort
@@ -866,14 +878,19 @@ export class Scene3D {
     const houle = (x: number, z: number) => T.Y_EAU + Math.sin(t * 0.9 + x * 0.3 + z * 0.2) * 0.07
     const debout = (b: BuildingId) => (this.casse.palier(b) < 4 ? s.buildings[b].level : 0)
     animerRivage(debout('port'), debout('ferme'), t, this.grue, (k, ...a) => F[k].mettre(...a))
+    const coques = aFlot(debout('port'))
     // deux voiles au large ; l'hiver ferme la mer
     if (s.saison !== 'hiver')
       for (let i = 0; i < 2; i++) {
         const u = ((t * 0.006 + i * 0.5) % 1) * 2 - 1
         const x = -88 - i * 30 + u * 40
         const z = 66 + i * 26 + u * 62
-        if (T.auLarge(x, z) > 12) F.navire.mettre(x, houle(x, z), z, Math.atan2(40, 62), [1, 1, 1], 1.15)
+        if (T.auLarge(x, z) > 12) {
+          F.navire.mettre(x, houle(x, z), z, Math.atan2(40, 62), [1, 1, 1], 1.15)
+          coques.push(enMer('navire', x, z, Math.atan2(40, 62), 1.15, true))
+        }
       }
+    this.m.coques = coques
     // là où le chef se rend : un anneau de bronze, posé au sol
     const d = r.mode === 'pied' ? r.dest : null
     if (d && Math.hypot(d.x - r.px, d.z - r.pz) > 0.8) {
@@ -1034,6 +1051,7 @@ export class Scene3D {
     this.divin.image(dt, this.amb.vent)
     this.amb = this.divin.ciel(this.amb)
     this.regard.itineraire?.avancer(1.2)
+    this.finitions.avancer(2)
     // hors du ciel on ne filme pas, mais on retient ce qui arrive
     const vue = this.cadreur.image(s, dt, (id) => this.bataille.ou(id))
     this.regard.suivi = this.regard.mode === 'survol' ? vue : null

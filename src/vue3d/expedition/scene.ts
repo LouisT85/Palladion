@@ -93,8 +93,7 @@ export class SceneExpedition {
     m.grouper('civil~', G.incarner(G.avecFinesse(0, () => G.personnage('civil'))))
     m.grouper('navire', navire())
     m.grouper('rocher', B.rocher())
-    m.grouper('touffe', B.touffe(false), false)
-    m.grouper('ble', B.touffe(true))
+    m.grouper('touffe', B.touffe(), false)
     const feu = new Atelier(new Maillage(3))
     feu.flamme(0, 0, 0, 1, 0)
     m.grouper('brasier', feu.m, false)
@@ -227,8 +226,9 @@ export class SceneExpedition {
       m.poserSol(sol.px, SOL_PX)
       const semis = S.semer(v.terrain, v.id.length * 13 + v.id.charCodeAt(0), douve, s.saison, sol, bourg.arbres, this.bati)
       for (const [k, d] of Object.entries(semis)) {
-        if ((B.ESSENCES as readonly string[]).includes(k)) m.grouper(k, B.plante(k as B.Essence, s.saison))
-        m.repartir(k, d, d.length / 12, true)
+        if (d.length && (B.ESSENCES as readonly string[]).includes(k)) for (const [q, a, bande] of B.modeler(k as B.Essence, s.saison)) m.grouper(q, a, true, undefined, bande)
+        if (k === 'ble') m.grouper(k, B.moisson(s.saison))
+        for (const [q, v] of B.partager(k, d)) m.repartir(q, v, v.length / 12, true)
       }
     }
     const breche = exp.battle.breche && v.mur > 0

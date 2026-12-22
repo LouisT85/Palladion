@@ -3,6 +3,8 @@ import { C, hex, MAT, type Teinte } from '../maillage'
 import type { V3 } from '../maths'
 import { cos, nuancer, P, sin, PI, type Atelier } from './commun'
 import { de, PIERRES } from './macon'
+import { assises, bloc, veine, type Nappe } from './parement'
+import { bossage } from './sculpture'
 
 const FOND = -2.1
 /** nus intérieurs des culées : l'eau passe entre les deux */
@@ -64,12 +66,14 @@ function travee(a: Atelier): void {
     m.poutre([x, 0.5, z], [x, 3.25, z], 0.13, MAT.BOIS, P.rouge, 10, 0.105)
     m.boite(x, 3.05, z, 0.36, 0.16, 0.36, MAT.BOIS, P.bleu, true)
     m.poutre([x, 2.45, z], [x, 3.12, z - s * 0.6], 0.05, MAT.BOIS, C.boisSombre, 5)
-    m.poutre([x + 0.13, 1.75, z], [x + 0.17, 1.75, z], 0.3, MAT.BRONZE, C.bronze, 16, 0.24)
-    m.poutre([x + 0.17, 1.75, z], [x + 0.21, 1.75, z], 0.2, MAT.ENDUIT, P.bleu, 14, 0.08)
+    a.dans(x + 0.13, 1.75, z, PI / 2, () => {
+      bossage(m, 0, 0, 0, 0.31, 1, C.bronze, 24)
+      bossage(m, 0, 0, 0.06, 0.16, 1, P.bleu, 16, MAT.ENDUIT)
+    })
   }
   m.boite(PONT.x1 + 0.12, 3.2, 0, 0.22, 0.24, 5.5, MAT.BOIS, C.bois, true)
   m.boite(PONT.x1 + 0.12, 3.44, 0, 0.42, 0.07, 5.8, MAT.BOIS, nuancer(C.toit, 0.9), true)
-  for (let i = -4; i <= 4; i++) m.poutre([PONT.x1 + 0.22, 3.32, i * 0.55], [PONT.x1 + 0.255, 3.32, i * 0.55], 0.075, MAT.BRONZE, C.bronze, 9, 0.04)
+  for (let i = -4; i <= 4; i++) a.dans(PONT.x1 + 0.225, 3.32, i * 0.55, PI / 2, () => bossage(m, 0, 0, 0, 0.08, 1, i % 2 ? C.or : C.bronze, 14))
   // le garde-corps : poteaux, lisses et croix de Saint-André
   const X = [PONT.x0 + 0.12, 36.05, MI, 38.2, PONT.x1 - 0.22]
   for (const s of [-1, 1]) {
@@ -156,10 +160,20 @@ function arche(a: Atelier, t: Teinte): void {
       // des boucliers de bronze scellés au parapet, un pan sur deux
       if (i % 2) {
         const [x, y] = [(xa + xb) / 2, 0.08 + haut((u + v) / 2) * 0.5]
-        for (const c2 of [-1, 1]) m.poutre([x, y, s * 1.92 + c2 * 0.12], [x, y, s * 1.92 + c2 * 0.155], 0.16, MAT.BRONZE, C.bronze, 12, 0.09)
+        for (const c2 of [-1, 1] as const) bossage(m, x, y, s * 1.92 + c2 * 0.16, 0.165, c2, i % 4 === 1 ? C.bronze : C.or, 24)
       }
       bande(0.17, haut, (k) => haut(k) + 0.09, MAT.MARBRE, P.marbre)
     }
+    m.dePres(() => {
+      // le parapet est bâti de dalles debout, la rive de l'arche de claveaux qu'on peut compter
+      for (const c2 of [-1, 1]) {
+        const p: Nappe = (u, y, e) => [x0 + u, 0.05 + y * (haut(u / (x1 - x0)) - 0.05), s * 1.92 + c2 * (0.12 + e)]
+        assises(m, p, 0.28, x1 - x0 - 0.2, [0, 1], { mat: MAT.ENDUIT, t: (_, __, g) => veine(t, g), s: 0.03, large: [0.5, 0.75], g: 900 + s * 7 + c2 })
+      }
+      const f: Nappe = (u, q, e) => [MI + sin(u / r) * q, yc + cos(u / r) * q, s * (L + 0.052 + e)]
+      const l = (2 * w * r) / K
+      for (let i = 0; i < K; i++) if (i !== (K - 1) / 2) bloc(m, f, -w * r + i * l, -w * r + (i + 1) * l, r, r + E + (i % 2 ? 0.05 : 0), 0.04, MAT.ENDUIT, veine(t, i * 3 + s), i * 7 + s, 0.6)
+    })
     // les dés d'about et leurs pommes de bronze
     for (const x of [x0 + 0.12, x1 - 0.02]) {
       m.boite(x, -0.1, s * 1.92, 0.42, 0.95, 0.42, MAT.PIERRE, t)

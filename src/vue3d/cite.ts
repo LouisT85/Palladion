@@ -11,7 +11,7 @@ export type { Decor }
 export { arpenter, assise, echafauder, inachever, ouvriers, palier, piqueter, planter, RELAIS } from './cite/chantier'
 export { batirRemparts } from './cite/enceintes'
 export { coupures, ESCALIERS, RONDE } from './cite/murs'
-export { animerRivage, navire, PIECES, TREUIL } from './cite/navires'
+export { aFlot, animerRivage, enMer, navire, PIECES, TREUIL } from './cite/navires'
 
 const PLANS: Record<Exclude<BuildingId, 'remparts'>, Batir> = { agora, temple, maisons, ferme, scierie, carriere, forge, caserne, port, redoute }
 

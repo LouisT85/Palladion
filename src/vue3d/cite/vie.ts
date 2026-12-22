@@ -386,7 +386,7 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
 /** les troncs, réduits à ce qui arrête un passant : des bornes que l'on ne dessine pas */
 export function souches(semis: Record<string, Float32Array>): Maillage {
   const m = new Maillage(1)
-  for (const [e, r] of [['cypres', 0.3], ['olivier', 0.42], ['chene', 0.4], ['pin', 0.3], ['parasol', 0.34], ['figuier', 0.4], ['laurier', 0.5], ['amandier', 0.34], ['judee', 0.3], ['tamaris', 0.3], ['fanal', 0.2], ['rocher', 1]] as const) {
+  for (const [e, r] of [['cypres', 0.3], ['olivier', 0.42], ['chene', 0.4], ['pin', 0.3], ['parasol', 0.34], ['figuier', 0.4], ['laurier', 0.5], ['grenadier', 0.3], ['fanal', 0.2], ['rocher', 1]] as const) {
     const s = semis[e] ?? []
     for (let i = 0; i < s.length; i += 12) {
       if (Math.max(Math.abs(s[i]), Math.abs(s[i + 2])) > 60) continue

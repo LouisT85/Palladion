@@ -2,7 +2,7 @@ import { alea } from '../components/map/art'
 import { type BuildingId } from '../game/types'
 import { MAT, Maillage } from './maillage'
 import { borne, bruit, cross, fbm, mix, norm, sub, type V3 } from './maths'
-import { arbre, type Arbre } from './vergers'
+import { arbre, ARBRES, type Arbre } from './vergers'
 import { clore, courbe, DEMI_VOIE, ecart, paver, VARIANTES } from './voirie'
 import { fleurir, fleurirPre, FLEURS } from './fleurs'
 import { ROUTES, surPont, LIEUX, auLarge, hauteur, lit, parcelles, ENCLOS, versRoute, type PlanSol } from './terrain'
@@ -101,7 +101,7 @@ export function tronc(m: Maillage, p: [number, number, number, number][], seg: n
 }
 
 export type Saison3D = 'printemps' | 'ete' | 'automne' | 'hiver'
-export const ESSENCES = ['cypres', 'olivier', 'chene', 'pin', 'parasol', 'figuier', 'buisson', 'laurier', 'lavande', 'haute', 'amandier', 'judee', 'tamaris'] as const
+export const ESSENCES = ['cypres', 'olivier', 'chene', 'pin', 'parasol', 'figuier', 'buisson', 'laurier', 'lavande', 'haute', 'grenadier'] as const
 export type Essence = (typeof ESSENCES)[number]
 
 const ECORCE: RVB = [118, 98, 76]
@@ -113,7 +113,7 @@ export function plante(e: Essence, saison: Saison3D): Maillage {
   return m
 }
 /** ceux dont le modèle est trop fin pour l'horizon : on en taille un second, voir `BANDES` */
-export const FLEURIS = ['amandier', 'judee', 'tamaris'] as const
+export const FLEURIS = ARBRES
 export function planteLoin(e: Arbre, saison: Saison3D): Maillage {
   const m = new Maillage(11 + ESSENCES.indexOf(e))
   arbre(m, e, saison, true)
@@ -225,7 +225,7 @@ export function dresser(m: Maillage, e: Essence, saison: Saison3D): void {
       const q = (s: number, k: number): V3 => [b[0] + d[0] * k + w[0] * s, b[1] + d[1] * k, b[2] + d[2] * k + w[2] * s]
       m.panneau([q(-1, -1.1), q(1, -1.1), q(1, 1), q(-1, 1)], [[-1, -1], [1, -1], [1, 1], [-1, 1]], [0, 0.9, 0.3], MAT.FEUILLE, c, [90, 90, 200, 200])
     }
-  } else if (e === 'amandier' || e === 'judee' || e === 'tamaris') {
+  } else if (e === 'grenadier') {
     arbre(m, e, saison)
   } else {
     // les herbes folles : hautes, penchées, montées en graine
@@ -389,7 +389,7 @@ export function semer(niv: Record<BuildingId, number>, saison: Saison3D, sol: Pl
   return Object.fromEntries(Object.entries(l).map(([k, v]) => [k, new Float32Array(v)]))
 }
 
-/** la grand-route et ses abords : la chaussée, les talus en fleurs, les amandiers, la clôture et ses lampes */
+/** la grand-route et ses abords : la chaussée, les talus en fleurs, les oliviers, la clôture et ses lampes */
 function border(l: Record<string, number[]>, niv: Record<BuildingId, number>, saison: Saison3D, sol: PlanSol, libre: (x: number, z: number, marge: number) => boolean): void {
   const R = alea(1207)
   const douve = niv.remparts >= 3
@@ -419,14 +419,13 @@ function border(l: Record<string, number[]>, niv: Record<BuildingId, number>, sa
     const q = 41 + r() * 50
     return [Math.cos(a) * q, Math.sin(a) * q]
   }, (x, z) => herbeux(x, z) && ecart(axe, x, z).d > DEMI_VOIE + 0.4 && sol.herbe(x, z), y, 60)
-  // les arbres en fleurs : une haie lâche de part et d'autre, puis des vergers qu'on devine au loin
+  // ceux du pays, et eux seuls : l'olivier d'abord, le cyprès qui jalonne, le chêne, le pin parasol, le grenadier et le laurier-rose
   const planter = (e: string, x: number, z: number, k: number) => {
     l[e].push(x, y(x, z), z, R() * 6.28, 1, 1, 1, k, R() * 6.28, 0, 0, 0)
-    if (saison === 'printemps' || (saison === 'ete' && e === 'tamaris')) l.jonchee.push(x, y(x, z), z, R() * 6.28, 1, e === 'amandier' ? 1 : 0.8, e === 'amandier' ? 1 : 0.9, k, R() * 6.28, 0, 0, 0)
   }
   const espece = () => {
     const q = R()
-    return q < 0.5 ? 'amandier' : q < 0.78 ? 'judee' : 'tamaris'
+    return q < 0.42 ? 'olivier' : q < 0.6 ? 'cypres' : q < 0.72 ? 'grenadier' : q < 0.84 ? 'chene' : q < 0.93 ? 'laurier' : 'parasol'
   }
   for (const cote of [-1, 1])
     for (let s = 1; s < 42; s += 6.4 + R() * 3.4) {
@@ -439,7 +438,7 @@ function border(l: Record<string, number[]>, niv: Record<BuildingId, number>, sa
     const a = R() * 6.28
     const q = 52 + R() * 92
     const [cx, cz] = [Math.cos(a) * q, Math.sin(a) * q]
-    const e = espece()
+    const e = R() < 0.7 ? 'olivier' : 'grenadier'
     for (let j = 0; j < 4 + R() * 5; j++) {
       const [x, z] = [cx + (R() - 0.5) * 15, cz + (R() - 0.5) * 15]
       if (Math.hypot(x, z) > 45 && libre(x, z, 2) && ecart(axe, x, z).d > 5) planter(R() < 0.75 ? e : espece(), x, z, 0.8 + R() * 0.5)

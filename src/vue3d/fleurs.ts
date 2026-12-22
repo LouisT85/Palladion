@@ -13,7 +13,7 @@ import { courbe, type Liste } from './voirie'
  * L'octet libre du sommet dit sa prise au vent : 0 au pied, 255 en haut.
  */
 
-export const FLEURS = ['lupin', 'sauge', 'marguerite', 'souci', 'coquelicot', 'pre', 'feuillage', 'jonchee'] as const
+export const FLEURS = ['asphodele', 'sauge', 'marguerite', 'souci', 'coquelicot', 'pre', 'feuillage'] as const
 export type Fleur = (typeof FLEURS)[number]
 
 const VERT: Teinte = [255, 255, 255]
@@ -58,8 +58,8 @@ export function fleur(f: Fleur): Maillage {
     const k = Math.sqrt(R()) * r
     return [Math.cos(a) * k, -0.03, Math.sin(a) * k]
   }
-  if (f === 'lupin') {
-    // l'épi : des étages de petites gousses, sombres au pied, presque blanches à la pointe
+  if (f === 'asphodele') {
+    // l'asphodèle des prairies d'Homère : une hampe, des étoiles blanches veinées de brun rose, des boutons à la pointe
     for (let i = 0; i < 4; i++) {
       const p = pied(0.2)
       const h = 0.5 + R() * 0.34
@@ -76,11 +76,11 @@ export function fleur(f: Fleur): Maillage {
         for (let j = 0; j < n; j++) {
           const a = (j / n) * 6.283 + e * 0.6
           const [x, z] = [Math.cos(a), Math.sin(a)]
-          const t = melange(melange([104, 74, 176], [170, 128, 214], u), [236, 222, 246], Math.max(0, u - 0.45) * 1.1 + R() * 0.14)
+          const t = melange(melange([252, 246, 238], [240, 214, 206], u), [196, 140, 122], Math.max(0, u - 0.6) * 1.5 + R() * 0.12)
           petale(m, [c[0] + x * 0.008, c[1] - 0.008, c[2] + z * 0.008], [c[0] + x * r, c[1] + 0.024 + 0.012 * u, c[2] + z * r], 0.034 * (1 - u * 0.5), norm([x, 0.6, z]), t, MAT.PETALE, vent(c[1], 0.9), vent(c[1], 0.9))
         }
       }
-      // les feuilles en éventail du lupin
+      // les feuilles, en éventail au pied
       for (let j = 0; j < 3; j++) {
         const a = R() * 6.28
         const y = 0.1 + R() * 0.22
@@ -155,21 +155,13 @@ export function fleur(f: Fleur): Maillage {
         m.panneau([[b[0] - sx * e, b[1] - 0.02, b[2] - sz * e], [b[0] + sx * e, b[1] - 0.02, b[2] + sz * e], [c[0] + sx * f2, c[1] - 0.02, c[2] + sz * f2], [c[0] - sx * f2, c[1] - 0.02, c[2] - sz * f2]], [[0, 0], [1, 0], [1, 1], [0, 1]], norm([Math.cos(a) * 0.5, 1, Math.sin(a) * 0.5]), MAT.HERBE, t, [vent(k, 3), vent(k, 3), vent(k + 1, 3), vent(k + 1, 3)])
       }
     }
-  } else {
-    // les pétales tombés sous l'arbre
-    for (let i = 0; i < 150; i++) {
-      const p = pied(2.5)
-      const a = R() * 6.28
-      const l = 0.018 + R() * 0.014
-      petale(m, [p[0], 0.012, p[2]], [p[0] + Math.cos(a) * l * 1.5, 0.018 + R() * 0.02, p[2] + Math.sin(a) * l * 1.5], l, [0, 1, 0], R() < 0.4 ? [255, 214, 224] : [255, 240, 242], MAT.PETALE, 0, 0)
-    }
   }
   return m
 }
 
 /** ce qui fleurit à chaque saison : part de chacune dans le talus, et sa teinte */
 const PALETTE: Record<Saison3D, [Fleur, number, [number, number, number][]][]> = {
-  printemps: [['lupin', 0.26, [[1, 1, 1], [1.12, 0.94, 1.04], [1.3, 0.86, 0.9]]], ['marguerite', 0.3, [[1, 1, 1]]], ['souci', 0.22, [[1, 1, 1]]], ['coquelicot', 0.13, [[1, 1, 1]]], ['sauge', 0.09, [[1, 1, 1]]]],
+  printemps: [['asphodele', 0.2, [[1, 1, 1], [1, 0.95, 0.9]]], ['marguerite', 0.24, [[1, 1, 1]]], ['souci', 0.14, [[1, 1, 1]]], ['coquelicot', 0.24, [[1, 1, 1]]], ['sauge', 0.18, [[1, 1, 1]]]],
   ete: [['sauge', 0.42, [[1, 1, 1], [1.1, 0.95, 1.05]]], ['marguerite', 0.2, [[1, 0.98, 0.9]]], ['souci', 0.26, [[1, 1, 1]]], ['coquelicot', 0.12, [[1, 1, 1]]]],
   automne: [['souci', 0.38, [[0.95, 0.8, 0.7]]], ['marguerite', 0.34, [[0.86, 0.7, 1.05], [1, 0.95, 0.9]]], ['sauge', 0.28, [[1, 0.86, 0.86]]]],
   hiver: [],
@@ -217,7 +209,7 @@ export function fleurir(vers: Record<string, Liste>, r: readonly (readonly [numb
 export function fleurirPre(vers: Record<string, Liste>, saison: Saison3D, nb: number, tirer: (R: () => number) => [number, number], libre: (x: number, z: number) => boolean, y: (x: number, z: number) => number, graine: number): void {
   if (saison === 'hiver') return
   const R = alea(graine)
-  const T = saison === 'printemps' ? [[1, 1, 1], [1, 0.9, 0.35], [0.82, 0.7, 1.1], [1.1, 0.62, 0.74]] : saison === 'ete' ? [[1, 0.88, 0.3], [1, 0.97, 0.86]] : [[0.84, 0.66, 1], [1, 0.8, 0.45]]
+  const T = saison === 'printemps' ? [[1, 1, 1], [1, 0.9, 0.35], [0.82, 0.7, 1.1], [1, 0.95, 0.85]] : saison === 'ete' ? [[1, 0.88, 0.3], [1, 0.97, 0.86]] : [[0.84, 0.66, 1], [1, 0.8, 0.45]]
   for (let i = 0; i < nb; i++) {
     const [x, z] = tirer(R)
     const f = bruit(x * 0.11 + 21, z * 0.11 + 3)

@@ -3,12 +3,12 @@ import { cross, norm, type V3 } from './maths'
 import { houppier, tronc, type Saison3D } from './plantes'
 
 /*
- * ═══════════════════════════ LES ARBRES EN FLEURS ═══════════════════════════
+ * ═══════════════════════════ LES ARBRES DU VERGER ═══════════════════════════
  *
- * L'amandier de Troade, l'arbre de Judée et le tamaris du Scamandre. La charpente
- * d'abord : elle se divise comme pousse un arbre, chaque branche cherchant sa
- * lumière. Les fleurs viennent ensuite le long du bois jeune, et l'on voit le
- * ciel entre elles. `loin` : le même arbre pour l'horizon, vingt fois plus léger.
+ * La charpente d'abord : elle se divise comme pousse un arbre, chaque branche
+ * cherchant sa lumière. Le feuillage vient ensuite sur le bois jeune, et l'on
+ * voit le ciel entre les branches. `loin` : le même arbre pour l'horizon, bien
+ * plus léger.
  */
 
 interface Port {
@@ -22,31 +22,18 @@ interface Port {
   ecorce: Teinte
 }
 const PORT: Record<Arbre, Port> = {
-  amandier: { haut: 1.35, ouvert: 0.62, plat: 0.32, fourches: 4, ordres: 5, rayon: 0.17, ecorce: [92, 70, 58] },
-  judee: { haut: 0.8, ouvert: 0.74, plat: 0.42, fourches: 4, ordres: 5, rayon: 0.14, ecorce: [84, 62, 54] },
-  tamaris: { haut: 0.55, ouvert: 0.6, plat: 0.12, fourches: 5, ordres: 4, rayon: 0.11, ecorce: [104, 74, 58] },
+  grenadier: { haut: 0.6, ouvert: 0.7, plat: 0.2, fourches: 5, ordres: 4, rayon: 0.09, ecorce: [116, 92, 72] },
 }
-export const ARBRES = ['amandier', 'judee', 'tamaris'] as const
+/** ceux qu'on taille ici, ramure et feuillage fins : ils ont un modèle de près et un d'horizon */
+export const ARBRES = ['grenadier'] as const
 export type Arbre = (typeof ARBRES)[number]
 
-/** les corolles d'une saison : clair, foncé, et ce qu'il en reste ; null quand l'arbre porte ses feuilles */
-const CORSAGE: Record<Arbre, Record<Saison3D, { fleurs?: [Teinte, Teinte]; feuilles?: Teinte }>> = {
-  amandier: {
-    printemps: { fleurs: [[255, 244, 242], [250, 196, 206]] },
-    ete: { feuilles: [112, 136, 66] },
-    automne: { feuilles: [206, 142, 52] },
-    hiver: {},
-  },
-  judee: {
-    printemps: { fleurs: [[250, 176, 204], [226, 104, 154]] },
-    ete: { feuilles: [116, 140, 78] },
-    automne: { feuilles: [214, 160, 58] },
-    hiver: {},
-  },
-  tamaris: {
-    printemps: { fleurs: [[252, 206, 216], [236, 150, 178]] },
-    ete: { fleurs: [[250, 190, 206], [226, 132, 166]] },
-    automne: { feuilles: [196, 132, 62] },
+/** ce que porte l'arbre à chaque saison ; `fruits` : les fleurs écarlates du grenadier, puis ses grenades */
+const PARURE: Record<Arbre, Record<Saison3D, { feuilles?: Teinte; fruits?: Teinte }>> = {
+  grenadier: {
+    printemps: { feuilles: [118, 142, 62], fruits: [214, 62, 34] },
+    ete: { feuilles: [106, 132, 58], fruits: [222, 70, 36] },
+    automne: { feuilles: [206, 158, 56], fruits: [168, 44, 36] },
     hiver: {},
   },
 }
@@ -54,7 +41,7 @@ const CORSAGE: Record<Arbre, Record<Saison3D, { fleurs?: [Teinte, Teinte]; feuil
 export function arbre(m: Maillage, e: Arbre, saison: Saison3D, loin = false): void {
   const R = m.rnd
   const o = PORT[e]
-  const { fleurs, feuilles } = CORSAGE[e][saison]
+  const { feuilles, fruits } = PARURE[e][saison]
   const jeunes: { a: V3; b: V3; w: number }[] = []
   const seg = (r: number) => (loin ? 3 : r > 0.09 ? 9 : r > 0.04 ? 6 : r > 0.016 ? 4 : 3)
   /** une branche : une ligne qui ploie, puis se divise */
@@ -86,41 +73,10 @@ export function arbre(m: Maillage, e: Arbre, saison: Saison3D, loin = false): vo
   tronc(m, pied, loin ? 4 : 11, 0.18, o.ecorce, loin ? 1 : 2)
   pousser([0.07, o.haut * 0.55, 0.04], norm([0.08, 1, 0.05]), o.haut * 0.75, o.rayon, 0)
 
-  // la couronne, mesurée : le dedans est à l'ombre
-  let [y0, y1, rr] = [9, 0, 0]
-  for (const { b } of jeunes) {
-    y0 = Math.min(y0, b[1])
-    y1 = Math.max(y1, b[1])
-    rr = Math.max(rr, Math.hypot(b[0], b[2]))
-  }
-  if (feuilles) {
-    const nb = loin ? 3 : 7
-    for (const { b, w } of jeunes) if (w > 0.7 && (!loin || R() < 0.5)) houppier(m, b, loin ? [0.5, 0.36, 0.5] : [0.34, 0.26, 0.34], nb, loin ? 0.3 : 0.15, feuilles, { bouquets: 1, large: 0.55, long: 1.3, monte: 0.05, clair: 1.1 })
-    return
-  }
-  if (!fleurs) return
-  const total = jeunes.reduce((s, j) => s + j.w * Math.hypot(j.b[0] - j.a[0], j.b[1] - j.a[1], j.b[2] - j.a[2]), 0)
-  const nb = loin ? 420 : 4200
-  const taille = loin ? 0.3 : 0.105
-  for (const { a, b, w } of jeunes) {
-    const n = (nb * w * Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])) / total
-    for (let i = 0; i < Math.floor(n + R()); i++) {
-      const k = R()
-      const an = R() * 6.28
-      const v = R() * 2 - 1
-      const s = Math.sqrt(1 - v * v)
-      const n3: V3 = [Math.cos(an) * s, v, Math.sin(an) * s]
-      const e2 = (loin ? 0.2 : 0.15) * Math.cbrt(R())
-      const c: V3 = [a[0] + (b[0] - a[0]) * k + n3[0] * e2, a[1] + (b[1] - a[1]) * k + n3[1] * e2, a[2] + (b[2] - a[2]) * k + n3[2] * e2]
-      const u = norm(cross(n3, Math.abs(n3[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0]))
-      const q = cross(n3, u)
-      const T = taille * (0.62 + R() * 0.76)
-      const pt = (x: number, y: number): V3 => [c[0] + (u[0] * x + q[0] * y) * T, c[1] + (u[1] * x + q[1] * y) * T, c[2] + (u[2] * x + q[2] * y) * T]
-      const dehors = Math.min(1, Math.hypot(Math.hypot(c[0], c[2]) / rr, Math.max(0, (c[1] - y0) / (y1 - y0 || 1)) * 0.9))
-      const f = Math.min(1, Math.max(0, R() * 0.75 + (1 - dehors) * 0.5))
-      const lum = 0.7 + 0.34 * dehors
-      const t = fleurs[0].map((x, i2) => Math.min(255, (x + (fleurs[1][i2] - x) * f) * lum)) as unknown as Teinte
-      m.panneau([pt(-1, -1), pt(1, -1), pt(1, 1), pt(-1, 1)], [[-1, -1], [1, -1], [1, 1], [-1, 1]], norm([n3[0] * 0.6 + (c[0] / rr) * 0.7, n3[1] * 0.6 + 0.5, n3[2] * 0.6 + (c[2] / rr) * 0.7]), MAT.PETALE, t, [150, 150, 150, 150])
-    }
+  if (!feuilles) return
+  for (const { b, w } of jeunes) {
+    if (w < 0.7) continue
+    if (!loin || R() < 0.5) houppier(m, b, loin ? [0.46, 0.34, 0.46] : [0.32, 0.25, 0.32], loin ? 3 : 9, loin ? 0.28 : 0.12, feuilles, { bouquets: 1, large: 0.5, long: 1.35, monte: 0.08, clair: 1.12 })
+    if (fruits && !loin && R() < 0.3) m.sphere(b[0] + (R() - 0.5) * 0.3, b[1] - 0.08, b[2] + (R() - 0.5) * 0.3, saison === 'automne' ? 0.048 : 0.026, MAT.UNI, fruits, 6)
   }
 }

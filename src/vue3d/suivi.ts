@@ -57,7 +57,7 @@ export class Relief {
   }
   /** les plantes, telles que `semer` les a rangées : douze nombres chacune */
   planter(semis: Record<string, ArrayLike<number>>): void {
-    const TAILLE: Record<string, [number, number, number]> = { cypres: [0.4, 6.4, 0.9], olivier: [1, 3.6, 1.8], chene: [1.2, 5, 2.3], pin: [1.4, 6.4, 1.7], parasol: [3, 6, 2.6], figuier: [0.8, 3.2, 1.7], amandier: [1.2, 4.4, 2.2], judee: [1, 3.8, 2.1], tamaris: [0.8, 3.2, 1.7] }
+    const TAILLE: Record<string, [number, number, number]> = { cypres: [0.4, 6.4, 0.9], olivier: [1, 3.6, 1.8], chene: [1.2, 5, 2.3], pin: [1.4, 6.4, 1.7], parasol: [3, 6, 2.6], figuier: [0.8, 3.2, 1.7], grenadier: [0.8, 3, 1.5] }
     this.arbres = []
     for (const [e, [bas, haut, r]] of Object.entries(TAILLE)) {
       const v = semis[e] ?? []

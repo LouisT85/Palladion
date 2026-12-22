@@ -1,6 +1,8 @@
 import { C, MAT, type Teinte } from '../maillage'
 import type { V3 } from '../maths'
 import { bloc, dresser, houppier, tronc } from '../plantes'
+import { habillerRedoute } from './redoute'
+import { bossage } from './sculpture'
 import { Atelier, fronton, meler, nuancer, P, tourCarree, PI, cos, sin, type Baie, type Batir } from './commun'
 
 /*
@@ -865,6 +867,7 @@ export const redoute: Batir = (a, n) => {
     for (let i = 0; i < 9; i++) m.poutre([-3.4 + i * 0.85, -0.1, 3.3], [-3.4 + i * 0.85, 1, 4.1], 0.08, MAT.BOIS, C.bois, 6, 0.012)
     a.drapeau(-1.4, h + 1.9, -1.2, 1.3, P.rouge)
     a.brasero(2.5, -0.9)
+    habillerRedoute(a, n, 3.4, h, C.bois)
     return
   }
   const h = [0, 0, 2.1, 2.9, 3.4][n]
@@ -872,9 +875,7 @@ export const redoute: Batir = (a, n) => {
   const mat = n >= 3 ? MAT.PIERRE : MAT.MOELLON
   const t = n >= 4 ? P.marbre : n === 3 ? C.pierreClaire : C.pierre
   // le massif : fruit à la base, cordon, puis le parapet
-  m.boite(0, 0, 0, w + 0.7, 0.4, 4.7, MAT.MOELLON, C.pierreSombre)
-  m.boite(0, 0.4, 0, w + 0.34, 0.5, 4.34, mat, nuancer(t, 0.92))
-  m.boite(0, 0, 0, w, h, 4, mat, t)
+  m.boite(0, 0, 0, w, h, 4, mat, nuancer(t, 0.8))
   m.boite(0, h - 0.16, 0, w + 0.24, 0.16, 4.24, mat, nuancer(t, 1.04), true)
   if (n === 2) {
     // hourds de bois sur le moellon : la vieille façon, gardée pour les archers
@@ -883,26 +884,9 @@ export const redoute: Batir = (a, n) => {
     for (const x of [-w / 2 + 0.4, 0.2]) for (const z of [-1.3, 1.3]) m.poutre([x, h, z], [x, h + 1.9, z], 0.08, MAT.BOIS, C.bois, 6)
     a.dans(-w / 4 + 0.3, h + 1.9, 0, 0, () => a.toiture(0, 0, 0, w / 2 - 0.2, 2.6, 0.8, MAT.CHAUME, P.chaume, C.boisClair, MAT.BOIS, 0.3))
   } else {
-    const nc = Math.round(w / 1.05)
-    for (let i = 0; i < nc; i++)
-      for (const s of [-1, 1]) {
-        const x = -w / 2 + (w * (i + 0.5)) / nc
-        m.boite(x, h, s * 1.86, 0.66, 0.62, 0.34, mat, t)
-        m.boite(x, h + 0.62, s * 1.86, 0.74, 0.08, 0.42, mat, nuancer(t, 1.05), true)
-      }
     m.boite(0, h, 1.86, w, 0.24, 0.3, mat, t)
     // les tours d'angle : une à la cité, deux à la capitale
     for (const s of n >= 4 ? [-1, 1] : [-1]) a.dans((s * w) / 2 - s * 0.55, 0, -0.95, 0, () => tourCarree(a, 1.9, h + 2.3, n >= 4 ? 'tuile' : 'creneau', P.rouge, mat, t))
-    // les bouches de tir et les boucliers votifs
-    for (let i = 0; i < 4; i++) {
-      const x = -w / 2 + (w * (i + 0.5)) / 4
-      m.boite(x, h * 0.42, 2, 0.13, 0.7, 0.03, MAT.UNI, C.noir)
-      if (n >= 4 && i < 3) {
-        const u = x + w / 8
-        m.poutre([u, h * 0.6, 2], [u, h * 0.6, 2.09], 0.4, MAT.BRONZE, C.bronze, 22, 0.32)
-        m.poutre([u, h * 0.6, 2.09], [u, h * 0.6, 2.14], 0.14, MAT.BRONZE, C.or, 12, 0.03)
-      }
-    }
     // la porte du corps de garde, côté ville
     a.dans(0.4, 0, -2.37, PI, () => {
       // un avant-corps : sans lui le fruit du massif mangerait le seuil
@@ -922,7 +906,7 @@ export const redoute: Batir = (a, n) => {
       m.boite(0, h - 0.52, 2.005, w - 0.04, 0.34, 0.05, MAT.ENDUIT, n >= 4 ? P.bleu : P.rouge)
       for (const y of [h - 0.55, h - 0.2]) m.boite(0, y, 2.01, w, 0.05, 0.08, mat, nuancer(t, 1.05))
       const nb = Math.round(w / 0.62)
-      for (let i = 0; i < nb; i++) m.sphere(-w / 2 + (w * (i + 0.5)) / nb, h - 0.35, 2.03, n >= 4 ? 0.095 : 0.06, MAT.BRONZE, i % 2 && n >= 4 ? C.or : C.bronze, 9)
+      for (let i = 0; i < nb; i++) bossage(m, -w / 2 + (w * (i + 0.5)) / nb, h - 0.35, 2.032, n >= 4 ? 0.105 : 0.075, 1, i % 2 && n >= 4 ? C.or : C.bronze, 12)
     })
     // la déesse d'or, dressée face à la plaine : on la voit du large
     if (n >= 4) a.statue(0, -1.15, h, 2.7, true)
@@ -940,4 +924,6 @@ export const redoute: Batir = (a, n) => {
     a.brasero(s * 1.5, 1.4, h)
     a.dans(s * 2.4, 0, -2.75, PI, () => banniere(a, 0, 0, 3.6, s > 0 ? P.rouge : P.bleu))
   }
+  // ce que l'on voit de près : pierres, meurtrières, merlons, tours ; ses tirages sont les siens
+  habillerRedoute(a, n, w, h, t)
 }

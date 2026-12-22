@@ -99,6 +99,10 @@ export class Maillage {
   appret?: { boite: [number, number, number, number, number, number]; idx: Uint32Array }
   /** le fil du bois est déjà écrit dans les sommets */
   oriente = false
+  /** la liste va de ce qui ne sert que de loin à ce qui ne sert que de près : [début du commun, sa fin, longueur totale] */
+  bornes?: [number, number, number]
+  private menus: number[] = []
+  private esquisses: number[] = []
   private px = 0
   private py = 0
   private pz = 0
@@ -380,6 +384,29 @@ export class Maillage {
     const i = this.n
     for (let j = 0; j < 4; j++) this.sommet(q[j], n, t, uv[j][0] / this.k, uv[j][1] / this.k, mat, extra[j])
     this.idx.push(i, i + 1, i + 2, i, i + 2, i + 3)
+  }
+
+  /** ce que pose `f` ne se dessinera que vu de près */
+  dePres(f: () => void): void {
+    const g = this.idx
+    this.idx = this.menus
+    f()
+    this.idx = g
+  }
+  /** ce que pose `f` tient lieu, de loin, d'un détail posé par `dePres` */
+  deLoin(f: () => void): void {
+    const g = this.idx
+    this.idx = this.esquisses
+    f()
+    this.idx = g
+  }
+  /** l'ouvrage est fini : l'esquisse d'abord, le corps, puis le menu détail */
+  ranger(): void {
+    const [a, b] = [this.esquisses.length, this.idx.length]
+    this.idx = this.esquisses.concat(this.idx, this.menus)
+    this.esquisses = []
+    this.menus = []
+    this.bornes = [a, a + b, this.idx.length]
   }
 
   tampon(): Uint8Array {

@@ -1990,6 +1990,14 @@ function pushToast(s: GameState, emoji: string, msg: string): void {
 }
 
 /**
+ * On se bat, ou l'on n'est pas rentré : l'heure n'est pas aux palabres. Un
+ * dilemme ouvert avant l'assaut restait par-dessus le combat, qui courait
+ * derrière sans qu'on puisse donner un ordre. Il attend désormais son tour.
+ */
+export const heureDesArmes = (s: GameState): boolean =>
+  s.battle !== null || s.expedition !== null || !!s.victoire
+
+/**
  * La bataille où le joueur a des hommes engagés : la défense du village, ou son
  * expédition tant qu'elle n'est pas résolue. Les ordres valent pour les deux -
  * ce sont les mêmes soldats, et ils obéissent des deux côtés de la plaine.

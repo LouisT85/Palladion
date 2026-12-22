@@ -9,7 +9,7 @@ import {
   type HeroId,
 } from '../../game/heros'
 import { RES } from '../../game/data'
-import { conditionsHeros, entretienHeros, fmtDuree, herosDisponible, peutPayer, useGame } from '../../game/store'
+import { conditionsHeros, entretienHeros, fmtDuree, herosDisponible, heureDesArmes, peutPayer, useGame } from '../../game/store'
 import type { Cost, ResourceId } from '../../game/types'
 import { Icone, Montant } from './Icones'
 import { Astuce, Infobulle } from './Infobulle'
@@ -361,7 +361,7 @@ export function PanneauHeros() {
 /** un héros attend votre parole : le nœud d'arc, joué comme un dilemme */
 export function ModaleArcHeros() {
   const s = useGame()
-  if (!s.arcHeros) return null
+  if (!s.arcHeros || heureDesArmes(s)) return null
   const def = HEROS[s.arcHeros.heros]
   const noeud = def.arc.find((n) => n.id === s.arcHeros!.noeud)
   if (!noeud) return null

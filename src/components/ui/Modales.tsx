@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { EVENTS_BY_ID } from '../../game/events'
-import { bonusHeros, peutPayer, useGame } from '../../game/store'
+import { bonusHeros, heureDesArmes, peutPayer, useGame } from '../../game/store'
 import { Icone } from './Icones'
 import { Modale } from './Modale'
 import { Picto } from './Picto'
@@ -8,7 +8,7 @@ import { Picto } from './Picto'
 export function ModaleEvenement() {
   const s = useGame()
   const ev = s.activeEvent
-  if (!ev) return null
+  if (!ev || heureDesArmes(s)) return null
   const def = EVENTS_BY_ID[ev.defId]
   if (!def) return null
   // Athéna souffle la vérité à qui l'honore ; Cassandre la voit toute seule

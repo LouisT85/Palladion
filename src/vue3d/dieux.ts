@@ -3,7 +3,7 @@ import type { Allure } from '../game/allure'
 import { SQUELETTE } from './animation'
 import { C, MAT, Maillage, OS, PAS, type Teinte } from './maillage'
 import { cross, dot, lisse, norm, sub, type V3 } from './maths'
-import { avecFinesse, casque, habiller, personnage, tube } from './personnages'
+import { avecFinesse, casque, habiller, lisser, personnage, tube } from './personnages'
 
 /*
  * ═══════════════════════════ LE CORPS DES DIEUX ═══════════════════════════
@@ -205,6 +205,7 @@ const ALLURES: Record<Exclude<GodId, 'athena'>, Allure> = {
 export function dieu(g: GodId, finesse: 2 | 3 = 3): Maillage {
   return avecFinesse(finesse, () => {
     const m = g === 'athena' ? personnage('femme2') : habiller(ALLURES[g])
+    lisser(m)
     let a0 = m.n
     let n1 = a0
     if (g === 'zeus') foudre(m)

@@ -605,8 +605,9 @@ svg.carte-exp {
   margin-top: 3px;
 }
 .bandeau.assaut .ordres-etiquette {
-  width: 38px;
-  flex: 0 0 38px;
+  width: 50px;
+  flex: 0 0 50px;
+  white-space: nowrap;
   font-size: 9.5px;
 }
 .bandeau.assaut .ordres button.ordre {
@@ -2269,6 +2270,10 @@ button.ordres-pli.actif {
   display: flex;
   flex-direction: column;
   gap: 7px;
+}
+/* rouvert en plein assaut, c'est lui qu'on lit : il passe devant les ordres */
+.scene:has(> .bandeau.assaut) .missions:not(.replie) {
+  z-index: 21;
 }
 /* replié : le bandeau se réduit à son contenu */
 .missions.replie {

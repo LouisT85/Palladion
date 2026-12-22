@@ -1,3 +1,4 @@
+import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MISSIONS, missionsActives } from '../../game/missions'
 import { MissionsTracker } from './Missions'
@@ -68,5 +69,16 @@ describe('suivi des missions', () => {
     poser({ missionsReclamees: MISSIONS.map((x) => x.id) })
     m = monter(<MissionsTracker />)
     expect(m.q('.missions')).toBeNull()
+  })
+
+  it('se replie à l’assaut, se rouvre au clic et reprend son réglage en paix', () => {
+    m = monter(<MissionsTracker />)
+    expect(m.q('.missions-liste')).not.toBeNull()
+    act(() => poser({ battle: {} as never }))
+    expect(m.q('.missions-liste')).toBeNull()
+    act(() => (m!.q('.missions-titre') as HTMLButtonElement).click())
+    expect(m.q('.missions-liste')).not.toBeNull()
+    act(() => poser({ battle: null }))
+    expect(m.q('.missions-liste')).not.toBeNull()
   })
 })

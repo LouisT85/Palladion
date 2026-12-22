@@ -5,6 +5,7 @@ import type { ResourceId } from '../../game/types'
 import { HEROS } from '../../game/heros'
 import { Montant } from './Icones'
 import { Modale } from './Modale'
+import { useRepli } from './Missions'
 import { PortraitZeus } from './Zeus'
 import { Picto } from './Picto'
 
@@ -211,7 +212,7 @@ export function ModaleEchecActe() {
  */
 export function SuiviActe() {
   const s = useGame()
-  const [replie, setReplie] = useState(false)
+  const [replie, setReplie] = useRepli(false)
   if (!s.campagne || s.campagne.fini) return null
   const acte = ACTES_CAMPAGNE[s.campagne.acte]
   if (!acte) return null

@@ -80,9 +80,22 @@ function replieAuDepart(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(max-width: 1100px)').matches
 }
 
+/**
+ * Le repli du fil rouge. L'assaut a la priorité : la liste passait sous le
+ * panneau d'ordres. Elle se replie à l'alerte, on peut la rouvrir, et chacun
+ * retrouve son réglage une fois la paix revenue.
+ */
+export function useRepli(auDepart: boolean = replieAuDepart()): [boolean, (r: boolean) => void] {
+  const enAssaut = useGame((s) => s.battle !== null)
+  const [replie, setReplie] = useState(auDepart)
+  const [ouvertEnAssaut, setOuvertEnAssaut] = useState(false)
+  useEffect(() => setOuvertEnAssaut(false), [enAssaut])
+  return enAssaut ? [!ouvertEnAssaut, (r) => setOuvertEnAssaut(!r)] : [replie, setReplie]
+}
+
 export function MissionsTracker() {
   const s = useGame()
-  const [replie, setReplie] = useState(replieAuDepart)
+  const [replie, setReplie] = useRepli()
   const actives = missionsActives(s.missionsReclamees)
   if (actives.length === 0) return null
 

@@ -2,7 +2,7 @@
  * LA LIGNE. Le moteur laisse les combattants s'agglutiner à portée de lance d'un
  * même point. À l'œil, on leur rend un front : un croissant autour de la brèche,
  * des files, et dans chaque file un homme face à un homme. Quand le premier
- * tombe, le suivant monte.
+ * tombe, le suivant monte. Qui n'a pas sa place dedans attend devant l'ouverture.
  */
 type Camp = 'attaque' | 'defense'
 interface File {
@@ -16,14 +16,32 @@ interface File {
   attaque: string[]
   defense: string[]
 }
+export interface Place {
+  x: number
+  z: number
+  /** 0 au contact, puis un de plus par homme devant soi */
+  rang: number
+  /** celui d'en face, si l'on est au contact */
+  face: string | null
+}
 
-const LARGE = 1.2
-const RANG = 1
-const GARDE = 0.8
+const LARGE = 1.3
+const RANG = 1.05
+/** la moitié de ce qui sépare deux hommes au contact */
+const GARDE = 0.78
+const AUTRE = { attaque: 'defense', defense: 'attaque' } as const
 
 export class Front {
   private files: File[] = []
   private ou = new Map<string, { f: File; camp: Camp }>()
+  private places = new Map<string, Place>()
+  private tireurs = new Set<string>()
+  private fait = false
+  /** profondeur du croissant, et rangs d'assaillants qui y tiennent */
+  private rho = 0
+  private fond = 0
+  /** un mur de boucliers serre ses files et ses rangs : 1 au large, moins au coude à coude */
+  private serre = 1
 
   /** (bx, bz) est l'ouverture ; `dedans` la direction de la ville ; `rayons` les profondeurs à essayer */
   constructor(private bx: number, private bz: number, private dedans: number, rayons: number[], demi: number, libre: (x: number, z: number) => boolean) {
@@ -37,64 +55,117 @@ export class Front {
         const p = (r: number) => libre(bx + c * r, bz + s * r)
         if (p(rho) && p(rho - GARDE) && p(rho + GARDE)) files.push({ x: bx + c * rho, z: bz + s * rho, nx: -c, nz: -s, e, attaque: [], defense: [] })
       }
-      if (files.length > this.files.length + 2) this.files = files
+      if (files.length > this.files.length + 2) {
+        this.files = files
+        this.rho = rho
+        this.fond = Math.max(1, Math.floor((rho - GARDE - 1.6) / RANG) + 1)
+      }
     }
   }
   get large(): number {
     return this.files.length
   }
-  private entrer(id: string, camp: Camp, x: number, z: number): File {
+  serrerLesRangs(k: number): void {
+    if (Math.abs(k - this.serre) < 0.01) return
+    this.serre = k
+    this.fait = false
+  }
+  /** ceux qui portent un bouclier ou une lame, dans cette file */
+  private fermes(q: string[]): number {
+    let n = 0
+    for (const id of q) if (!this.tireurs.has(id)) n++
+    return n
+  }
+  private entrer(id: string, camp: Camp, x: number, z: number, chef: boolean): void {
+    const tireur = this.tireurs.has(id)
     let mieux = this.files[0]
     let c = Infinity
     for (const f of this.files) {
-      const mien = f[camp].length
-      const autre = f[camp === 'attaque' ? 'defense' : 'attaque'].length
-      const v = mien * 3 + Math.abs(f.e) * 0.25 + Math.hypot(f.x - x, f.z - z) * 0.12 - (autre > 0 && mien === 0 ? 4 : 0)
+      const mien = tireur ? f[camp].length : this.fermes(f[camp])
+      const autre = f[AUTRE[camp]].length
+      // un héros prend le milieu, quitte à passer devant
+      const v = (chef ? 0 : mien * 3) + Math.abs(f.e) * (chef ? 1 : 0.25) + Math.hypot(f.x - x, f.z - z) * 0.12 - (autre > 0 && mien === 0 ? 4 : 0)
       if (v < c) {
         c = v
         mieux = f
       }
     }
-    mieux[camp].push(id)
+    if (chef) mieux[camp].unshift(id)
+    else if (tireur) mieux[camp].push(id)
+    // les archers cèdent le premier rang à qui sait le tenir
+    else mieux[camp].splice(this.fermes(mieux[camp]), 0, id)
     this.ou.set(id, { f: mieux, camp })
-    return mieux
+    this.fait = false
   }
-  /** où il se tient : [x, z, rang] */
-  place(id: string, camp: Camp, x: number, z: number): [number, number, number] | null {
+  /** où il se tient ; `null` si le terrain n'offre aucune ligne */
+  place(id: string, camp: Camp, x: number, z: number, chef = false, tireur = false): Place | null {
     if (!this.files.length) return null
-    const f = this.ou.get(id)?.f ?? this.entrer(id, camp, x, z)
-    const rang = f[camp].indexOf(id)
-    const d = (GARDE + rang * RANG) * (camp === 'attaque' ? 1 : -1)
-    const px = f.x + f.nx * d
-    const pz = f.z + f.nz * d
-    // les derniers assaillants attendent leur tour hors de l'ouverture
-    const c = Math.cos(this.dedans)
-    const s = Math.sin(this.dedans)
-    if (camp === 'attaque' && (px - this.bx) * c + (pz - this.bz) * s < 1.6) {
-      const k = this.files.indexOf(f)
-      const l = ((k % 4) - 1.5) * 0.95
-      const r = -2.4 - Math.floor(k / 4) * 1.05 - rang * 0.4
-      return [this.bx + c * r - s * l, this.bz + s * r + c * l, rang]
+    if (!this.ou.has(id)) {
+      if (tireur) this.tireurs.add(id)
+      this.entrer(id, camp, x, z, chef)
     }
-    return [px, pz, rang]
+    if (!this.fait) this.arranger()
+    return this.places.get(id) ?? null
+  }
+  private poser(id: string, x: number, z: number, rang: number, face: string | null): void {
+    const p = this.places.get(id)
+    if (!p) return void this.places.set(id, { x, z, rang, face })
+    p.x = x
+    p.z = z
+    p.rang = rang
+    p.face = face
+  }
+  private arranger(): void {
+    this.fait = true
+    const { serre, bx, bz, dedans, rho } = this
+    const attente: string[] = []
+    for (const f of this.files) {
+      const a = dedans + (f.e * serre) / rho
+      const [c, s] = [Math.cos(a), Math.sin(a)]
+      for (const camp of ['attaque', 'defense'] as const) {
+        const sens = camp === 'attaque' ? -1 : 1
+        f[camp].forEach((id, rang) => {
+          if (camp === 'attaque' && rang >= this.fond) return void attente.push(id)
+          const r = rho + sens * (GARDE + rang * RANG * serre)
+          this.poser(id, bx + c * r, bz + s * r, rang, rang === 0 ? (f[AUTRE[camp]][0] ?? null) : null)
+        })
+      }
+    }
+    const [c, s] = [Math.cos(dedans), Math.sin(dedans)]
+    attente.forEach((id, i) => {
+      const l = ((i % 4) - 1.5) * 0.95
+      const r = -2.4 - Math.floor(i / 4) * 1.1
+      this.poser(id, bx + c * r - s * l, bz + s * r + c * l, this.fond, null)
+    })
   }
   quitter(id: string): void {
     const o = this.ou.get(id)
     if (!o) return
     o.f[o.camp].splice(o.f[o.camp].indexOf(id), 1)
     this.ou.delete(id)
+    this.places.delete(id)
+    this.fait = false
   }
   /** celui qui n'a plus personne devant lui va prêter main-forte */
   serrer(): void {
-    for (const [camp, autre] of [['attaque', 'defense'], ['defense', 'attaque']] as [Camp, Camp][]) {
-      const seul = this.files.find((f) => f[autre].length > 0 && f[camp].length === 0)
+    for (const camp of ['attaque', 'defense'] as const) {
+      const autre = AUTRE[camp]
+      const seul = this.files.find((f) => f[autre].length > 0 && this.fermes(f[camp]) === 0)
       if (!seul) continue
       let d: File | undefined
-      for (const f of this.files) if (f[camp].length > (f[autre].length ? 1 : 0) && (!d || Math.abs(f.e - seul.e) < Math.abs(d.e - seul.e))) d = f
-      if (!d) continue
-      const id = d[camp].pop()!
-      seul[camp].push(id)
+      for (const f of this.files) if (this.fermes(f[camp]) > (f[autre].length ? 1 : 0) && (!d || Math.abs(f.e - seul.e) < Math.abs(d.e - seul.e))) d = f
+      let id: string
+      if (d) id = d[camp].splice(this.fermes(d[camp]) - 1, 1)[0]
+      else {
+        // faute d'hommes de ligne, un archer
+        if (seul[camp].length) continue
+        for (const f of this.files) if (f[camp].length > (f[autre].length ? 1 : 0) && (!d || Math.abs(f.e - seul.e) < Math.abs(d.e - seul.e))) d = f
+        if (!d) continue
+        id = d[camp].pop()!
+      }
+      seul[camp].unshift(id)
       this.ou.set(id, { f: seul, camp })
+      this.fait = false
     }
   }
   membres(): IterableIterator<string> {

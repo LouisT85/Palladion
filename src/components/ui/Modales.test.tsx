@@ -39,6 +39,10 @@ describe('les décisions attendent la fin du combat', () => {
     useGame.setState({ battle: null })
     m = monter(<ModaleEvenement />)
     expect(m.texte()).toContain('LA FIÈVRE')
+    m.demonter()
+    useGame.setState({ battleReport: { titre: 'Assaut repoussé !' } as never })
+    m = monter(<ModaleEvenement />)
+    expect(m.texte()).not.toContain('LA FIÈVRE')
   })
 
   it('la parole d’un héros aussi', () => {

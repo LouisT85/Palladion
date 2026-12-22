@@ -3,8 +3,9 @@ import { GEO_EXPEDITION } from '../../game/combat'
 import type { VillageCible } from '../../game/expeditions'
 import { ouvragesDe } from '../../game/ouvrages'
 import { Atelier, cos, nuancer, P, PI, sin, tourCarree } from '../cite/commun'
+import { caillou, chevron, eclat, SUIE, tesson } from '../cite/decombres'
 import { temple } from '../cite/ville'
-import { C, hex, MAT, Maillage, type Teinte } from '../maillage'
+import { C, hex, MAT, type Teinte } from '../maillage'
 import type { V3 } from '../maths'
 import { auLarge, lit, versMonde, type Emprise, type Terrain } from './site'
 
@@ -32,76 +33,83 @@ type Forme = [r: number, h: number, lacet: number, debout: (a: Atelier) => void,
 
 const PEAU = hex('#b08a5c')
 const PEAU2 = hex('#94683f')
-const SUIE = hex('#2c241d')
 const BRULE = hex('#46372a')
 const POURPRE = hex('#6e2a4a')
 
 // ── de quoi faire une ruine ──────────────────────────────────────────────────
 
-/** un bloc tombé n'importe comment */
-export function bloc(m: Maillage, x: number, y: number, z: number, s: number, mat: number, t: Teinte): void {
-  const R = m.rnd
-  const [b, c] = [(R() - 0.5) * 1.2, (R() - 0.5) * 1]
-  const [dx, dy, dz] = [s * (0.6 + R() * 0.5), s * 0.42, s * 0.48]
-  const q = (i: number, j: number, k: number): V3 => {
-    let [px, py, pz] = [i * dx, j * dy, k * dz]
-    ;[py, pz] = [py * cos(b) - pz * sin(b), py * sin(b) + pz * cos(b)]
-    ;[px, py] = [px * cos(c) - py * sin(c), px * sin(c) + py * cos(c)]
-    return [px, py, pz]
-  }
-  m.dans(x, y, z, R() * 6.28, () => {
-    for (const [i, j, k, l] of [
-      [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1]],
-      [[1, -1, 1], [1, -1, -1], [1, 1, -1], [1, 1, 1]], [[-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1]],
-      [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1]],
-    ] as V3[][])
-      m.quad(q(...i), q(...j), q(...k), q(...l), mat, t)
-  })
-}
 function gravats(a: Atelier, w: number, d: number, nb: number, mat: number, t: Teinte, haut = 0.5): void {
-  const R = a.m.rnd
+  const { m } = a
+  const R = m.rnd
   for (let i = 0; i < nb; i++) {
     const [u, v] = [R() + R() - 1, R() + R() - 1]
-    const s = 0.1 + R() * R() * 0.4
-    bloc(a.m, u * w * 0.62, s * 0.2 + R() * haut * Math.max(0, 1 - Math.hypot(u, v)), v * d * 0.62, s, mat, nuancer(t, 0.62 + R() * 0.4))
+    // les gros restent au pied des murs, seuls les petits roulent jusque sur le chemin
+    const s = 0.08 + R() * R() * 0.36 * Math.max(0, 1 - Math.hypot(u, v) * 0.9)
+    const [x, y, z] = [u * w * 0.62, R() * haut * Math.max(0, 1 - Math.hypot(u, v)), v * d * 0.62]
+    const c = R() * 1e5
+    if (mat === MAT.BOIS) eclat(m, x, y, z, s * 3.2, mat, nuancer(t, 0.5 + R() * 0.4), c)
+    else {
+      caillou(m, x, y - s * 0.25, z, s, mat, nuancer(t, 0.62 + R() * 0.4), c)
+      // autour des gros blocs, ce qui s'en est détaché
+      if (s > 0.2) for (let k = 0; k < 3; k++) caillou(m, x + cos(c + k * 2) * s * 1.8, 0, z + sin(c + k * 2) * s * 1.8, 0.05 + R() * 0.05, mat, nuancer(t, 0.7 + R() * 0.3), c + k + 1)
+    }
   }
 }
 /** charpente carbonisée, appuyée au hasard ; quelques braises y rougeoient encore */
 function charpente(a: Atelier, w: number, d: number, h: number, nb: number, feu = 1): void {
   const { m } = a
   const R = m.rnd
-  for (let i = 0; i < nb; i++) {
-    const [x, z, b] = [(R() - 0.5) * w * 0.8, (R() - 0.5) * d * 0.8, R() * 6.28]
-    const l = 0.9 + R() * Math.min(w, d) * 0.3
-    m.poutre([x - cos(b) * l, 0.05, z - sin(b) * l], [x + cos(b) * l, 0.25 + R() * h, z + sin(b) * l], 0.075 + R() * 0.04, MAT.BOIS, R() < 0.6 ? SUIE : BRULE, 6)
-  }
+  for (let i = 0; i < nb; i++) chevron(m, (R() - 0.5) * w * 0.8, 0.05, (R() - 0.5) * d * 0.8, R() * 6.28, 1.6 + R() * Math.min(w, d) * 0.55, 0.15 + R() * h, R() < 0.6 ? SUIE : BRULE)
   for (let i = 0; i < feu; i++) a.flamme((R() - 0.5) * w * 0.5, 0.12, (R() - 0.5) * d * 0.5, 0.45 + R() * 0.3, 1.2)
   if (feu) a.fumee(0, 0.7, 0, 1.5)
 }
-/** des murs rompus à hauteur inégale : les angles tiennent mieux que le milieu */
+/** des murs rompus : l'arase monte et descend d'un trait, les angles tiennent mieux que le milieu, le blocage paraît dans la cassure */
 function murs(a: Atelier, w: number, d: number, h: number, mat: number, t: Teinte, ep = 0.3): void {
   const { m } = a
   const R = m.rnd
+  const coin = [0, 1, 2, 3].map(() => h * (0.3 + R() * 0.24))
+  const ame = mat === MAT.BOIS ? MAT.BOIS : MAT.MOELLON
+  const dedans = nuancer(t, 0.5)
   for (let c = 0; c < 4; c++) {
     const l = c % 2 ? d : w
     const p = (c % 2 ? w : d) / 2
-    const n = Math.round(l / 0.42)
+    const n = Math.round(l / 0.3)
     let bruit = R()
+    const y = Array.from({ length: n + 1 }, (_, i) => {
+      const u = i / n
+      bruit = bruit * 0.6 + R() * 0.4
+      const k = Math.max(0, 1 - Math.min(u, 1 - u) * 3.4) ** 1.5
+      const bas = h * (0.05 + bruit * 0.24)
+      return bas + (coin[u < 0.5 ? c : (c + 1) % 4] - bas) * k
+    })
     a.dans(0, 0, 0, (c * PI) / 2, () => {
+      const passe = (i: number) => c === 0 && Math.abs((i + 0.5) / n - 0.5) * l < 0.6
       for (let i = 0; i < n; i++) {
-        const u = (i + 0.5) / n
-        bruit = bruit * 0.55 + R() * 0.45
-        const coin = Math.max(0, 1 - Math.min(u, 1 - u) * 5)
-        const y = h * (0.07 + bruit * 0.2 + coin * 0.2)
-        if (c === 0 && Math.abs(u - 0.5) * l < 0.55) continue
-        m.boite(-l / 2 + u * l, -0.1, p - ep / 2, l / n + 0.01, y + 0.1, ep, mat, nuancer(t, 0.68 + R() * 0.14))
-        // la suie monte jusqu'à l'arase
-        m.boite(-l / 2 + u * l, y - 0.01, p - ep / 2, l / n + 0.01, 0.05, ep + 0.01, MAT.ENDUIT, BRULE)
+        if (passe(i)) continue
+        const [x0, x1, y0, y1] = [-l / 2 + (i / n) * l, -l / 2 + ((i + 1) / n) * l, y[i], y[i + 1]]
+        const q = p - ep
+        // la suie gagne vers le haut, là où le toit a brûlé
+        const s = 0.35
+        const [e0, e1] = [Math.max(0, y0 - s), Math.max(0, y1 - s)]
+        m.quad([x0, -0.1, p], [x1, -0.1, p], [x1, e1, p], [x0, e0, p], mat, nuancer(t, 0.8), x0, 0)
+        m.quad([x0, e0, p], [x1, e1, p], [x1, y1, p], [x0, y0, p], mat, nuancer(t, 0.5), x0, e0)
+        m.quad([x1, -0.1, q], [x0, -0.1, q], [x0, y0, q], [x1, y1, q], ame, dedans, x0, 0)
+        m.quad([x0, y0, p], [x1, y1, p], [x1, y1, q], [x0, y0, q], ame, nuancer(C.pierre, 0.6), x0, 0)
+        for (const [bord, x, yy] of [[passe(i - 1), x0, y0], [passe(i + 1), x1, y1]] as [boolean, number, number][]) {
+          if (!bord) continue
+          const f: [V3, V3, V3, V3] = [[x, -0.1, q], [x, -0.1, p], [x, yy, p], [x, yy, q]]
+          if (x === x1) f.reverse()
+          m.quad(...f, ame, nuancer(C.pierre, 0.6))
+        }
+        // quelques pierres descellées tiennent encore sur l'arase
+        if (mat !== MAT.BOIS && R() < 0.55) caillou(m, (x0 + x1) / 2, (y0 + y1) / 2 - 0.05, p - ep * (0.3 + R() * 0.4), ep * (0.3 + R() * 0.25), ame, nuancer(C.pierre, 0.55 + R() * 0.2), R() * 1e5)
       }
     })
   }
 }
 const maisonRuine = (w: number, d: number, h: number, mat: number, t: Teinte) => (a: Atelier) => {
+  // un sol de cendre, que les murs bornent
+  a.m.boite(0, -0.06, 0, w - 0.3, 0.1, d - 0.3, MAT.ENDUIT, nuancer(BRULE, 1.5))
   murs(a, w, d, h, mat, t)
   gravats(a, w, d, 46, mat === MAT.BOIS ? MAT.BOIS : MAT.MOELLON, mat === MAT.BOIS ? BRULE : C.pierre)
   charpente(a, w, d, h * 0.45, 9)
@@ -118,7 +126,7 @@ const toileRuine = (w: number, t: Teinte) => (a: Atelier) => {
 const tasRuine = (r: number, t: Teinte) => (a: Atelier) => {
   const { m } = a
   gravats(a, r * 2, r * 2, 26, MAT.BOIS, C.bois, 0.15)
-  for (let i = 0; i < 22; i++) bloc(m, (m.rnd() - 0.5) * r * 2.2, 0.04, (m.rnd() - 0.5) * r * 2.2, 0.06 + m.rnd() * 0.1, MAT.UNI, nuancer(t, 0.6 + m.rnd() * 0.4))
+  for (let i = 0; i < 40; i++) tesson(m, (m.rnd() - 0.5) * r * 2.2, 0, (m.rnd() - 0.5) * r * 2.2, 0.14 + m.rnd() * 0.16, nuancer(t, 0.6 + m.rnd() * 0.4), m.rnd() * 1e5)
   charpente(a, r, r, 0.4, 3)
 }
 
@@ -358,8 +366,9 @@ const tourBoisRuine = (a: Atelier) => {
   for (const [x, z, y] of [[-1, -1, 2.3], [1, -1, 1.2], [1, 1, 0.8], [-1, 1, 1.7]]) m.poutre([x * 1.6, -0.2, z * 1.6], [x * 1.5, y, z * 1.5], 0.16, MAT.BOIS, SUIE, 8, 0.1)
   // la guérite est tombée d'un bloc à côté de ses mâts
   m.pavillon(1.1, 0.1, 1.2, 2.2, 2.2, 0.8, MAT.CHAUME, nuancer(C.chaume, 0.45), 0.3)
-  gravats(a, 3.6, 3.6, 24, MAT.BOIS, C.bois, 0.3)
-  charpente(a, 4.4, 4.4, 1.5, 12, 2)
+  gravats(a, 3.6, 3.6, 34, MAT.BOIS, C.bois, 0.3)
+  // la route de la porte passe au pied : la charpente ne s'y couche pas
+  charpente(a, 2.8, 2.8, 1.5, 12, 2)
 }
 function ratelier(a: Atelier): void {
   const { m } = a

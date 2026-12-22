@@ -11,6 +11,19 @@ export class File12 {
       d.set(this.d)
       this.d = d
     }
-    this.d.set([x, y, z, lacet, t[0], t[1], t[2], k, phase, marche, geste, chute], this.n++ * 12)
+    const { d } = this
+    const i = this.n++ * 12
+    d[i] = x
+    d[i + 1] = y
+    d[i + 2] = z
+    d[i + 3] = lacet
+    d[i + 4] = t[0]
+    d[i + 5] = t[1]
+    d[i + 6] = t[2]
+    d[i + 7] = k
+    d[i + 8] = phase
+    d[i + 9] = marche
+    d[i + 10] = geste
+    d[i + 11] = chute
   }
 }

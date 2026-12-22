@@ -15,43 +15,81 @@ export class Chemins {
   private cout: Float32Array
   private vient: Int32Array
   private marque: Int32Array
+  private clos: Int32Array
   private tour = 0
   private tas: number[] = []
-  /** les quatre voisines, dans un tableau que l'on réemploie */
-  private autour: number[] = []
   private clef: Float32Array
+  private brut: Uint8Array
+  private file: Int32Array
+  private bout = 0
+  private curseur = 0
+  /** où en est le relevé : les cases, ce qu'on atteint du départ, puis le plein ; 3 quand la carte est prête */
+  private phase = 0
 
-  /** `depart` est un point que l'on sait dégagé : ce qui n'y mène pas est tenu pour fermé */
-  constructor(private cx: number, private cz: number, private demi: number, libre: (x: number, z: number) => boolean, depart: [number, number]) {
+  /**
+   * `depart` est un point que l'on sait dégagé : ce qui n'y mène pas est tenu pour
+   * fermé. Le relevé se fait par tranches (`avancer`) : une image ne peut pas l'attendre.
+   */
+  constructor(private cx: number, private cz: number, private demi: number, private permis: (x: number, z: number) => boolean, private depart: [number, number]) {
     const n = (this.n = Math.ceil((demi * 2) / C))
     const N = n * n
-    const brut = new Uint8Array(N)
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (libre(this.xDe(i), this.zDe(j))) brut[j * n + i] = 1
+    this.brut = new Uint8Array(N)
     this.ouvert = new Uint8Array(N)
     this.proche = new Int32Array(N).fill(-1)
     this.cout = new Float32Array(N)
     this.clef = new Float32Array(N)
     this.vient = new Int32Array(N)
     this.marque = new Int32Array(N)
-    // on se répand depuis le départ : une cour fermée ne compte pas
-    const k0 = this.chercher(brut, depart)
-    if (k0 < 0) return
-    const file = [k0]
-    this.ouvert[k0] = 1
-    for (let q = 0; q < file.length; q++)
-      for (const v of this.voisins(file[q]))
-        if (brut[v] && !this.ouvert[v]) {
-          this.ouvert[v] = 1
-          file.push(v)
+    this.clos = new Int32Array(N)
+    this.file = new Int32Array(N)
+  }
+  get pret(): boolean {
+    return this.phase === 3
+  }
+  /** poursuit le relevé pendant `ms` millisecondes ; vrai quand il est achevé */
+  avancer(ms = Infinity): boolean {
+    const n = this.n
+    const N = n * n
+    const fin = performance.now() + ms
+    const { brut, ouvert, proche, file } = this
+    while (this.phase < 3) {
+      if (performance.now() >= fin) return false
+      if (this.phase === 0) {
+        for (let q = 0; q < 64 && this.curseur < N; q++, this.curseur++) {
+          const k = this.curseur
+          if (this.permis(this.xDe(k % n), this.zDe(Math.floor(k / n)))) brut[k] = 1
         }
-    // puis depuis tout ce qui est ouvert, vers le plein
-    for (const k of file) this.proche[k] = k
-    for (let q = 0; q < file.length; q++)
-      for (const v of this.voisins(file[q]))
-        if (this.proche[v] < 0) {
-          this.proche[v] = this.proche[file[q]]
-          file.push(v)
+        if (this.curseur < N) continue
+        // on se répand depuis le départ : une cour fermée ne compte pas
+        const k0 = this.chercher(brut, this.depart)
+        this.curseur = this.bout = 0
+        this.phase = k0 < 0 ? 3 : 1
+        if (k0 >= 0) ouvert[(file[this.bout++] = k0)] = 1
+        continue
+      }
+      // d'abord ce que l'on atteint, puis de là vers le plein
+      const plein = this.phase === 2
+      for (let q = 0; q < 256 && this.curseur < this.bout; q++) {
+        const k = file[this.curseur++]
+        const i = k % n
+        for (let d = 0; d < 4; d++) {
+          if (d === 0 ? i === 0 : d === 1 ? i === n - 1 : d === 2 ? k < n : k >= N - n) continue
+          const v = d === 0 ? k - 1 : d === 1 ? k + 1 : d === 2 ? k - n : k + n
+          if (plein) {
+            if (proche[v] >= 0) continue
+            proche[v] = proche[k]
+          } else {
+            if (!brut[v] || ouvert[v]) continue
+            ouvert[v] = 1
+          }
+          file[this.bout++] = v
         }
+      }
+      if (this.curseur < this.bout) continue
+      this.curseur = 0
+      if (++this.phase === 2) for (let q = 0; q < this.bout; q++) proche[file[q]] = file[q]
+    }
+    return true
   }
   private xDe(i: number): number {
     return this.cx - this.demi + (i + 0.5) * C
@@ -63,17 +101,6 @@ export class Chemins {
     const i = Math.floor((x - this.cx + this.demi) / C)
     const j = Math.floor((z - this.cz + this.demi) / C)
     return i < 0 || j < 0 || i >= this.n || j >= this.n ? -1 : j * this.n + i
-  }
-  private voisins(k: number): number[] {
-    const n = this.n
-    const i = k % n
-    const r = this.autour
-    r.length = 0
-    if (i > 0) r.push(k - 1)
-    if (i < n - 1) r.push(k + 1)
-    if (k >= n) r.push(k - n)
-    if (k < n * (n - 1)) r.push(k + n)
-    return r
   }
   private chercher(brut: Uint8Array, [x, z]: [number, number]): number {
     let mieux = -1
@@ -91,12 +118,12 @@ export class Chemins {
   /** hors de la grille, tout est ouvert : ce n'est plus notre affaire */
   libre(x: number, z: number): boolean {
     const k = this.case(x, z)
-    return k < 0 || this.ouvert[k] === 1
+    return k < 0 || this.phase < 3 || this.ouvert[k] === 1
   }
   /** le point lui-même s'il est dégagé, sinon le bord le plus proche */
   sortie(x: number, z: number): [number, number] {
     const k = this.case(x, z)
-    if (k < 0 || this.ouvert[k]) return [x, z]
+    if (k < 0 || this.phase < 3 || this.ouvert[k]) return [x, z]
     const p = this.proche[k]
     return p < 0 ? [x, z] : [this.xDe(p % this.n), this.zDe(Math.floor(p / this.n))]
   }
@@ -109,6 +136,9 @@ export class Chemins {
   }
   /** les angles à tourner pour aller d'un point à l'autre, arrivée comprise */
   route(x0: number, z0: number, x1: number, z1: number): number[] {
+    // un but hors de la carte : on vise le bord, de son côté
+    const loin = Math.max(Math.abs(x1 - this.cx), Math.abs(z1 - this.cz)) / (this.demi - C)
+    if (loin > 1) [x1, z1] = [this.cx + (x1 - this.cx) / loin, this.cz + (z1 - this.cz) / loin]
     ;[x1, z1] = this.sortie(x1, z1)
     const a = this.case(...this.sortie(x0, z0))
     const b = this.case(x1, z1)
@@ -120,7 +150,7 @@ export class Chemins {
       const di = Math.abs((k % n) - bi)
       const dj = Math.abs(Math.floor(k / n) - bj)
       // on surestime un peu : le chemin y perd à peine, la recherche y gagne beaucoup
-      return 1.4 * (Math.max(di, dj) + 0.414 * Math.min(di, dj))
+      return 1.7 * (Math.max(di, dj) + 0.414 * Math.min(di, dj))
     }
     const t = ++this.tour
     this.tas.length = 0
@@ -133,6 +163,9 @@ export class Chemins {
     while (this.tas.length && garde++ < 9000) {
       const k = this.tirer()
       if (k === b) break
+      // déjà refermée à meilleur prix : une vieille entrée du tas
+      if (this.clos[k] === t) continue
+      this.clos[k] = t
       const i = k % n
       const j = Math.floor(k / n)
       for (let dj = -1; dj <= 1; dj++)
@@ -176,7 +209,9 @@ export class Chemins {
     while (i > 0) {
       const p = (i - 1) >> 1
       if (this.clef[T[p]] <= this.clef[T[i]]) break
-      ;[T[p], T[i]] = [T[i], T[p]]
+      const q = T[p]
+      T[p] = T[i]
+      T[i] = q
       i = p
     }
   }
@@ -188,9 +223,13 @@ export class Chemins {
       T[0] = d
       for (let i = 0; ; ) {
         let m = i
-        for (const e of [2 * i + 1, 2 * i + 2]) if (e < T.length && this.clef[T[e]] < this.clef[T[m]]) m = e
+        const g = 2 * i + 1
+        if (g < T.length && this.clef[T[g]] < this.clef[T[m]]) m = g
+        if (g + 1 < T.length && this.clef[T[g + 1]] < this.clef[T[m]]) m = g + 1
         if (m === i) break
-        ;[T[m], T[i]] = [T[i], T[m]]
+        const q = T[m]
+        T[m] = T[i]
+        T[i] = q
         i = m
       }
     }

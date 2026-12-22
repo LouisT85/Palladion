@@ -83,11 +83,18 @@ export class Maillage {
   private f = new Float32Array(this.data)
   private b = new Uint8Array(this.data)
   private s = new Int8Array(this.data)
+  private w = new Uint32Array(this.data)
   n = 0
   idx: number[] = []
   /** os et teinte en cours, valables pour tout ce qui suit */
   os = 0
   usure = 0.88
+  /** ce qui porte la même marque bouge d'un bloc : un volet est fait de dix planches */
+  marque = 0
+  /** déjà prêt pour la carte graphique : le téléversement n'a plus rien à calculer */
+  appret?: { boite: [number, number, number, number, number, number]; idx: Uint32Array }
+  /** le fil du bois est déjà écrit dans les sommets */
+  oriente = false
   private px = 0
   private py = 0
   private pz = 0
@@ -126,14 +133,7 @@ export class Maillage {
   }
 
   sommet(p: V3, n: V3, c: Teinte, u: number, v: number, mat: number, extra = 0): number {
-    if ((this.n + 1) * PAS > this.data.byteLength) {
-      const d = new ArrayBuffer(this.data.byteLength * 2)
-      new Uint8Array(d).set(this.b)
-      this.data = d
-      this.f = new Float32Array(d)
-      this.b = new Uint8Array(d)
-      this.s = new Int8Array(d)
-    }
+    this.agrandir()
     const i = this.n * 8
     const o = this.n * PAS
     const m = this.monde(p)
@@ -151,7 +151,35 @@ export class Maillage {
     this.f[i + 6] = v * this.k
     this.b[o + 28] = mat
     this.b[o + 29] = this.os
+    this.b[o + 31] = this.marque
     return this.n++
+  }
+  private agrandir(): void {
+    if ((this.n + 1) * PAS <= this.data.byteLength) return
+    const d = new ArrayBuffer(this.data.byteLength * 2)
+    new Uint8Array(d).set(this.b)
+    this.data = d
+    this.f = new Float32Array(d)
+    this.b = new Uint8Array(d)
+    this.s = new Int8Array(d)
+    this.w = new Uint32Array(d)
+  }
+  /** reprend tel quel le sommet `i` d'un autre maillage, dont `w` est la mémoire */
+  reprendre(w: Uint32Array, i: number): number {
+    this.agrandir()
+    for (let k = 0, a = i * 8, b = this.n * 8; k < 8; k++) this.w[b + k] = w[a + k]
+    return this.n++
+  }
+  /** déplace et reteinte un sommet déjà posé, dans le repère du monde */
+  retoucher(i: number, x: number, y: number, z: number, r: number, v: number, b: number, usure = -1): void {
+    this.f[i * 8] = x
+    this.f[i * 8 + 1] = y
+    this.f[i * 8 + 2] = z
+    const o = i * PAS
+    this.b[o + 16] = r
+    this.b[o + 17] = v
+    this.b[o + 18] = b
+    if (usure >= 0) this.b[o + 19] = usure
   }
 
   tri(a: number, b: number, c: number): void {

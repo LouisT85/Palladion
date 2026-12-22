@@ -68,7 +68,7 @@ export function planter(m: Maillage, p: number): Maillage {
 }
 
 /** un corps de bâtiment, dans le repère de l'édifice */
-interface Corps {
+export interface Corps {
   x0: number
   x1: number
   z0: number
@@ -163,6 +163,11 @@ export function arpenter(id: BuildingId, niveau: number, bati: () => Maillage): 
   let c = corpsConnus.get(cle)
   if (!c) corpsConnus.set(cle, (c = relever(id, niveau > 0 ? bati() : null)))
   return c
+}
+
+/** les corps d'un édifice, relevés ailleurs : voir relais.ts */
+export function retenir(id: BuildingId, niveau: number, c: Corps[]): void {
+  corpsConnus.set(`${id}${niveau}`, c)
 }
 
 // ── le dessin ───────────────────────────────────────────────────────────────
@@ -375,4 +380,43 @@ export function ouvriers(id: BuildingId, niveau = 1, corps: Corps[] = arpenter(i
     a.tache([c.cx - c.w * 0.25, c.cz - c.d / 2 - 0.85, 0, 7, GESTE.FRAPPER, 'marteau', null, LEVEE], [c.cx + c.w * 0.25, c.cz - c.d / 2 - 0.85, 0, 5, GESTE.FRAPPER, 'marteau', null, LEVEE])
   })
   return a.taches
+}
+
+// ── le relèvement ───────────────────────────────────────────────────────────
+
+/**
+ * L'ouvrage en deux lots, qui montent l'un après l'autre : les murs, puis la
+ * couverture et les finitions. Les deux partagent les mêmes sommets ; ensemble
+ * ils font exactement l'ouvrage fini, si bien que rien ne saute à la livraison.
+ */
+export function* partager(m: Maillage): Generator<void, { murs: Maillage; toits: Maillage; bas: number; haut: number; faite: number }> {
+  const { y, mat } = sommets(m)
+  const [murs, toits]: number[][] = [[], []]
+  let [bas, haut, faite] = [Infinity, 0, 0]
+  for (let i = 0; i < m.idx.length; i += 3) {
+    const [a, b, c] = [m.idx[i], m.idx[i + 1], m.idx[i + 2]]
+    const couvre = COUVERTURE.includes(mat(a)) || FINITIONS.includes(mat(a))
+    ;(couvre ? toits : murs).push(a, b, c)
+    const h = Math.max(y(a), y(b), y(c))
+    if (couvre) {
+      if (COUVERTURE.includes(mat(a))) bas = Math.min(bas, y(a), y(b), y(c))
+      faite = Math.max(faite, h)
+    } else haut = Math.max(haut, h)
+    if (i % 12000 === 0) yield
+  }
+  const lot = (idx: number[]): Maillage => Object.assign(Object.create(m) as Maillage, { idx, appret: m.appret && { boite: m.appret.boite, idx: Uint32Array.from(idx) } })
+  const l = lot(murs)
+  yield
+  return { murs: l, toits: lot(toits), bas: Math.min(bas, faite), haut, faite }
+}
+
+/**
+ * Où en sont les arases à la part `p` du relèvement. Celle des murs part de terre : au-dessus
+ * d'elle on voit encore la ruine, au-dessous l'ouvrage neuf, et rien ne surgit d'un coup.
+ */
+export function relevement(p: number, q: { bas: number; haut: number; faite: number }, sol: number): { murs: number; toits: number } {
+  const u = (a: number, b: number) => Math.max(0, Math.min(1, (p - a) / (b - a)))
+  // on déblaie d'abord : le premier mètre demande le quart du temps
+  const pied = Math.min(1.1, (q.haut - sol) * 0.4)
+  return { murs: p > 0.74 ? 1e4 : sol - 0.15 + pied * u(0, 0.24) + (q.haut - sol + 0.25 - pied) * u(0.24, 0.72), toits: p > 0.97 ? 1e4 : p < 0.62 ? -1e4 : q.bas + (q.faite - q.bas) * u(0.62, 0.96) }
 }

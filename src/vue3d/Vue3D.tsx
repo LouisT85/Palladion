@@ -1,19 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
-import { BUILDING_IDS, BUILDINGS, SECTEURS } from '../game/data'
+import { BUILDING_IDS, BUILDINGS, GOD_IDS, SECTEURS } from '../game/data'
 import { postesPourvus, postesTotal, useGame } from '../game/store'
 import { ETAPES } from '../game/tutoriel'
 import type { BuildingId } from '../game/types'
 import { Picto } from '../components/ui/Picto'
 import { CreationChef } from './CreationChef'
 import { aborder, famille, invite, nouvelles, placeLibre, rapport, vivant, LIEU_DIT, type Cible, type Echange, type Geste } from './paroles'
-import type { Mode } from './regard'
+import { Marques } from './marques'
+import { Plan } from './Plan'
+import type { But, Mode } from './regard'
 import { Scene3D } from './scene'
+import { etatPan, posteDe, vuesDe, type Destination, type Vue } from './suivi'
+import { SuiviBataille, type Filme } from './SuiviBataille'
 import { hauteur, LIEUX, R_MUR } from './terrain'
 import './vue3d.css'
 
 const MODES: { id: Mode; nom: string; aide: string }[] = [
-  { id: 'pied', nom: 'Votre chef', aide: 'ZQSD ou clic : marcher · Maj : courir · Espace : sauter · E : agir · molette : reculer' },
-  { id: 'survol', nom: 'Vue du ciel', aide: 'Glisser : tourner · clic droit ou Maj : déplacer · molette : approcher' },
+  { id: 'pied', nom: 'Votre chef', aide: 'Un clic ou ZQSD pour marcher, glisser pour regarder, E pour agir' },
+  { id: 'survol', nom: 'Vue du ciel', aide: 'Glisser pour tourner, ZQSD pour se déplacer, molette pour approcher' },
   { id: 'visite', nom: 'Visite', aide: 'La caméra se promène seule. Un glissement rend la main.' },
 ]
 const HEURES: { nom: string; v: number | null }[] = [
@@ -23,6 +27,22 @@ const HEURES: { nom: string; v: number | null }[] = [
   { nom: 'Soir', v: 0.595 },
   { nom: 'Nuit', v: 0.84 },
 ]
+
+/** les touches, telles qu'elles sont gravées sur un clavier français */
+const TOUCHES: Record<'pied' | 'survol' | 'visite' | 'assaut', [string, string][]> = {
+  pied: [['Z Q S D', 'marcher'], ['Clic, toucher', 'aller là, deux fois : en courant'], ['Glisser, ← →', 'regarder autour'], ['Maj', 'courir'], ['Espace', 'sauter'], ['E', 'parler, entrer, monter'], ['Molette, pincer', 'reculer la caméra'], ['G', 'se rendre à un lieu'], ['Échap', 'vue du ciel']],
+  survol: [['Glisser', 'tourner'], ['Z Q S D, flèches', 'se déplacer'], ['Clic droit, 2 doigts', 'déplacer'], ['A E', 'pivoter'], ['Molette, pincer, + −', 'approcher, reculer'], ['Double-clic', 'aller à cet endroit'], ['G', 'aller voir un lieu'], ['C', 'recentrer la cité']],
+  visite: [['Glisser', 'reprendre la caméra']],
+  assaut: [['V', 'suivre l’action'], ['B', 'point de vue suivant'], ['F', 'rejoindre le front le plus menacé'], ['5 6 7 8', 'Zeus, Poséidon, Athéna, Arès']],
+}
+/** au doigt, pas de clavier : seulement les gestes */
+const GESTES: typeof TOUCHES = {
+  pied: [['Toucher le sol', 'aller là, deux fois : en courant'], ['Glisser', 'regarder autour'], ['Pincer', 'reculer la caméra']],
+  survol: [['Glisser', 'tourner'], ['Deux doigts', 'se déplacer'], ['Pincer', 'approcher, reculer'], ['Toucher un édifice', 'l’ouvrir']],
+  visite: [['Glisser', 'reprendre la caméra']],
+  assaut: [],
+}
+const RAPPEL_MS = 7000
 
 /** la cité en relief : même partie, mêmes clics, un autre regard */
 export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPause: boolean }) {
@@ -44,6 +64,17 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
   const [mode, setMode] = useState<Mode>('pied')
   const [heure, setHeure] = useState<number | null>(null)
   const [pret, setPret] = useState(false)
+  const flottants = useRef<HTMLDivElement>(null)
+  const marques = useRef<Marques | null>(null)
+  const [filme, setFilme] = useState<Filme>({ id: null, seul: false, dit: '' })
+  const [lieux, setLieux] = useState(false)
+  const [touches, setTouches] = useState(false)
+  const [rappel, setRappel] = useState(true)
+  const [noir, setNoir] = useState(false)
+  const [mot, setMot] = useState('')
+  const auDoigt = window.matchMedia?.('(pointer: coarse)').matches ?? false
+  const aides = auDoigt ? GESTES : TOUCHES
+  const assaut = useGame((s) => s.battle !== null)
   const [panne, setPanne] = useState<string | null>(null)
 
   useEffect(() => {
@@ -57,6 +88,16 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       return
     }
     scene.current = sc
+    marques.current = new Marques(flottants.current!, (id) => gestes.current.rappeler(id))
+    // trop loin ou porte close : on ferme les yeux le temps d'y être
+    sc.regard.fondre = (d: But, ferme: boolean) => {
+      setNoir(true)
+      if (ferme) setMot('La porte est close : la garde vous fait passer par la poterne.')
+      setTimeout(() => {
+        sc.regard.deposer(d)
+        setNoir(false)
+      }, 340)
+    }
     if (import.meta.env.DEV) (window as unknown as { __vue3d?: Scene3D }).__vue3d = sc
     let id = 0
     const boucle = (ms: number) => {
@@ -74,6 +115,10 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       if (!sc.pret) return
       setPret(true)
       nommer(sc, b)
+      marques.current?.image(sc, useGame.getState(), b.clientWidth, b.clientHeight)
+      const c = sc.cadreur
+      const id_ = c.vue?.id ?? null
+      setFilme((f) => (f.id === id_ && f.seul === c.seul && f.dit === c.dit ? f : { id: id_, seul: c.seul, dit: c.dit }))
     }
     id = requestAnimationFrame(boucle)
     const perdu = (e: Event) => {
@@ -86,6 +131,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       cancelAnimationFrame(id)
       c.removeEventListener('webglcontextlost', perdu)
       sc.m.detruire()
+      marques.current?.detruire()
       scene.current = null
     }
   }, [])
@@ -93,10 +139,21 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
   /** pose les étiquettes au-dessus des domaines, sans passer par React */
   function nommer(sc: Scene3D, b: HTMLDivElement) {
     const s = useGame.getState()
+    if (image.current++ % 24 === 0) {
+      // les panneaux du jeu mordent sur l'image : le sujet se tient dans ce qui reste
+      const w = b.clientWidth
+      const cote = (q: string, droite: boolean) => {
+        const r = b.parentElement?.querySelector(q)?.getBoundingClientRect()
+        if (!r || !r.width || r.height < 60) return 0
+        const o = b.getBoundingClientRect()
+        return droite ? o.right - r.left : r.right - o.left
+      }
+      sc.regard.marges = w < 760 ? [0, 0] : [Math.max(cote(':scope > .missions', false), cote(':scope > .bandeau.assaut', false)) / w, cote(':scope > .panneau', true) / w].map((v) => Math.min(0.42, Math.max(0, v))) as [number, number]
+    }
     // l'invite flotte au-dessus de ce qu'on peut toucher ; en survol, au-dessus de l'habitant pointé
     const el = appel.current
     if (el) {
-      const pied = sc.regard.mode === 'pied'
+      const pied = sc.regard.mode === 'pied' && !sc.regard.enVol
       const c: Cible | null = parole.current ? null : pied ? sc.proche : null
       const g = c?.genre === 'habitant' ? sc.gens.get(c.id) : c?.genre === 'soldat' ? sc.soldats.get(c.id)?.p : undefined
       const [x, y, , w] = g ? sc.projeter([g[0], g[1] + 1.5, g[2]]) : [0, -0.42, 0, 1]
@@ -105,9 +162,13 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
         const texte = invite(s, c)
         if (el.lastChild!.textContent !== texte) el.lastChild!.textContent = texte
         el.style.display = ''
-        const bx = Math.max(-0.85, Math.min(0.85, x))
-        const by = Math.max(-0.6, Math.min(0.8, y))
-        el.style.transform = `translate(-50%,-100%) translate(${((bx * 0.5 + 0.5) * b.clientWidth).toFixed(1)}px,${((0.5 - by * 0.5) * b.clientHeight).toFixed(1)}px)`
+        const py = (0.5 - Math.max(-0.6, Math.min(0.8, y)) * 0.5) * b.clientHeight
+        // l'invite se clique : ni coupée au bord, ni glissée sous les missions, un panneau ou la mini-carte
+        const [mg, md] = sc.regard.marges
+        const demi = texte.length * 4.1 + 26
+        const plan = py < 260 ? 172 : 0
+        const px = Math.max(mg * b.clientWidth + demi, Math.min(b.clientWidth - Math.max(md * b.clientWidth, plan) - demi, (x * 0.5 + 0.5) * b.clientWidth))
+        el.style.transform = `translate(-50%,-100%) translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`
       }
     }
     // la structure de chaque pan assailli : on doit voir où le mur va céder
@@ -115,16 +176,21 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       if (!el) return
       const q = s.battle?.secteurs[i]
       const [x, y, , w] = q ? sc.projeter([Math.cos(q.angle) * R_MUR, 9, Math.sin(q.angle) * R_MUR]) : [9, 9, 0, -1]
-      if (!q || w <= 0 || Math.abs(x) > 1 || Math.abs(y) > 1) {
+      // sous le bandeau, l'étiquette ferait doublon avec lui
+      if (!q || w <= 0 || Math.abs(x) > 1 || y < -1 || (0.5 - y * 0.5) * b.clientHeight < 145) {
         el.style.display = 'none'
         return
       }
-      const texte = q.breche ? `${q.nom} : brèche !` : `${q.nom} ${Math.max(0, Math.round(q.hp))} / ${Math.round(q.max)}`
+      const e = etatPan(q)
+      const texte = `${q.nom} : ${e.mot}`
       if (el.textContent !== texte) el.textContent = texte
       el.style.display = ''
-      el.style.setProperty('--part', `${q.breche ? 0 : Math.max(0, (q.hp / q.max) * 100)}%`)
-      el.classList.toggle('faible', q.breche || q.hp < q.max * 0.35)
-      el.style.transform = `translate(-50%,-100%) translate(${((x * 0.5 + 0.5) * b.clientWidth).toFixed(1)}px,${((0.5 - y * 0.5) * b.clientHeight).toFixed(1)}px)`
+      el.style.setProperty('--part', `${e.part * 100}%`)
+      el.classList.toggle('faible', e.alerte > 0)
+      // près du bord, l'étiquette se retient dans l'image au lieu d'être coupée
+      const demi = Math.min(texte.length * 4.1 + 14, b.clientWidth / 2)
+      const px = Math.min(b.clientWidth - demi, Math.max(demi, (x * 0.5 + 0.5) * b.clientWidth))
+      el.style.transform = `translate(-50%,-100%) translate(${px.toFixed(1)}px,${((0.5 - y * 0.5) * b.clientHeight).toFixed(1)}px)`
     })
     for (const k of BUILDING_IDS) {
       const el = etiquettes.current[k]
@@ -135,7 +201,9 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       const vu = sc.regard.mode === 'survol' && !s.battle && (s.tutoriel !== null || e.level === 0 || chantier || manque > 0 || sc.survol === k || s.selected === k)
       const l = LIEUX[k]
       const [x, y, , w] = sc.projeter([l.x, hauteur(l.x, l.z) + (e.level === 0 && !chantier ? 1.8 : l.h + 1.2), l.z])
-      if (!vu || w <= 0 || Math.abs(x) > 1.05 || Math.abs(y) > 1.05) {
+      const [mg, md] = sc.regard.marges
+      const px = (x * 0.5 + 0.5) * b.clientWidth
+      if (!vu || w <= 0 || px < mg * b.clientWidth - 40 || px > (1 - md) * b.clientWidth + 40 || Math.abs(y) > 1.02) {
         el.style.display = 'none'
         continue
       }
@@ -146,7 +214,10 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       el.className = `v3d-nom${montre ? ' montre' : ''}${e.level === 0 ? ' libre' : manque > 0 && !chantier ? ' manque' : ''}`
       el.style.display = ''
       el.style.opacity = String(Scene3D.fondu(w))
-      el.style.transform = `translate(-50%,-100%) translate(${((x * 0.5 + 0.5) * b.clientWidth).toFixed(1)}px,${((0.5 - y * 0.5) * b.clientHeight).toFixed(1)}px)`
+      // un nom ne sort pas de l'image ni ne glisse sous un panneau : sept pixels par lettre, à peu près
+      const demi = montre ? 0 : texte.length * 3.6 + 12
+      const bx = Math.min((1 - md) * b.clientWidth - demi, Math.max(mg * b.clientWidth + demi, px))
+      el.style.transform = `translate(-50%,-100%) translate(${bx.toFixed(1)}px,${((0.5 - y * 0.5) * b.clientHeight).toFixed(1)}px)`
     }
   }
 
@@ -221,14 +292,94 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     const sc = scene.current
     clore()
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur() // Espace doit sauter, pas recliquer
+    if (m !== 'survol') sc?.cadreur.lacher()
     sc?.regard.changer(m)
+    // du ciel, l'assaut se filme tout seul jusqu'au premier geste
+    if (m === 'survol' && useGame.getState().battle) sc?.cadreur.suivre()
     setMode(m)
+    setRappel(true)
+    setLieux(false)
     if (m !== 'survol') useGame.getState().select(null)
   }
+  const image = useRef(0)
+  /** se rendre quelque part : à pied le chef y va, du ciel la caméra y vole */
+  const aller = (d: Destination, plan = false) => {
+    const sc = scene.current
+    if (!sc) return
+    setLieux(false)
+    clore()
+    if (sc.regard.mode === 'pied') sc.regard.aller(d, true, true)
+    else {
+      if (sc.regard.mode !== 'survol') changer('survol')
+      sc.cadreur.lacher()
+      const l = d.vers && !d.ronde ? d.vers : [d.x, d.z]
+      sc.regard.allerVoir(l[0], l[1], plan ? Math.min(55, sc.regard.but.dist) : 40)
+    }
+  }
+  const regarder = (v: Vue) => {
+    const sc = scene.current
+    if (!sc) return
+    if (sc.regard.mode !== 'survol') changer('survol')
+    sc.cadreur.choisir(v)
+  }
+  const suivreAction = () => {
+    const sc = scene.current
+    if (!sc || !useGame.getState().battle) return
+    if (sc.regard.mode === 'survol' && sc.cadreur.seul) return sc.cadreur.lacher()
+    if (sc.regard.mode !== 'survol') changer('survol')
+    sc.cadreur.suivre()
+  }
+  const rejoindre = (i: number) => {
+    const sc = scene.current
+    const s = useGame.getState()
+    if (!sc || !s.battle) return
+    if (sc.regard.mode !== 'pied') changer('pied')
+    clore()
+    sc.regard.aller(posteDe(s.battle, i, s.buildings.remparts.level > 0), true, true)
+  }
+  const menace = () => {
+    const l = useGame.getState().battle?.secteurs
+    if (l) rejoindre(l.reduce((m, q, i) => (Number(q.breche) - Number(l[m].breche) || l[m].hp / l[m].max - q.hp / q.max) > 0 ? i : m, 0))
+  }
+  const rappeler = (id: string) => {
+    const b = useGame.getState().battle
+    if (!b || id === 'dest') return
+    if (scene.current?.regard.mode === 'pied' && id.startsWith('front')) return rejoindre(Number(id.slice(5)))
+    const v = vuesDe(b).find((v) => v.id === id)
+    if (v) regarder(v)
+  }
+  const suivante = () => {
+    const b = useGame.getState().battle
+    if (!b) return
+    const l = vuesDe(b)
+    const i = l.findIndex((v) => v.id === scene.current?.cadreur.vue?.id)
+    regarder(l[(i + 1) % l.length])
+  }
+  const ouvrirLieux = (v: boolean) => {
+    setLieux(v)
+    if (v) setTouches(false)
+  }
+  // les écouteurs vivent aussi longtemps que la vue : ils lisent ici les gestes du moment
+  const gestes = useRef({ rappeler, suivreAction, suivante, menace, lieux: () => {} })
+  gestes.current = { rappeler, suivreAction, suivante, menace, lieux: () => ouvrirLieux(!lieux) }
+  useEffect(() => {
+    if (!rappel || !pret) return
+    const id = setTimeout(() => setRappel(false), RAPPEL_MS)
+    return () => clearTimeout(id)
+  }, [rappel, mode, pret])
+  useEffect(() => {
+    if (!mot) return
+    const id = setTimeout(() => setMot(''), 4500)
+    return () => clearTimeout(id)
+  }, [mot])
   // Zeus montre des lieux : la leçon se suit d'en haut, tous les noms affichés
   const lecon = useGame((s) => s.tutoriel !== null)
   useEffect(() => {
-    if (pret && lecon) changer('survol')
+    if (!pret) return
+    if (lecon) return changer('survol')
+    // la scène s'ouvre toujours du ciel : la quitter pour la carte 2D puis y revenir laissait
+    // « Votre chef » allumé sans jamais redescendre. En plein assaut, on reste au-dessus.
+    if (!aFaconner) changer(useGame.getState().battle || useGame.getState().mode === null ? 'survol' : 'pied')
   }, [pret, lecon]) // eslint-disable-line react-hooks/exhaustive-deps
   // et la caméra va d'elle-même au lieu dont il parle
   const vise = useGame((s) => (s.tutoriel === null ? undefined : BUILDING_IDS.find((b) => ETAPES[s.tutoriel!]?.cibles?.includes(`carte-${b}`))))
@@ -253,10 +404,12 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     const doigts = new Map<number, { x: number; y: number }>()
     let trajet = 0
     let ecart = 0
-    const viser = (e: PointerEvent): BuildingId | null => {
+    let dernier = -1e9
+    const point = (e: MouseEvent): [number, number] => {
       const r = c.getBoundingClientRect()
-      return scene.current?.viser(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2) ?? null
+      return [((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2]
     }
+    const viser = (e: PointerEvent): BuildingId | null => scene.current?.viser(...point(e)) ?? null
     const bas = (e: PointerEvent) => {
       c.setPointerCapture(e.pointerId)
       doigts.set(e.pointerId, { x: e.clientX, y: e.clientY })
@@ -299,26 +452,56 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
         useGame.getState().select(viser(e))
       } else if (sc.regard.mode === 'pied') {
         if (parole.current) return clore()
-        const r = c.getBoundingClientRect()
-        sc.regard.but2 = sc.viserSol(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2)
+        const d = sc.viserSol(...point(e))
+        // un second clic au même endroit : on court
+        const vite = performance.now() - dernier < 380
+        dernier = performance.now()
+        if (d) sc.regard.aller(d, vite)
       }
     }
     const molette = (e: WheelEvent) => {
       e.preventDefault()
-      const r = scene.current?.regard
+      const sc = scene.current
+      const r = sc?.regard
       if (!r) return
       if (r.mode === 'visite') changer('survol')
-      r.zoomer(Math.exp(Math.max(-120, Math.min(120, e.deltaY)) * 0.0014))
+      r.zoomer(Math.exp(Math.max(-120, Math.min(120, e.deltaY)) * 0.0014), r.mode === 'survol' && !r.suivi ? sc.viserPlaine(...point(e)) : null)
     }
     const quitte = () => scene.current && (scene.current.survol = null)
-    const double = () => scene.current?.regard.mode === 'survol' && scene.current.regard.recentrer()
+    const double = (e: MouseEvent) => {
+      const sc = scene.current
+      if (sc?.regard.mode !== 'survol') return
+      const b = sc.viser(...point(e))
+      const p = b && b !== 'remparts' ? [LIEUX[b].x, LIEUX[b].z] : sc.viserPlaine(...point(e))
+      sc.cadreur.lacher()
+      if (p && Math.hypot(p[0], p[1]) < 80) sc.regard.allerVoir(p[0], p[1], Math.min(38, sc.regard.but.dist))
+    }
     const menu = (e: Event) => e.preventDefault()
     const saisie = (e: KeyboardEvent) => e.target instanceof HTMLElement && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)
     const touche = (e: KeyboardEvent) => {
       const r = scene.current?.regard
       const s = useGame.getState()
       // une fenêtre du jeu est ouverte : le clavier est à elle
-      if (!r || r.mode !== 'pied' || saisie(e) || s.panel || s.popOuvert || e.ctrlKey || e.metaKey || e.altKey) return
+      if (!r || pause.current || r.mode === 'portrait' || saisie(e) || s.panel || s.popOuvert || e.ctrlKey || e.metaKey || e.altKey) return
+      if (s.battle && !e.repeat) {
+        const dieu = GOD_IDS[['Digit5', 'Digit6', 'Digit7', 'Digit8'].indexOf(e.code)]
+        if (dieu) return s.benir(dieu)
+        if (e.code === 'KeyV') return gestes.current.suivreAction()
+        if (e.code === 'KeyB') return gestes.current.suivante()
+        if (e.code === 'KeyF') return gestes.current.menace()
+      }
+      if (e.code === 'KeyG' && !e.repeat) return gestes.current.lieux()
+      if (r.mode === 'survol') {
+        if (e.code === 'Escape') return scene.current!.cadreur.lacher()
+        if (e.code === 'KeyC') {
+          scene.current!.cadreur.lacher()
+          return r.recentrer()
+        }
+        if (e.code.startsWith('Arrow') || e.code.startsWith('Page')) e.preventDefault()
+        r.touches.add(e.code)
+        return
+      }
+      if (r.mode !== 'pied') return
       if (e.code === 'Escape') return parole.current ? clore() : changer('survol')
       if (parole.current) return
       if (e.code.startsWith('Arrow')) e.preventDefault()
@@ -400,8 +583,29 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
           <button onClick={quitter}>Revenir à la carte</button>
         </div>
       )}
-      <div className="v3d-barre" hidden={creation}>
-        <p className="v3d-aide">{MODES.find((m) => m.id === mode)?.aide}</p>
+      <div ref={flottants} />
+      {!creation && pret && !panne && (
+        <>
+          <Plan scene={scene} mode={mode} aller={aller} ouvert={lieux} ouvrir={ouvrirLieux} />
+          <SuiviBataille mode={mode} filme={filme} regarder={regarder} rejoindre={rejoindre} suivre={suivreAction} />
+        </>
+      )}
+      <div className={`v3d-noir${noir ? ' tire' : ''}`} aria-hidden="true" />
+      <p className="v3d-mot" role="status" hidden={!mot}>{mot}</p>
+      {touches && !creation && (
+        <section className="v3d-touches" aria-label="Commandes">
+          <dl>
+            {[...aides[mode === 'portrait' ? 'pied' : mode], ...(assaut ? aides.assaut : [])].map(([t, d]) => (
+              <div key={t}>
+                <dt>{t}</dt>
+                <dd>{d}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+      <div className={`v3d-barre${assaut ? ' assaut' : ''}`} hidden={creation}>
+        {rappel && !touches && !echange && <p className="v3d-aide">{auDoigt && mode !== 'visite' ? (mode === 'pied' ? 'Toucher le sol pour marcher, glisser pour regarder' : 'Glisser pour tourner, deux doigts pour se déplacer, pincer pour approcher') : MODES.find((m) => m.id === mode)?.aide}</p>}
         <div className="v3d-groupe" role="group" aria-label="Caméra">
           {MODES.map((m) => (
             <button key={m.id} aria-pressed={mode === m.id} onClick={() => changer(m.id)}>
@@ -425,10 +629,13 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
           ))}
         </select>
         {chef && (
-          <button onClick={() => faconner(true)} disabled={!pret}>
+          <button className="v3d-apparence" onClick={() => faconner(true)} disabled={!pret}>
             Apparence
           </button>
         )}
+        <button aria-expanded={touches} onClick={() => { setTouches(!touches); setLieux(false) }}>
+          Commandes
+        </button>
         <button className="v3d-carte" onClick={quitter}>
           <Picto id="carte" /> Carte 2D
         </button>

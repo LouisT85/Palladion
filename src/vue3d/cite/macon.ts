@@ -2,7 +2,7 @@ import { C, hex, MAT, type Teinte } from '../maillage'
 import { cross, norm, sub, type V3 } from '../maths'
 import { R_MUR } from '../terrain'
 import { cos, nuancer, P, PI, sin, type Atelier } from './commun'
-import { ecart, presDe, type Enceinte } from './murs'
+import { ecart, presDe, trancheDe, type Enceinte } from './murs'
 
 const R = R_MUR
 
@@ -44,9 +44,13 @@ const lisse = (a: number, b: number, x: number) => {
 export class Macon {
   readonly m
   readonly p: Pierre
-  constructor(readonly a: Atelier, readonly n: number, readonly plan: Enceinte, readonly breches: number[], readonly usure: Usure) {
+  constructor(readonly a: Atelier, readonly n: number, readonly plan: Enceinte, readonly breches: number[], readonly usure: Usure, private tranche = -1) {
     this.m = a.m
     this.p = PIERRES[n]
+  }
+  /** ce qui se dresse à cet angle appartient-il à la tranche qu'on bâtit ? */
+  ici(x: number): boolean {
+    return this.tranche < 0 || trancheDe(x) === this.tranche
   }
   point(x: number, r: number, y: number): V3 {
     return [cos(x) * r, y, sin(x) * r]

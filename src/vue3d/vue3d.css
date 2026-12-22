@@ -27,8 +27,15 @@
   max-width: calc(100% - 24px);
 }
 .v3d-aide {
+  /* au-dessus des boutons : ni toast ni panneau n'y passent */
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: max-content;
+  max-width: 100%;
   margin: 0;
   padding: 5px 10px;
+  pointer-events: none;
   border-radius: 8px;
   background: #0d1722b8;
   color: var(--texte);
@@ -133,9 +140,6 @@
   max-width: calc(100% - 364px);
 }
 @media (max-width: 1100px) {
-  .v3d-aide {
-    display: none;
-  }
   .scene:has(> .panneau) .v3d-barre {
     right: calc(min(300px, 64vw) + 16px);
     max-width: calc(100% - min(300px, 64vw) - 24px);
@@ -306,5 +310,403 @@
     left: 10px;
     width: auto;
     height: 56%;
+  }
+}
+/* ── le plan ── */
+.v3d-plan {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 14;
+  display: grid;
+  gap: 6px;
+  width: 148px;
+}
+.v3d-plan svg {
+  display: block;
+  width: 100%;
+  border-radius: 50%;
+  border: 1px solid #35526d;
+  background: #14273a;
+  cursor: pointer;
+}
+.v3d-plan > button {
+  justify-self: center;
+}
+.v3d kbd {
+  margin-left: 4px;
+  padding: 0 5px;
+  border: 1px solid #ffffff3d;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 11px;
+}
+.v3d-plan .terre { fill: #33452f; }
+.v3d-plan .mer { fill: #1d4358; }
+.v3d-plan .route { fill: none; stroke: #8b7a55; stroke-width: 1.6; }
+.v3d-plan .mur { fill: #4a5238; stroke: #cbbf9f; stroke-width: 2.4; }
+.v3d-plan .porte { fill: none; stroke: #7a5a2c; stroke-width: 5; }
+.v3d-plan .toit { fill: #b9734c; }
+.v3d-plan .coeur { fill: var(--gold); }
+.v3d-plan .ruine { fill: #5b5147; }
+.v3d-plan .front { fill: none; stroke: var(--ok); stroke-width: 4; }
+.v3d-plan .front.a1 { stroke: #e39a3c; }
+.v3d-plan .front.a2,
+.v3d-plan .front.a3 { stroke: #e4573a; }
+.v3d-plan .breche { fill: none; stroke: #1a0d08; stroke-width: 6; }
+.v3d-plan .oeil { fill: #ffffff2e; }
+.v3d-plan .preux { fill: #7fc4ff; stroke: #0d1722; }
+.v3d-plan .adverse { fill: #ff5a3d; stroke: #0d1722; }
+.v3d-plan .but { fill: none; stroke: var(--gold); stroke-width: 2; }
+.v3d-plan .chef { fill: #fff; stroke: #0d1722; stroke-width: 1; }
+.v3d-plan .nord { fill: #f0e8d8; font-size: 9px; font-weight: 700; text-anchor: middle; }
+.v3d-lieux {
+  display: grid;
+  gap: 2px;
+  max-height: 300px;
+  padding: 5px;
+  overflow-y: auto;
+  border: 1px solid #35526d;
+  border-radius: 10px;
+  background: #14273af2;
+}
+.v3d-lieux button {
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+}
+.v3d-lieux button:hover,
+.v3d-lieux button:focus-visible {
+  background: #24405a;
+}
+/* ── l'assaut ── */
+.v3d-assaut {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  z-index: 14;
+  display: grid;
+  gap: 6px;
+  width: max-content;
+  max-width: min(760px, calc(100% - 540px));
+  padding: 7px 10px;
+  transform: translateX(-50%);
+  border: 1px solid #35526d;
+  border-radius: 10px;
+  background: #0d1722e0;
+  color: #f0e8d8;
+  font-size: 13px;
+}
+.v3d-assaut .tete,
+.v3d-assaut .vues {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px 14px;
+}
+.v3d-assaut .vues {
+  gap: 5px;
+}
+.v3d-assaut .tete b {
+  color: var(--gold);
+}
+.v3d-assaut .forces {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.v3d-assaut .forces i {
+  width: 90px;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #7fc4ff var(--part), #e4573a var(--part));
+}
+.v3d-assaut button {
+  padding: 4px 9px;
+  font-size: 12.5px;
+}
+.v3d-assaut [aria-pressed='true'] {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold);
+}
+.v3d-assaut .front {
+  --ton: var(--ok);
+  padding-bottom: 7px;
+  background: linear-gradient(var(--ton), var(--ton)) 0 100% / var(--part) 3px no-repeat, #1d3448;
+}
+.v3d-assaut .front small {
+  color: #c9d3d8;
+  font-size: 11.5px;
+}
+.v3d-assaut .front.a1 { --ton: #e39a3c; }
+.v3d-assaut .front.a2,
+.v3d-assaut .front.a3 {
+  --ton: #e4573a;
+  border-color: #e4573a;
+}
+.v3d-assaut .front.a2 small,
+.v3d-assaut .front.a3 small {
+  color: #ffb39f;
+}
+.v3d-assaut .dit {
+  margin: 0;
+  color: var(--gold);
+  font-weight: 600;
+  text-align: center;
+}
+.v3d-assaut .dit:empty {
+  display: none;
+}
+.v3d-jauge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  color: #f0e8d8;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px #000, 0 0 5px #000;
+  pointer-events: none;
+}
+.v3d-jauge i {
+  --ton: var(--ok);
+  width: 58px;
+  height: 5px;
+  border: 1px solid #0d1722;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--ton) var(--part), #0d1722c0 var(--part));
+}
+.v3d-jauge.moyen i { --ton: #e39a3c; }
+.v3d-jauge.bas i { --ton: #e4573a; }
+.v3d-jauge.preux i { --ton: #7fc4ff; width: 44px; }
+.v3d-jauge.adverse i { --ton: #ff5a3d; }
+.v3d-jauge.adverse { color: #ffb39f; }
+.v3d-jauge.coeur i { width: 84px; height: 7px; }
+.v3d-bord {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 9px;
+  background: #0d1722e0;
+  color: #f0e8d8;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.v3d-bord i {
+  border: 5px solid transparent;
+  border-left: 9px solid var(--gold);
+  border-right: 0;
+}
+.v3d-bord.alerte {
+  border-color: #e4573a;
+}
+.v3d-bord.alerte i {
+  border-left-color: #ff7a5c;
+}
+.v3d-noir {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  background: #0a1219;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.32s;
+}
+.v3d-noir.tire {
+  opacity: 1;
+}
+.v3d-mot {
+  position: absolute;
+  bottom: 120px;
+  left: 50%;
+  z-index: 17;
+  max-width: calc(100% - 24px);
+  margin: 0;
+  padding: 8px 14px;
+  transform: translateX(-50%);
+  border-radius: 8px;
+  background: #0d1722ed;
+  color: #f0e8d8;
+  font-size: 14px;
+}
+.v3d-mot[hidden] {
+  display: none;
+}
+.v3d-touches {
+  position: absolute;
+  right: 12px;
+  bottom: 62px;
+  z-index: 17;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 80px);
+  padding: 12px 16px;
+  overflow-y: auto;
+  border: 1px solid #35526d;
+  border-radius: 10px;
+  background: #101f2ef5;
+  color: #f0e8d8;
+  font-size: 13px;
+}
+.v3d-touches dl {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+.v3d-touches dl div {
+  display: grid;
+  grid-template-columns: 138px 1fr;
+  gap: 10px;
+}
+.v3d-touches dt {
+  color: var(--gold);
+  font-weight: 600;
+}
+.v3d-touches dd {
+  margin: 0;
+}
+/* les dieux répondent aux touches 5 à 8 : le chiffre est sur le bouton */
+.scene:has(> .v3d) .assaut .dieux-rapides:not(.heros-rapides) {
+  counter-reset: dieu 4;
+}
+.scene:has(> .v3d) .assaut .dieux-rapides:not(.heros-rapides) button {
+  counter-increment: dieu;
+}
+.scene:has(> .v3d) .assaut .dieux-rapides:not(.heros-rapides) button::before {
+  content: counter(dieu) / '';
+  margin-right: 5px;
+  padding: 0 4px;
+  border: 1px solid #ffffff3d;
+  border-radius: 4px;
+  font-size: 11px;
+}
+.scene:has(> .panneau) .v3d-plan {
+  right: 352px;
+}
+.scene:has(> .panneau) .v3d-touches {
+  right: 352px;
+}
+@media (pointer: coarse) {
+  .v3d kbd,
+  .scene:has(> .v3d) .assaut .dieux-rapides button::before {
+    display: none;
+  }
+}
+@media (max-width: 1300px) {
+  .scene:has(> .panneau) :is(.v3d-plan, .v3d-assaut) {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .v3d-plan {
+    right: 8px;
+    width: 104px;
+  }
+  .v3d-lieux {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    width: 190px;
+    max-height: 210px;
+  }
+  .v3d kbd,
+  .scene:has(> .v3d) .assaut .dieux-rapides button::before {
+    display: none;
+  }
+  .v3d-assaut {
+    top: 0;
+    left: 0;
+    right: 0;
+    width: auto;
+    max-width: none;
+    transform: none;
+    border-width: 0 0 1px;
+    border-radius: 0;
+  }
+  .v3d-assaut .tete {
+    gap: 4px 8px;
+  }
+  .v3d-assaut .forces i {
+    width: 40px;
+  }
+  .v3d-assaut .vues {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    /* le bord s'efface : il y a une suite, et la marge laisse le dernier bouton entier */
+    padding-right: 44px;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
+  }
+  .v3d-assaut .vues button {
+    flex: none;
+  }
+  .scene:has(> .v3d):has(> .bandeau.assaut) .v3d-plan {
+    top: 100px;
+  }
+  .scene:has(> .v3d):has(> .bandeau.assaut) .missions {
+    display: none;
+  }
+  .scene:has(> .v3d) > .bandeau.assaut {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    max-width: none;
+    max-height: 168px;
+    border-radius: 10px 10px 0 0;
+  }
+  .scene:has(> .v3d) .assaut .dieux-rapides {
+    flex-wrap: wrap;
+  }
+  .v3d-barre {
+    right: 8px;
+    bottom: 8px;
+    gap: 5px;
+    max-width: calc(100% - 16px);
+  }
+  .v3d-barre button {
+    padding: 6px 8px;
+    font-size: 12.5px;
+  }
+  .v3d-barre.assaut {
+    bottom: 174px;
+  }
+  .v3d-aide,
+  .v3d-barre.assaut :is(select, .v3d-apparence) {
+    display: none;
+  }
+  .scene:has(> .v3d) > .toasts {
+    bottom: 96px;
+  }
+  .scene:has(> .v3d):has(> .bandeau.assaut) > .toasts {
+    bottom: 262px;
+  }
+  .v3d-assaut .ambiance {
+    display: none;
+  }
+  .v3d-touches {
+    z-index: 31;
+    bottom: 96px;
+    max-height: calc(100% - 260px);
+  }
+  /* le bouton qui l'a ouvert doit rester sous le doigt */
+  .scene:has(> .bandeau.assaut) .v3d-touches {
+    bottom: 262px;
+    max-height: calc(100% - 550px);
+  }
+  .v3d-jauge {
+    font-size: 11px;
   }
 }

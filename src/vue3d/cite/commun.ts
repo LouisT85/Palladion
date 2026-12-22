@@ -82,6 +82,7 @@ export class Atelier implements Decor {
   navires: Decor['navires'] = []
   taches: Decor['taches'] = []
   private lacets: number[] = [0]
+  private volet = 0
   constructor(readonly m: Maillage) {}
 
   dans(x: number, y: number, z: number, a: number, f: () => void, k = 1): void {
@@ -201,6 +202,8 @@ export class Atelier implements Decor {
       for (const s of [-1, 1]) {
         // les battants bâillent : aucun n'est plaqué au mur
         const lv = w * 0.52
+        this.volet = (this.volet % 255) + 1
+        m.marque = this.volet
         this.dans(x + s * (w / 2 + 0.05), y, z + 0.05, -s * (0.22 + m.rnd() * 0.5), () => {
           const [a, b] = s > 0 ? [0, lv] : [-lv, 0]
           this.planches(a, b, 0, h, 0.03, volet, 0.11)
@@ -208,6 +211,7 @@ export class Atelier implements Decor {
           for (const u of [a, b]) m.boite(u, 0, 0.015, 0.012, h, 0.03, MAT.BOIS, volet)
           for (const k of [0.14, 0.76]) m.boite((a + b) / 2, h * k, 0.045, lv, 0.06, 0.02, MAT.BOIS, nuancer(volet, 0.74))
         })
+        m.marque = 0
       }
   }
 

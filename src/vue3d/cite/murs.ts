@@ -72,6 +72,12 @@ export interface Couvert {
   y: number
   v0: number
 }
+/** le saillant de la porte : une terrasse à hauteur de ronde, de part et d'autre de `a` sur `d` rad, poussée jusqu'à `v1` */
+export interface Saillant {
+  a: number
+  d: number
+  v1: number
+}
 export interface Enceinte {
   h: number
   /** demi-épaisseur du mur */
@@ -86,6 +92,12 @@ export interface Enceinte {
   couverts: Couvert[]
   /** ce qui se dresse hors les murs et arrête la marche : x, z, rayon */
   bornes: [number, number, number][]
+  /** les couloirs voûtés pris dans l'épaisseur du mur, en angles ; deux pans par baie */
+  galeries: [number, number][]
+  poterne: number | null
+  saillant: Saillant | null
+  /** à pied, l'épaisseur du mur se parcourt ici : le couloir, ses baies et ce qui y mène */
+  creux?: (x: number, z: number) => boolean
 }
 
 export const hauteurVolee = (v: Volee, a: number, h: number): number => {
@@ -94,8 +106,39 @@ export const hauteurVolee = (v: Volee, a: number, h: number): number => {
   return k <= 0 ? 0 : Math.min(h, (h * Math.ceil(k * nm)) / nm)
 }
 
+/** l'enceinte se bâtit par tranches : un pan touché ne fait pas refaire tout le tour */
+export const TRANCHES = 12
+export const PASU = Math.PI / 90
+export const trancheDe = (x: number): number => Math.floor(((((x / PASU + 7) % 180) + 180) % 180) / 15)
+
+/** ce que le joueur a payé en plus du mur : voir DEFENSES_DEFS */
+export type Payes = Partial<{ acropole: number; bastion: boolean; galeries: boolean; poterne: boolean; citerne: boolean }>
+/** la poterne se cache au flanc nord de la tour ; elle prend deux pans de mur */
+export const POTERNE = 164 * PASU - 2 * Math.PI
+export const SAILLANT: Saillant = { a: -0.257, d: 0.07, v1: 2.7 }
+/** jusqu'où va le couloir, de la face vers la ville à la doublure du parement */
+export const COULOIR = [0, 0, 0, 0.5, 0.55]
+/** la passerelle qu'on pousse de la poterne par-dessus la douve : de 0, rentrée, à 1 */
+export const PASSERELLE = { ouverte: false, sortie: 0 }
+/** la hauteur des planches ici, ou très bas s'il n'y en a pas */
+export function surPasserelle(x: number, z: number): number {
+  if (PASSERELLE.sortie < 0.9) return -99
+  const r = Math.hypot(x, z)
+  return r > R_MUR + 1 && r < R_MUR + 6.6 && Math.abs(Math.atan2(z, x) - POTERNE) * r < 0.7 ? 0.08 : -99
+}
+const GALERIES: [number, number][] = [[5, 9], [31, 41], [154, 162], [171, 175]]
+
+/** le même plan pour qui se bat : le saillant y compte comme une tour, on ne se tient pas dans sa pierre */
+export function planDeBataille(n: number, tours: number, payes: Payes = {}): Enceinte {
+  const p = tracer(n, tours, [], payes)
+  const s = p.saillant
+  if (!s) return p
+  const w = 2 * s.d * R_MUR
+  return { ...p, guets: [...p.guets, { a: s.a, vc: s.v1 + 0.3 - w / 2, w, v0: p.guets[0].v0, v1: s.v1, y: p.h, toit: null, demi: 1.5, eu: 0, sorte: 'bastion' }] }
+}
+
 /** le plan de l'enceinte : le dessin et la marche lisent le même */
-export function tracer(n: number, tours: number, breches: number[]): Enceinte {
+export function tracer(n: number, tours: number, breches: number[], payes: Payes = {}): Enceinte {
   const R = R_MUR
   const h = RONDE[n]
   const e = EPAIS[n]
@@ -133,11 +176,45 @@ export function tracer(n: number, tours: number, breches: number[]): Enceinte {
   for (let i = 0; n >= 1 && i < 38; i++) {
     const a = 0.24 + i * 0.157
     if (guets.some((g) => ecart(g.a, a) * R < g.w / 2 + 0.8) || presDe(breches, a) < LEVRE + 0.03 || ecart(a, 0) < 0.2) continue
+    // le rang vient de la place, pas du compte : une brèche ne change rien à l'autre bout du mur
     // pas de feu sous une charpente
-    const quoi = couverts.some((c) => ecart(c.a, a) < c.d + 0.02) ? seches[i % 4] : sortes[garnitures.length % sortes.length]
+    const quoi = couverts.some((c) => ecart(c.a, a) < c.d + 0.02) ? seches[i % 4] : sortes[i % sortes.length]
     garnitures.push({ a, quoi })
     saillies.push({ a, d: quoi === 'ratelier' || quoi === 'banc' ? 0.6 : 0.35, v1: v1 - 0.72 })
   }
   const bornes: Enceinte['bornes'] = n >= 4 ? [-1, 1].flatMap((s): Enceinte['bornes'] => [[DOUVE[1] + 2.3, s * 3.05, 0.75], [DOUVE[1] + 4.4, s * 2.95, 0.5]]) : []
-  return { h, e, r0: R - DEDANS[n] + 0.24, r1: R + v1 - 0.28, coupes: coupures(n, tours, breches), guets, volees, saillies, garnitures, couverts, bornes }
+  const poterne = payes.poterne && n >= 2 && presDe(breches, POTERNE) > LEVRE + 0.04 ? POTERNE : null
+  const saillant = payes.bastion && n >= 3 && presDe(breches, SAILLANT.a) > SAILLANT.d ? { ...SAILLANT, v1: n >= 4 ? 3 : 2.7 } : null
+  // une baie sur deux pans ; celles qu'une brèche emporte manquent
+  const galeries: [number, number][] = []
+  if (payes.galeries && n >= 3)
+    for (const [i0, i1] of GALERIES) {
+      let d = -1
+      for (let i = i0; i <= i1; i += 2) {
+        const tient = i < i1 && presDe(breches, (i + 1) * PASU) > LEVRE + 2 * PASU
+        if (tient && d < 0) d = i
+        if (!tient && d >= 0) {
+          galeries.push([d * PASU, i * PASU])
+          d = -1
+        }
+      }
+    }
+  const creux = (x: number, z: number): boolean => {
+    const v = Math.hypot(x, z) - R
+    if (v > COULOIR[n] - 0.2 || v < -4) return false
+    const a = (Math.atan2(z, x) + 2 * Math.PI) % (2 * Math.PI)
+    const g = galeries.find(([a0, a1]) => a > a0 + 0.012 && a < a1 - 0.012)
+    if (!g) return false
+    if (v < -e - 0.3 || v > -e + 0.5) return true
+    // on passe le parement par une baie, pas à travers un pilier
+    const u = ((a - g[0]) / PASU) % 2
+    return Math.abs(u - 1) * PASU * R < 0.5
+  }
+  if (saillant) {
+    // la terrasse est nette : on y court, on y tire
+    const loin = (s: { a: number }) => ecart(s.a, saillant.a) > saillant.d + 0.01
+    garnitures.splice(0, 99, ...garnitures.filter(loin))
+    saillies.splice(0, 999, ...saillies.filter((s) => loin(s) || guets.some((g) => ecart(g.a, s.a) < 0.06)))
+  }
+  return { galeries, poterne, saillant, ...(galeries.length ? { creux } : {}), h, e, r0: R - DEDANS[n] + 0.24, r1: R + v1 - 0.28, coupes: coupures(n, tours, breches), guets, volees, saillies, garnitures, couverts, bornes }
 }

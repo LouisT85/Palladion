@@ -1,6 +1,7 @@
 import { DEPLACEMENT } from './animation'
 import { ETENDUE, GLSL_COUCHES } from './matieres'
 import { MAT } from './maillage'
+import { OCTETS } from './octets'
 
 /*
  * ═══════════════════════════ LES SHADERS ═══════════════════════════
@@ -13,7 +14,7 @@ import { MAT } from './maillage'
  * dans une branche. Le compilateur aplatirait tout, et l'ouverture gèlerait.
  */
 
-const BRUIT = /* glsl */ `
+export const BRUIT = /* glsl */ `
 float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 // table de hasard tirée au lancement (voir moteur.ts) : une lecture au lieu de quatre hachages
 uniform sampler2D uBruit;
@@ -25,13 +26,13 @@ float fbm(vec2 p){ return .5*bruit(p)+.25*bruit(p*2.03+vec2(17.1,9.7))+.125*brui
  * Le tampon HDR garde des couleurs COMPRESSÉES : la moyenne des quatre
  * échantillons d'un bord éclatant resterait sinon crénelée après le tirage.
  */
-const PLAGE = /* glsl */ `
+export const PLAGE = /* glsl */ `
 vec3 serrer(vec3 c){ return c/(1.+max(c.r,max(c.g,c.b))*.25); }
 vec3 ouvrir(vec3 c){ return c/max(1.-max(c.r,max(c.g,c.b))*.25,.004); }
 `
 
 /** ciel analytique, partagé par le fond, la brume et les reflets de l'eau */
-const CIEL = /* glsl */ `
+export const CIEL = /* glsl */ `
 uniform vec3 uSoleil;      // direction de l'astre qui éclaire
 uniform vec3 uSoleilCol;
 uniform vec3 uZenith;
@@ -118,15 +119,13 @@ vec3 lueurs(vec3 P, vec3 N){
  */
 const PLACER_FIXE = /* glsl */ `
 layout(location=0) in vec3 aPos;
-layout(location=1) in vec4 aNor;
-layout(location=2) in vec4 aCol;
 layout(location=3) in vec2 aUv;
-layout(location=4) in vec4 aMat;
+${OCTETS}
 layout(location=5) in vec4 iPos;
 layout(location=6) in vec4 iCol;
 layout(location=7) in vec4 iAnim;
 uniform float uT;
-uniform vec4 uMod;                 // étirement vertical, coupe, vent, -
+uniform vec4 uMod;                 // étirement vertical, coupe, vent, chute en secondes ; négatif, -(50 + la cote sous laquelle on ne dessine plus)
 void placer(out vec3 P, out vec3 N){
   vec3 p=aPos, n=aNor.xyz; int mat=int(aMat.x+.5);
   p.y*=uMod.x; p*=iCol.w; float c=cos(iPos.w), s=sin(iPos.w); mat2 r=mat2(c,-s,s,c);
@@ -137,27 +136,44 @@ void placer(out vec3 P, out vec3 N){
     p.z+=k*sin(uT*1.3+p.z*.3+p.x*.4)*.09;
   }
   if(mat==9){ float k=aCol.a; p.z+=k*sin(uT*3.2+p.x*1.6+p.y*1.1)*.16*uMod.z; p.x+=k*sin(uT*2.6+p.y*1.5)*.06; }
+  if(uMod.w>0.){ // l'édifice s'affaisse par pans : chacun cède à son heure, et la terre l'avale
+    vec2 q=floor(aPos.xz*.5); float h=fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453), g=fract(h*17.3), t=max(0.,uMod.w-h*.45), d=4.6*t*t;
+    p.y-=d; p.xz+=(vec2(h,g)-.5)*min(d,3.)*.42;
+  }
   P=p; N=n;
 }
+`
+
+/** un garde ou une torche posés sur un pan qui remonte : on ne les montre qu'une fois la pierre arrivée sous eux */
+const APPUI = /* glsl */ `
+uniform vec4 uPans[4];             // les pans qui remontent : angle, demi-largeur, cote atteinte, rayon du mur
+bool enLair(){ for(int i=0;i<4;i++){ vec4 q=uPans[i]; if(q.y<=0.) break;
+    float a=atan(iPos.z,iPos.x)-q.x; if(abs(atan(sin(a),cos(a)))<q.y&&abs(length(iPos.xz)-q.w)<5.&&iPos.y>q.z+.15) return true; }
+  return false; }
+float ras(float y){ for(int i=0;i<4;i++){ vec4 q=uPans[i]; if(q.y<=0.) break; // les vantaux, eux, montent avec elle
+    float a=atan(iPos.z,iPos.x)-q.x; if(abs(atan(sin(a),cos(a)))<q.y&&abs(length(iPos.xz)-q.w)<4.) y=min(y,max(q.z,1.8)); }
+  return y; }
 `
 
 const vsScene = (placer: string) => /* glsl */ `#version 300 es
 precision highp float;
 uniform mat4 uVP;
 ${placer}
-out vec3 vP; out vec3 vN; out vec4 vC; out vec2 vUv; out vec3 vTeinte; flat out int vMat; flat out int vFil; out float vPh;
-void main(){
-  vec3 P,N; placer(P,N);
-  vP=P; vN=N; vC=aCol; vUv=aUv; vMat=int(aMat.x+.5); vFil=int(aMat.z+.5); vTeinte=iCol.rgb; vPh=iAnim.x;
-  gl_Position=uVP*vec4(P,1.);
+${APPUI}
+out vec3 vP; out vec3 vN; out vec4 vC; out vec2 vUv; out vec3 vTeinte; flat out int vMat; flat out int vFil; flat out int vBeni; out float vPh;
+void main(){ deballer();
+  vec3 P,N; placer(P,N); P.y=ras(P.y);
+  vP=P; vN=N; vC=aCol; vUv=aUv; vMat=int(aMat.x+.5); vFil=int(aMat.z+.5); vBeni=int(iCol.r*.25); vTeinte=vec3(mod(iCol.r,4.),iCol.gb); vPh=iAnim.x;
+  gl_Position=enLair()?vec4(0.,0.,9.,1.):uVP*vec4(P,1.);
 }`
 
 const vsOmbre = (placer: string) => /* glsl */ `#version 300 es
 precision highp float;
 uniform mat4 uVP;
 ${placer}
+${APPUI}
 out vec3 vP; out vec2 vUv; flat out int vMat;
-void main(){ vec3 P,N; placer(P,N); vP=P; vUv=aUv; vMat=int(aMat.x+.5); gl_Position=uVP*vec4(P,1.); }`
+void main(){ deballer(); vec3 P,N; placer(P,N); P.y=ras(P.y); vP=P; vUv=aUv; vMat=int(aMat.x+.5); gl_Position=enLair()?vec4(0.,0.,9.,1.):uVP*vec4(P,1.); }`
 
 export const VS_SCENE = vsScene(PLACER_FIXE)
 export const VS_OMBRE = vsOmbre(PLACER_FIXE)
@@ -168,7 +184,7 @@ export const FS_OMBRE = /* glsl */ `#version 300 es
 precision highp float; precision highp sampler2DArray;
 in vec3 vP; in vec2 vUv; flat in int vMat; uniform vec4 uMod; uniform sampler2DArray uMatA;
 ${GLSL_COUCHES}
-void main(){ if(vP.y>uMod.y||vMat==10) discard; if(vMat==7&&textureLod(uMatA,vec3(vUv*.5+.5,C_RAMEAU),1.).a<.5) discard; }`
+void main(){ if(vP.y>uMod.y||vMat==10||(uMod.w<0.&&vP.y<-uMod.w-50.)) discard; if(vMat==7&&textureLod(uMatA,vec3(vUv*.5+.5,C_RAMEAU),1.).a<.5) discard; }`
 
 /** le relevé des toits, vu d'aplomb : dessus des volumes, ou niveau du sol */
 export const FS_TOITS = /* glsl */ `#version 300 es
@@ -203,11 +219,12 @@ vec3 ambiante(vec3 N){ return mix(uAmbBas,uAmbHaut,smoothstep(-.7,.9,N.y))+uSole
 
 export const FS_SCENE = /* glsl */ `#version 300 es
 precision highp float; precision highp sampler2DShadow; precision highp sampler2DArray;
-in vec3 vP; in vec3 vN; in vec4 vC; in vec2 vUv; in vec3 vTeinte; flat in int vMat; flat in int vFil; in float vPh;
+in vec3 vP; in vec3 vN; in vec4 vC; in vec2 vUv; in vec3 vTeinte; flat in int vMat; flat in int vFil; flat in int vBeni; in float vPh;
 out vec4 o;
-uniform vec3 uOeil;
+uniform vec3 uOeil; uniform vec2 uBeni; // l'égide et l'ardeur, tant qu'elles durent
 uniform vec4 uMod; uniform float uPlage;
 uniform float uNeige, uMouille, uBrume, uSurvol, uGraine;
+uniform vec4 uSujet; // ce que l'on suit des yeux, et le rayon à dégager devant lui
 uniform sampler2DArray uMatA, uMatN;
 ${GLSL_COUCHES}
 ${TABLE}
@@ -219,8 +236,14 @@ ${TOITS}
 ${FEUX}
 ${LUMIERE}
 void main(){
-  if(vP.y>uMod.y) discard;
+  if(vP.y>uMod.y||(uMod.w<0.&&vP.y<-uMod.w-50.)) discard;
   vec3 V=uOeil-vP; float dist=length(V); V/=dist;
+  if(uSujet.w>0.){ // ce qui se dresse entre l'œil et le sujet s'efface en fondu
+    vec3 ax=uSujet.xyz-uOeil; float L=length(ax); ax/=L; float t=dot(-V,ax)*dist, q=length(-V*dist-ax*t)/(uSujet.w*mix(.35,1.,clamp(t/L,0.,1.)));
+    float v=max(smoothstep(.6,1.,q),smoothstep(L-uSujet.w*2.,L-uSujet.w*1.1,t)); if(vN.y>.8&&vP.y<uSujet.y-.5) v=1.; if(vMat==7||vFil>2) v*=smoothstep(min(3.,L*.25),min(8.,L*.65),dist);
+    v=v*1.1-.1; // sous un dixième, plus rien : il resterait des points noirs semés dans le vide
+    if(v<.99&&v<=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))) discard;
+  }
   vec3 Ng=normalize(vN); vec3 N=Ng;
   vec3 dPx=dFdx(vP), dPy=dFdy(vP);
   // ── une seule paire de lectures pour toutes les matières, hors de toute branche
@@ -282,11 +305,13 @@ void main(){
     if(dot(N,V)<0.) N=normalize(N+V*.6);
   } else if(vMat==9){ trans=.35; if(!gl_FrontFacing) N=-N; A*=.86+.26*fbm(vUv*1.1);
   } else if(vMat==10){
-    // trois langues qui se tordent chacune à son rythme ; le bord s'effiloche dans les échantillons
-    float y=vUv.y, g=vP.x*1.3+vP.z*1.7, f=0.; float n=fbm(vec2(vUv.x*2.6+g,y*2.3-uT*2.5)); float x=vUv.x+(n-.47)*1.1*y;
-    for(int i=0;i<3;i++){ float k=float(i), t=uT*(4.1+k*1.3)+k*2.4; float hl=(i==1?.98:.68)*(.78+.3*bruit(vec2(uT*(2.2+k*.6),k*7.3))); float c=(k-1.)*.4*(1.-y*.5)+sin(t+y*4.)*.13*y; float w=(i==1?.46:.33)*pow(max(1.-y/hl,0.),.75)*smoothstep(-.12,.16,y); if(w>.01) f=max(f,1.-abs(x-c)/w); }
-    f*=.62+.75*n; alpha=smoothstep(.06,.5,f)*mix(.95,.55,y); if(alpha<.12) discard;
-    vec3 c=mix(vec3(.95,.13,.015)*1.1,vec3(1.,.4,.06)*1.9,smoothstep(.1,.5,f)); c=mix(c,vec3(1.,.62,.2)*1.9,smoothstep(.5,.95,f*(1.15-y*.75)));
+    // un corps qui monte et se déchire : le bruit file vers le haut, creuse le bord et détache des lambeaux ; ni pointes ni hampes
+    float y=vUv.y, g=vP.x*1.3+vP.z*1.7;
+    vec2 q=vec2(vUv.x*1.25+g,y*1.5-uT*1.75); float n1=fbm(q), n2=fbm(q*2.7+vec2(n1*2.2,-uT*1.3));
+    float x=vUv.x+(n1-.48)*1.5*y+sin(uT*3.1+g+y*5.)*.07*y, w=(.62+.2*smoothstep(0.,.25,y))*pow(max(1.-y,0.),.62);
+    float f=1.-abs(x)/max(w,.02); f+=(n2-.5)*mix(.9,2.6,y)-.42*y-(1.-smoothstep(0.,.2,y))*(.25+1.1*n1); f=min(f,smoothstep(1.,.8,abs(vUv.x))*2.);
+    alpha=smoothstep(.02,.42,f)*mix(.95,.6,y); if(alpha<.1) discard;
+    float ch=clamp(f*1.05+.28*(1.-y)-.38*y,0.,1.); vec3 c=mix(vec3(.7,.075,.008),vec3(1.05,.3,.035)*1.6,smoothstep(.05,.4,ch)); c=mix(c,vec3(1.,.54,.13)*1.9,smoothstep(.5,1.,ch));
     o=vec4(serrer(c),alpha); return;
   } else if(vMat==16){ A=pow(vTeinte,vec3(2.2))*mix(.55,1.25,vC.a); tex=vec3(1); pente=vec2(0); creux=mix(.6,1.,vC.a); trans=.35; spec=0.; N=vec3(0,1,0);
   } else if(vMat==11){ rug=.3+.3*bruit(vUv*7.); metal=1.; A*=.82+.35*bruit(vUv*9.); A=mix(A,vec3(.1,.17,.12),smoothstep(.62,.8,fbm(vUv*3.+5.))*.15);
@@ -326,6 +351,10 @@ void main(){
   col+=A*lueurs(vP,N)*mix(1.,creux,.5);
   col+=vec3(1.,.5,.16)*emis*1.9;
   col+=vec3(.95,.72,.25)*uSurvol*(.1+.5*pow(1.-max(dot(N,V),0.),3.));
+  if(vBeni>0){ // la main d'un dieu : un liseré d'or qui remonte, ou le bronze porté au rouge
+    float li=pow(1.-max(dot(N,V),0.),2.2), g=bruit(vP.xz*7.+vec2(0.,vP.y*5.-uT*2.4));
+    if((vBeni&1)==1) { float o=smoothstep(.55,1.,sin(vP.y*4.6-uT*2.1+vPh)); col+=vec3(1.5,.9,.22)*mix(1.,.32,uNuit)*uBeni.x*(li*(.75+1.1*o)+.09*o+(vMat==11?.16+.3*g:0.)); }
+    if((vBeni&2)==2) col+=vec3(2.1,.34,.05)*uBeni.y*(vMat==11?.07+.42*g*g:li*(.15+.45*g)); }
   o=vec4(serrer(voiler(col,V,dist,uBrume)),alpha);
 }`
 
@@ -507,20 +536,45 @@ precision highp float;
 precision highp sampler2DShadow;
 in vec3 vP; in float vF; out vec4 o;
 uniform vec3 uOeil; uniform float uT, uBrume;
-uniform vec3 uAmbHaut; uniform int uNbFeux; uniform vec4 uFeux[24];
+uniform vec3 uAmbHaut; uniform int uNbFeux; uniform vec4 uFeux[24]; uniform float uDort; // uDort : l'eau d'un fossé, et non la mer
 ${BRUIT}
 ${PLAGE}
 ${CIEL}
 ${OMBRES}
+${TOITS}
 float houle(vec2 p){
   float h=0., a=.5; vec2 d=vec2(.8,.6);
   for(int i=0;i<5;i++){ float f=pow(1.85,float(i))*.55; float s=sin(dot(p,d)*f+uT*(.7+float(i)*.35)+bruit(p*f*.3)*3.);
     h+=a*(1.-abs(s)); a*=.52; d=mat2(.62,.785,-.785,.62)*d; }
   return h;
 }
+// k : finesse et force du reflet, lueur autour
+vec3 braises(vec3 V, vec3 N, vec3 k){ vec3 c=vec3(0);
+  for(int i=0;i<uNbFeux;i++){ vec3 d=uFeux[i].xyz-vP; float q2=dot(d,d); if(q2>700.) continue;
+    vec3 r=normalize(reflect(-V,N)); c+=vec3(1.,.5,.18)*uNuit*(pow(max(dot(r,normalize(d)),0.),k.x)*k.y/(3.+q2*.12)+k.z/(q2+4.)); }
+  return c; }
+float ride(vec2 p){ return bruit(p*1.5+vec2(uT*.11,-uT*.07))*.6+bruit(p*3.7+vec2(-uT*.13,uT*.16))*.28+bruit(p*8.3+uT*.21)*.12; }
+/** l'eau qui dort au pied des murs : verte, trouble, presque lisse ; le quai et le rempart s'y assombrissent */
+vec4 dormante(vec3 V, float dist){
+  vec2 p=vP.xz; float e=.05+dist*.003, k=.075/(1.+dist*.03), h=ride(p);
+  vec3 N=normalize(vec3(-(ride(p+vec2(e,0))-h)/e*k,1.,-(ride(p+vec2(0,e))-h)/e*k));
+  float s=ombre(vP+vec3(N.x,0.,N.z)*.2,vec3(0,1,0)), pr=1.-exp(-max(vF,0.)*2.4);
+  vec3 ec=uSoleilCol*max(uSoleil.y,.06)*(.3+.7*s)+uAmbHaut;
+  // la vase et les cailloux près des bords, puis le vert qui s'épaissit ; des lentilles par plaques, le long des quais
+  vec3 c=mix(vec3(.135,.125,.066)*(.6+.8*bruit(p*2.6)),vec3(.027,.054,.026)*(.8+.4*bruit(p*.45)),pr)*ec*.62;
+  float al=smoothstep(.56,.74,bruit(p*.55+7.)*.65+bruit(p*3.1)*.35)*smoothstep(.95,.35,vF); c=mix(c,vec3(.085,.125,.034)*ec*.6*(.75+.5*bruit(p*9.)),al*.7);
+  vec3 R=reflect(-V,N); R.y=abs(R.y)+.01; float mur=0., t=.45;
+  int n=uQualite<1?4:8; for(int i=0;i<n;i++){ vec3 q=vP+R*t; if(max(abs(q.x),abs(q.z))<TOITS_U*.49) mur=max(mur,smoothstep(-.25,.35,textureLod(uToits,enToits(q.xz),0.).r-q.y)); t*=uQualite<1?2.3:1.55; }
+  vec3 pierre=vec3(.21,.165,.105)*(uAmbHaut*.55+uSoleilCol*.10);
+  float fr=(.035+.8*pow(1.-max(dot(N,V),0.),4.))*(1.-al*.75);
+  c=mix(c,mix(cielBase(R)*vec3(.5,.58,.46),pierre,mur),fr);
+  c+=uSoleilCol*pow(max(dot(N,normalize(uSoleil+V)),0.),700.)*1.6*s*(1.-mur)*(1.-uCouvert*.9)*(1.-al);
+  return vec4(c+braises(V,N,vec3(420.,2.6,.06)),mix(.5,.97,smoothstep(0.,.75,vF)));
+}
 void main(){
   if(vF<-.02) discard;
   vec3 V=uOeil-vP; float dist=length(V); V/=dist; vec2 p=vP.xz;
+  if(uDort>.5){ vec4 d=dormante(V,dist); o=vec4(serrer(voiler(d.rgb,V,dist,uBrume)),d.a); return; }
   float e=.06+dist*.0035; float k=.22/(1.+dist*.012);
   float h=houle(p), hx=houle(p+vec2(e,0)), hz=houle(p+vec2(0,e));
   vec3 N=normalize(vec3(-(hx-h)/e*k,1.,-(hz-h)/e*k));
@@ -539,8 +593,7 @@ void main(){
   float ecume=smoothstep(.95,.1,vF)*smoothstep(.55,.95,l*(.55+.75*bruit(p*4.+uT*.25)));
   ecume=max(ecume,smoothstep(.2,.02,vF)*.75);
   col=mix(col,vec3(.86,.92,.92)*ec*.62,ecume);
-  for(int i=0;i<uNbFeux;i++){ vec3 d=uFeux[i].xyz-vP; float q2=dot(d,d); if(q2>700.) continue;
-    vec3 r=normalize(reflect(-V,N)); col+=vec3(1.,.5,.18)*uNuit*(pow(max(dot(r,normalize(d)),0.),70.)*6./(3.+q2*.12)+.25/(q2+4.)); }
+  col+=braises(V,N,vec3(70.,6.,.25));
   o=vec4(serrer(voiler(col,V,dist,uBrume)),mix(.35,1.,smoothstep(0.,.55,vF+ecume)));
 }`
 
@@ -581,11 +634,13 @@ void main(){ float a=vA; if(uType>.5){ float r=length(vec2(vQ.x,vQ.y*2.-1.)); a*
   else o=vec4(serrer(uLum*1.15),a*.2); }`
 
 export const VS_ECLAIR = /* glsl */ `#version 300 es
-precision highp float; layout(location=0) in vec4 aP; uniform mat4 uVP; out float vA; void main(){ vA=aP.w; gl_Position=uVP*vec4(aP.xyz,1.); }`
+precision highp float; layout(location=0) in vec4 aP; uniform mat4 uVP; out float vA; out float vU; void main(){ vA=aP.w; int c=gl_VertexID%6; vU=c==1||c>3?-1.:1.; gl_Position=uVP*vec4(aP.xyz,1.); }`
+/** un cœur blanc dans sa gaine de lumière ; une intensité négative le fait d'or */
 export const FS_ECLAIR = /* glsl */ `#version 300 es
-precision highp float; in float vA; out vec4 o;
+precision highp float; in float vA; in float vU; out vec4 o;
 ${PLAGE}
-void main(){ o=vec4(serrer(vec3(.8,.85,1.)*9.*vA),vA); }`
+void main(){ float f=abs(vA), u=min(abs(vU),1.), c=smoothstep(.24,.08,u), h=pow(1.-u,2.6); vec3 t=vA<0.?vec3(1.,.66,.24):vec3(.5,.62,1.);
+  o=vec4(serrer(mix(t*5.,vA<0.?vec3(1.,.72,.3)*4.:vec3(1.,.97,.95)*11.,c)*(.3+.7*f)),clamp((c+h*.55)*f*1.4,0.,1.)); }`
 
 /** occlusion ambiante en espace écran, à demi-résolution */
 export const FS_SSAO = /* glsl */ `#version 300 es

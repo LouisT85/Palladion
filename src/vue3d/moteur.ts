@@ -3,6 +3,7 @@ import { MAT, PAS, type Maillage } from './maillage'
 import { add, borne, cross, inverse, mul, norm, ortho, perspective, produit, projeter, regarder, sub, type M4, type V3 } from './maths'
 import { COUCHES, ETENDUE, FS_CUISSON, FS_GUIDE, FS_PENTE, type Couche } from './matieres'
 import * as S from './shaders'
+import * as D from './shaders-divins'
 
 /*
  * ═══════════════════════════ LE MOTEUR WEBGL2 ═══════════════════════════
@@ -49,9 +50,9 @@ export interface Camera {
 /** boîte englobante : [xmin, ymin, zmin, xmax, ymax, zmax] */
 type Boite = [number, number, number, number, number, number]
 /** ce que le maillage contient décide du programme qui le peint */
-type Genre = 'bati' | 'gens' | 'sol' | 'herbe'
+type Genre = 'bati' | 'gens' | 'sol' | 'herbe' | 'dieu' | 'voile'
 
-interface Objet {
+export interface Objet {
   vao: WebGLVertexArrayObject
   vbo: WebGLBuffer
   ibo: WebGLBuffer
@@ -60,6 +61,8 @@ interface Objet {
   genre: Genre
   montee: number
   coupe: number
+  /** depuis combien de secondes l'édifice s'effondre */
+  chute: number
   survol: number
 }
 interface Groupe {
@@ -91,6 +94,22 @@ export interface Particule {
   b: number
   a: number
   graine: number
+}
+
+/** ce que les dieux font à l'image : voir divin.ts, qui le remplit, et shaders-divins.ts, qui le peint */
+export interface Manifeste {
+  /** le dieu qui se montre : son modèle, sa place et son lacet, échelle, buste, bras, aura, présence et éclat */
+  dieu: { cle: string; lieu: [number, number, number, number]; geste: V3; aura: V3; vie: [number, number]; /** hauteur du sol sous l'arme plantée */ sol: number } | null
+  /** quatre flottants chacun, dans l'ordre des tableaux de FS_EMPREINTE */
+  lumieres: { p: number[]; c: number[] }
+  ondes: { p: number[]; c: number[] }
+  brulures: { p: number[]; c: number[] }
+  dome: { p: number[]; c: [number, number] } | null
+  eau: { mur: number[]; c: number[]; l: number } | null
+  /** les pans qui remontent : angle, demi-largeur, cote atteinte, rayon */
+  pans: number[]
+  /** éclat de l'égide et de l'ardeur sur ceux qui les portent */
+  beni: [number, number]
 }
 
 const FEUX_MAX = 24
@@ -140,6 +159,8 @@ interface Cible {
  * tournent pas. Le code va dans l'octet 30, que personne n'écrit.
  */
 export function orienterBois(m: Maillage): void {
+  if (m.oriente) return
+  m.oriente = true
   const o = m.tampon()
   const f = new Float32Array(o.buffer, o.byteOffset, m.n * (PAS / 4))
   const s = new Int8Array(o.buffer, o.byteOffset, m.n * PAS)
@@ -216,6 +237,12 @@ export class Moteur {
   particules: Particule[] = []
   /** rubans d'éclair : segments [a, b, largeur, intensité] */
   eclairs: [V3, V3, number, number][] = []
+  /** la main des dieux ; null quand ils se taisent */
+  divin: Manifeste | null = null
+  private corps: (Cible & { prof: WebGLTexture }) | null = null
+  private apres: Cible | null = null
+  /** ce que l'on suit des yeux et le rayon à dégager devant lui : voir `Regard.sujet` */
+  sujet: [number, number, number, number] = [0, 0, 0, 0]
   /** embrasement du ciel par la foudre, 0..1 */
   flash = 0
   vp: M4 = new Float32Array(16)
@@ -244,6 +271,10 @@ export class Moteur {
     P('part', S.VS_PART, S.FS_PART)
     P('meteo', S.VS_METEO, S.FS_METEO)
     P('eclair', S.VS_ECLAIR, S.FS_ECLAIR)
+    P('dieu', D.VS_DIEU, D.FS_DIEU)
+    P('poser', S.VS_PLEIN, D.FS_POSER)
+    P('divin', D.VS_DIVIN, D.FS_DIVIN)
+    P('empreinte', S.VS_PLEIN, D.FS_EMPREINTE)
     P('ssao', S.VS_PLEIN, S.FS_SSAO)
     P('flou', S.VS_PLEIN, S.FS_FLOU)
     P('seuil', S.VS_PLEIN, S.FS_SEUIL)
@@ -339,6 +370,10 @@ export class Moteur {
    */
   pret(): boolean {
     const gl = this.gl
+    if (this.four) {
+      if (this.four.next().done) this.four = undefined
+      return !this.four
+    }
     if (!this.enCours.length) return true
     if (gl.isContextLost()) return false
     const par = gl.getExtension('KHR_parallel_shader_compile')
@@ -360,12 +395,16 @@ export class Moteur {
       this.progs[nom] = { p, u }
     }
     this.enCours = []
-    this.cuire()
-    return true
+    this.four = this.cuire()
+    return false
   }
 
-  /** peint les matières une fois pour toutes, puis se défait des programmes qui ont servi */
-  private cuire(): void {
+  /**
+   * Peint les matières une fois pour toutes, puis se défait des programmes qui ont
+   * servi. Une par image : d'un trait, la page ne répondait plus pendant trois secondes.
+   */
+  private four?: Generator<void, void>
+  private *cuire(): Generator<void, void> {
     const gl = this.gl
     const n = PALIERS[this.qualite].matiere
     const crue = [0, 1].map(() => {
@@ -389,12 +428,15 @@ export class Moteur {
     this.matA = tableau(gl.SRGB8_ALPHA8)
     this.matN = tableau(gl.RGBA8)
     const range = gl.createFramebuffer()!
-    gl.bindVertexArray(this.vide)
-    gl.disable(gl.BLEND)
-    gl.disable(gl.DEPTH_TEST)
-    gl.viewport(0, 0, n, n)
+    const poser = (cote: number) => {
+      gl.bindVertexArray(this.vide)
+      gl.disable(gl.BLEND)
+      gl.disable(gl.DEPTH_TEST)
+      gl.viewport(0, 0, cote, cote)
+    }
     const pente = this.progs['c-pente']
-    COUCHES.forEach((c: Couche, i) => {
+    for (const [i, c] of COUCHES.entries() as IterableIterator<[number, Couche]>) {
+      poser(n)
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
       gl.useProgram(this.progs[`c-${c}`].p)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
@@ -408,12 +450,14 @@ export class Moteur {
       gl.uniform2f(pente.u.uEtendue, ...ETENDUE[c])
       gl.uniform1f(pente.u.uBrut, c === 'RAMEAU' ? 1 : 0)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
-    })
+      gl.flush()
+      yield
+    }
     // le guide se lit au plus proche : entre deux dalles, une moyenne ne voudrait rien dire
     const g = this.cible(1024, 1024, gl.RGBA8)
     for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, w, gl.REPEAT)
     for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.NEAREST)
-    gl.viewport(0, 0, 1024, 1024)
+    poser(1024)
     gl.useProgram(this.progs['c-guide'].p)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     this.guide = g.tex
@@ -481,10 +525,10 @@ export class Moteur {
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
     for (let i = 0; i < 5; i++) gl.enableVertexAttribArray(i)
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, PAS, 0)
-    gl.vertexAttribPointer(1, 4, gl.BYTE, true, PAS, 12)
-    gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, PAS, 16)
+    gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_INT, PAS, 12) // voir OCTETS
+    gl.vertexAttribIPointer(2, 1, gl.UNSIGNED_INT, PAS, 16)
     gl.vertexAttribPointer(3, 2, gl.FLOAT, false, PAS, 20)
-    gl.vertexAttribPointer(4, 4, gl.UNSIGNED_BYTE, false, PAS, 28)
+    gl.vertexAttribIPointer(4, 1, gl.UNSIGNED_INT, PAS, 28)
   }
 
   private televerser(m: Maillage) {
@@ -498,8 +542,9 @@ export class Moteur {
     gl.bufferData(gl.ARRAY_BUFFER, m.tampon(), gl.STATIC_DRAW)
     this.sommets(vbo)
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo)
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.indices(), gl.STATIC_DRAW)
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.appret?.idx ?? m.indices(), gl.STATIC_DRAW)
     gl.bindVertexArray(null)
+    if (m.appret) return { vao, vbo, ibo, n: m.appret.idx.length, boite: m.appret.boite, genre: 'bati' as Genre }
     const boite: Boite = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]
     const o = m.tampon()
     const f = new Float32Array(o.buffer, o.byteOffset, m.n * (PAS / 4))
@@ -527,16 +572,25 @@ export class Moteur {
     this.objets.delete(cle)
     this.toitsVieux = true
     if (!m || !m.idx.length) return null
-    const o: Objet = { ...this.televerser(m), montee: 1, coupe: 1e4, survol: 0 }
+    const o: Objet = { ...this.televerser(m), montee: 1, coupe: 1e4, chute: 0, survol: 0 }
     this.objets.set(cle, o)
     return o
   }
   objet(cle: string): Objet | undefined {
     return this.objets.get(cle)
   }
+  /** le même objet sous un autre nom : rien ne repart vers la carte graphique */
+  renommer(de: string, vers: string): Objet | undefined {
+    const o = this.objets.get(de)
+    if (!o) return undefined
+    this.poser(vers, null)
+    this.objets.delete(de)
+    this.objets.set(vers, o)
+    return o
+  }
 
   /** un modèle répété : `inst` = 12 flottants par exemplaire (voir le shader) */
-  grouper(cle: string, m: Maillage, ombre = true): void {
+  grouper(cle: string, m: Maillage, ombre = true, genre?: Genre): void {
     const gl = this.gl
     const ancien = this.groupes.get(cle)
     if (ancien) {
@@ -553,7 +607,7 @@ export class Moteur {
       gl.vertexAttribDivisor(5 + i, 1)
     }
     gl.bindVertexArray(null)
-    this.groupes.set(cle, { ...o, inst, nb: 0, ombre, carres: [] })
+    this.groupes.set(cle, { ...o, genre: genre ?? o.genre, inst, nb: 0, ombre, carres: [] })
   }
   repartir(cle: string, d: Float32Array, nb: number, fixe = false): void {
     const g = this.groupes.get(cle)
@@ -645,15 +699,30 @@ export class Moteur {
       gl.deleteRenderbuffer(this.ms.d)
     }
     if (this.hdr) gl.deleteTexture(this.hdr.prof)
-    for (const c of [this.hdr, ...this.ao, ...this.halo])
+    if (this.corps) gl.deleteTexture(this.corps.prof)
+    for (const c of [this.hdr, this.corps, this.apres, ...this.ao, ...this.halo])
       if (c) {
         gl.deleteTexture(c.tex)
         gl.deleteFramebuffer(c.fb)
       }
     this.ms = null
-    this.hdr = null
+    this.hdr = this.corps = this.apres = null
     this.ao = []
     this.halo = []
+  }
+
+  /** ajoute à une cible une profondeur qu'on pourra relire */
+  private creuser(c: Cible): Cible & { prof: WebGLTexture } {
+    const gl = this.gl
+    const prof = gl.createTexture()!
+    gl.bindTexture(gl.TEXTURE_2D, prof)
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, c.w, c.h)
+    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, c.fb)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, prof, 0)
+    return { ...c, prof }
   }
 
   /** `w` x `h` : pixels du canvas ; `k` : pixels calculés pour chacun d'eux, dans un sens */
@@ -683,15 +752,7 @@ export class Moteur {
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d)
     this.ms = { fb, c, d }
     const hdr = this.cible(w, h)
-    const prof = gl.createTexture()!
-    gl.bindTexture(gl.TEXTURE_2D, prof)
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, w, h)
-    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, hdr.fb)
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, prof, 0)
-    this.hdr = { ...hdr, prof }
+    this.hdr = this.creuser(hdr)
     const m = (v: number, k: number) => Math.max(1, v >> k)
     this.ao = [this.cible(m(w, 1), m(h, 1)), this.cible(m(w, 1), m(h, 1))]
     this.halo = [2, 2, 4, 4].map((k) => this.cible(m(w, k), m(h, k)))
@@ -728,6 +789,7 @@ export class Moteur {
     f1('uPlage', a.plage ?? 0)
     f1('uT', t)
     f1('uEclair', this.flash)
+    if (u.uBeni) gl.uniform2f(u.uBeni, ...(this.divin?.beni ?? [0, 0] as const))
     if (u.uOmbre) {
       const n = this.cascades.length
       const m = new Float32Array(48)
@@ -768,15 +830,77 @@ export class Moteur {
     }
   }
 
+  /** le corps du dieu, à demi-définition, avec sa propre profondeur : voir shaders-divins.ts */
+  private incarner(q: NonNullable<Manifeste['dieu']>, a: Ambiance, cam: Camera, t: number): boolean {
+    const gl = this.gl
+    const g = this.groupes.get(q.cle)
+    if (!g) return false
+    gl.activeTexture(gl.TEXTURE0)
+    this.corps ??= this.creuser(this.qualite > 1 ? this.cible(this.W, this.H) : this.cible(Math.max(1, this.W >> 1), Math.max(1, this.H >> 1)))
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.corps.fb)
+    gl.viewport(0, 0, this.corps.w, this.corps.h)
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    const p = this.progs.dieu
+    gl.useProgram(p.p)
+    gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
+    this.communs(p, a, cam, t)
+    gl.uniform4f(p.u.uLieu, ...q.lieu)
+    gl.uniform3f(p.u.uGeste, ...q.geste)
+    gl.uniform3f(p.u.uAura, ...q.aura)
+    gl.uniform2f(p.u.uVie, ...q.vie)
+    gl.uniform1f(p.u.uPied, q.sol)
+    gl.bindVertexArray(g.vao)
+    gl.drawElements(gl.TRIANGLES, g.n, gl.UNSIGNED_INT, 0)
+    return true
+  }
+
+  /** ce que leur lumière fait au monde déjà peint ; rend la cible à lire ensuite */
+  private empreindre(d: Manifeste, a: Ambiance, cam: Camera, t: number): Cible {
+    const hdr = this.hdr!
+    if (!d.lumieres.p.length && !d.ondes.p.length && !d.brulures.p.length && !d.dome && !d.eau) return hdr
+    const gl = this.gl
+    gl.activeTexture(gl.TEXTURE0)
+    this.apres ??= this.cible(this.W, this.H)
+    const p = this.progs.empreinte
+    this.plein(p, this.apres)
+    this.communs(p, a, cam, t)
+    this.lier(0, hdr.tex, p.u.uA)
+    this.lier(1, hdr.prof, p.u.uProf)
+    gl.uniformMatrix4fv(p.u.uInv, false, this.inv)
+    const liste = (l: { p: number[]; c: number[] }, max: number, n: string, a: string, b: string) => {
+      const nb = Math.min(max, l.p.length / 4)
+      gl.uniform1i(p.u[n], nb)
+      if (!nb) return
+      gl.uniform4fv(p.u[a], new Float32Array(l.p.slice(0, nb * 4)))
+      gl.uniform4fv(p.u[b], new Float32Array(l.c.slice(0, nb * 4)))
+    }
+    liste(d.lumieres, D.NB.LUM, 'uNbL', 'uLum', 'uLumC')
+    liste(d.ondes, D.NB.ONDE, 'uNbO', 'uOnde', 'uOndeC')
+    liste(d.brulures, D.NB.BRULE, 'uNbB', 'uBrule', 'uBruleC')
+    gl.uniform4fv(p.u.uDome, d.dome?.p ?? [0, 0, 0, 1])
+    gl.uniform2fv(p.u.uDomeC, d.dome?.c ?? [1, 0])
+    gl.uniform4fv(p.u.uEauMur, d.eau?.mur ?? [0, 0, 1, 0])
+    gl.uniform4fv(p.u.uEauC, d.eau?.c ?? [0, 0, 0, 0])
+    gl.uniform1f(p.u.uEauL, d.eau?.l ?? 1)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    return this.apres
+  }
+
   /** dessine ce qui est d'un genre donné et que `vp` peut voir ; `ombre` : seulement ce qui en porte */
   private dessiner(p: Prog, a: Ambiance, genre: Genre, vp: M4, ombre: boolean, oeil?: V3): void {
     const gl = this.gl
     const plans = [0, 1, 2].flatMap((k) => [1, -1].map((s) => [3, 7, 11, 15].map((c) => vp[c] + s * vp[c - 3 + k])))
     const vu = (b: Boite) => plans.every(([x, y, z, w]) => x * b[x > 0 ? 3 : 0] + y * b[y > 0 ? 4 : 1] + z * b[z > 0 ? 5 : 2] + w > 0)
+    if (p.u.uPans) {
+      const d = new Float32Array(16)
+      d.set((this.divin?.pans ?? []).slice(0, 16))
+      gl.uniform4fv(p.u.uPans, d)
+    }
     for (const [cle, o] of this.objets) {
       if (o.genre !== genre && !(ombre && genre === 'bati' && o.genre === 'herbe')) continue
       if (!vu(o.boite)) continue
-      gl.uniform4f(p.u.uMod, o.montee, o.coupe, a.vent, 0)
+      gl.uniform4f(p.u.uMod, o.montee, o.coupe, a.vent, o.chute)
       if (p.u.uSurvol) gl.uniform1f(p.u.uSurvol, o.survol)
       if (p.u.uGraine) gl.uniform1f(p.u.uGraine, (cle.charCodeAt(0) * 7 + cle.length * 13) % 11)
       gl.bindVertexArray(o.vao)
@@ -981,6 +1105,7 @@ export class Moteur {
     gl.polygonOffset(1.4, 2)
     this.cadrer(cam, a, t)
     gl.disable(gl.POLYGON_OFFSET_FILL)
+    const montre = !!this.divin?.dieu && this.incarner(this.divin.dieu, a, cam, t)
 
     // ── 2. La scène : le bâti d'abord, il cache beaucoup de sol
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.ms.fb)
@@ -992,6 +1117,7 @@ export class Moteur {
       gl.useProgram(p.p)
       gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
       this.communs(p, a, cam, t)
+      if (p.u.uSujet) gl.uniform4fv(p.u.uSujet, genre === 'bati' ? this.sujet : [0, 0, 0, 0])
       if (genre === 'bati' || genre === 'gens') gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE)
       this.dessiner(p, a, genre, this.vp, false, cam.oeil)
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE)
@@ -1015,11 +1141,30 @@ export class Moteur {
     gl.useProgram(p.p)
     gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
     this.communs(p, a, cam, t)
-    for (const e of this.eaux.values()) {
+    for (const [cle, e] of this.eaux) {
+      gl.uniform1f(p.u.uDort, cle === 'douve' ? 1 : 0)
       gl.bindVertexArray(e.vao)
       gl.drawElements(gl.TRIANGLES, e.n, gl.UNSIGNED_INT, 0)
     }
     gl.depthMask(false)
+    if (montre) {
+      // il se tient dans la scène, derrière ce qui est plus près que lui
+      p = this.progs.poser
+      gl.useProgram(p.p)
+      this.lier(0, this.corps!.tex, p.u.uA)
+      this.lier(1, this.corps!.prof, p.u.uProf)
+      gl.bindVertexArray(this.vide)
+      gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE)
+    }
+    if (this.divin) {
+      p = this.progs.divin
+      gl.useProgram(p.p)
+      gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
+      this.communs(p, a, cam, t)
+      this.dessiner(p, a, 'voile', this.vp, false)
+    }
     const avant = norm(sub(cam.cible, cam.oeil))
     const droite = norm(cross(avant, [0, 1, 0]))
     const haut = cross(droite, avant)
@@ -1078,6 +1223,8 @@ export class Moteur {
     gl.blitFramebuffer(0, 0, this.W, this.H, 0, 0, this.W, this.H, gl.COLOR_BUFFER_BIT, gl.NEAREST)
     gl.blitFramebuffer(0, 0, this.W, this.H, 0, 0, this.W, this.H, gl.DEPTH_BUFFER_BIT, gl.NEAREST)
 
+    const peinte = this.divin ? this.empreindre(this.divin, a, cam, t) : this.hdr
+
     // ── 5. Occlusion ambiante et halo
     const trois = () => gl.drawArrays(gl.TRIANGLES, 0, 3)
     if (q.occlusion) {
@@ -1108,7 +1255,7 @@ export class Moteur {
     if (q.halo) {
     p = this.progs.seuil
     this.plein(p, this.halo[0])
-    this.lier(0, this.hdr.tex, p.u.uA)
+    this.lier(0, peinte.tex, p.u.uA)
     gl.uniform1f(p.u.uSeuil, 1.15)
     trois()
     flouter(0, 1, 2)
@@ -1128,7 +1275,7 @@ export class Moteur {
     // ── 6. Le tirage
     p = this.progs.final
     this.plein(p, null)
-    this.lier(0, this.hdr.tex, p.u.uA)
+    this.lier(0, peinte.tex, p.u.uA)
     this.lier(1, this.ao[0].tex, p.u.uAO)
     this.lier(2, this.halo[0].tex, p.u.uB1)
     this.lier(3, this.halo[2].tex, p.u.uB2)

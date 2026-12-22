@@ -17,52 +17,92 @@ import { DOUVE, R_MUR } from '../terrain'
 import type { V3 } from '../maths'
 import { Atelier, cos, fronton, meler, nuancer, P, PI, sin, type Decor } from './commun'
 import { de, Macon, type Point, type Usure } from './macon'
-import { bastionsDe, DEDANS, DEMI_PORTE, ecart, EPAIS, LEVRE, PAN, presDe, tracer, type Guet } from './murs'
+import { bastionsDe, COULOIR, DEDANS, DEMI_PORTE, ecart, EPAIS, LEVRE, PAN, PASU, POTERNE, presDe, RONDE, tracer, type Guet, type Payes } from './murs'
 import { pont } from './pont'
 
 const R = R_MUR
 const N = 180
-const PASU = (2 * PI) / N
 const OCRE = hex('#cda468')
 const TORCHIS = hex('#c3ab7e')
 const TERRE = hex('#8d7550')
 const BLEU = hex('#3d6688')
 
+export interface Commande {
+  payes?: Payes
+  /** les vantaux sont des pièces mobiles : on laisse la baie vide */
+  vifs?: boolean
+  /** ne bâtir que ce douzième de l'enceinte */
+  tranche?: number
+}
+
 /** `barree` : pendant un assaut, on ferme les vantaux. `usure` : ce que le mur a déjà encaissé. */
-export function batirRemparts(n: number, tours: number, breches: number[], barree = false, usure: Usure = []): Decor {
-  const a = new Atelier(new Maillage(90 + n))
+export function batirRemparts(...o: Parameters<typeof maconner>): Decor {
+  const g = maconner(...o)
+  for (;;) {
+    const q = g.next()
+    if (q.done) return q.value
+  }
+}
+/** la même enceinte, par petits morceaux : l'image qui passe ne peut pas l'attendre */
+export function* maconner(n: number, tours: number, breches: number[], barree = false, usure: Usure = [], { payes, vifs = false, tranche = -1 }: Commande = {}): Generator<void, Atelier> {
+  const a = new Atelier(new Maillage(90 + n + Math.max(0, tranche) * 7))
   a.m.usure = USURE[n] ?? 1
   if (n <= 0) return a
-  const k = new Macon(a, n, tracer(n, tours, breches), breches, usure)
+  const k = new Macon(a, n, tracer(n, tours, breches, payes), breches, usure, tranche)
   // le pont survit à la porte : il se bâtit avant tout ce qu'une brèche peut emporter
-  pont(a, n)
-  if (n >= 3) douve(k)
-  if (n === 1) palissade(k)
-  else courtine(k)
-  ebouler(k, tours)
+  if (k.ici(0)) pont(a, n)
+  yield
+  if (n >= 3) yield* douve(k)
+  if (n === 1) yield* palissade(k)
+  else yield* courtine(k)
+  if (k.plan.poterne !== null && k.ici(POTERNE)) poterne(k)
+  if (k.plan.saillant && k.ici(k.plan.saillant.a)) saillant(k)
+  yield
   garnir(k)
-  for (const g of k.plan.guets)
+  yield
+  for (const g of k.plan.guets) {
+    if (!k.ici(g.a)) continue
     a.dans(cos(g.a) * (R + g.vc), 0, sin(g.a) * (R + g.vc), PI / 2 - g.a, () => (n === 1 ? guerite(k, g) : dresser(k, g)))
+    yield
+  }
   // un pan tombé à la porte l'emporte avec lui
-  if (breches.some((b) => ecart(b, 0) < PAN)) vantauxArraches(k)
-  else k.auMur(0, 0, () => (n === 1 ? porteDeRondins(k, barree) : porte(k, barree)))
+  if (k.ici(0)) {
+    if (breches.some((b) => ecart(b, 0) < PAN)) vantauxArraches(k)
+    else if (n === 1) k.auMur(0, 0, () => porteDeRondins(k, vifs, barree))
+    else for (const f of porte(k, vifs, barree)) {
+      k.auMur(0, 0, f)
+      yield
+    }
+  }
+  yield
+  // en dernier : l'éboulis tire au sort, le reste de la tranche ne doit pas en changer
+  yield* ebouler(k, tours)
   return a
 }
 
 const dansTour = (k: Macon, x: number, marge = 0) => k.plan.guets.some((g) => ecart(g.a, x) * R < g.w / 2 + marge)
 const surVolee = (k: Macon, x: number) => k.n >= 2 && k.plan.volees.some((v) => ecart(x, (v.a0 + v.a2) / 2) < (v.a2 - v.a0) / 2)
+/** ce pan est-il creusé d'une galerie ? on rend le rang du pan dans la sienne */
+const enGalerie = (k: Macon, x: number): number => {
+  const a = (x + 2 * PI) % (2 * PI)
+  const g = k.plan.galeries.find(([a0, a1]) => a > a0 && a < a1)
+  return g ? Math.floor((a - g[0]) / PASU) : -1
+}
+const enSaillant = (k: Macon, x: number) => !!k.plan.saillant && ecart(x, k.plan.saillant.a) < k.plan.saillant.d
+const enPoterne = (k: Macon, x: number) => k.plan.poterne !== null && ecart(x, POTERNE) < PASU
 const abrite = (k: Macon, x: number) => k.plan.couverts.some((c) => ecart(c.a, x) < c.d)
 
 // ── 1. la palissade ─────────────────────────────────────────────────────────
 
-function palissade(k: Macon): void {
+function* palissade(k: Macon): Generator<void> {
   const { m, plan, breches } = k
   const h = plan.h
   const nb = 470
   for (let i = 0; i < nb; i++) {
     const x = (i / nb) * 2 * PI
     const g = presDe(breches, x)
-    if (ecart(x, 0) < 1.62 / R || g < 0) continue
+    if (ecart(x, 0) < 1.62 / R || g < 0 || !k.ici(x)) continue
+    if (i % 8 === 0) yield
     // au bord d'une brèche, les pieux sont rompus ; ailleurs, le bélier en a fendu quelques-uns
     const casse = (g < LEVRE && de(i) < 0.7) || de(i, 1) < k.mal(x) * 0.3
     const long = de(i, 2) < 0.12 ? 0.5 : 0
@@ -79,7 +119,8 @@ function palissade(k: Macon): void {
   for (let i = 0; i < N; i++) {
     const x = i * PASU
     const xm = x + PASU / 2
-    if (presDe(breches, xm) < LEVRE) continue
+    if (presDe(breches, xm) < LEVRE || !k.ici(xm)) continue
+    yield
     const passage = ecart(xm, 0) < 1.6 / R
     if (!passage) {
       // la levée de terre, tassée contre les troncs, et l'herbe qui l'a prise ; elle meurt en pente à la porte
@@ -119,7 +160,7 @@ function palissade(k: Macon): void {
       m.poutre(k.point(x, R - 1.6, h - 0.17), k.point(x, R - 0.2, h - 0.17), 0.06, MAT.BOIS, C.bois, 5)
     }
   }
-  for (const v of plan.volees) k.auMur(v.a, 0, () => k.echelle(0, -1.84, 0, h + 0.75, 0.5))
+  for (const v of plan.volees) if (k.ici(v.a)) k.auMur(v.a, 0, () => k.echelle(0, -1.84, 0, h + 0.75, 0.5))
 }
 
 /** une peau de bœuf tendue à la corde */
@@ -169,7 +210,7 @@ function guerite(k: Macon, g: Guet): void {
   a.dans(0, 0, 0, 0, () => k.nid(-w * 0.28, g.toit! + 0.78, w * 0.28, 0.8))
 }
 
-function porteDeRondins(k: Macon, barree: boolean): void {
+function porteDeRondins(k: Macon, vifs: boolean, barree: boolean): void {
   const { m, a } = k
   const h = k.plan.h
   const y = h + 2.45
@@ -204,7 +245,7 @@ function porteDeRondins(k: Macon, barree: boolean): void {
     m.sphere(s * 1.92, 1.98, 0.53, 0.09, MAT.CHAUME, C.noir, 7)
     a.flamme(s * 1.92, 1.98, 0.53, 0.42, 1.3)
   }
-  vantaux(k, 1.36, h - 0.42, -0.35, false, barree)
+  if (!vifs) vantaux(k, barree)
   a.drapeau(0, y + 1.2, -0.81, 1.5, C.rouge)
 }
 
@@ -242,7 +283,7 @@ function coupe(k: Macon, off: number): Point[] {
   ]
 }
 
-function courtine(k: Macon): void {
+function* courtine(k: Macon): Generator<void> {
   const { m, plan, breches, n } = k
   const { h, e } = plan
   const { mat, t, clair } = k.p
@@ -251,21 +292,29 @@ function courtine(k: Macon): void {
     const t1 = t0 + PASU
     const tm = t0 + PASU / 2
     const g = presDe(breches, tm)
-    if (ecart(tm, 0) < DEMI_PORTE || g < 0) continue
+    if (ecart(tm, 0) < DEMI_PORTE || g < 0 || !k.ici(tm)) continue
+    yield
     if (g < LEVRE) {
       levre(k, t0)
       continue
     }
     const tour = dansTour(k, tm)
     const mal = k.mal(tm)
+    const baie = enGalerie(k, tm)
+    const perce = baie >= 0 || enPoterne(k, tm)
+    const avance = enSaillant(k, tm)
     const [pa, pb] = n >= 4 ? [coupe(k, redan(i)), coupe(k, redan(i + 1) || 0)] : [coupe(k, 0), coupe(k, 0)]
-    if (n >= 4) {
+    if (avance) k.pan(t0, t1, pa.slice(0, pa.findIndex((p) => p[1] > h)))
+    else if (enPoterne(k, tm)) k.pan(t0, t1, auDessus(pa, LINTEAU))
+    else if (n >= 4) {
       const fin = redan(i) - 0.04
       k.pan(t0, t1, pa, coupe(k, fin))
       if (i % 6 === 5) k.ressaut(t1, coupe(k, 0.24), coupe(k, fin))
     } else k.pan(t0, t1, pa, pb)
     // le parement vers la ville : un soubassement, puis le mur
-    k.pan(t0, t1, n === 2 ? [[-e, h - 0.01, mat, t], [-e, 1.2, mat, nuancer(t, 0.92)], [-e, -0.4]] : n === 3 ? [[-e, h - 0.01, mat, t], [-e, 1, MAT.ENDUIT, clair], [-e - 0.09, 0.94, MAT.MOELLON, t], [-e - 0.09, -0.4]] : [[-e, h - 0.01, MAT.ENDUIT, OCRE], [-e, 1.34, MAT.ENDUIT, clair], [-e - 0.07, 1.28, MAT.ENDUIT, P.rouge], [-e - 0.07, 0.5, mat, clair], [-e - 0.12, 0.46, mat, t], [-e - 0.12, -0.4]])
+    const revers: Point[] = n === 2 ? [[-e, h - 0.01, mat, t], [-e, 1.2, mat, nuancer(t, 0.92)], [-e, -0.4]] : n === 3 ? [[-e, h - 0.01, mat, t], [-e, 1, MAT.ENDUIT, clair], [-e - 0.09, 0.94, MAT.MOELLON, t], [-e - 0.09, -0.4]] : [[-e, h - 0.01, MAT.ENDUIT, OCRE], [-e, 1.34, MAT.ENDUIT, clair], [-e - 0.07, 1.28, MAT.ENDUIT, P.rouge], [-e - 0.07, 0.5, mat, clair], [-e - 0.12, 0.46, mat, t], [-e - 0.12, -0.4]]
+    k.pan(t0, t1, perce ? auDessus(revers, LINTEAU) : revers)
+    if (baie >= 0) casemate(k, t0, baie)
     if (g < LEVRE + PASU) k.anneau(t0, t1, R - e, R + e - 0.2, -0.4, h - 0.02, mat, t, true)
     // le dallage : deux rangs de dalles posés à la main
     for (let q = 0; q < 2; q++)
@@ -273,15 +322,15 @@ function courtine(k: Macon): void {
         const [x0, r0] = [t0 + (PASU * j) / 2, R - e + q * e]
         m.quad(k.point(x0 + PASU / 2, r0, h), k.point(x0, r0, h), k.point(x0, r0 + e, h), k.point(x0 + PASU / 2, r0 + e, h), n === 2 ? MAT.MOELLON : MAT.PIERRE, nuancer(clair, 0.86 + de(i * 4 + j, q) * 0.12), x0 * R, q * 0.52)
       }
-    if (!surVolee(k, tm) && !tour) debord(k, i, t0)
+    if (!surVolee(k, tm) && !tour) debord(k, i, t0, perce)
     if (!tour) {
-      blesser(k, i, tm, mal)
+      if (!avance && !enPoterne(k, tm)) blesser(k, i, tm, mal)
       if (n === 2) pansDeBois(k, i, t0)
-      else creneler(k, i, t0)
+      else if (!avance) creneler(k, i, t0)
     }
-    if (!tour && !surVolee(k, tm)) piedDeVille(k, i, tm)
+    if (!tour && !perce && !surVolee(k, tm)) piedDeVille(k, i, tm)
     // l'herbe des joints, la mousse au nord, un peu de lierre
-    if (!tour) k.auMur(tm, 0, () => {
+    if (!tour && !avance && !enPoterne(k, tm)) k.auMur(tm, 0, () => {
       if (de(i, 40) < 0.6) k.touffe((de(i, 41) - 0.5) * 0.9, 0.02, face(n, 0, i) + 0.06, 0.16 + de(i, 42) * 0.18, i)
       if (de(i, 43) < 0.3) { const y = 0.6 + de(i, 44) * (h - 1.4); k.touffe((de(i, 45) - 0.5) * 0.9, y, face(n, y, i) + 0.02, 0.12 + de(i, 46) * 0.1, i + 500) }
       if (de(i, 47) < [0, 0, 0.14, 0.1, 0.05][n]) k.lierre(0, 0, h * (0.5 + de(i, 48) * 0.4), (y) => face(n, y, i), i)
@@ -289,6 +338,8 @@ function courtine(k: Macon): void {
   }
   // les volées, avec leur limon et leur palier
   for (const v of plan.volees) {
+    if (!k.ici(v.a)) continue
+    yield
     const nm = Math.round(h / 0.3)
     const mm = n === 2 ? MAT.MOELLON : MAT.ENDUIT
     for (let i = 0; i < nm; i++) {
@@ -306,13 +357,15 @@ function courtine(k: Macon): void {
     })
   }
   for (const c of plan.couverts) {
+    if (!k.ici(c.a)) continue
+    yield
     if (n === 2) hourd(k, c.a, c.d)
     else galerie(k, c.a, c.d)
   }
 }
 
 /** vers la ville, la ronde déborde sur des consoles */
-function debord(k: Macon, i: number, t0: number): void {
+function debord(k: Macon, i: number, t0: number, perce: boolean): void {
   const { m, n } = k
   const { h, e } = k.plan
   const { mat, t, clair } = k.p
@@ -329,7 +382,7 @@ function debord(k: Macon, i: number, t0: number): void {
   k.anneau(t0, t0 + PASU, r0, r0 + 0.14, h, h + 0.13, n === 3 ? mat : MAT.ENDUIT, t)
   k.auMur(t0, 0, () => {
     k.corbeau(0, h - 0.42, -e, 0.22, 0.26, 0.2, -1)
-    if (i % 4 === 0) {
+    if (i % 4 === 0 && !perce) {
       m.boite(0, 0, -e - 0.07, 0.5, h - 0.5, 0.16, n === 3 ? mat : MAT.ENDUIT, n === 3 ? clair : nuancer(OCRE, 1.05))
       m.boite(0, h - 0.5, -e - 0.09, 0.62, 0.09, 0.22, MAT.ENDUIT, clair, true)
     }
@@ -572,22 +625,28 @@ function levre(k: Macon, t0: number): void {
 }
 
 /** l'éboulis d'une brèche s'amasse contre les lèvres et laisse un passage au milieu */
-function ebouler(k: Macon, tours: number): void {
+function* ebouler(k: Macon, tours: number): Generator<void> {
   const { m, a, n, breches } = k
   const { mat, t } = k.p
   for (const b of breches) {
+    if (!k.ici(b)) continue
     // le cône de terre et de plâtras qui porte les blocs
     const D = PAN + LEVRE
-    const K = 18
-    const L = 10
-    const y = (u: number, v: number) => (0.06 + Math.max(0, Math.abs(u) - 0.3) * (n === 1 ? 0.5 : 1.35)) * Math.max(0, 1 - (Math.abs(v) / 3.1) ** 1.6) + (de(Math.round(u * 40), Math.round(v * 9)) - 0.5) * 0.07 * (Math.abs(u) > 0.25 ? 1 : 0.3)
+    const K = 22
+    const L = 12
+    // au pied des lèvres, le tas s'arrondit au lieu de finir en marche
+    const portee = (u: number) => Math.max(0.35, Math.sqrt(Math.max(0, 1 - (u * 0.99) ** 2))) * 3.1
+    const y = (u: number, v: number) => (0.06 + Math.max(0, Math.abs(u) - 0.3) * (n === 1 ? 0.5 : 1.35)) * Math.max(0, 1 - (Math.abs(v) / portee(u)) ** 1.6) + (de(Math.round(u * 40), Math.round(v * 9)) - 0.5) * 0.07 * (Math.abs(u) > 0.25 ? 1 : 0.3)
     const pt = (i: number, j: number): V3 => {
-      const [u, v] = [(i / K) * 2 - 1, (j / L) * 6 - 3]
-      return k.point(b + u * D * 1.04, R + v * (n >= 3 && v > 0 ? 0.72 : 1), j === 0 || j === L ? -0.08 : y(u, v))
+      const u = (i / K) * 2 - 1
+      const v = ((j / L) * 2 - 1) * portee(u) * (0.94 + de(i, j ? 71 : 72) * 0.12)
+      return k.point(b + u * D * 1.04, R + v * (n >= 3 && v > 0 ? 0.72 : 1), j === 0 || j === L || i === 0 || i === K ? -0.08 : y(u, v))
     }
     const c = n === 1 ? TERRE : nuancer(hex('#a08d6c'), 0.85)
-    for (let i = 0; i < K; i++) for (let j = 0; j < L; j++) m.quad(pt(i + 1, j + 1), pt(i, j + 1), pt(i, j), pt(i + 1, j), MAT.ROCHE, nuancer(c, 0.85 + de(i, j) * 0.25))
+    for (let i = 0; i < K; i++) for (let j = 0; j < L; j++) m.quad(pt(i + 1, j + 1), pt(i, j + 1), pt(i, j), pt(i + 1, j), n === 1 ? MAT.ENDUIT : MAT.ROCHE, nuancer(c, 0.94 + de(i, j) * 0.1))
+    yield
     for (let i = 0; i < 130; i++) {
+      if (i % 45 === 44) yield
       const u = (m.rnd() + m.rnd() - 1) * 1.05
       const loin = (m.rnd() + m.rnd() - 1) * (n >= 3 ? 2.2 : 3.4)
       const s = 0.12 + m.rnd() ** 2 * (n >= 4 ? 0.52 : 0.42)
@@ -606,7 +665,7 @@ function ebouler(k: Macon, tours: number): void {
   }
   // d'une tour emportée avec le pan, il reste un chicot
   for (const x of [...TOUR_ANGLES.slice(0, tours), ...bastionsDe(n)]) {
-    if (presDe(breches, x) >= 0.05 || n < 2) continue
+    if (presDe(breches, x) >= 0.05 || n < 2 || !k.ici(x)) continue
     const b = breches.find((q) => ecart(q, x) - PAN < 0.05)!
     const s = Math.sign(sin(b - x)) || 1
     k.auMur(x, 0, () => {
@@ -630,7 +689,7 @@ function garnir(k: Macon): void {
   const { plan, a, n } = k
   const z = [0, -0.37, 0.48, 0.63, 0.88][n]
   for (const g of plan.garnitures)
-    k.auMur(g.a, plan.h, () => {
+    if (k.ici(g.a)) k.auMur(g.a, plan.h, () => {
       if (g.quoi === 'brasero') a.brasero(0, z - 0.25, 0, 0.75)
       else if (g.quoi === 'pierres') k.pierres(0, 0, z - 0.24)
       else if (g.quoi === 'javelots') k.javelots(0, 0, z - 0.22)
@@ -644,7 +703,7 @@ function garnir(k: Macon): void {
   if (n >= 3)
     for (let i = 0; i < N; i += 3) {
       const x = i * PASU + PASU * 0.4
-      if (dansTour(k, x, 0.5) || presDe(k.breches, x) < LEVRE + 0.03 || ecart(x, 0) < 0.2 || de(i, 90) > 0.4 || plan.garnitures.some((g) => ecart(g.a, x) * R < 0.9)) continue
+      if (!k.ici(x) || enSaillant(k, x) || dansTour(k, x, 0.5) || presDe(k.breches, x) < LEVRE + 0.03 || ecart(x, 0) < 0.2 || de(i, 90) > 0.4 || plan.garnitures.some((g) => ecart(g.a, x) * R < 0.9)) continue
       k.auMur(x, plan.h, () => k.bouclier(0, 0.34, (n === 3 ? 0.68 : 1.01) - 0.01, 0.28, -1, [P.rouge, P.bleu, P.ocre, P.creme][i % 4]))
     }
 }
@@ -880,14 +939,15 @@ function dresser(k: Macon, g: Guet): void {
 // ── la douve maçonnée ───────────────────────────────────────────────────────
 
 /** l'escarpe et la contrescarpe : deux murs qui tiennent les berges, coiffés d'une margelle */
-function douve(k: Macon): void {
+function* douve(k: Macon): Generator<void> {
   const { m, n } = k
   const { t, clair, sombre } = k.p
   const [A, B] = [DOUVE[0] + 0.3 - R, DOUVE[1] - 0.35 - R]
   for (let i = 0; i < N; i++) {
     const [t0, t1] = [i * PASU, (i + 1) * PASU]
     // le pont a ses propres culées
-    if (ecart((t0 + t1) / 2, 0) < 2.1 / R) continue
+    if (ecart((t0 + t1) / 2, 0) < 2.1 / R || !k.ici((t0 + t1) / 2)) continue
+    if (i % 4 === 0) yield
     const vase = nuancer(sombre, 0.62)
     const c = nuancer(clair, 0.86 + de(i, 95) * 0.14)
     k.pan(t0, t1, [[A + 0.12, -2.3, MAT.MOELLON, vase], [A + 0.05, -0.72, n >= 4 ? MAT.PIERRE : MAT.MOELLON, t], [A, -0.16, MAT.ENDUIT, c], [A + 0.07, -0.13, MAT.ENDUIT, c], [A + 0.07, 0.03, MAT.ENDUIT, c], [A - 0.42, 0.03, MAT.ENDUIT, c], [A - 0.42, -0.2]])
@@ -912,59 +972,267 @@ function douve(k: Macon): void {
 
 // ── la porte ────────────────────────────────────────────────────────────────
 
-/** deux vantaux de planches ferrées, arrondis au rayon `r` si la baie est voûtée */
-function vantaux(k: Macon, r: number, ys: number, z: number, voute: boolean, barree: boolean): void {
-  const { a, m, n } = k
-  for (const s of [-1, 1])
-    a.dans(s * (r + 0.04), 0.04, z, barree ? 0 : -s * 1.52, () => {
-      const NB = 5
-      const l = r / NB
-      const haut = (x: number) => ys + (voute ? Math.sqrt(Math.max(0, r * r - x * x)) : 0)
-      for (let i = 0; i < NB; i++) {
-        // la planche i part du gond ; sa tête suit l'arc
-        const x = r - (i + 0.5) * l
-        const [ya, yb] = [haut(x + l / 2), haut(x - l / 2)]
-        const [p, q] = [-s * (i * l + 0.04), -s * ((i + 1) * l + 0.04)]
-        const c = nuancer(n >= 4 ? hex('#7a5836') : C.bois, 0.86 + de(i, s + 3) * 0.24)
-        for (const [zz, o] of [[0.06, 1], [-0.06, -1]] as const) {
-          const f: [V3, V3, V3, V3] = [[p, 0, zz], [q, 0, zz], [q, yb, zz], [p, ya, zz]]
-          m.quad(...((o > 0) === (q > p) ? f : ([f[1], f[0], f[3], f[2]] as typeof f)), MAT.BOIS, c, i, 0)
-        }
-        m.quad([p, ya, 0.06], [q, yb, 0.06], [q, yb, -0.06], [p, ya, -0.06], MAT.BOIS, C.boisSombre)
-        if (i === NB - 1) m.quad([q, 0, 0.06], [q, 0, -0.06], [q, yb, -0.06], [q, yb, 0.06], MAT.BOIS, C.boisSombre)
-      }
-      // pentures, clous et anneau, des deux côtés
-      const fer = n >= 4 ? C.or : n === 3 ? C.bronze : n === 2 ? hex('#4a4038') : C.chaume
-      const mf = n >= 3 ? MAT.BRONZE : n === 2 ? MAT.UNI : MAT.CHAUME
-      for (const zz of [0.075, -0.075]) {
-        const f = Math.sign(zz) * 0.02
-        for (const y of n >= 4 ? [0.3, ys * 0.42, ys * 0.76, ys + 0.1] : [0.35, ys * 0.62, ys - 0.1]) {
-          m.boite(-s * r * 0.46, y, zz, r * 0.88, 0.1, 0.035, mf, fer, true)
-          for (let i = 0; i < 4; i++) m.sphere(-s * (0.18 + (i * r) / 4.6), y + 0.05, zz + f, 0.035, mf, fer, 5)
-        }
-        // au niveau 4, chaque vantail porte un grand disque de bronze
-        if (n >= 4) m.poutre([-s * r * 0.5, ys * 0.6 + 0.1, zz], [-s * r * 0.5, ys * 0.6 + 0.1, zz + f * 2.5], 0.3, MAT.BRONZE, C.bronze, 16, 0.2)
-        m.tour(-s * (r - 0.2), ys * 0.42, zz + f, [[0.03, 0], [0.09, 0.05], [0.09, 0.12], [0.03, 0.17]], 8, mf, fer, false, 0.3)
-      }
-      if (barree && s > 0) m.boite(-r, ys * 0.5, -0.17, r * 1.9, 0.16, 0.14, MAT.BOIS, C.boisSombre, true)
-    })
+/** les gonds de la grande porte : demi-baie, naissance de l'arc, retrait depuis l'axe du mur */
+export const baieDe = (n: number): { r: number; ys: number; z: number; voute: boolean } =>
+  n === 1 ? { r: 1.36, ys: RONDE[1] - 0.42, z: -0.35, voute: false } : { r: 1.4, ys: RONDE[n] - 1.75, z: (n === 2 ? 1.1 : 1.25) - 0.5, voute: true }
+/** ouverts, les vantaux se rangent contre les murs du passage */
+export const OUVERT = 1.52
+
+function vantaux(k: Macon, barree: boolean): void {
+  const { r, ys, z } = baieDe(k.n)
+  // un vantail a deux faces pareilles : retourné, il sert de l'autre côté
+  for (const s of [-1, 1]) k.a.dans(s * (r + 0.04), 0.04, z, (s < 0 ? PI : 0) + (barree ? 0 : -s * OUVERT), () => vantail(k.m, k.n))
+  if (barree) k.m.boite(0, ys * 0.5 + 0.04, z - 0.17, r * 1.9, 0.16, 0.14, MAT.BOIS, C.boisSombre, true)
 }
 
-function porte(k: Macon, barree: boolean): void {
+/**
+ * Un vantail de planches ferrées, le gond à l'origine et les planches vers -x ;
+ * sa tête suit la voûte. `mal` : de 0 à 1, ce que le bélier en a déjà fendu.
+ */
+export function vantail(m: Maillage, n: number, mal = 0, baie = baieDe(n), autre = false): void {
+  const tire = (i: number, g: number) => de(i + (autre ? 37 : 0), g)
+  const { r, ys, voute } = baie
+  const NB = 5
+  const l = r / NB
+  const haut = (x: number) => ys + (voute ? Math.sqrt(Math.max(0, r * r - x * x)) : 0)
+  for (let i = 0; i < NB; i++) {
+    const x = r - (i + 0.5) * l
+    const [ya, yb] = [haut(x + l / 2), haut(x - l / 2)]
+    const [p, q] = [-(i * l + 0.04), -((i + 1) * l + 0.04)]
+    const c = nuancer(n >= 4 ? hex('#7a5836') : C.bois, 0.86 + de(i, 4) * 0.24)
+    // le bélier frappe au joint, à hauteur de ceinture : les planches y éclatent d'abord
+    const pres = mal * 1.2 - (NB - 1 - i) * 0.24 + (tire(i, 41) - 0.5) * 0.3
+    const rompu = mal > 0.3 && pres > 0.28
+    const planche = (g: number, d: number, bg: number, bd: number, hg: number, hd: number) => {
+      for (const z of [0.06, -0.06]) {
+        const f: [V3, V3, V3, V3] = [[g, bg, z], [d, bd, z], [d, hd, z], [g, hg, z]]
+        m.quad(...(z < 0 ? f : ([f[1], f[0], f[3], f[2]] as typeof f)), MAT.BOIS, c, i, 0)
+      }
+      m.quad([g, hg, 0.06], [g, hg, -0.06], [d, hd, -0.06], [d, hd, 0.06], MAT.BOIS, C.boisSombre)
+      m.quad([g, bg, -0.06], [g, bg, 0.06], [d, bd, 0.06], [d, bd, -0.06], MAT.BOIS, C.boisSombre)
+      for (const [e, b, h] of [[g, bg, hg], [d, bd, hd]]) {
+        m.quad([e, b, 0.06], [e, b, -0.06], [e, h, -0.06], [e, h, 0.06], MAT.BOIS, C.boisSombre)
+        m.quad([e, b, -0.06], [e, b, 0.06], [e, h, 0.06], [e, h, -0.06], MAT.BOIS, C.boisSombre)
+      }
+    }
+    if (!rompu) {
+      planche(p, q, 0, 0, ya, yb)
+      if (mal > 0 && tire(i, 44) < mal * 1.4) {
+        // une fente noire court le long du fil
+        const u = (p + q) / 2 + (de(i, 45) - 0.5) * l * 0.5
+        for (const z of [0.064, -0.064]) m.boite(u, 0.3 + de(i, 46) * 0.4, z, 0.022 + mal * 0.02, 0.8 + mal * 0.5, 0.006, MAT.UNI, C.noir, true)
+      }
+      continue
+    }
+    // chaque planche se fend en lattes debout, rompues chacune à sa hauteur et finies en écharde
+    const NL = 3
+    const centre = 1.12 + (tire(i, 42) - 0.5) * 0.5
+    for (let w = 0; w < NL; w++) {
+      const g = i * 5 + w
+      const [a, b] = [p + ((q - p) * w) / NL, p + ((q - p) * (w + 1)) / NL]
+      const [ha, hb] = [ya + ((yb - ya) * w) / NL, ya + ((yb - ya) * (w + 1)) / NL]
+      // une latte sur six a tenu, une autre est partie jusqu'à la traverse
+      const sort = tire(g, 43)
+      if (sort < 0.16 && mal < 0.9) {
+        planche(a, b, 0, 0, ha, hb)
+        continue
+      }
+      const bas = Math.max(0.12, sort > 0.86 ? 0.2 : centre - pres * (0.15 + tire(g, 44) * 0.75))
+      const top = Math.min(ha - 0.3, centre + 0.08 + pres * (0.12 + tire(g, 45) * 1.05))
+      const pointe = (y: number, sens: number, l: number) => {
+        // l'écharde : elle s'effile d'un seul côté de la latte
+        const [u, v] = tire(g, 46 + sens) < 0.5 ? [a, a + (b - a) * 0.55] : [b, b + (a - b) * 0.55]
+        for (const z of [0.05, -0.05]) for (const f of [[[u, y, z], [v, y, z], [u, y + sens * l, z * 0.3], [u, y + sens * l, z * 0.3]], [[v, y, z], [u, y, z], [u, y + sens * l, z * 0.3], [u, y + sens * l, z * 0.3]]] as [V3, V3, V3, V3][]) m.quad(...f, MAT.BOIS, nuancer(C.boisClair, 0.95), g, 0)
+      }
+      planche(a, b, 0, 0, bas, bas)
+      pointe(bas, 1, 0.08 + tire(g, 48) ** 2 * 0.42)
+      planche(a, b, top, top, ha, hb)
+      pointe(top, -1, 0.06 + tire(g, 49) ** 2 * 0.36)
+    }
+  }
+  // pentures, clous et anneau, des deux côtés
+  const fer = n >= 4 ? C.or : n === 3 ? C.bronze : n === 2 ? hex('#4a4038') : C.chaume
+  const mf = n >= 3 ? MAT.BRONZE : n === 2 ? MAT.UNI : MAT.CHAUME
+  for (const z of [0.075, -0.075]) {
+    const f = Math.sign(z) * 0.02
+    for (const y of n >= 4 ? [0.3, ys * 0.42, ys * 0.76, ys + 0.1] : [0.35, ys * 0.62, ys - 0.1]) {
+      // une ferrure arrachée ne tient plus que par le gond
+      const tient = y > 0.5 && y < 1.6 && mal > 0.6 ? 0.55 : 1
+      m.boite(-r * (0.02 + 0.44 * tient), y, z, r * 0.88 * tient, 0.1, 0.035, mf, fer, true)
+      for (let i = 0; i < 4 * tient; i++) m.sphere(-(0.18 + (i * r) / 4.6), y + 0.05, z + f, 0.035, mf, fer, 5)
+    }
+    // au niveau 4, chaque vantail porte un grand disque de bronze
+    if (n >= 4 && mal < 0.6) m.poutre([-r * 0.5, ys * 0.6 + 0.1, z], [-r * 0.5, ys * 0.6 + 0.1, z + f * 2.5], 0.3, MAT.BRONZE, C.bronze, 16, 0.2)
+    if (mal < 0.6) m.tour(-(r - 0.2), ys * 0.42, z + f, [[0.03, 0], [0.09, 0.05], [0.09, 0.12], [0.03, 0.17]], 8, mf, fer, false, 0.3)
+  }
+}
+
+// ── les ouvrages pris dans le mur ───────────────────────────────────────────
+
+/** au-dessus des baies du dedans et de la poterne, le mur reprend son plein */
+const LINTEAU = 2.35
+/** ce qui reste d'une coupe au-dessus d'une hauteur, dans un sens ou dans l'autre */
+function auDessus(p: Point[], y: number): Point[] {
+  const l: Point[] = []
+  p.forEach((a, i) => {
+    const b = p[i + 1]
+    if (a[1] >= y) l.push(a)
+    if (b && a[1] < y !== b[1] < y) l.push([a[0] + ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]), y, a[2], a[3], a[4]])
+  })
+  return l
+}
+
+/** Tirynthe : un couloir en encorbellement dans l'épaisseur du mur, ouvert sur la ville par des baies en ogive */
+function casemate(k: Macon, t0: number, rang: number): void {
+  const { m, a, n } = k
+  const { e } = k.plan
+  const { mat, t, clair, sombre } = k.p
+  const [d0, d1] = [R - e - 0.1, R - e + 0.3]
+  const f = COULOIR[n]
+  const fin = (x: number) => enGalerie(k, x) < 0
+  // les assises montent en se rapprochant : [bas, haut, demi-ouverture]
+  const lits: [number, number, number][] = [[-0.3, 1.2, 0.72], [1.2, 1.48, 0.62], [1.48, 1.74, 0.46], [1.74, 1.98, 0.27], [1.98, LINTEAU, 0]]
+  // la baie est à cheval sur deux pans : son axe est à la couture
+  const axe = rang % 2 ? t0 : t0 + PASU
+  lits.forEach(([y0, y1, w], j) => {
+    const c = nuancer(j % 2 ? sombre : t, 0.94 + de(axe * 90, j + rang) * 0.12)
+    const u = w / R
+    if (rang % 2) k.anneau(axe + u, t0 + PASU, d0, d1 + j * 0.012, y0, y1, mat, c, true, true)
+    else k.anneau(t0, axe - u, d0, d1 + j * 0.012, y0, y1, mat, c, true, true)
+  })
+  // la voûte du couloir : deux flancs qui se rejoignent ; le noir de fumée en tapisse le haut
+  const [g, d] = [-e + 0.3, f]
+  const l = d - g
+  for (let j = 0; j < 4; j++) {
+    const [y0, y1, q] = [1.25 + j * 0.24, 1.25 + (j + 1) * 0.24, (l / 2) * ((j + 1) / 4)]
+    const c = nuancer(sombre, 0.95 - j * 0.12)
+    k.anneau(t0, t0 + PASU, R + g - 0.02, R + g + q, y0, y1, mat, c, false, true)
+    k.anneau(t0, t0 + PASU, R + d - q, R + d + 0.02, y0, y1, mat, c, false, true)
+  }
+  k.anneau(t0, t0 + PASU, R + d, R + d + 0.08, -0.2, LINTEAU, mat, nuancer(t, 0.86))
+  k.anneau(t0, t0 + PASU, d0 - 0.55, R + d, -0.2, 0.03, MAT.PIERRE, nuancer(clair, 0.8))
+  if (fin(t0 - PASU / 2)) k.anneau(t0, t0 + 0.006, d1, R + d, -0.2, LINTEAU, mat, t, true)
+  if (fin(t0 + PASU * 1.5)) k.anneau(t0 + PASU - 0.006, t0 + PASU, d1, R + d, -0.2, LINTEAU, mat, t, true)
+  k.auMur(t0 + PASU / 2, 0, () => {
+    // une archère : le jour de la plaine au fond du couloir
+    if (rang % 2) {
+      m.boite(0, 0.75, f - 0.012, 0.3, 0.86, 0.02, MAT.ENDUIT, clair, true)
+      m.boite(0, 0.8, f - 0.02, 0.07, 0.74, 0.02, MAT.UNI, [236, 232, 214], true)
+    } else {
+      k.bouclier(0.1, 0.95, f - 0.02, 0.26, -1, [P.rouge, P.bleu, P.ocre][rang % 3])
+      for (const s of [-0.3, -0.22]) m.poutre([s, 0.02, f - 0.24], [s - 0.03, 1.5, f - 0.05], 0.014, MAT.BOIS, C.boisClair, 4)
+    }
+    if (rang % 4 === 0) {
+      // une lampe pendue à la clef : au-dessus des têtes, sa flamme ne passe derrière aucune
+      const c = (g + d) / 2
+      for (const s of [-1, 1]) m.poutre([0.42 + s * 0.09, 1.7, c], [0.42 + s * 0.03, 2, c], 0.008, MAT.BRONZE, C.bronze, 4)
+      m.tour(0.42, 1.62, c, [[0.03, 0], [0.09, 0.04], [0.1, 0.09], [0.07, 0.09]], 10, MAT.BRONZE, C.bronze)
+      a.flamme(0.42, 1.7, c, 0.17, 1.5)
+    }
+  })
+}
+
+/** la poterne : une baie basse au pied de la tour, sans un ornement qui la dénonce */
+function poterne(k: Macon): void {
+  const { m, a, n } = k
+  const { e } = k.plan
+  const { mat, t, sombre } = k.p
+  const [z0, z1] = [-e - 0.14, e + [0, 0, 0.45, 0.6, 0.72][n]]
+  const X = PASU * R
+  k.auMur(POTERNE, 0, () => {
+    k.arche(BAIE_POTERNE.r, -X, X, -0.5, BAIE_POTERNE.ys, LINTEAU, z0, z1, mat, nuancer(t, 0.96), false)
+    m.boite(0, LINTEAU - 0.02, (z0 + z1) / 2, 2 * X, 0.08, z1 - z0, mat, sombre)
+    for (const s of [-1, 1]) {
+      const q: [V3, V3, V3, V3] = [[s * X, -0.5, z1], [s * X, -0.5, e - 0.2], [s * X, LINTEAU + 0.06, e - 0.2], [s * X, LINTEAU + 0.06, z1]]
+      k.facette(s > 0 ? q : [q[1], q[0], q[3], q[2]], t)
+      const b: [V3, V3, V3, V3] = [[s * X, -0.5, -e + 0.1], [s * X, -0.5, z0], [s * X, LINTEAU + 0.06, z0], [s * X, LINTEAU + 0.06, -e + 0.1]]
+      k.facette(s > 0 ? b : [b[1], b[0], b[3], b[2]], t)
+    }
+    m.boite(0, -0.2, (z0 + z1) / 2, 2 * BAIE_POTERNE.r, 0.22, z1 - z0 + 0.3, MAT.PIERRE, sombre)
+    // le lierre et les blocs roulés au pied la cachent à la plaine
+    for (let i = 0; i < 4; i++) k.lierre(-0.95 + i * 0.62 + (i > 1 ? 0.1 : -0.1), i === 1 || i === 2 ? 1.9 : 0.1, i === 1 || i === 2 ? 0.6 : 2.1, () => z1 + 0.01, 700 + i)
+    for (let i = 0; i < 5; i++) k.touffe(-1.05 + (i % 2) * 2.05 + de(i, 71) * 0.2, 0, z1 + 0.05 + de(i, 72) * 0.2, 0.3 + de(i, 73) * 0.2, 730 + i)
+    for (const s of [-1, 1]) k.bloc(s * 1.02, 0.16, z1 + 0.16, 0.3, nuancer(t, 0.85))
+    // vers la ville, une torche à portée de main
+    m.poutre([0.95, 1.25, z0], [0.95, 1.42, z0 - 0.2], 0.03, MAT.BOIS, C.boisSombre, 5)
+    a.flamme(0.95, 1.42, z0 - 0.21, 0.3, 1.2)
+  })
+}
+export const BAIE_POTERNE = { r: 0.66, ys: 1.3, z: 0, voute: true }
+
+/** le bastion : la ronde s'avance au-dessus de l'assaillant qui cogne la porte, et le prend de flanc */
+function saillant(k: Macon): void {
+  const { m, n, plan } = k
+  const { mat, t, clair, sombre } = k.p
+  const { h, e } = plan
+  const { a, d, v1 } = plan.saillant!
+  const w = d * R
+  k.auMur(a, 0, () => {
+    const mal = k.mal(a)
+    const sale = 1 - mal * 0.2
+    const z0 = e - 0.5
+    m.boite(0, -2.6, (z0 + v1) / 2, 2 * w, h - 0.02 + 2.6, v1 - z0, mat, nuancer(t, sale))
+    // le fruit : les gros blocs du pied débordent, on ne le sape pas
+    const [yt, s] = [n >= 4 ? 3.2 : 2.2, 0.42]
+    const faces: [V3, V3, V3, V3][] = [
+      [[-w - s, -1.2, v1 + s], [w + s, -1.2, v1 + s], [w, yt, v1 + 0.02], [-w, yt, v1 + 0.02]],
+      [[w + s, -1.2, v1 + s], [w + s, -1.2, z0], [w, yt, z0], [w, yt, v1 + 0.02]],
+      [[-w - s, -1.2, z0], [-w - s, -1.2, v1 + s], [-w, yt, v1 + 0.02], [-w, yt, z0]],
+    ]
+    for (const f of faces) k.facette(f, nuancer(sombre, 1.05 * sale), mat, 0.62)
+    // un cordon, puis la terrasse portée par des corbeaux
+    for (const [x, z, l, q] of [[0, v1, 2 * w + 0.3, 0.3], [w, (z0 + v1) / 2, 0.3, v1 - z0], [-w, (z0 + v1) / 2, 0.3, v1 - z0]]) m.boite(x, h - 0.2, z, l, 0.2, q, MAT.ENDUIT, clair, true)
+    for (let i = -3; i <= 3; i++) k.corbeau((i * w) / 3.4, h - 0.55, v1, 0.24, 0.36, 0.16, 1)
+    m.boite(0, h - 0.03, (e + v1) / 2 - 0.1, 2 * w, 0.035, v1 - e + 0.2, MAT.PIERRE, nuancer(clair, 0.9))
+    // le parapet et ses merlons, sur le front et les deux flancs
+    const ep = 0.3
+    const mm = n >= 4 ? MAT.ENDUIT : mat
+    const tm = n >= 4 ? OCRE : t
+    const merlon = (x: number, z: number, g: number, lx: number, lz: number) => {
+      if (de(g, 91) < mal * 0.7) return
+      m.boite(x, h + 0.42, z, lx, 0.42, lz, mm, nuancer(tm, 0.96 + de(g, 92) * 0.1))
+      m.boite(x, h + 0.84, z, lx + 0.06, 0.08, lz + 0.06, MAT.ENDUIT, clair, true)
+    }
+    m.boite(0, h, v1 - ep / 2 + 0.1, 2 * w + 0.2, 0.42, ep, mm, tm)
+    for (let i = 0; i < 4; i++) merlon(-w + 0.32 + (i * (2 * w - 0.64)) / 3, v1 - ep / 2 + 0.1, i, 0.62, ep)
+    for (const s of [-1, 1]) {
+      m.boite(s * (w - ep / 2 + 0.1), h, (e - 0.3 + v1) / 2, ep, 0.42, v1 - e + 0.3, mm, tm)
+      merlon(s * (w - ep / 2 + 0.1), e + 0.02, 10 + s, ep, 0.62)
+      // les flancs tirent en enfilade le long du mur
+      k.a.dans(s * w, 0, (e + v1) / 2 + 0.1, (s * PI) / 2, () => archere(k, 0, h * 0.42, 0.06, 0.95))
+    }
+    for (const x of [-1.05, 1.05]) archere(k, x, h * 0.42, v1 + 0.12, 0.95)
+    // la marque du bastion : un grand bouclier de bronze, et sa réserve de pierres
+    m.poutre([0, h * 0.62, v1 + 0.05], [0, h * 0.62, v1 + 0.24], 0.62, MAT.BRONZE, C.bronze, 24, 0.5)
+    m.poutre([0, h * 0.62, v1 + 0.24], [0, h * 0.62, v1 + 0.32], 0.2, MAT.BRONZE, C.or, 14, 0.05)
+    k.pierres(-w + 0.6, h, e + 0.55, 1.2)
+    k.pierres(w - 0.6, h, e + 0.55, 1.2)
+    k.javelots(0, h, e + 0.1)
+    k.a.drapeau(-w + 0.25, h + 0.42, v1 - 0.06, 2.4, P.rouge)
+  })
+}
+
+/** en plusieurs temps, chacun posé d'un bloc : au niveau 4, le portail à lui seul prendrait une demi-image */
+function* porte(k: Macon, vifs: boolean, barree: boolean): Generator<() => void> {
+  for (let i = 0; i < (k.n >= 4 ? 3 : 1); i++) yield () => corpsDePorte(k, vifs, barree, i)
+  if (k.n >= 4) for (const f of portail(k, 1.32, 1.25)) yield f
+}
+function corpsDePorte(k: Macon, vifs: boolean, barree: boolean, temps: number): void {
   const { m, a, n } = k
   const { h, e } = k.plan
   const { mat, t, clair } = k.p
-  // le passage : une arche au-dehors, une autre au-dedans, un plafond de poutres entre les deux
   const X = 2.05
   const [ar, av] = [-(e + 0.08), n === 2 ? 1.1 : 1.25]
   const r = 1.32
   const hv = h - 1.75
+  if (temps === 0) {
+  // le passage : une arche au-dehors, une autre au-dedans, un plafond de poutres entre les deux
   k.arche(r, -X, X, -0.3, hv, h - 0.02, av - 0.4, av)
   k.arche(r, -X, X, -0.3, hv, h - 0.02, ar, ar + 0.42)
   for (const s of [-1, 1]) m.boite(s * 1.775, -0.3, (ar + av - 0.4) / 2, 0.55, h + 0.28, av - 0.4 - ar, mat, t)
   m.boite(0, h - 0.24, (ar + av) / 2, 2 * X, 0.25, av - ar, mat, clair, true)
   for (let z = ar + 0.6; z < av - 0.45; z += 0.42) m.boite(0, h - 0.38, z, 3.02, 0.16, 0.16, MAT.BOIS, C.boisSombre, true)
-  vantaux(k, 1.4, hv, av - 0.5, true, barree)
+  if (!vifs) vantaux(k, barree)
   // le seuil, usé par les chars : deux ornières claires, puis celui du pont
   m.boite(0, -0.2, (ar - 0.35 + 1.32) / 2, 2.62, 0.22, 1.67 - ar, n === 2 ? MAT.MOELLON : MAT.PIERRE, C.pierre)
   for (const s of [-1, 1]) m.quad([s * 0.62 - 0.11, 0.026, 1.3], [s * 0.62 + 0.11, 0.026, 1.3], [s * 0.62 + 0.11, 0.026, ar - 0.3], [s * 0.62 - 0.11, 0.026, ar - 0.3], MAT.ENDUIT, nuancer(clair, 0.82))
@@ -978,19 +1246,23 @@ function porte(k: Macon, barree: boolean): void {
       a.flamme(s * 1.72, hv + 0.58, z + o * 0.26, 0.42, 1.1)
     }
   }
+  }
+  if (n >= 4 && temps === 0) return
   // la chambre au-dessus : front percé de baies, ouverte sur la ville ; la ronde la traverse
   const yc = h + (n === 2 ? 2.1 : 2.5)
   const [f0, f1] = [av - 0.34, av]
   const [mc, tc] = n === 2 ? [MAT.ENDUIT, TORCHIS] : n === 3 ? [mat, t] : [MAT.ENDUIT, OCRE]
   const nb = 3
   const pasB = (2 * X) / nb
+  const zc = ar + 0.2
+  const zm = (ar + av) / 2
+  if (n < 4 || temps === 1) {
   for (let i = 0; i < nb; i++)
     a.dans(-X + pasB * (i + 0.5), 0, 0, 0, () => {
       k.arche(0.42, -pasB / 2, pasB / 2, h + 0.55, h + 1.3, yc, f0, f1, mc, tc)
       m.boite(0, h, (f0 + f1) / 2, pasB, 0.55, f1 - f0, mc, tc)
       m.boite(0, h + 0.51, (f0 + f1) / 2, 0.98, 0.08, f1 - f0 + 0.14, MAT.ENDUIT, clair, true)
     })
-  const zc = ar + 0.2
   for (const x of [-1.85, -0.62, 0.62, 1.85]) {
     if (n >= 4) a.colonne(x, zc, h, yc - h, 0.15)
     else if (n === 3) m.boite(x, h, zc, 0.3, yc - h, 0.3, MAT.ENDUIT, clair)
@@ -998,7 +1270,8 @@ function porte(k: Macon, barree: boolean): void {
   }
   m.boite(0, h + 0.5, zc, 3.7, 0.08, 0.14, n === 2 ? MAT.BOIS : MAT.ENDUIT, n === 2 ? C.bois : clair, true)
   for (let i = 0; i < 9; i++) m.poutre([-1.5 + i * 0.375, h, zc], [-1.5 + i * 0.375, h + 0.5, zc], 0.04, MAT.BOIS, C.bois, 5)
-  const zm = (ar + av) / 2
+  }
+  if (n >= 4 && temps < 2) return
   if (n === 2) {
     // le colombage de la chambre, son toit de chaume
     m.boite(0, h - 0.06, av + 0.02, 2 * X, 0.16, 0.12, MAT.BOIS, C.bois, true)
@@ -1014,16 +1287,16 @@ function porte(k: Macon, barree: boolean): void {
     a.toiture(0, yc + 0.26, zm, 2 * X - 0.5, av - ar, 0.95, MAT.TUILE, C.toit, t, MAT.ENDUIT)
   } else {
     fronton(a, 0, yc, zm, 2 * X - 0.42, av - ar, 0.95)
-    portail(k, r, av)
   }
   if (n >= 3) for (const s of [-1, 1]) k.tenture(s * 1.02, h + 0.42, av + 0.12, 0.6, 0.72, P.rouge)
 }
 
 /** le portail de Troie : pilastres, linteau à rosaces, statues, stèles, chevaux de bronze */
-function portail(k: Macon, r: number, av: number): void {
+function* portail(k: Macon, r: number, av: number): Generator<() => void> {
   const { m, a } = k
   const { h } = k.plan
   const { clair } = k.p
+  yield () => {
   for (const s of [-1, 1]) {
     const x = s * (r + 0.24)
     m.boite(x, 0.02, av + 0.08, 0.42, 0.22, 0.3, MAT.MARBRE, P.marbre)
@@ -1033,12 +1306,17 @@ function portail(k: Macon, r: number, av: number): void {
   m.boite(0, h - 0.34, av + 0.09, 2 * r + 1.1, 0.3, 0.26, MAT.ENDUIT, BLEU, true)
   m.boite(0, h - 0.05, av + 0.11, 2 * r + 1.24, 0.09, 0.32, MAT.MARBRE, P.marbre, true)
   for (let i = -5; i <= 5; i++) k.disque(i * 0.31, h - 0.19, av + 0.22, 0.1, i % 2 ? C.bronze : C.or)
+  }
   // deux gardiennes de bronze sur les ailes du pont
-  for (const s of [-1, 1]) a.dans(s * 2.5, 0.01, 2.32, 0, () => a.statue(0, 0, 0, 1.95, true))
+  for (const s of [-1, 1]) yield () => a.dans(s * 2.5, 0.01, 2.32, 0, () => a.statue(0, 0, 0, 1.95, true))
   // au débouché du pont, les chevaux de Troade, puis les stèles des ancêtres
   for (const [z, x] of k.plan.bornes.map(([q, w]) => [q - R, -w] as const)) {
     const s = Math.sign(x)
-    if (z < DOUVE[1] - R + 3) {
+    if (z >= DOUVE[1] - R + 3) {
+      yield () => stele(k, x, z, s)
+      continue
+    }
+    yield () => {
       m.boite(x, -0.1, z, 1.2, 0.2, 1.36, MAT.PIERRE, C.pierre)
       m.boite(x, 0.1, z, 0.94, 0.85, 1.1, MAT.MARBRE, P.marbre)
       m.boite(x, 0.95, z, 1.1, 0.12, 1.26, MAT.MARBRE, nuancer(P.marbre, 1.04), true)
@@ -1046,12 +1324,12 @@ function portail(k: Macon, r: number, av: number): void {
         m.boite(0, 0.32, d, l, 0.4, 0.02, MAT.ENDUIT, BLEU)
         for (const u of [-0.22, 0, 0.22]) k.disque(u, 0.52, d + 0.01, 0.08)
       })
-      a.dans(x, 1.07, z - 0.12, -s * 0.18, () => cheval(k, 1.4))
       a.brasero(x + s * 1.05, z - 0.1, 0, 1.15)
-    } else stele(k, x, z, s)
+    }
+    yield () => a.dans(x, 1.07, z - 0.12, -s * 0.18, () => cheval(k, 1.4))
   }
   // d'autres stèles au pied des tours, face à qui arrive
-  for (const s of [-1, 1]) for (const [u, q] of [[3.55, 1.65], [4.5, 1.3]]) a.dans(s * u, 0, 2.08, s * 0.06, () => {
+  yield () => { for (const s of [-1, 1]) for (const [u, q] of [[3.55, 1.65], [4.5, 1.3]]) a.dans(s * u, 0, 2.08, s * 0.06, () => {
     const c = nuancer(clair, 0.82 + de(u, s) * 0.14)
     m.boite(0, -0.1, 0, 0.62, q + 0.1, 0.17, MAT.ENDUIT, c)
     // le sommet s'arrondit ; un cartouche et des lignes usées
@@ -1059,7 +1337,7 @@ function portail(k: Macon, r: number, av: number): void {
     m.boite(0, q * 0.5, 0.085, 0.42, 0.36, 0.015, MAT.ENDUIT, nuancer(BLEU, 0.9))
     k.disque(0, q * 0.5 + 0.18, 0.1, 0.11)
     for (let i = 0; i < 4; i++) m.boite(0, q * 0.42 - i * 0.09, 0.086, 0.4, 0.02, 0.008, MAT.UNI, nuancer(c, 0.6))
-  })
+  }) }
 }
 
 function stele(k: Macon, x: number, z: number, s: number): void {

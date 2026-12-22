@@ -9,21 +9,31 @@ import { phaseJour } from '../components/map/Terrain'
 import { ambianceDe } from './ambiance'
 import { animerRivage, arpenter, assise, batir, batirRemparts, echafauder, inachever, ouvriers, palier, PIECES, piqueter, planter, RELAIS, RONDE, TREUIL, type Decor } from './cite'
 import { animerAtelier, MODELES_ATELIER } from './cite/metiers'
-import { tracer } from './cite/murs'
+import { tracer, type Enceinte } from './cite/murs'
+import { degager, elever, VANTAUX, paysCreuse, percerTerrain, PIECES_DEFENSE, vantauxDe } from './cite/ouvrages'
+import { Pans } from './cite/pans'
+import { Defense } from './defense'
 import { BETES, Betail, rangDe, souches, vivre, type Vie } from './cite/vie'
+import { Atelier } from './cite/commun'
 import { Maillage } from './maillage'
-import { hex } from './maillage'
+import { hex, MAT } from './maillage'
 import { borne, inverse, lisse, projeter, type V3 } from './maths'
 import { Bataille, BLEU } from './bataille'
+import { apparent, Casse } from './casse'
+import { Effroi } from './effroi'
 import { MODELES, selonDistance } from './engins'
-import { exercer } from './exercice'
+import { Divin } from './divin'
+import { exercer, rangsDExercice } from './exercice'
+import { dansLeCadre, monter, PAS_DE_RONDE, type Logis } from './releve'
+import { Allees, Battant, PIECES_SEUIL, porteCaserne, portesMaisons, taillerSeuil, type Porte } from './seuils'
 import { File12 } from './file'
 import { Moteur, type Ambiance, type Camera, type Particule } from './moteur'
 import type { Cible } from './paroles'
 import { enPaix, OEUVRE, PAR_RADIAN } from './animation'
 import { cadence, foulee, modelerOutil, OUTILS, poseDe, type Tache } from './travail'
 import { Obstacles } from './obstacles'
-import { Regard } from './regard'
+import { auMur, Regard, type But } from './regard'
+import { Cadreur, Relief } from './suivi'
 import * as B from './plantes'
 import * as G from './personnages'
 import * as T from './terrain'
@@ -55,10 +65,13 @@ const TUNIQUES = ['#c2ad86', '#97503c', '#5a7488', '#b08f4a', '#6f7a54', '#cfc4a
 // la rue de la forge s'arrête avant l'atelier, celle du temple au pied des marches : les badauds n'en bouchent pas l'entrée
 const VILLE = T.ROUTES.slice(1, 6).map((r, i) => (i === 2 ? [...r.slice(0, -1), [11.4, -10] as [number, number]] : i === 3 ? [[-3.3, -3.15] as [number, number], ...r.slice(1, -1)] : i === 4 ? [...r.slice(0, -1), [0.2, 19.2] as [number, number]] : r)).concat([T.ROUTES[0].slice(3)])
 
-/** un point du rempart : `u` le long du mur, `v` depuis son axe vers la plaine */
-const auMur = (a: number, u: number, v: number): [number, number] => {
-  const r = T.R_MUR + v
-  return [Math.cos(a) * r + Math.sin(a) * u, Math.sin(a) * r - Math.cos(a) * u]
+/** un anneau et quatre pointes : « c'est ici que l'on va » */
+function repere(): Maillage {
+  const m = new Maillage(3)
+  const or = hex('#d9a93c')
+  m.tour(0, 0, 0, [[0.4, 0], [0.4, 0.05], [0.48, 0.05], [0.48, 0]], 28, MAT.BRONZE, or)
+  for (let i = 0; i < 4; i++) m.dans(0, 0, 0, (i * Math.PI) / 2, () => m.quad([-0.11, 0.04, 0.78], [0.11, 0.04, 0.78], [0.02, 0.04, 0.55], [-0.02, 0.04, 0.55], MAT.BRONZE, or))
+  return m
 }
 
 /** du plus beau au plus sobre : palier du moteur, pixels calculés par pixel affiché */
@@ -67,6 +80,23 @@ const ECHELONS: readonly [palier: number, echelle: number][] = [[3, 1.5], [3, 1.
 export class Scene3D {
   readonly m: Moteur
   readonly regard = new Regard()
+  /** l'enceinte, refaite tranche par tranche, et ceux qui la défendent */
+  private pans = new Pans((k, m) => this.divin.remplacer(k, m), (k) => this.m.objet(k))
+  private defense!: Defense
+  /** l'acropole et la citerne */
+  private ouvrages: Decor[] = []
+  /** la ville sans elles : on les y pose sans tout relire */
+  private nus: Obstacles | null = null
+  /** l'acropole et la citerne en train de s'élever, et combien de fois elles l'ont fait */
+  private elevation: ReturnType<typeof elever> | null = null
+  private eleves = 0
+  private descente = false
+  /** les plantes telles qu'elles viennent, avant que la citerne n'en arrache */
+  private semis: Record<string, Float32Array> = {}
+  private plat = this.regard.pays
+  private creuse: Regard['pays'] | null = null
+  readonly relief = new Relief()
+  readonly cadreur = new Cadreur(this.relief)
   /** heure imposée par le joueur, ou null pour suivre celle du jeu */
   heure: number | null = null
   /** durée moyenne d'une image, en millisecondes */
@@ -93,7 +123,6 @@ export class Scene3D {
   private plafond = 0
   private mesures: number[] = []
   private debit: Record<string, number> = {}
-  private foudre = 0
   private enBataille = false
   private amb!: Ambiance
   private cam!: Camera
@@ -102,6 +131,11 @@ export class Scene3D {
   essai: Allure | null = null
   private teinteChef = [1, 1, 1]
   private bataille!: Bataille
+  /** ce que les coups font aux édifices */
+  private casse!: Casse
+  private effroi = new Effroi()
+  /** les dieux à l'œuvre : voir divin.ts */
+  readonly divin: Divin
   /** à portée de voix ou de main */
   proche: Cible | null = null
   /** avec qui l'on parle : il s'arrête et se tourne vers nous */
@@ -116,6 +150,10 @@ export class Scene3D {
 
   constructor(canvas: HTMLCanvasElement) {
     this.m = new Moteur(canvas)
+    this.regard.relief = this.relief
+    this.regard.prise = () => this.cadreur.lacher()
+    this.m.grouper('repere', repere(), false)
+    this.files.repere = new File12()
     // chaque habitant est taillé deux fois : de près, et pour la foule au loin
     for (const g of G.GENRES) {
       this.m.grouper(g, G.incarner(G.avecFinesse(1, () => G.personnage(g))))
@@ -127,29 +165,44 @@ export class Scene3D {
     for (const [k, f, ombre] of BETES) this.m.grouper(k, f(), ombre)
     this.m.grouper('mouette', G.mouette(), false)
     for (const [k, f] of PIECES) this.m.grouper(k, f())
+    const feu = new Atelier(new Maillage(3))
+    feu.flamme(0, 0, 0, 1, 0)
+    this.m.grouper('brasier', feu.m, false)
+    this.files.brasier = new File12()
     this.m.grouper('rocher', B.rocher())
     this.m.grouper('touffe', B.touffe(false), false)
     this.m.grouper('ble', B.touffe(true))
     for (const o of OUTILS) this.m.grouper(`o-${o}`, G.incarner(modelerOutil(o)))
     for (const k of ['chef', ...OUTILS.map((o) => `o-${o}`), ...G.GENRES.flatMap((g) => [g, `${g}~`]), ...MODELES.map(([k]) => k), ...MODELES_ATELIER.map(([k]) => k), ...BETES.map(([k]) => k), 'mouton', 'mouette', ...PIECES.map(([k]) => k)]) this.files[k] = new File12()
+    for (const [k, f, ombre] of PIECES_DEFENSE) this.m.grouper(k, f(), ombre)
+    for (const k of [...PIECES_DEFENSE.map(([k]) => k), ...VANTAUX, 'd-poterne', ...PIECES_SEUIL]) this.files[k] = new File12()
     this.m.poserEau('mer', ...T.maillerMer())
-    this.bataille = new Bataille({ files: this.files, foudroyer: (x, z) => this.foudroyer(x, z), gerbe: (...a) => this.gerbe(...a), temps: () => this.t, chef: () => (this.regard.mode === 'pied' ? this.regard : null), parle: () => this.parle, obstacles: () => this.regard.obstacles, oeil: () => this.cam?.oeil ?? null })
+    this.defense = new Defense({ files: this.files, gerbe: (...a) => this.gerbe(...a), oeil: () => this.cam?.oeil ?? null })
+    this.divin = new Divin(this.m)
+    this.divin.installer({ rayon: T.R_MUR, hauteur: (x, z) => T.hauteur(x, z, this.regard.douve), versMonde: T.versMonde })
+    this.bataille = new Bataille({ files: this.files, defense: this.defense, divin: this.divin, foudroyer: (x, z) => this.foudroyer(x, z), gerbe: (...a) => this.gerbe(...a), temps: () => this.t, chef: () => (this.regard.mode === 'pied' ? this.regard : null), parle: () => this.parle, obstacles: () => this.regard.obstacles, oeil: () => this.cam?.oeil ?? null, logis: () => this.logis(), cadre: (x, y, z) => dansLeCadre(this.cam ?? null, x, y, z) })
+    this.casse = new Casse({ m: this.m, regard: this.regard, gerbe: (...a) => this.gerbe(...a), ebouler: (...a) => this.bataille.ebouler(...a), murs: () => this.murs(useGame.getState()) })
   }
 
   /** ne refait que ce qui a changé : un domaine, l'enceinte, le sol ou les plantes */
-  private accorder(s: Etat): void {
+  private accorder(s: Etat, dt: number, now: number): void {
     const change = (k: string, v: string): boolean => {
       if (this.cles[k] === v) return false
       this.cles[k] = v
       return true
     }
     const premier = this.cles.sol === undefined
-    const niv = Object.fromEntries(BUILDING_IDS.map((b) => [b, s.buildings[b].level])) as Record<BuildingId, number>
+    const niv = Object.fromEntries(BUILDING_IDS.map((b) => [b, apparent(s.buildings[b])])) as Record<BuildingId, number>
     const douve = niv.remparts >= 3
     this.regard.douve = douve
     this.regard.mur = niv.remparts > 0
-    if (change('douve', `${douve}`)) {
-      this.m.poser('terrain', T.maillerTerrain(douve))
+    const creuse = niv.remparts >= 2 && !!s.defenses?.citerne
+    this.regard.pays = creuse ? (this.creuse ??= paysCreuse(this.regard)) : this.plat
+    // on n'ouvre le sol qu'une fois l'escalier bâti dessous
+    const perce = creuse && (premier || this.descente)
+    if (change('douve', `${douve}/${perce}`)) {
+      const sol = T.maillerTerrain(douve)
+      this.m.poser('terrain', perce ? percerTerrain(sol) : sol)
       if (douve) this.m.poserEau('douve', ...T.maillerDouve())
       else this.m.poserEau('douve', null)
     }
@@ -164,53 +217,108 @@ export class Scene3D {
       const sol = T.dessinerSol(niv)
       this.m.poserSol(sol.px, T.SOL_PX)
       if (change('saison', s.saison)) for (const e of B.ESSENCES) this.m.grouper(e, B.plante(e, s.saison))
-      const semis = B.semer(niv, s.saison, sol, this.vie?.plantes)
+      this.semis = B.semer(niv, s.saison, sol, this.vie?.plantes)
+    }
+    if (change('semis', `${this.cles.sol}/${creuse}`)) {
+      const semis = creuse ? degager(this.semis) : this.semis
       for (const [k, v] of Object.entries(semis)) this.m.repartir(k, v, v.length / 12, true)
       this.troncs = souches(semis)
+      this.relief.planter(semis)
     }
     for (const b of BUILDING_IDS) {
       const e = s.buildings[b]
+      // relevé dans les comptes, encore à terre sous nos yeux : l'ennemi n'est pas parti, voir casse.ts
+      const ruine = !!e.ruine || this.casse.sursis(b)
       const chantier = e.targetLevel !== undefined && e.busyUntil !== undefined
       if (b === 'remparts') {
         const br = s.battle ? s.battle.secteurs.filter((q) => q.breche).map((q) => q.angle) : s.brechesMur
-        // ce que le mur a encaissé se lit sur la pierre, par quarts : il n'est rebâti que s'il a changé de visage
-        const quart = (hp: number, max: number) => (max > 0 ? borne(Math.round((1 - hp / max) * 4) / 4, 0, 1) : 0)
-        const usure = s.battle ? s.battle.secteurs.map((q): [number, number, number] => [q.angle, 0.75, quart(q.hp, q.max)]) : [[0, 9, quart(s.wallHp, murMax(s))] as [number, number, number]]
-        if (change(b, `${e.level}/${chantier}/${s.tours}/${br.join()}/${!!s.battle}/${usure.map((u) => u[2]).join()}`)) {
-          const d = batirRemparts(e.level, s.tours, br, !!s.battle, usure)
-          this.decors[b] = d
-          this.m.poser(b, e.level > 0 ? d.m : e.targetLevel !== undefined ? null : piqueter(b))
+        // ce que le mur a encaissé se lit sur la pierre, par douzièmes : seule la tranche touchée se refait
+        const part = (hp: number, max: number) => (max > 0 ? borne(Math.round((1 - hp / max) * 12) / 12, 0, 1) : 0)
+        const usure = s.battle ? s.battle.secteurs.map((q): [number, number, number] => [q.angle, 0.75, part(q.hp, q.max)]) : [[0, 9, part(s.wallHp, murMax(s))] as [number, number, number]]
+        if (change(b, `${e.level}/${chantier}/${s.tours}/${br.join()}/${!!s.battle}/${usure.map((u) => u[2]).join()}/${JSON.stringify(s.defenses ?? {})}`)) {
+          this.pans.vouloir({ n: e.level, tours: s.tours, breches: br, usure, payes: s.defenses ?? {} }, premier)
+          this.decors[b] = this.pans.decor
+          this.m.poser(b, e.level > 0 || e.targetLevel !== undefined ? null : piqueter(b))
         }
-      } else if (change(b, `${e.level}/${chantier}/${b === 'ferme' ? s.saison : ''}`)) {
+        if (e.level > 0 && change('vantaux', `${e.level}`)) for (const [k, m] of vantauxDe(e.level)) this.m.grouper(k, m)
+        this.pans.avancer(dt, undefined, (a, y) => {
+          if (this.R() > dt * 14) return
+          const [x, z] = [Math.cos(a + (this.R() - 0.5) * 0.3) * T.R_MUR, Math.sin(a + (this.R() - 0.5) * 0.3) * T.R_MUR]
+          this.gerbe(x, y, z, 2, [0.72, 0.68, 0.58], 1, 0.5, 0.7)
+        })
+      } else if (change(b, `${niv[b]}/${chantier && !ruine}/${b === 'ferme' ? s.saison : ''}`)) {
         // en chantier d'un premier niveau, il n'y a encore rien à montrer que l'échafaud
-        const d = batir(b, e.level, s.saison)
+        const d = this.casse.futur(b, niv[b]) ?? batir(b, niv[b], s.saison)
         this.decors[b] = d
-        this.m.poser(b, e.level > 0 ? d.m : chantier ? null : piqueter(b))
-        if (!premier) this.pousse[b] = 0
+        this.m.poser(b, niv[b] > 0 ? d.m : chantier ? null : piqueter(b))
+        // ce qu'on vient de relever pan par pan ne pousse pas une seconde fois
+        if (!premier && !this.casse.releve(b)) this.pousse[b] = 0
       }
       const p = chantier ? borne(1 - (e.busyUntil! - s.lastSeen) / (BUILDINGS[b].times[e.targetLevel! - 1] * 1000), 0, 1) : 0
-      const neuf = e.level === 0
-      if (change(`ech-${b}`, `${chantier ? e.targetLevel : 0}`)) this.m.poser(`echafaud-${b}`, chantier ? echafauder(b, e.targetLevel, this.corps(b, e.targetLevel!, s.saison)) : null)
+      const neuf = niv[b] === 0
+      // on n'échafaude pas une ruine avant qu'elle ait fini de tomber
+      const monte = ruine ? this.casse.releve(b) : chantier
+      const but = (e.ruine || !ruine ? e.targetLevel : undefined) ?? e.level
+      if (change(`ech-${b}`, `${monte ? but : 0}`)) this.m.poser(`echafaud-${b}`, monte ? ((ruine && this.casse.echafaud(b)) || echafauder(b, but, this.corps(b, but, s.saison))) : null)
+      // ce qui est tombé se relève autrement : voir casse.ts
+      if (ruine) {
+        this.travaux.delete(b)
+        continue
+      }
       // la palissade se plante pieu à pieu ; un édifice monte assise par assise, puis on le couvre
       if (change(`ch-${b}`, chantier ? `${e.targetLevel}/${s.saison}/${b === 'remparts' ? Math.floor(p * 30) : palier(p)}` : '')) {
         const ouvrage = !chantier ? null : b === 'remparts' ? (neuf ? planter(batirRemparts(e.targetLevel!, 0, []).m, p) : null) : neuf || p >= RELAIS ? inachever(batir(b, e.targetLevel!, s.saison).m, p) : null
         this.m.poser(`futur-${b}`, neuf ? ouvrage : null)
-        if (!neuf && ouvrage) this.m.poser(b, ouvrage)
+        if (!neuf && ouvrage) {
+          this.m.poser(b, ouvrage)
+          this.travaux.add(b)
+        }
+        if (!chantier) this.travaux.delete(b)
       }
       if (chantier && b !== 'remparts') {
         const f = this.m.objet(neuf ? `futur-${b}` : b)
         if (f && (neuf || p >= RELAIS)) f.coupe = assise(b, p)
       }
     }
-    if (change('obstacles', [...BUILDING_IDS, 'vie', 'sol'].map((b) => this.cles[b]).join())) this.regard.obstacles = new Obstacles([...BUILDING_IDS.flatMap((b) => (b !== 'remparts' && niv[b] > 0 && this.decors[b] ? [this.decors[b].m] : [])), ...(this.vie ? [this.vie.dur.m] : []), ...(this.troncs ? [this.troncs] : [])])
+    const refait = change('obstacles', [...BUILDING_IDS.filter((b) => b !== 'remparts'), 'vie', 'semis'].map((b) => this.cles[b]).join())
+    if (refait) {
+      const garde = this.ouvrages
+      this.ouvrages = []
+      this.nus = new Obstacles(this.murs(s))
+      this.ouvrages = garde
+    }
+    if (change('ouvrages', `${this.cles.obstacles}/${niv.remparts}/${s.defenses?.acropole ?? 0}/${creuse}`)) {
+      this.elevation = elever(niv.remparts, s.defenses ?? {}, this.nus!)
+    }
+    if (this.elevation) {
+      const fin = performance.now() + 1.2
+      do {
+        const q = this.elevation.next()
+        if (!q.done) continue
+        this.elevation = null
+        this.ouvrages = q.value.decors
+        this.descente = creuse
+        this.regard.obstacles = q.value.obstacles
+        this.cles.eleves = `${++this.eleves}`
+        ;['acropole', 'citerne'].forEach((k) => this.m.poser(k, null))
+        this.ouvrages.forEach((d, i) => this.m.poser(i || !s.defenses?.acropole ? 'citerne' : 'acropole', d.m))
+        break
+      } while (premier || performance.now() < fin)
+    }
+    // chaque édifice n'est relevé que s'il a changé
+    for (const b of [...BUILDING_IDS, 'vie'] as const) {
+      if (b === 'remparts' || !change(`toit-${b}`, this.cles[b] ?? '')) continue
+      this.relief.poser(b, b === 'vie' ? (this.vie?.dur.m ?? null) : niv[b] > 0 ? (this.decors[b]?.m ?? null) : null)
+    }
     const n = niv.remparts
-    this.regard.barree = !!s.battle
+    this.regard.barree = !!s.battle && !this.defense.sort
     // pendant l'assaut, un pan qui tombe coupe aussi la ronde
     const br = s.battle ? s.battle.secteurs.filter((q) => q.breche).map((q) => q.angle) : s.brechesMur
-    if (change('ronde', `${n}/${s.tours}/${br.join()}`)) {
+    if (change('ronde', `${n}/${s.tours}/${br.join()}/${JSON.stringify(s.defenses ?? {})}`)) {
       const r = this.regard
       const guet = r.guet
-      r.ronde = n === 0 ? null : tracer(n, s.tours, br)
+      r.ronde = n === 0 ? null : tracer(n, s.tours, br, s.defenses ?? {})
+      this.relief.mur = r.ronde ? { h: r.ronde.h, guets: r.ronde.guets ?? [] } : null
       if (r.perche || r.volee || r.trajet) {
         // le chef garde sa tour si elle est encore debout ; si le mur lui manque, il se retrouve au pied
         const a = Math.atan2(r.pz, r.px)
@@ -225,11 +333,13 @@ export class Scene3D {
         }
       }
     }
+    this.casse.accorder(s, this.decors, dt, now, this.travaux, this.bataille.occupee)
     const al = this.essai ?? assainirAllure(s.dynastie.allure)
     if (change('chef', JSON.stringify(al))) {
       this.m.grouper('chef', G.incarner(G.avecFinesse(3, () => G.habiller(al))))
       this.teinteChef = hex(al.tunique).map((v) => v / 255)
     }
+    if (change('passages', `${this.cles.eleves}/${n}/${douve}`)) this.regard.arpenter()
     // dehors : les sans-emploi, et ceux pour qui l'atelier n'a pas de place dessinée
     const rang: Partial<Record<BuildingId, number>> = {}
     const dehors = new Set<string>()
@@ -244,7 +354,7 @@ export class Scene3D {
       this.traits.set(v.id, { modele, k: age >= AGE_ADULTE ? 0.95 + (h % 7) * 0.017 : 0.54 + (age / AGE_ADULTE) * 0.36 })
       if (v.poste) {
         const i = (rang[v.poste] = (rang[v.poste] ?? -1) + 1)
-        const d = this.decors[v.poste]
+        const d = this.casse.deserte(v.poste) ? undefined : this.decors[v.poste]
         const nb = d ? Math.max(d.taches.length, d.postes.length) : 0
         if (d && i < nb) {
           const p = d.postes[i]
@@ -256,20 +366,39 @@ export class Scene3D {
     }
     // les chantiers embauchent les bras libres : on les voit bâtir
     for (const b of BUILDING_IDS) {
-      if (s.buildings[b].targetLevel === undefined) continue
+      const e = s.buildings[b]
+      const sursis = this.casse.sursis(b)
+      if (e.ruine || sursis ? !this.casse.releve(b) : e.targetLevel === undefined) continue
+      const but = (sursis && !e.ruine ? undefined : e.targetLevel) ?? e.level
       const bras = [...dehors].filter((id) => (this.traits.get(id)?.k ?? 0) > 0.9 && this.traits.get(id)?.modele.startsWith('civil'))
-      ouvriers(b, s.buildings[b].targetLevel, this.corps(b, s.buildings[b].targetLevel!, s.saison)).forEach((t, i) => {
+      ouvriers(b, but, this.corps(b, but, s.saison)).forEach((t, i) => {
         if (!bras[i]) return
         dehors.delete(bras[i])
         this.auPoste.set(bras[i], t)
       })
     }
     this.passants = this.passants.filter((p) => dehors.delete(p.id))
-    for (const id of dehors) this.passants.push(this.naitre(id))
+    // qui quitte son poste en part à pied, il n'apparaît pas au coin d'une rue
+    for (const id of dehors) {
+      const ici = this.gens.get(id)
+      this.passants.push(this.naitre(id, ici?.[0], ici?.[2]))
+      if (ici) this.effroi.sortir(id)
+    }
+    if (!s.battle) this.effroi.ecarter(this.passants, this.casse.perils(), VILLE, this.regard.obstacles, dt)
+  }
+  /** les chantiers où l'ouvrage à venir a déjà pris la place de l'ancien */
+  private travaux = new Set<BuildingId>()
+  /** ce qui arrête le chef : chaque édifice tel qu'on le voit, la vie entre eux, les troncs */
+  private murs(s: Etat): Maillage[] {
+    const l = BUILDING_IDS.flatMap((b) => {
+      const d = this.decors[b]
+      return b !== 'remparts' && d && apparent(s.buildings[b]) > 0 ? [this.casse.maillage(b, d)] : []
+    })
+    return [...l, ...this.ouvrages.map((d) => d.m), ...(this.vie ? [this.vie.dur.m] : []), ...(this.troncs ? [this.troncs] : [])]
   }
   /** où sont les murs de l'édifice à venir : l'échafaud et les maçons les suivent */
   private corps(b: BuildingId, n: number, saison: Etat['saison']) {
-    return arpenter(b, n, () => (b === 'remparts' ? new Maillage() : batir(b, n, saison).m))
+    return arpenter(b, n, () => (b === 'remparts' ? new Maillage() : this.cles[b]?.startsWith(`${n}/`) ? this.decors[b]!.m : (this.casse.futur(b, n) ?? batir(b, n, saison)).m))
   }
   /** ce que l'âge et le hasard donnent d'allure à chacun */
   private traits = new Map<string, { modele: G.Genre; k: number }>()
@@ -376,50 +505,7 @@ export class Scene3D {
 
   /** monter et descendre se voient : le chef suit les marches ou les barreaux */
   gravir(c: Cible): void {
-    const r = this.regard
-    const p = r.ronde
-    if (!p || r.trajet || (c.genre !== 'escalier' && c.genre !== 'descente')) return
-    const a = c.genre === 'escalier' ? c.a : (r.guet?.a ?? Math.atan2(r.pz, r.px))
-    const loin = (b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
-    if (c.tour) {
-      const g = p.guets?.find((g) => loin(g.a) < 0.01)
-      if (!g) return
-      const en = (u: number, v: number, y: number): V3 => {
-        const [x, z] = auMur(g.a, u, v)
-        return [x, y, z]
-      }
-      const v = g.v1 - 0.42
-      const pas = [en(g.eu, (g.v0 + g.v1) / 2, p.h), en(g.eu, v, p.h), en(g.eu, v, g.y), en(Math.min(g.eu - 0.6, 0.1), g.vc - 0.2, g.y), en(Math.min(g.eu - 0.6, 0.1), g.vc + 0.15, g.y)]
-      const haut = c.genre === 'escalier'
-      r.trajet = {
-        pas: haut ? pas : pas.reverse().slice(2),
-        face: Math.PI / 2 - g.a,
-        vers: haut ? Math.PI / 2 + g.a : undefined,
-        fin: () => {
-          r.guet = haut ? g : null
-          r.perche = true
-        },
-      }
-      return
-    }
-    const v = p.volees && [...p.volees].sort((v, w) => loin(v.a) - loin(w.a))[0]
-    if (!v || loin(v.a) * T.R_MUR > 5) return
-    const en = (b: number, q: number, y: number): V3 => [Math.cos(b) * q, y, Math.sin(b) * q]
-    const m = (v.r0 + v.r1) / 2
-    const q = (p.r0 + p.r1) / 2
-    const pas = v.echelle
-      ? [en(v.a, T.R_MUR - 2.75, 0), en(v.a, T.R_MUR - 2.2, p.h), en(v.a, q, p.h)]
-      : [en(v.a0 - 0.025, T.R_MUR - 2.9, 0), en(v.a0 - 0.012, m, 0), en(v.a1, m, p.h), en((v.a1 + v.a2) / 2, m, p.h), en((v.a1 + v.a2) / 2, q, p.h)]
-    const haut = c.genre === 'escalier'
-    r.volee = null
-    r.trajet = {
-      pas: haut ? pas : pas.reverse(),
-      face: v.echelle ? Math.PI / 2 - v.a : undefined,
-      vers: haut ? Math.PI / 2 + v.a : undefined,
-      fin: () => {
-        r.perche = haut
-      },
-    }
+    this.regard.gravir(c)
   }
 
   /** va-t-on tout droit d'ici à là sans rien heurter ? */
@@ -497,6 +583,52 @@ export class Scene3D {
     }
   }
 
+  private parus = new Set<number>()
+  /** ceux qui sont ressortis de chez eux depuis le dernier assaut */
+  private ressortis = new Set<string>()
+  /** tant que le vainqueur tient les rues, on reste terré ; ensuite chacun reparaît quand on ne regarde pas, ou à son tour */
+  private terre(id: string, x: number, z: number, i: number): boolean {
+    if (this.bataille.occupee) {
+      this.ressortis.delete(id)
+      return true
+    }
+    if (this.ressortis.has(id)) return false
+    const { relais } = this.bataille
+    if (relais?.perdu && this.t - relais.t < 1 + i * 0.7 && dansLeCadre(this.cam ?? null, x, 0, z)) return true
+    this.ressortis.add(id)
+    return false
+  }
+  /** la ronde d'un héros autour de la place, resserrée là où l'on a bâti */
+  private ronder(i: number): [number, number, number] {
+    const t = this.t
+    const a = i * 0.9 + 0.6 + Math.sin(t * 0.05 + i) * 0.3
+    const k = [1, 0.88, 0.76, 0.64, 0.5].find((k) => this.regard.obstacles?.libre(Math.cos(a) * 11 * k - 1, Math.sin(a) * 6.5 * k + 1, 0) !== false) ?? 1
+    return [Math.cos(a) * 11 * k - 1, Math.sin(a) * 6.5 * k + 1, a + 1.4 + Math.sin(t * 0.3 + i)]
+  }
+  private battants = [0, 1, 2].map(() => new Battant())
+  private allees = new Allees()
+  /** les portes où rentre la garnison : la caserne, ou les maisons si elle n'est pas debout */
+  private seuils(s: Etat): Porte[] {
+    const debout = (b: 'caserne' | 'maisons') => (s.buildings[b].ruine || this.casse.palier(b) >= 4 ? 0 : s.buildings[b].level)
+    const q = porteCaserne(debout('caserne'))
+    return q ? [q] : portesMaisons(debout('maisons'))
+  }
+  /** les places que la paix garde à ceux qui se battent */
+  private logis(): Logis {
+    const s = useGame.getState()
+    const n = s.buildings.caserne.level
+    const pied = s.army.lancier + s.army.hoplite + s.army.peltaste
+    const guet = s.buildings.remparts.level > 0 ? Math.min(14, Math.ceil(pied / 3)) : 0
+    return {
+      places: n > 0 ? rangsDExercice(this.regard.obstacles, pied - guet, this.amb.nuit > 0.8) : [],
+      portes: this.seuils(s),
+      heros: (id) => {
+        const i = HERO_IDS.filter((h) => s.heros[h]?.recrute && !s.heros[h].mort).indexOf(id as (typeof HERO_IDS)[number])
+        return i < 0 ? null : this.ronder(i)
+      },
+    }
+  }
+
   private peupler(s: Etat, dt: number, now: number): void {
     const F = this.files
     for (const f of Object.values(F)) f.vider()
@@ -512,7 +644,7 @@ export class Scene3D {
     if (paix) {
       this.flaner(dt)
       this.passants.forEach((p, i) => {
-        if ((nuit && i % 4) || cache(p.x, p.z)) return // la nuit, on rentre
+        if ((nuit && i % 4) || cache(p.x, p.z) || this.terre(p.id, p.x, p.z, i)) return // la nuit, on rentre
         // le dallage des portiques est plus haut que la rue
         const py = Math.max(0, r.obstacles?.sol(p.x, p.z, -0.15) ?? 0)
         this.gens.set(p.id, [p.x, py, p.z])
@@ -520,21 +652,20 @@ export class Scene3D {
         this.habitant(p.id, p.x, py, p.z, p.lacet, pas, marche, this.parle === p.id ? PARLER : 0, enPaix(0.75, this.regarder(p.id, p.x, p.z, p.lacet, dt)))
       })
       HERO_IDS.filter((h) => s.heros[h]?.recrute && !s.heros[h].mort).forEach((h, i) => {
-        const a = i * 0.9 + 0.6 + Math.sin(t * 0.05 + i) * 0.3
-        const c = hex(HEROS[h].couleur).map((v) => (v / 255) * 1.1)
-        // la ronde des héros autour de la place, resserrée là où l'on a bâti
-        const k = [1, 0.88, 0.76, 0.64, 0.5].find((k) => r.obstacles?.libre(Math.cos(a) * 11 * k - 1, Math.sin(a) * 6.5 * k + 1, 0) !== false) ?? 1
-        const [hx, hz] = [Math.cos(a) * 11 * k - 1, Math.sin(a) * 6.5 * k + 1]
+        // il revient du combat : la bataille le montre encore
+        if (this.bataille.tient(h)) return
+        const c = hex(HEROS[h].couleur).map((v) => (v / 255) * 1.12)
+        const [hx, hz, lacet] = this.ronder(i)
         this.preux.set(h, [hx, 0, hz])
-        F.soldat.mettre(hx, 0, hz, a + 1.4 + Math.sin(t * 0.3 + i), c, 1.18, i)
+        F.heros.mettre(hx, 0, hz, lacet, c, 1.18, i)
       })
       let i = 0
       for (const [id, tache] of this.auPoste) {
         const e = poseDe(tache, nuit ? 0 : t + i * 5.3, t)
         const [x, , z] = e.p
+        if (this.terre(id, x, z, i++)) continue
         const y = Math.max(e.p[1], T.hauteur(x, z), 0)
         const parle = this.parle === id
-        i++
         const l = parle ? Math.atan2(r.px - x, r.pz - z) : e.lacet
         const repos = nuit || parle
         if (!repos && e.marche === 0 && Math.hypot(x - TREUIL[0], z - TREUIL[1]) < 0.3) this.grue += dt
@@ -556,27 +687,54 @@ export class Scene3D {
       // une sentinelle par tour, tant qu'il reste de quoi garnir la ronde
       const tours = this.regard.ronde?.guets ?? []
       const enTour = Math.min(tours.length, Math.floor(surMur / 2))
+      // après l'assaut, la garde montante sort des tours et gagne son poste
+      const releve = this.bataille.relais ? t - this.bataille.relais.t : 1e3
       for (let i = 0; i < enTour; i++) {
         const g = tours[Math.floor((i * tours.length) / enTour)]
         const [x, z] = auMur(g.a, -g.demi * 0.55, g.vc + g.demi * 0.4)
         const id = `t${i}`
-        this.soldats.set(id, { p: [x, g.y, z], unite: 'archer' })
-        F[selonDistance('archer', this.cam?.oeil ?? null, x, g.y, z)].mettre(x, g.y, z, this.parle === id ? Math.atan2(r.px - x, r.pz - z) : Math.PI / 2 - g.a + Math.sin(t * 0.25 + i * 2) * 0.7, BLEU, 1, i * 1.7)
+        // il monte par la trappe
+        const y = g.y - 1.4 * Math.max(0, 1 - Math.max(0, releve - 1 - i * 1.3) / 1.6)
+        if (y < g.y - 1.35) continue
+        this.soldats.set(id, { p: [x, y, z], unite: 'archer' })
+        F[selonDistance('archer', this.cam?.oeil ?? null, x, y, z)].mettre(x, y, z, this.parle === id ? Math.atan2(r.px - x, r.pz - z) : Math.PI / 2 - g.a + Math.sin(t * 0.25 + i * 2) * 0.7, BLEU, 1, i * 1.7)
       }
       for (let i = 0; i < surMur - enTour; i++) {
-        const a = 0.22 + ((i + 0.5) / (surMur - enTour)) * 5.84
+        let a = 0.22 + ((i + 0.5) / (surMur - enTour)) * 5.84
         // ni dans l'échelle, ni dans le passage voûté
         if (tours.some((g) => Math.abs(Math.atan2(Math.sin(a - g.a), Math.cos(a - g.a))) * T.R_MUR < g.w / 2 + 0.3)) continue
         if (s.brechesMur.some((b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 0.17)) continue
         const r = T.R_MUR + (n >= 3 ? 0.1 : n === 1 ? -0.85 : 0)
         const lance = i % 3 === 2 && i / 3 < guet
+        const m = releve < 90 ? monter(tours, s.brechesMur, a, r, releve, i) : { a, chemin: 0, marche: false, lacet: Math.PI / 2 - a }
+        // sans tour d'où sortir, il attend qu'on regarde ailleurs
+        if (releve < 0.1) this.parus.clear()
+        if (!m || (m.surgit && !this.parus.has(i) && dansLeCadre(this.cam ?? null, Math.cos(a) * r, RONDE[n], Math.sin(a) * r))) continue
+        this.parus.add(i)
+        a = m.a
+        const marche = m.marche ? foulee(PAS_DE_RONDE) : 0
+        const phase = m.marche ? (m.chemin / (PAR_RADIAN * marche) - t * cadence(marche)) % TAU : i
         this.soldats.set(`g${i}`, { p: [Math.cos(a) * r, RONDE[n], Math.sin(a) * r], unite: lance ? 'lancier' : 'archer' })
-        F[selonDistance(lance ? 'soldat' : 'archer', this.cam?.oeil ?? null, Math.cos(a) * r, RONDE[n], Math.sin(a) * r)].mettre(Math.cos(a) * r, RONDE[n], Math.sin(a) * r, this.parle === `g${i}` ? Math.atan2(this.regard.px - Math.cos(a) * r, this.regard.pz - Math.sin(a) * r) : Math.PI / 2 - a, BLEU, 1, i)
+        F[selonDistance(lance ? 'soldat' : 'archer', this.cam?.oeil ?? null, Math.cos(a) * r, RONDE[n], Math.sin(a) * r)].mettre(Math.cos(a) * r, RONDE[n], Math.sin(a) * r, this.parle === `g${i}` ? Math.atan2(this.regard.px - Math.cos(a) * r, this.regard.pz - Math.sin(a) * r) : m.lacet, BLEU, 1, phase, marche)
       }
-      this.bataille.reconnaitre()
-      if (!suite && s.buildings.caserne.level > 0) exercer(pied - guet, t, nuit, { files: F, soldats: this.soldats, teinte: BLEU, oeil: this.cam?.oeil ?? null, obstacles: this.regard.obstacles, parle: this.parle, chef: r })
+      this.bataille.reconnaitre(n, s.tours)
+      if (!suite) this.bataille.veiller(dt)
+      const seuils = this.seuils(s)
+      if (suite || s.buildings.caserne.level === 0) this.allees.oublier()
+      else this.allees.accorder(rangsDExercice(r.obstacles, pied - guet, nuit), t, seuils[0] ?? null, (...a) => this.bataille.itineraire(...a))
+      const bois = seuils[0]?.bois
+      if (bois && this.cles.battant !== `${bois.x}/${bois.w}/${bois.h}`) {
+        this.cles.battant = `${bois.x}/${bois.w}/${bois.h}`
+        for (const [k, m] of taillerSeuil(bois)) this.m.grouper(k, m)
+      }
+      seuils.forEach((q, i) => {
+        this.battants[i].avancer(dt, this.bataille.auSeuil(i) || (i === 0 && this.allees.passe(t, q)))
+        this.battants[i].montrer(F, q.bois)
+      })
+      if (!suite && s.buildings.caserne.level > 0) exercer(pied - guet, t, nuit, { allees: this.allees, files: F, soldats: this.soldats, teinte: this.divin.benir(BLEU), oeil: this.cam?.oeil ?? null, obstacles: this.regard.obstacles, parle: this.parle, chef: r, hommes: this.bataille.relais?.hommes, origine: this.bataille.relais?.t })
     } else {
       this.bataille.image(s, dt, now)
+      this.allees.oublier()
       for (const [id, g] of this.bataille.gens) this.soldats.set(id, g)
     }
     // la foulée suit le sol parcouru : on retranche ce que le shader ajoute seul
@@ -588,7 +746,7 @@ export class Scene3D {
     // treuils, soufflets et charges : ils s'arrêtent avec l'ouvrage
     for (const b of ['carriere', 'scierie', 'forge'] as const) {
       const d = this.decors[b]
-      if (d && s.buildings[b].level > 0) animerAtelier(d, t, F, paix && !nuit && s.villageois.some((v) => v.poste === b))
+      if (d && s.buildings[b].level > 0 && this.casse.palier(b) < 4) animerAtelier(d, t, F, paix && !nuit && !this.casse.deserte(b) && s.villageois.some((v) => v.poste === b))
     }
     // les bêtes
     if (paix) this.betail?.image(F, t, dt, nuit, r.mode === 'pied' && !r.perche ? r : null, r.obstacles)
@@ -607,7 +765,8 @@ export class Scene3D {
         F.mouette.mettre(x, 9 + (i % 4) * 1.7 + Math.sin(t * 0.5 + i) + ecart * 1.2, z, -a, [1, 1, 1], 1, i * 1.3, 1)
       }
     const houle = (x: number, z: number) => T.Y_EAU + Math.sin(t * 0.9 + x * 0.3 + z * 0.2) * 0.07
-    animerRivage(s.buildings.port.level, s.buildings.ferme.level, t, this.grue, (k, ...a) => F[k].mettre(...a))
+    const debout = (b: BuildingId) => (this.casse.palier(b) < 4 ? s.buildings[b].level : 0)
+    animerRivage(debout('port'), debout('ferme'), t, this.grue, (k, ...a) => F[k].mettre(...a))
     // deux voiles au large ; l'hiver ferme la mer
     if (s.saison !== 'hiver')
       for (let i = 0; i < 2; i++) {
@@ -616,6 +775,16 @@ export class Scene3D {
         const z = 66 + i * 26 + u * 62
         if (T.auLarge(x, z) > 12) F.navire.mettre(x, houle(x, z), z, Math.atan2(40, 62), [1, 1, 1], 1.15)
       }
+    // là où le chef se rend : un anneau de bronze, posé au sol
+    const d = r.mode === 'pied' ? r.dest : null
+    if (d && Math.hypot(d.x - r.px, d.z - r.pz) > 0.8) {
+      const y = d.ronde && r.ronde ? r.ronde.h : Math.max(T.hauteur(d.x, d.z, r.douve), r.obstacles?.sol(d.x, d.z, r.obstacles.sol(d.x, d.z, 0)) ?? -9)
+      F.repere.mettre(d.x, y + 0.03, d.z, t * 0.6, [1, 1, 1], 1 + Math.sin(t * 3) * 0.07)
+    }
+    this.casse.image(F.brasier)
+    const red = s.buildings.redoute
+    const redoute = red.ruine || this.travaux.has('redoute') ? 0 : apparent(red)
+    this.defense.image({ s, dt, t, now, nuit, ronde: this.regard.ronde as Enceinte | null, redoute, ou: (id) => this.bataille.ou(id) })
     for (const g of G.GENRES) this.eloigner(F[g], F[`${g}~`])
     for (const [k, f] of Object.entries(F)) this.m.repartir(k, f.d, f.n)
   }
@@ -642,25 +811,8 @@ export class Scene3D {
     pres.n = n
   }
 
-  /** l'éclair de Zeus : un tronc brisé et ses rameaux, qui embrase le ciel */
   foudroyer(x: number, z: number): void {
-    const segs: [V3, V3, number, number][] = []
-    const tracer = (a: V3, b: V3, l: number, n: number, f: number) => {
-      let p = a
-      for (let i = 1; i <= n; i++) {
-        const u = i / n
-        const e = i === n ? 0 : 2.1 * (l / 0.16)
-        const q: V3 = [a[0] + (b[0] - a[0]) * u + (this.R() - 0.5) * e, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u + (this.R() - 0.5) * e]
-        segs.push([p, q, l, f])
-        if (l > 0.1 && this.R() < 0.3) tracer(q, [q[0] + (this.R() - 0.5) * 12, q[1] - 5 - this.R() * 6, q[2] + (this.R() - 0.5) * 12], l * 0.4, 5, f * 0.5)
-        p = q
-      }
-    }
-    tracer([x + (this.R() - 0.5) * 14, 62, z + (this.R() - 0.5) * 14], [x, 0, z], 0.16, 18, 1)
-    this.m.eclairs = segs
-    this.foudre = 1
-    this.gerbe(x, 0.3, z, 30, [2.4, 2.2, 3], -1, 0.2, 5)
-    this.gerbe(x, 0.3, z, 14, [0.4, 0.36, 0.3], 1, 1.1, 1.4)
+    this.divin.foudroyer(x, z)
   }
 
   private gerbe(x: number, y: number, z: number, n: number, c: number[], g: number, taille: number, v: number): void {
@@ -674,14 +826,21 @@ export class Scene3D {
 
   private souffler(s: Etat, dt: number): void {
     for (const b of [...BUILDING_IDS, 'vie'] as const) {
-      const d = b === 'vie' ? this.vie?.dur : s.buildings[b].level ? this.decors[b] : null
+      const d = b === 'vie' ? this.vie?.dur : apparent(s.buildings[b]) ? this.decors[b] : null
       if (!d) continue
-      d.fumees.forEach(([x, y, z, q], i) => {
+      const fumees = b === 'vie' ? d.fumees : this.casse.fumees(b, d)
+      fumees.forEach(([x, y, z, q], i) => {
         const k = `${b}${i}`
         this.debit[k] = (this.debit[k] ?? this.R()) + dt * 3.2 * Math.min(1.6, q)
         while (this.debit[k] > 1) {
           this.debit[k]--
           if (this.volants.length > 600) continue
+          if (q > 2) {
+            // l'incendie : noire, haute, et qui s'étale
+            const n = 0.07 + this.R() * 0.1
+            this.volants.push({ x: x + (this.R() - 0.5) * 0.9, y, z: z + (this.R() - 0.5) * 0.9, taille: 0.4, r: n, v: n * 0.95, b: n * 0.9, a: 0, a0: 0.55, graine: this.R() + 0.01, vx: 0.3 + this.R() * 0.25, vy: 1.7 + this.R() * 0.6, vz: (this.R() - 0.5) * 0.35, vie: 0, max: 3.6 + this.R() * 2, grossit: 0.3 + q * 0.17 })
+            continue
+          }
           const g = 0.5 + this.R() * 0.2 - (b === 'forge' ? 0.2 : 0)
           this.volants.push({ x, y, z, taille: 0.22 * q, r: g, v: g * 0.97, b: g * 0.93, a: 0, a0: 0.3, graine: this.R() + 0.01, vx: 0.25 + this.R() * 0.2, vy: 1.1 + this.R() * 0.4, vz: (this.R() - 0.5) * 0.25, vie: 0, max: 4 + this.R() * 2, grossit: 0.34 * q })
         }
@@ -702,10 +861,16 @@ export class Scene3D {
     this.m.particules = this.volants
   }
 
+  /** le plus grand feu du temple : là où l'on sacrifie */
+  private autel(): V3 | null {
+    const f = this.decors.temple?.feux.reduce<[number, number, number, number] | null>((a, q) => (a && a[3] >= q[3] ? a : q), null)
+    return f ? [f[0], f[1], f[2]] : null
+  }
+
   /** dessine une image ; rend la caméra pour que l'interface pose ses étiquettes */
   image(ms: number, w: number, h: number): void {
     if (!this.pret) {
-      if (!this.m.pret()) return
+      if (!this.divin.preparer() || !this.m.pret()) return
       this.pret = true
       this.dernier = 0
     }
@@ -722,14 +887,16 @@ export class Scene3D {
     if (this.horloge.tic !== s.lastSeen) this.horloge = { tic: s.lastSeen, a: ms }
     const now = s.lastSeen + Math.min(400, ms - this.horloge.a)
     this.amb = ambianceDe(this.heure ?? phaseJour(now, s.createdAt, DAY_MS), s.saison, s.meteo)
-    this.accorder(s)
+    this.accorder(s, dt, now)
     if (!!s.battle !== this.enBataille) {
       this.enBataille = !!s.battle
-      // le front le plus chargé, au moment où la colonne débouche
-      const f = s.battle?.secteurs
-        .map((q, i) => ({ q, n: s.battle!.fighters.filter((h) => h.camp === 'attaque' && h.secteur === i).length }))
-        .sort((a, b) => b.n - a.n)[0]
-      this.regard.suivreAssaut(f ? [Math.cos(f.q.angle) * T.R_MUR, Math.sin(f.q.angle) * T.R_MUR] : null)
+      if (this.regard.mode === 'survol') {
+        // du ciel, le cadreur prend la caméra le temps de l'assaut, et rend ensuite le cadrage d'avant
+        const q = s.battle?.secteurs[0]
+        this.regard.suivreAssaut(q ? [Math.cos(q.angle) * T.R_MUR, Math.sin(q.angle) * T.R_MUR] : null)
+        if (q) this.cadreur.suivre()
+      }
+      if (!s.battle) this.cadreur.lacher()
     }
     // un domaine neuf sort de terre
     for (const b of BUILDING_IDS) {
@@ -741,18 +908,25 @@ export class Scene3D {
       const but = this.survol === b ? 0.55 : s.selected === b ? 0.4 : 0
       o.survol += (but - o.survol) * (1 - Math.exp(-dt * 12))
     }
+    this.pans.eclairer(this.survol === 'remparts' ? 0.55 : s.selected === 'remparts' ? 0.4 : 0, dt)
+    this.divin.observer(s, s.battle, now, { caserne: [T.LIEUX.caserne.x + 8, 0, T.LIEUX.caserne.z - 7], autel: this.autel(), breches: s.battle ? s.battle.secteurs.filter((q) => q.breche).map((q) => q.angle) : s.brechesMur })
     this.peupler(s, dt, now)
     this.souffler(s, dt)
     if (s.meteo === 'orage' && this.R() < dt * 0.11) this.foudroyer((this.R() - 0.5) * 160, -60 - this.R() * 60)
-    this.foudre = Math.max(0, this.foudre - dt * 2.4)
-    this.m.flash = this.foudre ** 2 * (0.7 + 0.3 * Math.sin(this.t * 60)) * 0.6
-    if (this.foudre < 0.12) this.m.eclairs = []
-    this.cam = this.regard.camera(dt, w / h)
+    this.divin.image(dt, this.amb.vent)
+    this.amb = this.divin.ciel(this.amb)
+    this.regard.itineraire?.avancer(1.2)
+    // hors du ciel on ne filme pas, mais on retient ce qui arrive
+    const vue = this.cadreur.image(s, dt, (id) => this.bataille.ou(id))
+    this.regard.suivi = this.regard.mode === 'survol' ? vue : null
+    this.cam = this.divin.trembler(this.regard.camera(dt, w / h), w / h)
+    this.m.sujet = this.regard.sujet
     // les vingt-quatre foyers les plus proches éclairent ; les autres se contentent de brûler
     const c = this.cam
     const cx = c.oeil[0] * 0.35 + c.cible[0] * 0.65
     const cz = c.oeil[2] * 0.35 + c.cible[2] * 0.65
-    this.m.feux = [...(this.vie?.dur.feux ?? []), ...BUILDING_IDS.flatMap((b) => (s.buildings[b].level > 0 ? (this.decors[b]?.feux ?? []) : []))]
+    this.m.feux = [...this.defense.feux, ...this.ouvrages.flatMap((d) => d.feux), ...(this.vie?.dur.feux ?? []), ...BUILDING_IDS.flatMap((b) => (apparent(s.buildings[b]) > 0 && this.decors[b] ? this.casse.lumieres(b, this.decors[b]) : []))]
+      .filter(([x, y, z]) => this.divin.tient(x, y, z))
       .map(([x, y, z, r]) => ({ x, y, z, r, d: (x - cx) ** 2 + (z - cz) ** 2 }))
       .sort((p, q) => p.d - q.d)
       .slice(0, 24)
@@ -795,20 +969,34 @@ export class Scene3D {
     this.m.oublierMesures()
   }
 
+  /** où l'on voit un combattant, quel que soit son camp */
+  ou(id: string): V3 | null {
+    return this.bataille.ou(id)
+  }
+  get camera(): Camera | undefined {
+    return this.cam
+  }
   projeter(p: V3): [number, number, number, number] {
     return projeter(this.m.vp, p)
   }
 
-  /** le point du sol sous le pointeur, à hauteur des pieds de l'habitant */
-  viserSol(nx: number, ny: number): [number, number] | null {
+  /** la droite du regard qui passe par ce point de l'image */
+  private rayon(nx: number, ny: number): [V3, V3] {
     const inv = inverse(this.m.vp)
     const a = projeter(inv, [nx, ny, -1])
     const b = projeter(inv, [nx, ny, 1])
-    const u = (this.regard.py - a[1]) / (b[1] - a[1])
-    if (!(u > 0 && u < 1)) return null
-    const x = a[0] + (b[0] - a[0]) * u
-    const z = a[2] + (b[2] - a[2]) * u
-    return Math.hypot(x - this.regard.px, z - this.regard.pz) < 45 ? [x, z] : null
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    return [[a[0], a[1], a[2]], [(b[0] - a[0]) / l, (b[1] - a[1]) / l, (b[2] - a[2]) / l]]
+  }
+  /** ce que l'on désigne à pied : un point du sol, du rempart, ou le pied d'un mur */
+  viserSol(nx: number, ny: number): But | null {
+    return this.regard.toucher(...this.rayon(nx, ny))
+  }
+  /** vu du ciel, le point de la plaine sous le pointeur */
+  viserPlaine(nx: number, ny: number): [number, number] | null {
+    const [o, d] = this.rayon(nx, ny)
+    const u = (1 - o[1]) / d[1]
+    return d[1] < -0.02 && u > 0 && u < 260 ? [o[0] + d[0] * u, o[2] + d[2] * u] : null
   }
 
   /** quel domaine se trouve sous le pointeur (coordonnées normalisées -1..1) */

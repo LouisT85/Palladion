@@ -1992,10 +1992,11 @@ function pushToast(s: GameState, emoji: string, msg: string): void {
 /**
  * On se bat, ou l'on n'est pas rentré : l'heure n'est pas aux palabres. Un
  * dilemme ouvert avant l'assaut restait par-dessus le combat, qui courait
- * derrière sans qu'on puisse donner un ordre. Il attend désormais son tour.
+ * derrière sans qu'on puisse donner un ordre. Il attend désormais son tour, et
+ * qu'on ait lu le rapport : deux fenêtres empilées, c'en est une d'illisible.
  */
 export const heureDesArmes = (s: GameState): boolean =>
-  s.battle !== null || s.expedition !== null || !!s.victoire
+  s.battle !== null || s.expedition !== null || !!s.victoire || !!s.battleReport
 
 /**
  * La bataille où le joueur a des hommes engagés : la défense du village, ou son

@@ -829,24 +829,12 @@ export const caserne: Batir = (a, n) => {
 
 // ── La redoute ───────────────────────────────────────────────────────────────
 
-/** un scorpion sur son trépied, l'arc bandé, un trait dans la glissière ; il bat vers +Z */
+/** le trépied d'un scorpion et sa réserve ; le fût pivote dessus, voir defense.ts */
 function scorpion(a: Atelier): void {
   const { m } = a
   for (const s of [-1, 1]) m.poutre([s * 0.42, 0, -0.45], [0, 0.75, 0], 0.05, MAT.BOIS, C.boisSombre, 6)
   m.poutre([0, 0, 0.7], [0, 0.75, 0], 0.05, MAT.BOIS, C.boisSombre, 6)
-  a.dans(0, 0.72, 0, 0, () => {
-    m.poutre([0, 0.06, -1], [0, 0.24, 0.95], 0.075, MAT.BOIS, C.bois, 4)
-    m.poutre([0, 0.2, -0.6], [0, 0.35, 1.15], 0.018, MAT.BOIS, C.boisClair, 5)
-    m.poutre([0, 0.35, 1.15], [0, 0.375, 1.42], 0.04, MAT.BRONZE, C.bronze, 5, 0.004)
-    for (const s of [-1, 1]) {
-      // le barillet de crins tordus, puis le bras
-      m.boite(s * 0.2, 0.02, 0.72, 0.2, 0.5, 0.2, MAT.BOIS, C.boisSombre, true)
-      m.cylindre(s * 0.2, -0.05, 0.72, 0.075, 0.64, 10, MAT.BRONZE, C.bronze)
-      m.poutre([s * 0.2, 0.27, 0.74], [s * 0.95, 0.29, 0.38], 0.05, MAT.BOIS, C.boisClair, 6, 0.028)
-      m.poutre([s * 0.95, 0.29, 0.38], [0, 0.24, -0.55], 0.01, MAT.UNI, C.creme, 3)
-    }
-    for (let i = 0; i < 4; i++) m.poutre([-0.02, 0.06, -0.95], [-0.02 + cos(i * 1.57) * 0.02, 0.06 + sin(i * 1.57) * 0.22, -0.95 + cos(i * 1.57) * 0.22], 0.016, MAT.BOIS, C.boisSombre, 4)
-  })
+  m.cylindre(0, 0.66, 0, 0.09, 0.07, 10, MAT.BRONZE, C.bronze)
   // la réserve de traits
   m.boite(0.62, 0, -0.6, 0.3, 0.3, 0.7, MAT.BOIS, C.bois)
   for (let i = 0; i < 4; i++) m.poutre([0.54 + (i % 2) * 0.14, 0.33, -1], [0.54 + (i % 2) * 0.14, 0.34, -0.1], 0.016, MAT.BOIS, C.boisClair, 4)

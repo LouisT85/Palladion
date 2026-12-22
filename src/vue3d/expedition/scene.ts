@@ -10,6 +10,7 @@ import { Bataille, type Lieu } from '../bataille'
 import { batirRemparts, navire, RONDE, type Decor } from '../cite'
 import { Atelier } from '../cite/commun'
 import { tracer } from '../cite/murs'
+import { Divin } from '../divin'
 import { MODELES } from '../engins'
 import { File12 } from '../file'
 import { C, hex, Maillage, PAS } from '../maillage'
@@ -41,7 +42,9 @@ function pavoiser(m: Maillage): void {
   for (let o = 16; o < m.n * PAS; o += PAS) if (b[o] === 0x3d && b[o + 1] === 0x66 && b[o + 2] === 0x88) b.set(C.rouge, o)
 }
 /** le temps qu'un édifice met à s'abattre */
-const CHUTE = 1.1
+const CHUTE = 1.7
+/** de ceux-là volent des pierres ; des autres, du bois */
+const MACONNES = /maison|entrepot|puits|temple|donjon|corps|tour-[oe]|greniers/
 
 /** le bras de fer devant une place étrangère, tel que le moteur de bataille le calcule */
 export class SceneExpedition {
@@ -57,6 +60,7 @@ export class SceneExpedition {
   private files: Record<string, File12> = {}
   private bataille: Bataille
   private effets: Effets
+  readonly divin: Divin
   private R = alea(5)
   private t = 0
   private dernier = 0
@@ -123,6 +127,7 @@ export class SceneExpedition {
     r.recul = 4.6
 
     this.effets = new Effets(m, this.R)
+    this.divin = new Divin(m)
     const lieu: Lieu = {
       cx: 0,
       cz: 0,
@@ -135,8 +140,9 @@ export class SceneExpedition {
       porte: 0,
       brigands: this.bourg.brigands,
     }
+    this.divin.installer({ rayon: R_MUR, hauteur: (x, z) => lieu.hauteur(x, z, v.mur), versMonde: S.versMonde })
     this.bataille = new Bataille(
-      { files: this.files, foudroyer: this.effets.foudroyer, gerbe: this.effets.gerbe, temps: () => this.t, chef: () => (r.mode === 'pied' ? r : null), parle: () => this.parle, obstacles: () => r.obstacles, oeil: () => this.oeil },
+      { files: this.files, divin: this.divin, foudroyer: (x, z) => this.divin.foudroyer(x, z), gerbe: this.effets.gerbe, temps: () => this.t, chef: () => (r.mode === 'pied' ? r : null), parle: () => this.parle, obstacles: () => r.obstacles, oeil: () => this.oeil },
       lieu,
     )
   }
@@ -252,15 +258,15 @@ export class SceneExpedition {
       }
       if (tombe && !this.ruines.has(p.id) && !this.chutes.has(p.id)) {
         this.chutes.set(p.id, premier ? CHUTE : 0)
-        if (!premier) this.bataille.ebouler(p.x, p.z, p.r * 0.8, p.h)
+        if (!premier) this.bataille.ebouler(p.x, p.z, p.r * 0.8, p.h, !MACONNES.test(p.id))
       }
       const c = this.chutes.get(p.id)
       if (c === undefined) continue
       const u = Math.min(1, (c + dt) / CHUTE)
       const obj = m.objet(`p-${p.id}`)
-      if (obj) obj.montee = Math.max(0.02, 1 - u * u)
+      if (obj) obj.chute = c + dt
       // la ruine paraît quand la poussière cache l'échange
-      if (u > 0.62 && !this.ruines.has(p.id)) {
+      if (u > 0.32 && !this.ruines.has(p.id)) {
         const a = this.modeler(p, true)
         this.ruines.set(p.id, a)
         this.debout.delete(p.id)
@@ -311,7 +317,7 @@ export class SceneExpedition {
     const exp = s.expedition
     if (!exp || exp.villageId !== this.v.id) return
     if (!this.pret) {
-      if (!this.m.pret()) return
+      if (!this.divin.preparer() || !this.m.pret()) return
       this.pret = true
       this.dernier = 0
     }
@@ -331,6 +337,7 @@ export class SceneExpedition {
     if (!this.arrive) this.arriver(exp)
     const F = this.files
     for (const f of Object.values(F)) f.vider()
+    this.divin.observer(s, exp.battle, now, null)
     this.bataille.image(s, dt, now, { b: exp.battle, n: this.v.mur, tours: 0, gagne: exp.result ? (exp.result.victoire ? 'attaque' : 'defense') : null })
     const { t } = this
     const r = this.regard
@@ -364,10 +371,12 @@ export class SceneExpedition {
       fumees.push([p.x, p.h * 0.7, p.z, 2.1])
     }
     for (const [k, f] of Object.entries(F)) this.m.repartir(k, f.d, f.n)
-    this.effets.avancer(dt, t, this.amb.vent, fumees, this.oeil)
-    if (s.meteo === 'orage' && this.R() < dt * 0.11) this.effets.foudroyer((this.R() - 0.5) * 160, -70 - this.R() * 60)
+    this.effets.avancer(dt, this.amb.vent, fumees, this.oeil)
+    if (s.meteo === 'orage' && this.R() < dt * 0.11) this.divin.foudroyer((this.R() - 0.5) * 160, -70 - this.R() * 60)
+    this.divin.image(dt, this.amb.vent)
+    this.amb = this.divin.ciel(this.amb)
 
-    const cam = r.camera(dt, w / h)
+    const cam = this.divin.trembler(r.camera(dt, w / h), w / h)
     this.oeil = cam.oeil
     this.m.feux = foyers(lumieres, cam.oeil[0] * 0.35 + cam.cible[0] * 0.65, cam.oeil[2] * 0.35 + cam.cible[2] * 0.65)
     this.m.rendre(cam, this.amb, t)

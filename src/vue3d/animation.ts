@@ -1,3 +1,4 @@
+import { OCTETS } from './octets'
 /*
  * LE DÉPLACEMENT DES SOMMETS : foulées, gestes, chutes, vent. Partagé par la
  * scène et son ombre.
@@ -56,15 +57,23 @@ export const PAR_RADIAN = 0.3756
 /** engagement du geste (0 au repos, 1 à l'ouvrage) et regard tourné, rangés dans la case de la chute */
 export const enPaix = (engage: number, regard = 0): number => -1 - Math.round(Math.max(0, Math.min(1, engage)) * 63) - 64 * Math.max(0, Math.min(511, Math.round(regard * 200) + 256))
 
+/**
+ * La même case, pour un homme en armes : de quel côté il marche, par rapport à là
+ * où il regarde (de -pi/2 à pi/2 ; reculer, c'est compter la foulée à rebours) ;
+ * d'où vient le coup reçu (0 devant, 1 sa gauche, 2 sa droite, 3 dans le dos), ou
+ * pour un tireur de combien il lève son trait, de 0 à 7 ; et s'il a jeté son bouclier.
+ */
+export const enArmes = (cote: number, d = 0, nu = false): number => -1 - Math.round((Math.max(-1, Math.min(1, cote / 1.5708)) + 1) * 31) - 64 * d - (nu ? 512 : 0)
+/** celle d'un corps qui tombe : `sorte` dit comment (voir `placer`), `u` où il en est ; `nu` quand ses armes ont roulé plus loin */
+export const enChute = (sorte: number, u: number, nu = false): number => sorte * 2 + Math.max(0.001, Math.min(1.99, u)) + (nu ? 16 : 0)
+
 const v3 = (v: readonly number[]) => `vec3(${v.map((x) => x.toFixed(4)).join(',')})`
 const f1 = (x: number) => x.toFixed(4)
 
 export const DEPLACEMENT = /* glsl */ `
 layout(location=0) in vec3 aPos;
-layout(location=1) in vec4 aNor;
-layout(location=2) in vec4 aCol;
 layout(location=3) in vec2 aUv;
-layout(location=4) in vec4 aMat;
+${OCTETS}
 layout(location=5) in vec4 iPos;   // xyz, lacet
 layout(location=6) in vec4 iCol;   // teinte rvb, échelle
 layout(location=7) in vec4 iAnim;  // phase, marche, geste, chute (négative : voir enPaix)
@@ -79,25 +88,41 @@ mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,s,-s,c); }
 // (0 au bras, 1 devant, 2 dessus, -1 au dos) ; pl, tw : buste penché, tourné ; av : fente ; ec : jambes
 struct Pose{ float d,cd,g,cg,l,b,pl,tw,av,ec; };
 Pose meler(Pose a, Pose b, float t){ return Pose(mix(a.d,b.d,t),mix(a.cd,b.cd,t),mix(a.g,b.g,t),mix(a.cg,b.cg,t),mix(a.l,b.l,t),mix(a.b,b.b,t),mix(a.pl,b.pl,t),mix(a.tw,b.tw,t),mix(a.av,b.av,t),mix(a.ec,b.ec,t)); }
+float gr, cote, venu;                                   // graine ; de quel côté il marche, d'où vient le coup reçu : voir enArmes
 // un coup : on arme lentement (-1), il part d'un trait (+1 à mi-course), on revient en garde
 float coup(float u){ return u<.4?-smoothstep(0.,.36,u):u<.52?mix(-1.,1.,smoothstep(.4,.52,u)):1.-smoothstep(.62,1.,u); }
 Pose guerre(int k, float u, float ph, Pose repos){
-  Pose garde=Pose(.28,-.75,-.6,-1.1,1.42,1.,.08,.25,0.,.3);
-  Pose q=garde; float c=coup(u), a=max(-c,0.), v=max(c,0.);
+  // chacun tient sa garde à sa façon, et la reprend sans cesse : bouclier haut ou bas, lance au flanc ou à l'épaule, buste rentré ou droit
+  float h1=fract(gr*1.37)-.5, h2=fract(gr*2.61)-.5, h3=fract(gr*4.19)-.5, o1=sin(uT*(.9+h1*.7)+gr*5.), o2=sin(uT*(.55+h2*.5)+gr*9.);
+  Pose garde=Pose(.28+.5*h1+.07*o1,-.75-.55*h2-.05*o2,-.6-.55*h3-.09*o2,-1.1+.45*h1+.05*o1,1.42-.3*(h2+.5)+.05*o1,1.+.3*h3+.07*o2,.08+.2*h2+.025*o1,.25+.45*h1+.08*o2,.035*o1,.3+.2*h3+.03*o2);
+  Pose q=garde; float c=coup(u), a=max(-c,0.), v=max(c,0.), tenu=smoothstep(0.,.16,u)*(1.-smoothstep(.8,1.,u));
   if(k==4){ q.d+=.6*a-1.45*v; q.cd+=-.35*a+.62*v; q.tw+=.2*a-.65*v; q.pl+=-.08*a+.2*v; q.av=-.05*a+.17*v; q.ec+=.25*v; }
-  else if(k==5){ q.d=-.45-2.*a-.45*v; q.cd=-.9-.1*a+.7*v; q.tw+=-.1*a-.55*v; q.pl+=-.12*a+.26*v; q.av=.14*v; q.ec+=.2*v; }
+  else if(k==5){ q.d=-.45-2.*a-.45*v; q.cd=-.9-.1*a+.7*v; q.tw+=-.1*a-.55*v; q.pl+=-.12*a+.26*v; q.av=.14*v; q.ec+=.2*v; q=meler(garde,q,tenu); }
   else if(k==6){ // l'archer s'efface, bande jusqu'à la poitrine, tient, lâche
     float m=smoothstep(0.,.22,u)*(1.-smoothstep(.86,1.,u)), t=smoothstep(.16,.58,u);
-    q=meler(repos,Pose(mix(-1.4,.75,t),mix(-.05,-2.5,t),-1.5,-.04,0.,0.,-.02,.95,0.,.34),m);
+    q=meler(repos,Pose(mix(-1.4,.75,t),mix(-.05,-2.5,t),-1.5,-.04,0.,0.,-.02,.95,0.,.34),m); float h=venu*m*smoothstep(.1,.5,u); q.pl-=.05*h; q.g-=.085*h; q.d+=.05*h;
   }
-  else if(k==7){ float r=sin(3.1416*u); q.b=1.2; q.pl=-.3*r; q.tw+=.3*r; q.av=-.2*r; q.g-=.35*r; q.ec+=.2*r; }
+  else if(k==7){ // touché : le corps part du côté où le coup l'envoie, puis se reprend
+    float r=smoothstep(0.,.16,u)*(1.-smoothstep(.3,1.,u)); q.b=1.; q.ec+=.2*r;
+    if(venu>2.5){ q.pl+=.42*r; q.av=.16*r; q.d+=.5*r; q.g+=.3*r; }
+    else { q.pl-=(venu>.5?.16:.36)*r; q.av=-.16*r; q.g-=.35*r; q.d+=.35*r; q.tw+=(venu>1.5?-.75:venu>.5?.75:.3)*r; }
+  }
   else if(k==8) q=meler(repos,garde,u);
   else if(k==9){ float m=smoothstep(0.,.2,u)*(1.-smoothstep(.86,1.,u)); q=meler(repos,Pose(u>.72?-1.5:-2.75,-.25,-.7,-.4,0.,0.,u>.72?.25:-.05,u>.72?-.4:.3,0.,.4),m); }
   else if(k==10) q=Pose(-1.12,-.35,-1.12,-.35,0.,0.,.4,0.,0.,.25);
-  else if(k==11) q=meler(garde,Pose(.1,-.5,-2.3,-.6,.12,2.,.12,.1,0.,.36),u);
+  else if(k==11) q=meler(garde,Pose(.1,-.5,-1.95,-1.05,.12,2.,.2,.1,0.,.42),u);
   else if(k==12) q=Pose(-2.45+.4*sin(ph),-.35,-2.45-.4*sin(ph),-.35,.25,-1.,.06,0.,0.,0.);
-  else if(k==13) q=Pose(-2.7+.3*sin(uT*7.+iAnim.x),-.1,-.3,-.4,.1,.35,-.08,0.,0.,.2);
-  else if(k==14){ q.d=-1.5+.7*a-.85*v; q.cd=-.9-.5*a+.8*v; q.l=.62; q.b=1.65; q.g=-1.7; q.pl=-.04+.1*v; q.av=.1*v; }
+  else if(k==13) q=meler(garde,Pose(-2.7+.3*sin(uT*7.+gr),-.1,-.3,-.4,.1,.35,-.08,0.,0.,.2),smoothstep(0.,1.,u));
+  else if(k==15){ // la parade : le bouclier va au coup, l'encaisse, et rend
+    float r=smoothstep(0.,.3,u)*(1.-smoothstep(.6,1.,u)), h=smoothstep(.34,.4,u)*(1.-smoothstep(.42,.85,u));
+    q.b=1.+.38*r; q.g-=.5*r; q.tw-=.35*r-.3*h; q.pl+=.12*r-.26*h; q.av=.05*r-.12*h; q.ec+=.2*r; q.d+=.25*r; }
+  else if(k==16){ // le revers : la lame fauche à plat, les reins la portent
+    q.d=.28-1.5*tenu; q.cd=-.75-.55*a+.55*v; q.tw+=.75*a-1.05*v; q.pl+=.06*a+.18*v; q.av=-.05*a+.14*v; q.ec+=.2*(a+v); }
+  else if(k==17){ // d'en bas : on se fend, la pointe cherche la cuisse
+    q.d+=.72*a-1.02*v; q.cd+=-.2*a+.52*v; q.l+=.16*v; q.tw+=.3*a-.7*v; q.pl+=.05*a+.36*v; q.av=-.07*a+.27*v; q.ec+=.1*a+.42*v; }
+  else if(k==18){ // l'esquive : le buste s'efface, le pied suit
+    float r=smoothstep(0.,.3,u)*(1.-smoothstep(.5,1.,u)); q.pl-=.24*r; q.tw+=(venu>1.5?-.8:.75)*r; q.av=-.2*r; q.ec+=.3*r; }
+  else if(k==14){ q.d=-1.5+.7*a-.85*v; q.cd=-.9-.5*a+.8*v; q.l=.62; q.b=1.65; q.g=-1.7; q.pl=-.04+.1*v; q.av=.1*v; q=meler(garde,q,tenu); }
   return q;
 }
 
@@ -108,7 +133,7 @@ const float HANCHE=${f1(SQUELETTE.hanche)}, GENOU=${f1(SQUELETTE.genou)}, CHEV=$
 struct Jambe{ float a,e,p,x; vec2 h; };                 // hanche, genou, pied ; écart en x ; hanche posée (y,z)
 struct Bras{ vec3 s,e,m; mat3 r1,r2,r3; };              // épaule, coude, creux de la main, et leurs repères
 Pose qp; Jambe jg, jd; Bras BD, BG;
-float gM, gB, gr, lache; int gK; float gU;                         // marche, engagement, geste de paix, avancement
+float gM, gB, lache; int gK; float gU, choir; bool nu;                         // marche, engagement, geste de paix, avancement
 vec3 bp; float bl, br;                                  // bassin : place, lacet, roulis
 float cp, ct, cr;                                       // buste : penché, tourné, incliné
 float tl, tp;                                           // tête : lacet, tangage
@@ -117,7 +142,7 @@ vec3 oO, oD, oU, lO, lD, lU;                            // l'outil de la main dr
 vec3 mD, mG, axD, axG; float accr, ecj, chg;            // les mains, leur prise ; accroupi, jambes ouvertes, charge baissée
 
 /** chacun respire et se balance à son heure, sans dépendre de sa foulée */
-float graine(){ return dot(iCol,vec4(17.3,9.1,23.7,91.9)); }
+float graine(){ return dot(vec4(mod(iCol.r,4.),iCol.gba),vec4(17.3,9.1,23.7,91.9)); } // au-delà de 4, le rouge dit quel dieu l'a béni
 mat3 rx(float a){ float c=cos(a), s=sin(a); return mat3(1.,0.,0., 0.,c,s, 0.,-s,c); }
 mat3 repere(vec3 u, vec3 n){ return mat3(u,n,cross(u,n)); }
 
@@ -214,7 +239,10 @@ void animer(float ph){
   float g=iAnim.z, w=iAnim.w; gM=iAnim.y; gr=graine(); gK=-1; gU=0.; gB=1.; tl=0.; tp=0.; accr=0.; ecj=0.; chg=0.;
   bp=vec3(0.); cp=ct=cr=0.;
   oO=oD=oU=lO=lD=lU=mD=mG=axD=axG=vec3(0.);
-  if(w<-.5){ float q=-w-1.; gB=mod(q,64.)/63.; tl=(floor(q/64.)-256.)/200.; }
+  bool arme=g>3.5&&g<19.5;
+  cote=venu=choir=0.; nu=false;
+  if(arme&&w<-.5){ float q=-w-1.; cote=(mod(q,64.)/31.-1.)*1.5708; q=floor(q/64.); venu=mod(q,8.); nu=q>7.5; }
+  else if(w<-.5){ float q=-w-1.; gB=mod(q,64.)/63.; tl=(floor(q/64.)-256.)/200.; }
   if(g>19.5){ gK=int(g)-20; gU=fract(g); }
   else if(g<-.5){ gK=14; }
   else if(g>.001&&g<3.5){ gK=g>2.5?9:g>1.5?5:0; gU=fract(uT*(g>1.5?.62:1.1)+iAnim.x*.37); if(g<1.) gB=min(1.,g*4.); }
@@ -225,15 +253,18 @@ void animer(float ph){
   float o=cos(ph), lent=sin(uT*.7+gr);
   float am=wk*mix(.36,.72,c), ba=mix(-.02,.12,c);
   qp=Pose(-am*o+ba+.02*lent,-.1-wk*mix(.16-.14*o,1.35-.25*o,c),am*o+ba-.02*lent,-.1-wk*mix(.16+.14*o,1.35+.25*o,c),0.,0.,0.,0.,0.,0.);
-  bool arme=g>3.5&&g<15.5;
   if(arme) qp=guerre(int(g),fract(g),ph,qp);
   if(gK>=0){ ouvrage(gK,gU); cp*=gB; ct*=gB; tp*=gB; accr*=gB; ecj*=gB; }
   if(arme){ cp=qp.pl; ct=qp.tw; bp.z=qp.av; ecj=qp.ec; }
+  if(w>0.){ // en tombant, chacun lâche ses membres à sa façon
+    nu=w>15.5; float q=mod(w,16.), v=floor(q*.5), u=min(1.,q-2.*v), e=fract(gr*7.13), f=fract(gr*3.71), m=smoothstep(.1,.9,u);
+    qp=meler(qp,Pose(mix(.5,-2.6,e),mix(-.2,-1.5,f),mix(.4,-2.3,f),mix(-.3,-1.6,e),1.1,.35,0.,0.,0.,0.),m); ecj=mix(ecj,.12+.4*f,m);
+    choir=v>3.5?smoothstep(0.,.42,u)*(1.-.75*smoothstep(.6,1.,u)):0.; bool ventre=v>.5&&v<1.5||v>3.5&&v<4.5; if(ventre){ choir*=1.-smoothstep(.6,1.,u); ecj=mix(ecj,.1,m); } accr=max(accr*(1.-m),choir*.27+(ventre?.012:.09)*m*e); cp=mix(cp,.18*(e-.5),m); ct=mix(ct,.5*(f-.5),m); bp.z*=1.-m; }
   // au repos, le poids passe d'une jambe à l'autre, et l'on respire
   float seul=(1.-mm)*(1.-min(1.,ecj*5.)), k=clamp(sin(uT*.21+gr*3.1)*2.4,-1.,1.); k*=1.5-.5*k*k; k*=seul;
   tl+=(1.-mm)*(gK>=0||arme?0.:.32*sin(uT*.37+gr*1.3)*sin(uT*.23+gr*2.7));
   // le bassin accompagne le pas ; les épaules le contrarient
-  bl=mix(.16,.22,c)*o*wk*mm; br=-(mix(.045,.03,c)*sin(ph))*wk*mm+.055*k;
+  bl=mix(.16,.22,c)*o*wk*mm-.35*cote*mm; br=-(mix(.045,.03,c)*sin(ph))*wk*mm+.055*k;
   bp.x+=-.013*sin(ph)*wk*(1.-c)*mm-.02*k;
   ct+=-mix(.1,.26,c)*o*wk*mm*(gK==14||gK==16?.4:1.); cr=-br*.7; cp+=mm*mix(.035*wk,.2+.08*(gM-1.),c);
   bp.z-=.16*sin(max(cp,0.))*(1.-mm)+.09*chg*gB;
@@ -270,13 +301,16 @@ void tronc(inout vec3 p, inout vec3 n, float tete){
   mat2 a=rot(cp*mix(.25,1.,w)), b=rot(mix(br,cr,w)), c=rot(-mix(bl,ct,w));
   p-=REINS; p.yz=a*p.yz; p.xy=b*p.xy; p.xz=c*p.xz; p+=REINS+bp; n.yz=a*n.yz; n.xy=b*n.xy; n.xz=c*n.xz;
 }
+/** de combien l'axe d'une jambe s'écarte du repos, à cette hauteur */
+vec2 ecart(Jambe j, float y){ vec2 v=rot(j.e*smoothstep(.42,.25,y))*vec2(y-GENOU,0.); v.x+=GENOU-HANCHE; return rot(j.a)*v+j.h-vec2(y,0.); }
+/** qui marche de côté sans quitter l'autre des yeux porte ses pas de travers, pas ses pieds */
+void deCote(Jambe j, float y, inout vec3 p){ if(cote==0.) return; float d=(ecart(j,y).y-bp.z)*smoothstep(0.,.16,gM); p.x-=d*sin(cote); p.z-=d*(1.-cos(cote)); }
 void jambe(Jambe j, float s, float pied, inout vec3 p, inout vec3 n){
   float t=clamp((HANCHE-p.y)/HANCHE,0.,1.), wk=pied>.5?1.:smoothstep(.39,.28,p.y), wa=pied>.5?1.:smoothstep(.095,.045,p.y);
   p.x+=j.x*t+bp.x*(1.-t); vec2 v=p.yz;
   v.x-=CHEV; v=rot(j.p*wa)*v; v.x+=CHEV-GENOU; v=rot(j.e*wk)*v; v.x+=GENOU-HANCHE; p.yz=rot(j.a)*v+j.h; n.yz=rot(j.a+j.e*wk+j.p*wa)*n.yz;
+  deCote(j,HANCHE*(1.-t),p);
 }
-/** de combien l'axe d'une jambe s'écarte du repos, à cette hauteur */
-vec2 ecart(Jambe j, float y){ vec2 v=rot(j.e*smoothstep(.42,.25,y))*vec2(y-GENOU,0.); v.x+=GENOU-HANCHE; return rot(j.a)*v+j.h-vec2(y,0.); }
 /** l'étoffe tombe de la taille ; les jambes la poussent, l'air la retient */
 void etoffe(inout vec3 p, inout vec3 n){
   vec3 q=p; float y=p.y, w=smoothstep(.67,.45,y); tronc(p,n,0.); if(w<=0.) return;
@@ -287,7 +321,8 @@ void etoffe(inout vec3 p, inout vec3 n){
   // accroupi, le devant de la jupe se couche sur les cuisses
   float ac=mix(jg.a,jd.a,c), couche=smoothstep(.3,.85,-ac)*(1.-mix(0.,1.,smoothstep(0.,.16,gM)))*smoothstep(-.25,.35,f);
   q.y+=couche*(sin(-ac)*(max(q.z,0.)+.012)+mix(g.x,d.x,c)-e.x); q.z+=couche*.018;
-  q.z+=e.y-bas*gM*.03+bas*.012*(.4+uMod.z)*sin(air+y*7.); q.y+=e.x+bp.y*.12; q.x+=bp.x+mix(jg.x,jd.x,c)*.7+bas*(.012*sin(phase()-.7)*min(1.,gM*2.)+.008*uMod.z*sin(air*1.3));
+  q.z+=e.y-bas*gM*.03+bas*.012*(.4+uMod.z)*sin(air+y*7.); if(cote!=0.){ float d=(e.y-bp.z)*smoothstep(0.,.16,gM); q.x-=d*sin(cote); q.z-=d*(1.-cos(cote)); }
+  q.y+=e.x+bp.y*.12; q.x+=bp.x+mix(jg.x,jd.x,c)*.7+bas*(.012*sin(phase()-.7)*min(1.,gM*2.)+.008*uMod.z*sin(air*1.3));
   p=mix(p,q,w); p.y=max(p.y,.012); n.yz=rot(mix(jg.a+jg.e*.5,jd.a+jd.e*.5,c)*w*.6)*n.yz;
 }
 Bras brasDe(float s, float a, float e){
@@ -346,6 +381,7 @@ void peauBras(Bras b, float s, inout vec3 p, inout vec3 n, float rigide){
 /** ce que la bataille ajoute au corps : lances, boucliers, arcs */
 void armer(int os, inout vec3 p, inout vec3 n){
   float g=iAnim.z; int k=int(g); float u=fract(g); Pose q=qp; vec3 hd=BD.m;
+  if(nu&&(os==12||iAnim.w>0.)){ p=vec3(0.,-9.,0.); return; } // ce qu'il a lâché est dessiné ailleurs
   if(os==13){ // la prise glisse vers l'arrière à mesure que la lance se couche
     vec3 v=p-M0; v.y-=.32*clamp(q.l/1.42,0.,1.); v.yz=rot(q.l)*v.yz; n.yz=rot(q.l)*n.yz; p=hd+v; return; }
   if(os==17){ vec3 v=p-M0;
@@ -355,13 +391,16 @@ void armer(int os, inout vec3 p, inout vec3 n){
   if(os==12){
     float av=max(q.b-1.,0.), ba=clamp(q.b,-1.,1.);
     vec3 c0=vec3(-.27,.62,.06), c=L.e+L.r2*(c0-E0*vec3(-1.,1.,1.));
-    vec3 v=p-c0; mat2 r=rot(-1.5708*ba); v.xz=r*v.xz; n.xz=r*n.xz; mat2 h=rot(-1.2*av); v.yz=h*v.yz; n.yz=h*n.yz;
-    vec3 but=bp+(ba<0.?vec3(0.,.78,-.2):mix(vec3(-.09,.8,.3),vec3(-.03,1.34,.12),av));
+    vec3 v=p-c0; mat2 r=rot(-1.5708*ba); v.xz=r*v.xz; n.xz=r*n.xz; mat2 h=rot(-.62*av); v.yz=h*v.yz; n.yz=h*n.yz;
+    vec3 but=bp+(ba<0.?vec3(0.,.78,-.2):mix(vec3(-.09,.8,.3),vec3(-.05,1.07,.3),av));
     c=mix(c,but,abs(ba)); c.z+=max(0.,L.m.z+.05-c.z)*max(ba,0.)*(1.-av); // jamais le poing à travers la peau du bouclier
     p=c+v; return; }
   // l'arc reste droit et pointé, quoi que fasse l'épaule
   vec3 hg=L.m; float bande=k==6?smoothstep(.16,.3,u)*step(u,.72):0.;
   vec3 encoche=mix(hg+vec3(0.,0.,-.09),hd,bande);
+  // bras tendu, le bois se couche autant que le trait monte
+  float hausse=k==6?.1*venu*smoothstep(.1,.5,u)*(1.-smoothstep(.86,1.,u)):0.;
+  if(os==9||os==10){ p.yz=rot(-hausse)*(p.yz-MG.yz)+MG.yz; n.yz=rot(-hausse)*n.yz; }
   if(os==9){ p=hg+p-MG; return; }
   if(os==10){ float w=1.-abs(p.y-MG.y)/.35; vec3 v=p-MG; p=hg+mix(v,vec3(v.x*.2,0.,0.)+encoche-hg,clamp(w,0.,1.)*step(.001,bande)); return; }
   if(os==11){ // la flèche encochée ne paraît qu'une fois la main à la corde
@@ -408,7 +447,9 @@ void placer(out vec3 P, out vec3 N){
   bool vif=humain(os,ph,p,n);
   if(!vif&&os>0) machine(os,ph,p,n);
   if(iAnim.w>0.){ // la chute : à la renverse, face contre terre, ou sur un flanc
-    int v=int(iAnim.w*.5); float u=iAnim.w-2.*float(v);
+    // 4 : les genoux cèdent d'abord, puis il verse en avant ; 5 : en arrière
+    float w=mod(iAnim.w,16.); int v=int(w*.5); float u=w-2.*float(v);
+    if(v>3){ u=smoothstep(.36,1.,u); v=5-v; }
     // les bras s'ouvrent, l'arme roule avec la main
     float cote=os==3||os==12||os==23||os==25?1.:os==4||os==13||os==17||os==24||os==28?-1.:0.;
     if(cote!=0.&&v>0){ mat2 r=rot(cote*u*(v==1?1.1:.6)); p.xy=r*(p.xy-vec2(cote*.13,.94))+vec2(cote*.13,.94); n.xy=r*n.xy; }

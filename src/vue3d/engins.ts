@@ -1,4 +1,5 @@
 import type { Allure } from '../game/allure'
+import { caillou } from './cite/decombres'
 import { C, hex, MAT, Maillage, OS, PAS, type Teinte } from './maillage'
 import { lisse, type V3 } from './maths'
 import * as G from './personnages'
@@ -11,7 +12,7 @@ import * as G from './personnages'
 export const OS_G = { ARC: 9, CORDE: 10, TRAIT: 11, BOUCLIER: 12, LANCE: 13, CAPE: 14, ROUE: 15, TETE: 16, FRONDE: 17, VOL: 18, JAMBE_G: 1, JAMBE_D: 2, BRAS_G: 3, BRAS_D: 4 } as const
 
 /** gestes de guerre : la partie entière dit lequel, la fraction où il en est */
-export const COMBAT = { ESTOC: 4, TAILLE: 5, ARC: 6, TOUCHE: 7, GARDE: 8, FRONDE: 9, POUSSER: 10, ABRI: 11, GRIMPER: 12, ACCLAMER: 13, HAUT: 14 } as const
+export const COMBAT = { ESTOC: 4, TAILLE: 5, ARC: 6, TOUCHE: 7, GARDE: 8, FRONDE: 9, POUSSER: 10, ABRI: 11, GRIMPER: 12, ACCLAMER: 13, HAUT: 14, PARADE: 15, REVERS: 16, BAS: 17, ESQUIVE: 18 } as const
 
 const B: Teinte = [230, 230, 230]
 const CUIR = hex('#6b4a30')
@@ -298,6 +299,13 @@ function mercenaire(): Maillage {
   lame(m)
   return m
 }
+function targe(m: Maillage): void {
+  m.os = OS_G.BOUCLIER
+  coque(m, BOUC[1], BOUC[2], 0.19, BOUC[0], 0.045, MAT.TEINTE, terni(B, 0.3), 1, 20)
+  G.nappe(m, 20, 2, (u, w) => { const a = u * Math.PI * 2; const r = 0.178 + 0.018 * w; return [BOUC[0] - 0.012 + 0.012 * w, BOUC[1] + Math.sin(a) * r, BOUC[2] + Math.cos(a) * r] }, { mat: MAT.UNI, boucle: true, envers: true, t: NOIR })
+  m.sphere(BOUC[0] - 0.045, BOUC[1], BOUC[2], 0.035, MAT.BRONZE, SOMBRE, 9)
+  m.os = 0
+}
 function pillard(): Maillage {
   const m = nu({ coiffure: 'long', barbe: 'courte', poil: '#2a1c14', peau: '#a06c44' })
   // une peau de bête en travers des épaules, pattes nouées sur la poitrine
@@ -313,10 +321,7 @@ function pillard(): Maillage {
   for (const s of [-1, 1]) G.tube(m, [[s * 0.075, 0.95, 0.075], [s * 0.03, 0.89, 0.125], [-s * 0.02, 0.84, 0.128]], (u) => 0.02 - 0.01 * u, 6, 5, MAT.CHAUME, hex('#5b3f28'))
   m.os = 0
   baudrier(m)
-  m.os = OS_G.BOUCLIER
-  coque(m, BOUC[1], BOUC[2], 0.19, BOUC[0], 0.045, MAT.TEINTE, terni(B, 0.3), 1, 20)
-  G.nappe(m, 20, 2, (u, w) => { const a = u * Math.PI * 2; const r = 0.178 + 0.018 * w; return [BOUC[0] - 0.012 + 0.012 * w, BOUC[1] + Math.sin(a) * r, BOUC[2] + Math.cos(a) * r] }, { mat: MAT.UNI, boucle: true, envers: true, t: NOIR })
-  m.sphere(BOUC[0] - 0.045, BOUC[1], BOUC[2], 0.035, MAT.BRONZE, SOMBRE, 9)
+  targe(m)
   lame(m, true)
   return m
 }
@@ -564,10 +569,42 @@ function mannequin(): Maillage {
 }
 function gravat(): Maillage {
   const m = new Maillage(16)
-  const p = Array.from({ length: 8 }, (_, i): V3 => [((i & 1) - 0.5) * (0.8 + m.rnd() * 0.4), ((i >> 1) & 1) * (0.6 + m.rnd() * 0.25), ((i >> 2) - 0.5) * (0.6 + m.rnd() * 0.4)])
-  for (const [a, b, c, d] of [[4, 5, 7, 6], [1, 0, 2, 3], [5, 1, 3, 7], [0, 4, 6, 2], [6, 7, 3, 2], [0, 1, 5, 4]]) m.quad(p[a], p[b], p[c], p[d], MAT.TEINTE, [200, 200, 200])
+  caillou(m, 0, 0, 0, 0.5, MAT.TEINTE, [200, 200, 200], 3)
   return m
 }
+
+/** l'arme et le bouclier qu'un homme lâche en tombant : couchés pour l'une, dressé pour l'autre, l'os les fait basculer */
+function tombe(f: (m: Maillage) => void, de: V3, couche: boolean): () => Maillage {
+  return () => {
+    const m = new Maillage(18)
+    f(m)
+    const b = m.tampon()
+    const v = new Float32Array(b.buffer, b.byteOffset, m.n * 8)
+    const n = new Int8Array(b.buffer, b.byteOffset)
+    for (let i = 0; i < m.n; i++) {
+      const [x, y, z] = [v[i * 8] - de[0], v[i * 8 + 1] - de[1], v[i * 8 + 2] - de[2]]
+      const o = i * PAS + 12
+      const [a, c, d] = [n[o], n[o + 1], n[o + 2]]
+      // la hampe court vers l'avant ; le bouclier regardait à gauche, il regarde devant
+      v.set(couche ? [x, -z, y] : [z, y, -x], i * 8)
+      n.set(couche ? [a, -d, c] : [d, c, -a], o)
+      b[i * PAS + 29] = OS_G.VOL
+    }
+    return m
+  }
+}
+/** ce que chaque troupe laisse par terre : son arme, son bouclier */
+export const DEPOUILLES: Record<string, [string, string] | [string]> = {
+  soldat: ['lanceT', 'rondT'], veteran: ['lanceT', 'rondT'], heros: ['lanceT', 'rondT'], acheen: ['lanceT', 'huitT'], champion: ['lanceT', 'huitT'], mercenaire: ['epeeT', 'huitT'], pillard: ['hacheT', 'targeT'],
+}
+const TOMBES: [string, () => Maillage][] = [
+  ['lanceT', tombe((m) => lance(m), [MD[0], 0.8, MD[2]], true)],
+  ['epeeT', tombe((m) => lame(m), MD, false)],
+  ['hacheT', tombe((m) => lame(m, true), MD, false)],
+  ['rondT', tombe((m) => rondache(m, 0.262, MAT.TEINTE, B, C.creme), BOUC, false)],
+  ['huitT', tombe((m) => huit(m, 1, MAT.TEINTE, B), BOUC, false)],
+  ['targeT', tombe((m) => targe(m), BOUC, false)],
+]
 
 const TROUPES: [string, () => Maillage][] = [
   ['soldat', soldat],
@@ -589,6 +626,7 @@ export const selonDistance = (k: string, oeil: V3 | null, x: number, y: number, 
 export const MODELES: [string, () => Maillage, boolean][] = [
   ...TROUPES.map(([k, f]): [string, () => Maillage, boolean] => [k, troupe(f, k === 'heros' || k === 'champion' ? 2 : 1), true]),
   ...TROUPES.map(([k, f]): [string, () => Maillage, boolean] => [`${k}~`, troupe(f, 0), true]),
+  ...TOMBES.map(([k, f]): [string, () => Maillage, boolean] => [k, f, true]),
   ['char', char, true],
   ['belier', belier, true],
   ['echelle', echelle, true],

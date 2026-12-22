@@ -2,6 +2,8 @@ import { borne, lisse, mix, type V3 } from './maths'
 import { hauteurVolee, type Enceinte, type Guet, type Volee } from './cite/murs'
 import type { Camera } from './moteur'
 import type { Obstacles } from './obstacles'
+import type { Cible } from './paroles'
+import { Itineraire, percee, type Pied, type Prise, type Relief, type Trace } from './suivi'
 import { DOUVE, hauteur, R_MUR, Y_EAU } from './terrain'
 
 /** le rempart tel qu'on l'arpente ; sans plan détaillé, un simple anneau */
@@ -23,6 +25,11 @@ export interface Pays {
   fond: number
 }
 const TROADE: Pays = { hauteur, eau: Y_EAU, fond: -0.1 }
+/** un point du rempart : `u` le long du mur, `v` depuis son axe vers la plaine */
+export const auMur = (a: number, u: number, v: number): [number, number] => {
+  const r = R_MUR + v
+  return [Math.cos(a) * r + Math.sin(a) * u, Math.sin(a) * r - Math.cos(a) * u]
+}
 const tour = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
 /*
@@ -42,7 +49,18 @@ export interface Pose {
   dist: number
 }
 
-export const DEPART: Pose = { x: -2, y: 8, z: 0, lacet: -0.26, site: 0.31, dist: 95 }
+/** l'ouverture verticale de la vue du ciel */
+const FOV = 0.68
+/** d'ensemble : du port aux carrières, tout ce qui se bâtit est dans l'image */
+export const DEPART: Pose = { x: -7, y: 4, z: 13, lacet: -0.26, site: 0.44, dist: 102 }
+
+/** où l'on demande au chef d'aller */
+export interface But {
+  x: number
+  z: number
+  ronde?: boolean
+  vers?: [number, number]
+}
 
 const VISITE: (Pose & { d: number })[] = [
   { x: 0, y: 1, z: 4, lacet: -0.5, site: 0.42, dist: 96, d: 8 },
@@ -62,6 +80,21 @@ export class Regard {
   but: Pose = { ...DEPART }
   private p: Pose = { ...DEPART, dist: 150, site: 0.75, lacet: -0.75 }
   private tv = 0
+  /** temps depuis que la caméra est partie d'elle-même : elle démarre doucement ; la main, elle, commande net */
+  private elan = 9
+  private leve = 0
+  private glisse = { x: 0, z: 0, l: 0 }
+  /** ce que montre le cadreur de la bataille, quand il tient la caméra */
+  suivi: (Prise & { x: number; y: number; z: number }) | null = null
+  /** part de la largeur que les panneaux couvrent, à gauche et à droite : le sujet se tient dans ce qui reste */
+  marges: [number, number] = [0, 0]
+  private marge = [0, 0]
+  /** le joueur a repris la caméra */
+  prise: (() => void) | null = null
+  relief: Relief | null = null
+  /** d'une façon de regarder à l'autre, la caméra glisse au lieu de sauter */
+  private passage: { de: Camera; t: number; d: number } | null = null
+  private derniere: Camera | null = null
   /** l'habitant qu'on incarne : ses pieds, son corps, et la caméra derrière lui */
   px = 3
   pz = 8
@@ -75,6 +108,12 @@ export class Regard {
   allure = 0
   foulee = 0
   private vy = 0
+  /** l'élan de la marche : on ne part ni ne s'arrête d'un coup */
+  private vit = 0
+  private dir: [number, number] = [0, 1]
+  private cote = 0.4
+  private voute = 0
+  private lache = 0
   private oeilY = 0
   /** sur le chemin de ronde : la ville en contrebas, la plaine de l'autre côté */
   perche = false
@@ -86,6 +125,18 @@ export class Regard {
   trajet: Trajet | null = null
   /** là où un clic lui a demandé d'aller */
   but2: [number, number] | null = null
+  /** la suite du trajet : des points à rejoindre, ou un escalier à prendre */
+  etapes: ([number, number] | (() => void))[] = []
+  court = false
+  /** le lieu demandé, marqué au sol */
+  dest: But | null = null
+  itineraire: Itineraire | null = null
+  /** trop loin, ou pas de passage : on y va le temps d'un fondu */
+  fondre: ((d: But, ferme: boolean) => void) | null = null
+  private essais = 0
+  private coince = 0
+  private main = 9
+  private vise = 0
   /** la porte est barrée pendant l'assaut */
   barree = false
   /** l'écran de création : à quelle distance on se regarde */
@@ -101,34 +152,63 @@ export class Regard {
   private avant: Pose | null = null
 
   changer(m: Mode): void {
-    if (m === 'survol' && this.mode === 'visite') this.but = { ...this.p }
-    if (m === 'survol' && this.mode === 'pied') {
+    const de = this.mode
+    if (m === 'survol' && de === 'visite') this.but = { ...this.p }
+    if (m === 'survol' && de === 'pied') {
       this.p = { x: this.px, y: this.py + 1, z: this.pz, lacet: -this.plac, site: 0.2, dist: 5 }
-      this.but = { ...DEPART, x: this.px * 0.4, z: this.pz * 0.4, lacet: -this.plac, dist: 70 }
+      this.but = { ...DEPART, lacet: -this.plac + tour(DEPART.lacet + this.plac) }
     }
     if (m === 'portrait') this.face = this.corps
+    if (m !== de && m !== 'portrait' && de !== 'portrait' && this.derniere) this.passage = { de: this.derniere, t: 0, d: m === 'pied' ? 1.25 : 0.7 }
+    if (m === 'pied') this.oeilY = this.py + 1.12
+    this.elan = 0
     this.tv = 0
     this.mode = m
+    this.suivi = null
+    this.arreter()
     this.touches.clear()
+  }
+  /** la caméra vole-t-elle encore entre le ciel et le chef ? */
+  get enVol(): boolean {
+    return !!this.passage
+  }
+  /** la main du joueur l'emporte sur tout ce qui bouge seul */
+  private reprendre(): void {
+    this.avant = null
+    this.elan = 9
+    if (this.suivi) {
+      this.but = { ...this.p }
+      this.suivi = null
+    }
+    this.prise?.()
   }
   /** la caméra se penche d'elle-même sur le front attaqué, puis rend le cadrage */
   suivreAssaut(front: [number, number] | null): void {
     if (this.mode !== 'survol') return
     if (front && !this.avant) {
       this.avant = { ...this.but }
+      this.elan = 0
       const a = Math.atan2(front[0], front[1]) + 0.55
       const l = a + Math.round((this.but.lacet - a) / (2 * Math.PI)) * 2 * Math.PI
       this.but = { x: front[0] * 1.06, y: 1.5, z: front[1] * 1.06, lacet: l, site: 0.42, dist: 46 }
     } else if (!front && this.avant) {
       this.but = this.avant
+      this.elan = 0
       this.avant = null
     }
+  }
+  /** du ciel, on va voir ce lieu de plus près */
+  allerVoir(x: number, z: number, dist = 40): void {
+    this.avant = null
+    this.elan = 0
+    this.but = { ...this.but, x, z, y: Math.max(0, this.pays.hauteur(x, z)) + 1.5, site: borne(this.but.site, 0.4, 0.8), dist }
   }
   /** le corps cache-t-il la vue ? alors on ne le dessine pas */
   get visible(): boolean {
     return this.reculVrai > 0.95
   }
   recentrer(): void {
+    this.elan = 0
     this.but = { ...DEPART, lacet: this.but.lacet - Math.round((this.but.lacet - DEPART.lacet) / 6.283) * 6.283 }
     this.but.lacet = DEPART.lacet
   }
@@ -144,21 +224,36 @@ export class Regard {
     if (this.mode === 'pied') {
       this.plac += dx * 0.0035
       this.psite = borne(this.psite - dy * 0.003, -1.25, 0.7)
+      this.main = 0
       return
     }
-    this.avant = null
+    this.reprendre()
     this.but.lacet -= dx * 0.0052
     this.but.site = borne(this.but.site + dy * 0.0042, 0.06, 1.45)
   }
   glisser(dx: number, dy: number): void {
-    this.avant = null
+    this.reprendre()
     const k = this.but.dist * 0.00095
     const c = Math.cos(this.but.lacet)
     const s = Math.sin(this.but.lacet)
-    this.but.x = borne(this.but.x - (dx * c + dy * s) * k, -70, 70)
-    this.but.z = borne(this.but.z - (-dx * s + dy * c) * k, -70, 72)
+    this.but.x -= (dx * c + dy * s) * k
+    this.but.z -= (-dx * s + dy * c) * k
+    this.border()
   }
-  zoomer(f: number): void {
+  /** on ne perd pas la ville : plus on recule, plus elle reste au milieu */
+  private border(): void {
+    const b = this.but
+    const max = mix(74, 26, lisse(45, 190, b.dist))
+    const r = Math.hypot(b.x, b.z)
+    if (r > max) {
+      b.x *= max / r
+      b.z *= max / r
+    }
+    // de près on vise le sol, de loin le cœur de la cité
+    b.y = Math.max(0, this.pays.hauteur(b.x, b.z)) + mix(1.2, 8, lisse(24, 95, b.dist))
+  }
+  /** `vers` : le point du sol sous le pointeur, qui ne bouge pas pendant qu'on approche */
+  zoomer(f: number, vers: [number, number] | null = null): void {
     if (this.mode === 'portrait') {
       this.cadre = borne(this.cadre * f, 0.9, 3.4)
       return
@@ -167,7 +262,223 @@ export class Regard {
       this.recul = this.recul * f < 1.1 ? (f < 1 ? 0 : 1.3) : Math.min(9, this.recul * f)
       return
     }
-    this.but.dist = borne(this.but.dist * f, 9, 190)
+    this.reprendre()
+    const d = this.but.dist
+    this.but.dist = borne(d * f, 9, 190)
+    if (!vers) return
+    const k = 1 - this.but.dist / d
+    this.but.x += (vers[0] - this.but.x) * k
+    this.but.z += (vers[1] - this.but.z) * k
+    this.border()
+  }
+
+  /** monter et descendre se voient : le chef suit les marches ou les barreaux */
+  gravir(c: Cible): void {
+    const p = this.ronde
+    if (!p || this.trajet || (c.genre !== 'escalier' && c.genre !== 'descente')) return
+    const a = c.genre === 'escalier' ? c.a : (this.guet?.a ?? Math.atan2(this.pz, this.px))
+    const loin = (b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
+    if (c.tour) {
+      const g = p.guets?.find((g) => loin(g.a) < 0.01)
+      if (!g) return
+      const en = (u: number, v: number, y: number): V3 => {
+        const [x, z] = auMur(g.a, u, v)
+        return [x, y, z]
+      }
+      const v = g.v1 - 0.42
+      const pas = [en(g.eu, (g.v0 + g.v1) / 2, p.h), en(g.eu, v, p.h), en(g.eu, v, g.y), en(Math.min(g.eu - 0.6, 0.1), g.vc - 0.2, g.y), en(Math.min(g.eu - 0.6, 0.1), g.vc + 0.15, g.y)]
+      const haut = c.genre === 'escalier'
+      this.trajet = {
+        pas: haut ? pas : pas.reverse().slice(2),
+        face: Math.PI / 2 - g.a,
+        vers: haut ? Math.PI / 2 + g.a : undefined,
+        fin: () => {
+          this.guet = haut ? g : null
+          this.perche = true
+        },
+      }
+      return
+    }
+    const v = p.volees && [...p.volees].sort((v, w) => loin(v.a) - loin(w.a))[0]
+    if (!v || loin(v.a) * R_MUR > 5) return
+    const en = (b: number, q: number, y: number): V3 => [Math.cos(b) * q, y, Math.sin(b) * q]
+    const m = (v.r0 + v.r1) / 2
+    const q = (p.r0 + p.r1) / 2
+    const pas = v.echelle
+      ? [en(v.a, R_MUR - 2.75, 0), en(v.a, R_MUR - 2.2, p.h), en(v.a, q, p.h)]
+      : [en(v.a0 - 0.025, R_MUR - 2.9, 0), en(v.a0 - 0.012, m, 0), en(v.a1, m, p.h), en((v.a1 + v.a2) / 2, m, p.h), en((v.a1 + v.a2) / 2, q, p.h)]
+    const haut = c.genre === 'escalier'
+    this.volee = null
+    this.trajet = {
+      pas: haut ? pas : pas.reverse(),
+      face: v.echelle ? Math.PI / 2 - v.a : undefined,
+      vers: haut ? Math.PI / 2 + v.a : undefined,
+      fin: () => {
+        this.perche = haut
+      },
+    }
+  }
+
+  // ── le chemin à pied ───────────────────────────────────────────────────────
+  arreter(): void {
+    this.but2 = this.dest = null
+    this.etapes = []
+    this.vise = this.coince = this.essais = 0
+    this.itineraire?.oublier()
+  }
+  /** ce que `permis` autorise, dit case par case à qui cherche un chemin */
+  private readonly pied: Pied = (x, z, depuis, marge = 0) => {
+    const r = Math.hypot(x, z)
+    if (this.mur && r > R_MUR - 2.6 && r < (this.douve ? DOUVE[1] + 1.4 : R_MUR + 2.7)) {
+      if (this.ronde?.creux?.(x, z)) return { y: 0, large: true }
+      const l = 0.85 + 0.5 * lisse(R_MUR + 1.7, R_MUR + 3, r)
+      return x > 0 && Math.abs(z) < l ? { y: Math.max(this.pays.fond, this.pays.hauteur(x, z, this.douve)), large: true } : null
+    }
+    for (const [bx, bz, br] of this.ronde?.bornes ?? []) if (Math.hypot(x - bx, z - bz) < br + 0.35) return null
+    const o = this.obstacles
+    const sec = Math.max(this.pays.hauteur(x, z, this.douve), o?.sol(x, z, depuis) ?? -9)
+    const y = Math.max(this.pays.fond, sec)
+    if (sec < this.pays.eau + 0.24 || (o && !(o.libre(x, z, y) && o.libre(x, z, Math.min(y, depuis) - marge)))) return null
+    // un muret que l'on n'enjambe que d'un côté compte comme une gêne
+    const b = y - 0.24
+    return { y, large: !o || (o.libre(x + 0.2, z + 0.2, b) && o.libre(x - 0.2, z + 0.2, b) && o.libre(x + 0.2, z - 0.2, b) && o.libre(x - 0.2, z - 0.2, b)) }
+  }
+  /** un mur, une maison ont changé : la carte des passages est à refaire */
+  arpenter(): void {
+    this.itineraire = new Itineraire(this.pied)
+    if (this.dest) this.aller(this.dest, this.court)
+  }
+  /** le long du chemin de ronde, du côté où nulle brèche ne barre */
+  private ronder(a: number, b: number): Trace | null {
+    const p = this.ronde!
+    const court = tour(b - a)
+    for (const e of [court, court - Math.sign(court || 1) * 2 * Math.PI]) {
+      const n = Math.max(1, Math.ceil(Math.abs(e) / 0.09))
+      const l: Trace = []
+      let libre = true
+      for (let i = 1; i <= n && libre; i++) {
+        const q = a + (e * i) / n
+        libre = !p.coupes.some(([c, d, plein]) => plein && Math.abs(tour(q - c)) < d + 0.02)
+        const [r0, r1] = this.couloir(q)
+        l.push([Math.cos(q) * mix(r0, r1, 0.45), Math.sin(q) * mix(r0, r1, 0.45)])
+      }
+      if (libre) return l
+    }
+    return null
+  }
+  /** se rend à pied quelque part : rues, porte, pont, escaliers et chemin de ronde */
+  aller(ou: But, court = false, voyage = false): void {
+    const d = this.horsTour(ou)
+    const essais = this.dest === d ? this.essais : 0
+    this.arreter()
+    this.essais = essais
+    this.dest = d
+    this.court = court
+    const sans = (ferme: boolean) => {
+      this.arreter()
+      if (this.fondre) this.fondre(d, ferme)
+    }
+    // déjà en train de monter ou de descendre : on finit d'abord
+    if (this.trajet) return void this.etapes.push(() => this.aller(d, court, voyage))
+    if (this.guet) return void this.etapes.push(() => this.gravir({ genre: 'descente', tour: true }), () => this.aller(d, court, voyage))
+    if (this.volee) {
+      const v = this.volee
+      const r = (v.r0 + v.r1) / 2
+      return void this.etapes.push([Math.cos(v.a0 + 0.02) * r, Math.sin(v.a0 + 0.02) * r], [Math.cos(v.a0 - 0.06) * (R_MUR - 3.2), Math.sin(v.a0 - 0.06) * (R_MUR - 3.2)], () => this.aller(d, court, voyage))
+    }
+    // là-haut, le bout du chemin est au milieu de la ronde
+    const arriver = (l: Trace, vers: typeof this.etapes) => {
+      vers.push(...l)
+      const [x, z] = l[l.length - 1]
+      this.dest = { ...d, x, z }
+    }
+    const p = this.ronde
+    const ici = Math.atan2(this.pz, this.px)
+    const la = Math.atan2(d.z, d.x)
+    if (d.ronde && !p) return sans(false)
+    if (this.perche && p && d.ronde) {
+      const l = this.ronder(ici, la)
+      if (l) return void (voyage && l.length > 14 ? sans(false) : arriver(l, this.etapes))
+    }
+    const I = this.itineraire
+    if (!I) return void (this.but2 = [d.x, d.z])
+    const pieds = (v: Volee): [number, number] => {
+      const a = v.echelle ? v.a : v.a0 - 0.05
+      return [Math.cos(a) * (R_MUR - 3.1), Math.sin(a) * (R_MUR - 3.1)]
+    }
+    // l'escalier qui fait le moins de détour
+    const marches = (depuis: [number, number], a: number) =>
+      (p?.volees ?? [])
+        .map((v) => ({ v, l: this.ronder(v.a, a), n: Math.hypot(pieds(v)[0] - depuis[0], pieds(v)[1] - depuis[1]) }))
+        .filter((q) => q.l)
+        .sort((x, y) => x.n + x.l!.length * 3 - y.n - y.l!.length * 3)[0]
+    const suite: typeof this.etapes = []
+    let de: [number, number] = [this.px, this.pz]
+    let n = 0
+    if (this.perche) {
+      const m = marches([d.x, d.z], ici)
+      if (!m) return sans(false)
+      const l = this.ronder(ici, m.v.a)!
+      suite.push(...l, () => this.gravir({ genre: 'descente' }))
+      n += l.length * 3
+      de = pieds(m.v)
+    }
+    const m = d.ronde ? marches(de, la) : undefined
+    if (d.ronde && !m) return sans(false)
+    const vers: [number, number] = m ? pieds(m.v) : [d.x, d.z]
+    I.chercher(...de, ...vers, this.barree, (t) => {
+      if (!t) return sans(this.barree)
+      let [x, z] = de
+      for (const q of t) {
+        n += Math.hypot(q[0] - x, q[1] - z)
+        ;[x, z] = q
+      }
+      suite.push(...t)
+      if (Math.hypot(vers[0], vers[1]) > 86 || Math.max(Math.abs(vers[0]), Math.abs(vers[1])) > 62) suite.push(vers)
+      if (m) {
+        suite.push(() => this.gravir({ genre: 'escalier', a: m.v.a }))
+        arriver(m.l!, suite)
+        n += m.l!.length * 3
+      }
+      if (voyage && n > 46) return sans(false)
+      // le repère se pose là où l'on arrivera vraiment
+      if (!d.ronde) this.dest = { ...d, x, z }
+      this.etapes = suite
+    })
+  }
+  /** sur la ronde on s'arrête à l'air libre : dans une tour, on ne verrait que ses murs */
+  private horsTour(d: But): But {
+    if (!d.ronde || !this.ronde) return d
+    const a = Math.atan2(d.z, d.x)
+    const dans = (q: number) => !!this.ronde?.guets?.some((g) => Math.abs(tour(q - g.a)) < (g.w / 2 + 1.6) / R_MUR)
+    for (let i = 0; i < 24; i++) {
+      const q = a + ((i + 1) >> 1) * (i % 2 ? 0.05 : -0.05)
+      if (!dans(q)) return i ? { ...d, x: Math.cos(q) * R_MUR, z: Math.sin(q) * R_MUR } : d
+    }
+    return d
+  }
+  /** s'y trouver d'un coup : ce qui se passe derrière le fondu */
+  deposer(ou: But): void {
+    const d = this.horsTour(ou)
+    const [x, z] = d.ronde ? [d.x, d.z] : (this.itineraire?.sortie(d.x, d.z) ?? [d.x, d.z])
+    this.placer(x, z, this.corps, !!d.ronde && !!this.ronde)
+    this.vit = this.vy = 0
+    if (d.vers) {
+      this.plac = Math.atan2(d.vers[0] - this.px, this.pz - d.vers[1])
+      this.corps = Math.PI - this.plac
+    }
+  }
+  /** ce que touche le pointeur : le sol, le chemin de ronde, ou le pied d'un édifice */
+  toucher(o: V3, d: V3, portee = 90): But | null {
+    const p = this.ronde
+    for (let u = 0.6; u < portee; u += 0.2) {
+      const [x, y, z] = [o[0] + d[0] * u, o[1] + d[1] * u, o[2] + d[2] * u]
+      const r = Math.hypot(x, z)
+      if (p && r > p.r0 - 0.4 && r < p.r1 + 0.7 && y < p.h + 0.15 && y > p.h - 0.7) return { x, z, ronde: true }
+      if (y <= this.pays.hauteur(x, z, this.douve) + 0.02 || this.obstacles?.bute(x, z, y - 0.1, y + 0.1)) return y < this.pays.eau && r > 45 ? null : { x, z }
+      if (p && Math.abs(r - R_MUR) < (p.e ?? 1) && y < p.h - 0.7 && !(x > 0 && Math.abs(z) < 1.2)) return { x, z }
+    }
+    return null
   }
 
   /** déplace l'habitant d'un coup : on prend sa place, ou l'on monte au rempart */
@@ -179,7 +490,8 @@ export class Regard {
     this.guet = null
     this.volee = null
     this.trajet = null
-    this.but2 = null
+    this.arreter()
+    this.vit = 0
     if (perche && this.ronde?.saillies) {
       // jamais dans l'épaisseur d'une tour ni contre un râtelier
       const a = Math.atan2(z, x)
@@ -241,28 +553,78 @@ export class Regard {
     const fz = -Math.cos(this.plac)
     let dx = fx * av - fz * lat
     let dz = fz * av + fx * lat
-    if (av || lat) this.but2 = null
-    else if (this.but2 && !this.occupe) {
-      dx = this.but2[0] - this.px
-      dz = this.but2[1] - this.pz
-      if (Math.hypot(dx, dz) < 0.3) {
-        this.but2 = null
-        dx = dz = 0
+    let cible = ici('ShiftLeft', 'ShiftRight') ? 6 : 2.6
+    this.main += dt
+    if (av || lat) this.arreter()
+    else if (!this.occupe) {
+      while (!this.but2 && !this.trajet && this.etapes.length) {
+        const e = this.etapes.shift()!
+        if (typeof e === 'function') e()
+        else this.but2 = e
+      }
+      if (this.trajet) return
+      if (this.but2) {
+        dx = this.but2[0] - this.px
+        dz = this.but2[1] - this.pz
+        const d = Math.hypot(dx, dz)
+        const bout = !this.etapes.length
+        if (this.court) cible = 6
+        // on ralentit en arrivant, pas à chaque coin de rue
+        if (bout) cible = Math.min(cible, 0.9 + d * 2.6)
+        if (d < 0.25) {
+          this.but2 = null
+          dx = dz = 0
+          if (bout) {
+            const v = this.dest?.vers
+            if (v) {
+              dx = v[0] - this.px
+              dz = v[1] - this.pz
+              this.vise = Math.atan2(dx, -dz) || 1e-6
+              dx = dz = 0
+            }
+            this.dest = null
+          } else {
+            const e = this.etapes[0]
+            if (typeof e !== 'function') {
+              dx = e[0] - this.px
+              dz = e[1] - this.pz
+            }
+          }
+        }
+        // la caméra se range derrière le marcheur, sauf si l'on regarde ailleurs
+        if (this.but2 && this.main > 1.2) this.plac += tour(Math.atan2(dx, -dz) - this.plac) * (1 - Math.exp(-dt * 1.5))
+      } else if (this.vise && this.main > 0.4) {
+        const e = tour(this.vise - this.plac)
+        this.plac += e * (1 - Math.exp(-dt * 3))
+        this.corps += tour(Math.PI - this.vise - this.corps) * (1 - Math.exp(-dt * 6))
+        if (Math.abs(e) < 0.03) this.vise = 0
       }
     }
     const n = Math.hypot(dx, dz)
     let v = 0
-    if (n > 0) {
-      const pas = (ici('ShiftLeft', 'ShiftRight') ? 6 : 2.6) * dt
-      const [x, z] = this.permis(this.px + (dx / n) * pas, this.pz + (dz / n) * pas)
+    this.vit += ((n > 0 ? cible : 0) - this.vit) * (1 - Math.exp(-dt * (n > 0 && cible > this.vit ? 9 : 13)))
+    if (n > 0) this.dir = [dx / n, dz / n]
+    if (n > 0 || this.vit > 0.12) {
+      const pas = this.vit * dt
+      const [x, z] = this.permis(this.px + this.dir[0] * pas, this.pz + this.dir[1] * pas)
       v = Math.hypot(x - this.px, z - this.pz) / dt
-      if (this.but2 && v < 0.3) this.but2 = null
       this.px = x
       this.pz = z
-      const a = Math.atan2(dx, dz)
-      this.corps += Math.atan2(Math.sin(a - this.corps), Math.cos(a - this.corps)) * (1 - Math.exp(-dt * 14))
-    }
-    this.allure += ((v > 0.3 ? (v > 5 ? 1.25 : 0.85) : 0) - this.allure) * (1 - Math.exp(-dt * 12))
+      const a = Math.atan2(this.dir[0], this.dir[1])
+      this.corps += tour(a - this.corps) * (1 - Math.exp(-dt * 12))
+      this.coince = this.but2 && v < this.vit * 0.3 ? this.coince + dt : 0
+      if (this.coince > 0.4) {
+        // on cherche un autre passage, une fois ou deux, puis on renonce
+        const d = this.dest
+        this.coince = 0
+        if (d && this.essais++ < 2) this.aller(d, this.court)
+        else {
+          this.arreter()
+          if (d) this.fondre?.(d, false)
+        }
+      }
+    } else this.vit = 0
+    this.allure += ((v > 0.3 ? (v > 4.4 ? 1.25 : 0.85) : 0) - this.allure) * (1 - Math.exp(-dt * 12))
     this.foulee += dt * Math.min(v, 9) * 2.9
     const sol = this.sol()
     if (this.vy !== 0 || this.py > sol + 0.4) {
@@ -275,6 +637,15 @@ export class Regard {
     } else this.py = mix(this.py, sol, 1 - Math.exp(-dt * 14))
   }
 
+  private sousVoute(x: number, z: number): boolean {
+    const a = (Math.atan2(z, x) + 2 * Math.PI) % (2 * Math.PI)
+    return !!this.ronde?.galeries?.some(([a0, a1]) => a > a0 + 0.012 && a < a1 - 0.012)
+  }
+  /** le chef est dans l'épaisseur du mur, entre ses piliers et son parement */
+  private enGalerie(): boolean {
+    const p = this.ronde
+    return !!p?.creux && !this.perche && Math.hypot(this.px, this.pz) > R_MUR - (p.e ?? 1.25) + 0.15 && p.creux(this.px, this.pz)
+  }
   /** la pierre arrête-t-elle le regard en ce point ? */
   private masque(x: number, y: number, z: number): boolean {
     if (this.obstacles?.bute(x, z, y - 0.2, y + 0.2)) return true
@@ -282,6 +653,11 @@ export class Regard {
     if (!this.mur || !p || y < -0.5) return false
     const v = Math.hypot(x, z) - R_MUR
     if (v < -4 || v > 5) return false
+    // le vide des galeries, sous leur voûte
+    // de la galerie, l'œil ne sort pas par une baie : il perdrait le chef
+    // les piliers, eux, ne l'arrêtent pas : il glisse derrière le chef dans l'axe du couloir
+    if (y < 1.9 && this.enGalerie()) return v < 0.34 - (p.e ?? 1.25) || v > 0.42 || !this.sousVoute(x, z)
+    if (y < 1.9 && p.creux?.(x, z)) return false
     const a = Math.atan2(z, x)
     const porte = x > 0 && Math.abs(z) < 1.9
     const e = p.e ?? 1.25
@@ -328,6 +704,8 @@ export class Regard {
   private couloir(a: number): [number, number] {
     const p = this.ronde!
     let { r0, r1 } = p
+    // devant la porte, la ronde s'élargit sur la terrasse du saillant
+    if (p.saillant && Math.abs(tour(a - p.saillant.a)) < p.saillant.d - 0.55 / R_MUR) r1 = R_MUR + p.saillant.v1 - 0.5
     for (const s of p.saillies ?? []) {
       const d = Math.abs(tour(a - s.a)) * R_MUR
       if (d > s.d + 0.5) continue
@@ -427,6 +805,14 @@ export class Regard {
             this.volee = v
             return [x, z]
           }
+        // dans l'épaisseur du mur : on suit le couloir, on glisse contre ses piliers
+        const creux = this.ronde?.creux
+        if (creux?.(x, z)) return [x, z]
+        if (creux && r0 > dedans && creux(this.px, this.pz)) {
+          const b = Math.atan2(this.pz, this.px)
+          for (const [k, q] of [[a, r0], [b, r]]) if (creux(Math.cos(k) * q, Math.sin(k) * q)) return [Math.cos(k) * q, Math.sin(k) * q]
+          return [this.px, this.pz]
+        }
         const q = r0 <= R_MUR ? dedans : dehors
         return [(x / r) * q, (z / r) * q]
       }
@@ -468,7 +854,33 @@ export class Regard {
     return [Math.cos(a) * r, Math.sin(a) * r]
   }
 
+  /** le sujet à dégager de ce qui le cache : son point, et le rayon à ouvrir */
+  get sujet(): [number, number, number, number] {
+    if (this.mode === 'pied') return [this.px, this.py + 0.75, this.pz, this.visible ? 1 : 0]
+    if (this.mode !== 'survol') return [0, 0, 0, 0]
+    const p = this.p
+    return [p.x, p.y, p.z, percee(p.dist) * Math.max(1.6, p.dist * (this.suivi ? 0.17 : 0.13))]
+  }
+
   camera(dt: number, ratio: number): Camera {
+    let c = this.cadrer(dt, ratio)
+    const j = this.passage
+    if (j) {
+      j.t += dt / j.d
+      if (j.t >= 1) this.passage = null
+      else {
+        const u = lisse(0, 1, j.t)
+        const oeil: V3 = [mix(j.de.oeil[0], c.oeil[0], u), mix(j.de.oeil[1], c.oeil[1], u), mix(j.de.oeil[2], c.oeil[2], u)]
+        // en plongeant vers la rue, on passe par-dessus les toits
+        const toit = this.relief ? this.relief.autour(oeil[0], oeil[2], 1) + 0.8 : -9
+        oeil[1] = Math.max(oeil[1], mix(toit, -9, lisse(0.8, 1, j.t)))
+        c = { oeil, cible: [mix(j.de.cible[0], c.cible[0], u), mix(j.de.cible[1], c.cible[1], u), mix(j.de.cible[2], c.cible[2], u)], fov: mix(j.de.fov, c.fov, u) }
+      }
+    }
+    return (this.derniere = c)
+  }
+
+  private cadrer(dt: number, ratio: number): Camera {
     if (this.mode === 'portrait') {
       // de face, légèrement décalé : le panneau de création occupe la droite
       const a = this.face + 0.18
@@ -485,16 +897,50 @@ export class Regard {
       this.oeilY = Math.abs(this.oeilY - y) > 2 ? y : mix(this.oeilY, y, 1 - Math.exp(-dt * 12))
       const c = Math.cos(this.psite)
       const d: V3 = [Math.sin(this.plac) * c, Math.sin(this.psite), -Math.cos(this.plac) * c]
-      const cote = this.recul > 0 ? Math.min(0.4, this.recul * 0.12) : 0
-      const tete: V3 = [this.px + Math.cos(this.plac) * cote, this.oeilY + cote * 0.4, this.pz + Math.sin(this.plac) * cote]
+      // l'épaule se resserre au lieu d'entrer dans le mur que l'on longe
+      const voute = this.recul > 0 && this.enGalerie()
+      let large = this.recul > 0 && !voute ? Math.min(0.4, this.recul * 0.12) : 0
+      const [cx, cz] = [Math.cos(this.plac), Math.sin(this.plac)]
+      while (large > 0.05 && this.masque(this.px + cx * (large + 0.2), this.oeilY, this.pz + cz * (large + 0.2))) large -= 0.1
+      this.cote = mix(this.cote, Math.max(0, large), 1 - Math.exp(-dt * 7))
+      const cote = this.cote
+      const tete: V3 = [this.px + cx * cote, this.oeilY + cote * 0.4, this.pz + cz * cote]
+      // sous la voûte, l'œil tient le milieu du couloir et se hausse un peu
+      this.voute = mix(this.voute, voute ? 1 : 0, 1 - Math.exp(-dt * 6))
+      if (this.voute > 0.01) {
+        const r = Math.hypot(this.px, this.pz)
+        const q = 1 + ((R_MUR - 0.25 - r) / r) * this.voute
+        tete[0] *= q
+        tete[1] += 0.24 * this.voute
+        tete[2] *= q
+      }
+      const recul = voute ? Math.min(this.recul, 2.4) : this.recul
+      const arrete = (q: number) => this.masque(tete[0] - d[0] * q, tete[1] - d[1] * q, tete[2] - d[2] * q)
       let libre = 0
-      while (libre < this.recul && !this.masque(tete[0] - d[0] * (libre + 0.25), tete[1] - d[1] * (libre + 0.25), tete[2] - d[2] * (libre + 0.25))) libre += 0.15
-      libre = Math.min(libre, this.recul)
-      this.reculVrai = libre < this.reculVrai ? mix(this.reculVrai, libre, 1 - Math.exp(-dt * 18)) : mix(this.reculVrai, libre, 1 - Math.exp(-dt * 4))
+      while (libre < recul && !arrete(libre + 0.25)) libre += 0.15
+      if (libre < recul) {
+        // au plus juste : un cran de 15 cm se verrait à chaque pas
+        let [a, b] = [Math.max(0, libre - 0.15), libre]
+        for (let i = 0; i < 4; i++) {
+          const m = (a + b) / 2
+          if (arrete(m + 0.25)) b = m
+          else a = m
+        }
+        libre = a
+      }
+      libre = Math.min(libre, recul)
+      // elle se rapproche aussitôt, et ne recule qu'une fois la voie durablement libre
+      this.lache = libre < this.reculVrai + 0.05 ? 0 : this.lache + dt
+      if (libre < this.reculVrai) this.reculVrai = Math.min(mix(this.reculVrai, libre, 1 - Math.exp(-dt * 20)), libre + 0.3)
+      else if (this.lache > 0.25) this.reculVrai = mix(this.reculVrai, libre, 1 - Math.exp(-dt * 3))
       const k = this.reculVrai
       const oeil: V3 = [tete[0] - d[0] * k, tete[1] - d[1] * k, tete[2] - d[2] * k]
       oeil[1] = Math.max(oeil[1], this.pays.hauteur(oeil[0], oeil[2], this.douve) + 0.3, this.pays.fond - 0.1)
-      return { oeil, cible: [tete[0] + d[0] * 4, tete[1] + d[1] * 4, tete[2] + d[2] * 4], fov: 0.95 }
+      // sous les lampes et le départ de la voûte, qui sinon couperaient la tête du chef
+      oeil[1] = mix(oeil[1], Math.min(oeil[1], this.py + 1.22), this.voute)
+      // et sur un écran étroit, il se tourne vers le chef qui longe un pilier
+      const e = this.voute * Math.max(0, 1 - ratio) * 3.2
+      return { oeil, cible: [tete[0] + d[0] * 4 + (this.px - tete[0]) * e, tete[1] + d[1] * 4, tete[2] + d[2] * 4 + (this.pz - tete[2]) * e], fov: 0.95 }
     }
     if (this.mode === 'visite') {
       this.tv += dt
@@ -506,14 +952,59 @@ export class Regard {
       const u = lisse(0, 1, t / a.d)
       for (const k of ['x', 'y', 'z', 'lacet', 'site', 'dist'] as const) this.but[k] = mix(a[k], b[k], u)
     }
-    const f = 1 - Math.exp(-dt * (this.mode === 'visite' ? 1.6 : 6))
+    if (this.mode === 'survol') this.piloter(dt)
+    const s = this.suivi
+    if (s) {
+      const l = this.but.lacet + tour(s.lacet - this.but.lacet)
+      if (Math.hypot(s.x - this.but.x, s.z - this.but.z) > 4 || Math.abs(l - this.but.lacet) > 0.35) this.elan = 0
+      this.but = { x: s.x, y: s.y, z: s.z, lacet: l, site: s.site, dist: s.dist }
+    }
+    this.elan += dt
+    const f = 1 - Math.exp(-dt * (this.mode === 'visite' ? 1.6 : mix(1, 7, lisse(0, 2, this.elan))))
     for (const k of ['x', 'y', 'z', 'lacet', 'site', 'dist'] as const) this.p[k] = mix(this.p[k], this.but[k], f)
     const p = this.p
     // écran étroit : on recule pour garder l'enceinte dans le cadre
-    const d = p.dist * (ratio < 1.35 ? Math.min(2, 1.35 / ratio) : 1)
+    const m = this.marge
+    for (const i of [0, 1]) m[i] = mix(m[i], this.marges[i], 1 - Math.exp(-dt * 4))
+    const d = p.dist * (ratio < 1.35 ? Math.min(s ? 1.3 : 2, 1.35 / ratio) : 1) * (1 + (m[0] + m[1]) * 0.6)
     const c = Math.cos(p.site)
-    const oeil: V3 = [p.x + Math.sin(p.lacet) * c * d, p.y + Math.sin(p.site) * d, p.z + Math.cos(p.lacet) * c * d]
+    // on se décale d'autant que les panneaux mordent d'un côté plus que de l'autre
+    const e = (m[1] - m[0]) * d * Math.tan(FOV / 2) * ratio
+    const vise: V3 = [p.x + Math.cos(p.lacet) * e, p.y, p.z - Math.sin(p.lacet) * e]
+    const oeil: V3 = [vise[0] + Math.sin(p.lacet) * c * d, p.y + Math.sin(p.site) * d, vise[2] + Math.cos(p.lacet) * c * d]
     oeil[1] = Math.max(oeil[1], this.pays.hauteur(oeil[0], oeil[2], this.douve) + 1.4, 0.9)
-    return { oeil, cible: [p.x, p.y, p.z], fov: 0.68 }
+    if (this.relief) {
+      // par-dessus les toits et l'enceinte : on s'élève avant d'y toucher
+      const trop = Math.max(0, this.relief.autour(oeil[0], oeil[2], 1.8) + 1.1 - oeil[1])
+      this.leve = mix(this.leve, trop, 1 - Math.exp(-dt * (trop > this.leve ? 9 : 2.5)))
+      oeil[1] = Math.max(oeil[1] + this.leve, this.relief.autour(oeil[0], oeil[2], 0.5) + 0.5)
+    }
+    return { oeil, cible: vise, fov: FOV }
+  }
+
+  /** le clavier, vu du ciel : on glisse, on tourne, on approche ; tout part et s'arrête en douceur */
+  private piloter(dt: number): void {
+    const t = this.touches
+    const ici = (...k: string[]) => (k.some((c) => t.has(c)) ? 1 : 0)
+    const av = ici('KeyW', 'ArrowUp') - ici('KeyS', 'ArrowDown')
+    const lat = ici('KeyD', 'ArrowRight') - ici('KeyA', 'ArrowLeft')
+    const rot = ici('KeyE') - ici('KeyQ')
+    const pres = ici('Minus', 'NumpadSubtract', 'PageDown') - ici('Equal', 'NumpadAdd', 'PageUp')
+    if (av || lat || rot || pres) this.reprendre()
+    const g = this.glisse
+    const v = this.but.dist * (ici('ShiftLeft', 'ShiftRight') ? 1.1 : 0.55)
+    const c = Math.cos(this.but.lacet)
+    const s = Math.sin(this.but.lacet)
+    const k = 1 - Math.exp(-dt * 6)
+    g.x += ((lat * c - av * s) * v - g.x) * k
+    g.z += ((-lat * s - av * c) * v - g.z) * k
+    g.l += (rot * 1.5 - g.l) * k
+    if (pres) this.but.dist = borne(this.but.dist * Math.exp(pres * dt * 1.2), 9, 190)
+    if (this.suivi) return
+    this.but.lacet += g.l * dt
+    if (Math.hypot(g.x, g.z) < 0.05 && !pres) return
+    this.but.x += g.x * dt
+    this.but.z += g.z * dt
+    this.border()
   }
 }

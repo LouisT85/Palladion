@@ -1333,6 +1333,27 @@ function ceinture2(m: Maillage, c: Chair): void {
   for (const s of [-1, 1]) tube(m, [[0, 0.735, z], [s * 0.022, 0.752, z + 0.004], [s * 0.034, 0.738, z], [s * 0.02, 0.722, z + 0.004], [0, 0.735, z]], () => 0.0055, 5, nb(4, 6, 10, 18), MAT.TISSU, C.rouge, 0.6)
 }
 
+/** une tête de pierre, posée sur son cou en (x, y, z) : le visage des vivants, sans prunelle ni couleur */
+export function sculpter(m: Maillage, x: number, y: number, z: number, k: number, mat: number, t: Teinte, h: { coiffure: Coupe2; barbe: Allure['barbe']; traits?: Partial<Traits> }): void {
+  const s = new Maillage(5)
+  const v: Traits = { ...TRAITS, sourire: 0.9, ...h.traits }
+  const g = tete(s, v, [200, 200, 200], [172, 172, 172], false)
+  chevelure(s, g, h.coiffure, [178, 178, 178], v, false)
+  pilosite(s, g, h.barbe, [178, 178, 178], v.age)
+  const c = courbe(buste({ femme: v.femme, K: 1, age: v.age }))
+  colonne(s, [0.975, 0.99, 1.02, 1.05, 1.075].map((q): Coupe => [q, ...(c(q) as [number, number, number, number, number])]), 14, 5, { mat, t: [186, 186, 186] })
+  const b = s.tampon()
+  const f = new Float32Array(b.buffer)
+  const n = new Int8Array(b.buffer)
+  const de = m.n
+  for (let i = 0; i < s.n; i++) {
+    const o = i * PAS
+    // le globe et les paupières se reconnaissent à leur matière : dans la pierre, l'œil est lisse
+    const l = f[i * 8 + 5] > 30 ? 0.92 : borne((b[o + 16] + b[o + 17] + b[o + 18]) / 580, 0.42, 1.06)
+    m.sommet([x + f[i * 8] * k, y + (f[i * 8 + 1] - 0.985) * k, z + f[i * 8 + 2] * k], [n[o + 12] / 127, n[o + 13] / 127, n[o + 14] / 127], teinter(t, l), (f[i * 8] + f[i * 8 + 2]) * k, f[i * 8 + 1] * k, mat)
+  }
+  for (const i of s.idx) m.idx.push(de + i)
+}
 /** remet un modèle humain à l'endroit, et rend au corps ce qu'on lui a posé sans dire quel os le porte */
 export function incarner(m: Maillage, force = false): Maillage {
   const b = m.tampon()
@@ -1341,32 +1362,6 @@ export function incarner(m: Maillage, force = false): Maillage {
   if (!vif) return m
   for (let i = 0; i < m.n; i++) if (b[i * PAS + 29] === 0) b[i * PAS + 29] = OS.TRONC
   for (let i = 0; i < m.idx.length; i += 3) [m.idx[i + 1], m.idx[i + 2]] = [m.idx[i + 2], m.idx[i + 1]]
-  return m
-}
-
-export function mouton(): Maillage {
-  const m = new Maillage(8)
-  for (const [x, z, o] of [[-0.12, 0.2, 1], [0.12, 0.2, 2], [-0.12, -0.2, 2], [0.12, -0.2, 1]]) {
-    m.os = o
-    m.poutre([x, 0.35, z], [x, 0, z], 0.03, MAT.UNI, C.boisSombre, 5)
-  }
-  m.os = 0
-  m.sphere(0, 0.45, 0, 0.23, MAT.ENDUIT, [240, 232, 214], 9, 0.21)
-  m.sphere(0, 0.45, -0.18, 0.2, MAT.ENDUIT, [232, 224, 206], 8)
-  m.sphere(0, 0.47, 0.17, 0.2, MAT.ENDUIT, [240, 232, 214], 8)
-  m.sphere(0, 0.52, 0.4, 0.09, MAT.UNI, [70, 56, 44], 7, 0.11)
-  return m
-}
-
-export function mouette(): Maillage {
-  const m = new Maillage(9)
-  const b: [number, number, number] = [245, 245, 240]
-  m.sphere(0, 0, 0, 0.09, MAT.UNI, b, 6, 0.08)
-  m.poutre([0, 0, 0.22], [0, 0, -0.3], 0.06, MAT.UNI, b, 5, 0.02)
-  for (const s of [1, -1]) {
-    m.os = s > 0 ? OS.AILE_D : OS.AILE_G
-    m.panneau([[0, 0, 0.12], [s * 0.45, 0.06, 0.06], [s * 0.8, 0, -0.12], [0, 0, -0.12]], [[0, 0], [1, 0], [1, 1], [0, 1]], [0, 1, 0], MAT.UNI, b)
-  }
   return m
 }
 

@@ -10,7 +10,8 @@ import { alea } from '../../components/map/art'
 import { C, hasard, hex, LOT_COULURE, MAT, Maillage, RIVE, type Teinte } from '../maillage'
 import { cross, norm, sub, type V3 } from '../maths'
 import { GESTE, type Outil, type Tache } from '../travail'
-import { bucrane, cimaise, croisillon, etalage, glyphes, gouttes, graver, ionique, moulure, oves, palmette, rampant, rosace } from './ornements'
+import { brasero as dresserBrasero, chargement, corbeille, etal as dresserEtal, type Metier } from './mobilier'
+import { bucrane, cimaise, croisillon, glyphes, gouttes, graver, ionique, moulure, oves, palmette, rampant, rosace } from './ornements'
 import { ALLIAGES, couler, ecu, masque, moulage, type Modele } from './statuaire'
 
 /** le petit mobilier d'un coin de quartier, autour de (x, z) : on ne le dessine que de près */
@@ -170,13 +171,7 @@ export class Atelier implements Decor {
     if (lum > 0) this.feux.push([...this.m.monde([x, y + h * 0.6, z]), lum])
   }
   brasero(x: number, z: number, y = 0, k = 1): void {
-    const { m } = this
-    for (let i = 0; i < 3; i++) {
-      const a = i * 2.094
-      m.poutre([x + cos(a) * 0.24 * k, y, z + sin(a) * 0.24 * k], [x + cos(a) * 0.1 * k, y + 0.85 * k, z + sin(a) * 0.1 * k], 0.025 * k, MAT.BRONZE, C.bronze, 5)
-    }
-    m.tour(x, y + 0.75 * k, z, [[0.06 * k, 0], [0.26 * k, 0.12 * k], [0.3 * k, 0.24 * k], [0.2 * k, 0.2 * k]], 10, MAT.BRONZE, C.bronze)
-    this.flamme(x, y + 0.92 * k, z, 0.65 * k, 1.5 * k)
+    dresserBrasero(this, x, z, y, k)
   }
   feuDeCamp(x: number, z: number, k = 1): void {
     const { m } = this
@@ -628,13 +623,12 @@ export class Atelier implements Decor {
   /** un panier tressé, plein à ras bord si `t` est donné */
   panier(x: number, z: number, k = 1, t: Teinte | null = null, y = 0): void {
     const { m } = this
-    m.tour(x, y, z, [[0.13 * k, 0], [0.19 * k, 0.12 * k], [0.2 * k, 0.22 * k], [0.18 * k, 0.22 * k], [0.15 * k, 0.1 * k]], 10, MAT.CHAUME, nuancer(C.chaume, 0.85))
-    m.tour(x, y + 0.2 * k, z, [[0.2 * k, 0], [0.215 * k, 0.02 * k], [0.2 * k, 0.04 * k]], 10, MAT.CHAUME, C.boisSombre)
-    if (!t) return void m.tour(x, y + 0.06 * k, z, [[0.17 * k, 0], [0, 0.01]], 10, MAT.UNI, C.boisSombre)
+    corbeille(m, x, y, z, 0.2 * k, 0.21 * k, nuancer(C.chaume, 0.92))
+    if (!t) return
     for (let i = 0; i < 7; i++) {
       const a = i * 2.4
-      const r = 0.05 * Math.sqrt(i) * k
-      m.sphere(x + cos(a) * r, y + (0.22 + (i < 3 ? 0.04 : 0)) * k, z + sin(a) * r, 0.058 * k, MAT.UNI, nuancer(t, 0.8 + m.rnd() * 0.35), 5)
+      const r = 0.055 * Math.sqrt(i) * k
+      m.sphere(x + cos(a) * r, y + (0.2 + (i < 3 ? 0.03 : 0)) * k, z + sin(a) * r, 0.066 * k, MAT.UNI, nuancer(t, 0.8 + m.rnd() * 0.35), 6)
     }
   }
   grumes(x: number, z: number, n: number, l: number, a = 0): void {
@@ -649,53 +643,9 @@ export class Atelier implements Decor {
         }
     })
   }
-  etal(x: number, z: number, a: number, t: Teinte): void {
-    const { m } = this
-    const vif = meler(t, P.sable, 0.3)
-    this.dans(x, 0, z, a, () => {
-      // le plateau sur ses tréteaux, un tissu qui pend devant
-      for (let i = 0; i < 4; i++) m.boite(0, 0.66, -0.27 + i * 0.18, 1.62 + m.rnd() * 0.06, 0.055, 0.17, MAT.BOIS, nuancer(C.bois, 0.85 + m.rnd() * 0.3), true)
-      for (const u of [-0.6, 0.6]) {
-        for (const s of [-1, 1]) m.poutre([u, 0, s * 0.3], [u, 0.66, s * 0.12], 0.032, MAT.BOIS, C.boisSombre, 5)
-        m.poutre([u, 0.3, -0.24], [u, 0.3, 0.24], 0.022, MAT.BOIS, C.boisSombre, 4)
-      }
-      for (let i = 0; i < 6; i++) {
-        const u = -0.72 + i * 0.24
-        const l = 0.32 + (i % 2) * 0.05
-        m.panneau([[u, 0.7 - l, 0.37], [u + 0.24, 0.7 - l, 0.36], [u + 0.24, 0.725, 0.352], [u, 0.725, 0.352]], [[0, 0], [0.24, 0], [0.24, l], [0, l]], [i % 2 ? 0.25 : -0.25, 0, 0.97], MAT.TISSU, nuancer(P.sable, 0.92 + (i % 2) * 0.1))
-      }
-      for (const u of [-0.82, 0.82]) {
-        m.poutre([u, 0, 0.62], [u * 0.99, 1.62, 0.62], 0.032, MAT.BOIS, C.boisSombre, 6)
-        m.poutre([u, 0, -0.5], [u * 1.01, 2.06, -0.5], 0.034, MAT.BOIS, C.boisSombre, 6)
-        m.poutre([u, 1.58, 0.66], [u, 2.02, -0.54], 0.024, MAT.BOIS, C.bois, 5)
-      }
-      m.poutre([-0.95, 1.58, 0.62], [0.95, 1.58, 0.62], 0.024, MAT.BOIS, C.bois, 5)
-      m.poutre([-0.95, 2.02, -0.5], [0.95, 2.02, -0.5], 0.024, MAT.BOIS, C.bois, 5)
-      // la toile s'affaisse entre ses perches et retombe en lambrequin ; chaque marchand a la sienne
-      const ou = m.monde([0, 0, 0])
-      const genre = Math.floor(Math.abs(ou[0] * 3.7 + ou[2] * 5.3)) % 4
-      const lame = (i: number, j: number): Teinte => (genre === 0 ? (i % 2 ? C.creme : vif) : genre === 1 ? (i === 0 || i === 5 || j < 0 ? C.creme : nuancer(vif, 0.94 + ((i * 3 + j) % 3) * 0.05)) : genre === 2 ? ([vif, C.creme, vif, nuancer(vif, 0.8)][j < 0 ? 3 : j] ?? vif) : i === 4 && j === 1 ? vif : j < 0 ? vif : nuancer(P.sable, 0.96 + ((i * 5 + j * 3) % 4) * 0.05))
-      const en = (i: number, j: number): V3 => {
-        const [u, v] = [i / 6, j / 4]
-        return [-0.95 + u * 1.9, 1.62 + v * 0.45 - sin(v * PI) * 0.09 - sin(u * PI) * 0.05 * sin(v * PI), 0.74 - v * 1.32]
-      }
-      for (let i = 0; i < 6; i++) {
-        for (let j = 0; j < 4; j++) m.quad(en(i, j), en(i + 1, j), en(i + 1, j + 1), en(i, j + 1), MAT.TISSU, lame(i, j))
-        const [p, q] = [en(i, 0), en(i + 1, 0)]
-        const o: V3 = [(p[0] + q[0]) / 2, p[1] - 0.21, 0.765]
-        // festonné, chaque lé descend en pointe
-        m.quad([p[0], p[1] - 0.12, 0.76], o, [q[0], q[1] - 0.12, 0.76], q, MAT.TISSU, lame(i, -1))
-        m.quad([p[0], p[1] - 0.12, 0.76], q, p, p, MAT.TISSU, lame(i, -1))
-      }
-      // les denrées, en paniers et en jarres
-      const D: Teinte[] = [[146, 52, 40], [186, 140, 62], [104, 116, 56], [168, 96, 58], [92, 54, 70]]
-      for (let i = 0; i < 4; i++) this.panier(-0.58 + i * 0.38, 0.1 + (i % 2) * 0.05, 0.78, D[Math.floor(m.rnd() * 5)], 0.71)
-      for (let i = 0; i < 3; i++) this.amphore(-0.5 + i * 0.28, -0.2, 0.42 + m.rnd() * 0.14, 0.71)
-      m.poutre([0.35, 0.76, -0.2], [0.72, 0.76, -0.16], 0.06, MAT.TISSU, vif, 7)
-      this.panier(-1.06, 0.1, 1.15, D[Math.floor(m.rnd() * 5)])
-      this.caisse(1.08, -0.1, 0.42, 0.3)
-      this.fin((a) => etalage(a.m, genre, vif))
-    })
+  /** un marchand sous son auvent, voir mobilier.ts ; `metier` dit ce qu'il vend, sinon l'endroit en décide */
+  etal(x: number, z: number, a: number, t: Teinte, metier?: Metier): void {
+    dresserEtal(this, x, z, a, t, metier)
   }
   drapeau(x: number, y: number, z: number, h: number, t: Teinte): void {
     const { m } = this
@@ -747,6 +697,7 @@ export class Atelier implements Decor {
       }
       m.poutre([-0.34, 0.36, 1.85], [0.34, 0.36, 1.85], 0.035, MAT.BOIS, C.boisSombre, 6)
       if (charge) for (let i = 0; i < 7; i++) m.poutre([-0.28 + (i % 4) * 0.18 + (i > 3 ? 0.09 : 0), 0.65 + (i > 3 ? 0.15 : 0), -0.95 + m.rnd() * 0.1], [-0.28 + (i % 4) * 0.18 + (i > 3 ? 0.09 : 0), 0.65 + (i > 3 ? 0.15 : 0), 0.8 + m.rnd() * 0.12], 0.085, MAT.BOIS, nuancer(C.boisClair, 0.75 + m.rnd() * 0.3), 7)
+      this.fin((b) => chargement(b.m, charge))
     })
   }
   /** Athéna Promachos sur son socle, `h` du sol au cimier ; `brut` : dans la roche ou le moule, sans lance ni dédicace */

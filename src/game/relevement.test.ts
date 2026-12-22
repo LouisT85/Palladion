@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { GEO_VILLAGE, creerBataille } from './combat'
 import { BUILDINGS, BUILDING_IDS, structureMax } from './data'
-import { RELEVEMENT_MS, chantiersMenes, useGame } from './store'
+import { RELEVEMENT_MS, appliquerCalamite, chantiersMenes, useGame } from './store'
 import type { BuildingId } from './types'
 
 /*
@@ -209,5 +209,66 @@ describe('le câblage : c’est la FIN de la bataille qui ouvre le relèvement',
       expect(x.busyUntil, id).toBeGreaterThan(Date.now())
       expect(x.busyUntil, id).toBeLessThanOrEqual(plafond)
     }
+  })
+})
+
+describe('ce qui n’est qu’entamé se répare en paix', () => {
+  /** laisse passer du temps de jeu, un battement à la fois */
+  const passer = (secondes: number) => {
+    const t0 = useGame.getState().lastSeen
+    const horloge = vi.spyOn(Date, 'now')
+    for (let i = 1; i <= secondes * 4; i++) {
+      horloge.mockReturnValue(t0 + i * 250)
+      useGame.getState().tick()
+    }
+    horloge.mockRestore()
+  }
+  const entamer = (id: BuildingId, hp: number) =>
+    useGame.setState((s) => ({ vitesse: 1, activeEvent: null, buildings: { ...s.buildings, [id]: { ...s.buildings[id], hp } } }))
+
+  it('une ferme de niveau 4 retrouve toute sa structure, sans la dépasser', () => {
+    poserVillage({ agora: 4, ferme: 4 })
+    const max = structureMax('ferme', 4)
+    useGame.setState({ lastSeen: Date.now(), nextAttackAt: Date.now() + 1e9 })
+    entamer('ferme', 10)
+    passer(20)
+    const milieu = useGame.getState().buildings.ferme.hp!
+    expect(milieu).toBeGreaterThan(10)
+    expect(milieu).toBeLessThan(max)
+    passer(120)
+    expect(useGame.getState().buildings.ferme.hp).toBe(max)
+  })
+
+  it('pas pendant l’assaut : les coups portés restent portés', () => {
+    poserVillage({ agora: 4, ferme: 4 })
+    entamer('ferme', 10)
+    const battle = creerBataille({
+      attaquants: [{ enemy: 'pillard', count: 2 }],
+      defenseurs: { lancier: 2, archer: 0, hoplite: 0, frondeur: 0, peltaste: 0, belier: 0, char: 0 },
+      wallLevel: 1,
+      now: Date.now(),
+      geo: GEO_VILLAGE,
+      campJoueur: 'defense',
+      wallHpTotal: 200,
+    })
+    useGame.setState({ lastSeen: Date.now(), battle })
+    passer(2)
+    expect(useGame.getState().battle).not.toBeNull()
+    expect(useGame.getState().buildings.ferme.hp).toBeLessThanOrEqual(10)
+  })
+})
+
+describe('ce qu’un dieu a jeté bas finit par être déblayé', () => {
+  it('le niveau reste perdu, la ruine non', () => {
+    poserVillage({ agora: 4, ferme: 3 })
+    const s = structuredClone(JSON.parse(JSON.stringify(useGame.getState())))
+    appliquerCalamite(s, { type: 'ruine', batiment: 'ferme' }, Date.now() - RELEVEMENT_MS - 1)
+    expect(s.buildings.ferme).toMatchObject({ level: 2, ruine: true })
+    useGame.setState({ buildings: s.buildings, activeEvent: null })
+    useGame.getState().tick()
+    const f = useGame.getState().buildings.ferme
+    expect(f.level).toBe(2)
+    expect(f.ruine).toBeFalsy()
+    expect(f.targetLevel).toBeUndefined()
   })
 })

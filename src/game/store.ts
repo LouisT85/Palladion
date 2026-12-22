@@ -3395,7 +3395,28 @@ function rentrerFlotte(s: GameState, victoire: boolean): void {
   }
 }
 
-function appliquerCalamite(s: GameState, e: EffetCalamite, now: number): void {
+/** le temps de panser un édifice à demi mort : une journée de jeu dure huit minutes, il en faut deux */
+export const REPARATION_MS = 120_000
+
+/**
+ * La paix répare ce que l'assaut a entamé.
+ *
+ * Un édifice ABATTU se relevait seul en cinq secondes, mais un édifice seulement
+ * ENTAMÉ gardait ses plaies pour toujours : rien ne remontait `hp`, sinon un
+ * chantier de niveau supérieur. Au niveau 4 il n'y en a plus, et la même ferme
+ * tombait un peu plus vite à chaque vague sans que rien ne le dise.
+ */
+function panserStructures(s: GameState, ms: number): void {
+  if (s.battle || ms <= 0) return
+  for (const id of BUILDING_IDS) {
+    const b = s.buildings[id]
+    if (id === 'remparts' || b.hp === undefined || b.ruine || b.level <= 0) continue
+    const max = structureMax(id, b.level) + (id === 'agora' ? hpAcropole(s.defenses.acropole) : 0)
+    if (b.hp < max) b.hp = Math.min(max, b.hp + (max * ms) / REPARATION_MS)
+  }
+}
+
+export function appliquerCalamite(s: GameState, e: EffetCalamite, now: number): void {
   switch (e.type) {
     case 'foudre': {
       const b = s.buildings[e.batiment]
@@ -3408,6 +3429,12 @@ function appliquerCalamite(s: GameState, e: EffetCalamite, now: number): void {
       b.level = Math.max(0, b.level - 1)
       b.ruine = true
       b.hp = structureMax(e.batiment, b.level)
+      // le niveau est perdu pour de bon, mais le village déblaie : sans cela l'édifice restait en ruine tout en produisant
+      if (b.level > 0 && b.targetLevel === undefined) {
+        b.niveauAvant = b.level
+        b.targetLevel = b.level
+        b.busyUntil = now + RELEVEMENT_MS
+      }
       for (const v of s.villageois) if (v.poste === e.batiment) v.poste = null
       break
     }
@@ -3471,7 +3498,12 @@ export const RELEVEMENT_MS = 5000
 function releverRuines(s: GameState, now: number): void {
   for (const id of BUILDING_IDS) {
     const b = s.buildings[id]
-    if (!b.ruine || b.niveauAvant === undefined) continue
+    if (!b.ruine) continue
+    // une vieille sauvegarde peut porter la ruine d'une calamité, sans niveau d'avant : on la déblaie telle quelle
+    if (b.niveauAvant === undefined) {
+      if (b.level <= 0) continue
+      b.niveauAvant = b.level
+    }
     // un chantier que le joueur avait lancé pendant l'assaut a la priorité : on
     // ne va pas ramener un édifice au niveau d'hier alors qu'il monte au suivant
     if (b.targetLevel !== undefined) continue
@@ -3975,6 +4007,8 @@ function simulerHorsLigne(s: GameState, now: number): void {
         minutes *
         (1 + bonusFaveurs(s).faveurPct + effetsChef(s.dynastie?.chef?.traits).faveurPct),
   )
+
+  panserStructures(s, dt)
 
   // constructions terminées
   for (const bId of BUILDING_IDS) {
@@ -4787,6 +4821,8 @@ if (s.blocus) {
             pushToast(s, '🥖', 'Un foyer quitte le village : il n’y a plus rien dans les greniers.')
           }
         }
+
+        panserStructures(s, dtMs * vitesse)
 
         // constructions
         for (const bId of BUILDING_IDS) {

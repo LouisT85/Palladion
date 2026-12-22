@@ -166,7 +166,8 @@ dégâts invisibles sur les bâtiments, trois dieux sur quatre sans image, messa
 sur un combat, image figée jusqu'à 3 s à l'ouverture et 0,5 s à chaque chantier fini (0,2 s au
 plus désormais).
 
-**Au téléphone** : un stick sous le pouce gauche (au-delà du cercle, le chef court), « Sauter » et
+**Au téléphone**, le jeu se joue couché : tenu debout, il propose de basculer en paysage et en plein
+écran (sur iPhone, il faut tourner l'appareil soi-même). Un stick sous le pouce gauche (au-delà du cercle, le chef court), « Sauter » et
 l'action du moment sous le droit, et l'on tourne la tête d'un autre doigt sans s'arrêter. Le bandeau
 défile, les ordres d'assaut et d'expédition se rangent selon que l'appareil est debout ou couché, et
 la leçon de Zeus fait glisser le bandeau vers ce qu'elle montre. Le jeu s'installe sur l'écran
@@ -485,7 +486,7 @@ et ce qui le fait bouger. Et tout menu se referme de trois façons : sa **croix*
 | **Contenu** | **41 dilemmes**, **55 missions** en 5 actes verrouillés, **54 hauts faits**, campagne en 5 actes |
 | **Modes** | bac à sable, **campagne « La Chute »**, **siège sans fin**, **défi hebdomadaire** à graine partagée, plus **Nouvelle Partie +** |
 | **Temps** | saisons × 6 météos, cycle jour/nuit, vitesses ×1→×8, résolution hors-ligne jusqu'à 8 h |
-| **Tests** | **1 771 tests** Vitest et **7 parcours** Playwright de bout en bout |
+| **Tests** | **1 773 tests** Vitest et **7 parcours** Playwright de bout en bout |
 | **Sauvegarde** | `localStorage`, 3 emplacements, export/import en texte - aucun serveur, aucun compte |
 
 ## Stack
@@ -509,7 +510,7 @@ npm run dev:test  # mode test : ressources illimitées, chantiers/recrues instan
                   #    bouton « Attaque » pour déclencher un assaut à la demande
 npm run build     # production dans dist/ (châssis, art et récit en trois morceaux)
 npm run preview   # tester le build
-npm test          # 1 771 tests Vitest sur les règles du jeu
+npm test          # 1 773 tests Vitest sur les règles du jeu
 ```
 
 Les sept parcours de bout en bout sont en Playwright **Python** - la technologie déjà présente au

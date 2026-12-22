@@ -989,3 +989,32 @@
     margin-top: 90px;
   }
 }
+@media (max-height: 500px) {
+  .v3d-plus.ouvert {
+    grid-template-columns: 1fr 1fr;
+  }
+  .v3d-cadence {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+}
+/* couché avec la barre du navigateur : il reste trois cents pixels de scène */
+@media (max-height: 380px) {
+  .v3d-plan {
+    width: 74px;
+  }
+  .v3d-saut {
+    bottom: calc(var(--bas) + 54px);
+    width: 66px;
+    height: 66px;
+  }
+  .v3d-appel {
+    right: 94px;
+    bottom: calc(var(--bas) + 60px);
+  }
+}
+@media (max-height: 380px) {
+  .v3d-plan > button {
+    white-space: nowrap;
+  }
+}

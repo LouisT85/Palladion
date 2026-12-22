@@ -4,6 +4,7 @@ import { HERO_IDS } from './game/heros'
 import { missionsActives } from './game/missions'
 import { herosDisponible, totalEtoiles, useGame } from './game/store'
 import { VillageMap } from './components/map/VillageMap'
+import { Paysage } from './components/ui/Paysage'
 import { BandeauAlerte, BarreRessources, BoutonPleinEcran, JetonsEtat, Toasts } from './components/ui/Hud'
 import { BandeauSiege, ModaleFinSiege } from './components/ui/Siege'
 import { AlerteColere, PanneauOracles, PanneauReliques } from './components/ui/Divin'
@@ -324,6 +325,7 @@ export default function App() {
       <ModaleEchecActe />
       {/* la leçon de Zeus passe au-dessus de tout : c'est elle qui mène la main */}
       <Tutoriel />
+      <Paysage />
     </div>
   )
 }

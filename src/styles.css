@@ -5765,3 +5765,60 @@ button.plan-poser {
     overflow-y: auto;
   }
 }
+
+/* tenu debout, le jeu propose de se coucher : rien ne passe devant */
+.paysage {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  padding: 24px;
+  background: #0e1a24;
+  text-align: center;
+}
+.paysage svg {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.paysage .avant {
+  opacity: 0.35;
+}
+.paysage .apres {
+  fill: #0e1a24;
+}
+.paysage h2 {
+  margin: 0;
+  color: var(--gold);
+}
+.paysage p {
+  max-width: 32ch;
+  margin: 0 0 8px;
+  line-height: 1.45;
+}
+.paysage .principal {
+  min-width: 240px;
+  min-height: 54px;
+  font-size: 17px;
+}
+.paysage-debout {
+  min-height: 42px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+@media (max-height: 500px) {
+  /* couché, les grands panneaux prennent la largeur : c'est elle qui abonde */
+  .modale {
+    max-height: calc(100dvh - 12px);
+  }
+  .modale-chassis {
+    width: min(860px, calc(100vw - 24px));
+    max-width: none;
+  }
+}

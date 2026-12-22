@@ -24,6 +24,7 @@ import { HerosRapides } from './Heros'
 import { Icone, Montant } from './Icones'
 import { Astuce, Infobulle } from './Infobulle'
 import { BarreOrdres } from './Ordres'
+import { coucher } from './Paysage'
 import { Picto } from './Picto'
 import { JetonPlanDefense } from './PlanDefense'
 import { PanneauPopulation } from './Population'
@@ -111,6 +112,7 @@ export function BoutonPleinEcran() {
   const basculer = () => {
     try {
       if (document.fullscreenElement) document.exitFullscreen()?.catch(() => {})
+      else if (window.matchMedia?.('(pointer: coarse)').matches) void coucher()
       else document.documentElement.requestFullscreen()?.catch(() => {})
     } catch {
       // refus du navigateur : le jeu reste jouable en fenêtre

@@ -160,7 +160,8 @@ invisible damage on buildings, three gods out of four with no visual, event pop-
 fight, a picture frozen for up to 3 s on opening and 0.5 s whenever a building was finished (0.2 s
 at most now).
 
-**On a phone**: a stick under the left thumb (push past the ring to run), "Jump" and the current
+**On a phone** the game is played in landscape: held upright, it offers to switch to landscape and
+full screen (on iPhone you turn the device yourself). A stick under the left thumb (push past the ring to run), "Jump" and the current
 action under the right one, and another finger turns the head without stopping. The top bar scrolls,
 assault and expedition orders rearrange for portrait or landscape, and Zeus's lesson slides the bar to
 whatever it points at. The game installs on the home screen and reopens offline. The picture aims for
@@ -473,7 +474,7 @@ moves it. And every menu closes three ways: its **cross**, the **Esc** key, or a
 | **Content** | **41 dilemmas**, **55 missions** across 5 gated acts, **54 feats**, a campaign in 5 acts |
 | **Modes** | sandbox, **"The Fall" campaign**, **endless siege**, **weekly challenge** on a shared seed, plus **New Game +** |
 | **Time** | 4 seasons × 6 weathers, day/night cycle, ×1→×8 speeds, offline resolution up to 8 h |
-| **Tests** | **1,771** Vitest tests and **7** end-to-end Playwright journeys |
+| **Tests** | **1,773** Vitest tests and **7** end-to-end Playwright journeys |
 | **Saves** | `localStorage`, 3 slots, text export/import - no server, no account |
 
 ## Stack
@@ -497,7 +498,7 @@ npm run dev:test  # test mode: unlimited resources, instant builds and recruits,
                   #    an "Attack" button to trigger an assault on demand
 npm run build     # production into dist/ (shell, art and story in three chunks)
 npm run preview   # test the build
-npm test          # 1,771 Vitest tests on the game rules
+npm test          # 1,773 Vitest tests on the game rules
 ```
 
 The seven end-to-end journeys are in Playwright **Python** - the technology already present in

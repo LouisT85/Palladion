@@ -1,0 +1,105 @@
+/* l'assaut en relief occupe tout l'écran ; ce qui se lit et se commande flotte au-dessus */
+.exp3d {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow: hidden;
+  background: #0e1a24;
+}
+.exp3d > h2 {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 20;
+  margin: 0;
+  padding: 6px 18px 7px;
+  transform: translateX(-50%);
+  border-radius: 10px;
+  background: #0d1722d9;
+  font-size: 19px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.exp3d-commandes {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 20;
+  width: min(390px, calc(100% - 24px));
+  max-height: calc(100% - 80px);
+  padding: 10px 12px 12px;
+  overflow-y: auto;
+  border: 1px solid var(--gold-sombre);
+  border-radius: 12px;
+  background: #101f2eeb;
+}
+.exp3d-commandes .statut-exp,
+.exp3d-commandes .resultat-exp {
+  margin-top: 0;
+}
+.exp3d-commandes .statut-exp {
+  color: #f0e8d8;
+}
+.exp3d-commandes .dieux-rapides {
+  flex-wrap: wrap;
+}
+.exp3d-vues {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 16;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 430px);
+}
+.exp3d-parole {
+  position: absolute;
+  left: 50%;
+  bottom: 84px;
+  z-index: 17;
+  width: max-content;
+  max-width: min(520px, calc(100% - 24px));
+  padding: 10px 16px;
+  transform: translateX(-50%);
+  border-radius: 10px;
+  background: #101f2ef5;
+  color: #f0e8d8;
+  font-size: 15px;
+  line-height: 1.45;
+}
+.exp3d-parole b {
+  margin-right: 6px;
+  color: var(--gold);
+}
+@media (max-width: 900px) {
+  /* étroit : les ordres prennent le bas, les caméras passent sous le titre */
+  .exp3d > h2 {
+    left: 12px;
+    right: 12px;
+    transform: none;
+    overflow: hidden;
+    font-size: 16px;
+    text-align: center;
+    text-overflow: ellipsis;
+  }
+  .exp3d-commandes {
+    max-height: 46%;
+  }
+  .exp3d-vues {
+    top: 58px;
+    bottom: auto;
+    max-width: calc(100% - 24px);
+  }
+  .exp3d-parole {
+    top: 112px;
+    bottom: auto;
+  }
+}
+@media (max-width: 1250px) {
+  .exp3d .v3d-aide {
+    display: none;
+  }
+}

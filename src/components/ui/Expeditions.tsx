@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from 'react'
+import { Fragment, lazy, Suspense, useRef, useState } from 'react'
 import { GEO_EXPEDITION } from '../../game/combat'
 import { BUILDINGS, MODE_TEST, UNITS, UNIT_IDS, WALL_HP, troupes as troupes0 } from '../../game/data'
 import {
@@ -28,6 +28,7 @@ import {
 import { herosEnColonne } from '../../game/heros'
 import { ageDe, estAdulte } from '../../game/lignees'
 import {
+  type ExpeditionEnCours,
   bonusFaveurs,
   bonusHeros,
   fmtDuree,
@@ -57,6 +58,7 @@ import { BlocTraversee, flotteDe } from './Flotte'
 import { Astuce } from './Infobulle'
 import { BlocDuel } from './Duel'
 import { BarreOrdres } from './Ordres'
+import '../../vue3d/expedition/expedition.css'
 
 /**
  * La relation avec une place forte, de −100 à +100. Le curseur seul suffit à
@@ -563,7 +565,85 @@ export function PanneauExpeditions() {
 const VUE_EXPEDITION: VueScene = { w: 900, h: 560, zMin: 1.6, zMax: 2.05 }
 const lireBatailleExpedition = () => useGame.getState().expedition?.battle ?? null
 
+const VueExpedition = lazy(() => import('../../vue3d/expedition/VueExpedition'))
+
+/** le relief se joue si la machine le permet, et si le joueur n'a pas choisi la carte */
+const reliefPossible = () => typeof WebGL2RenderingContext !== 'undefined' && import.meta.env.MODE !== 'test'
+function reliefVoulu(): boolean {
+  if (!reliefPossible()) return false
+  try {
+    return localStorage.getItem('palladion-vue') !== 'carte'
+  } catch {
+    return true
+  }
+}
+
+const titreExpedition = (exp: ExpeditionEnCours) => {
+  const { nom } = VILLAGES_PAR_ID[exp.villageId]
+  return exp.intention === 'secours' ? `Délivrance de ${nom}` : `Assaut sur ${nom}`
+}
+
 export function ExpeditionScene() {
+  const exp = useGame((s) => s.expedition)
+  const [relief, setRelief] = useState(reliefVoulu)
+  if (!exp) return null
+  if (!relief) return <CarteExpedition reprendre={reliefPossible() ? () => setRelief(true) : undefined} />
+  return (
+    <div className="exp3d" role="dialog" aria-label={titreExpedition(exp)}>
+      <h2>{titreExpedition(exp)}</h2>
+      <Suspense fallback={<div className="v3d-attente">La colonne approche…</div>}>
+        <VueExpedition quitter={() => setRelief(false)} />
+      </Suspense>
+      <div className="exp3d-commandes">
+        <CommandesExpedition exp={exp} />
+      </div>
+    </div>
+  )
+}
+
+/** l'état des troupes, les ordres et la retraite ; puis le bilan, quand tout est joué */
+function CommandesExpedition({ exp }: { exp: ExpeditionEnCours }) {
+  const retraite = useGame((s) => s.retraiteExpedition)
+  const fermer = useGame((s) => s.fermerExpedition)
+  const v = VILLAGES_PAR_ID[exp.villageId]
+  const vivantsJoueur = exp.battle.fighters.filter((f) => f.camp === 'attaque' && f.etat !== 'mort' && f.etat !== 'fuite').length
+  const vivantsEnnemis = exp.battle.fighters.filter((f) => f.camp === 'defense' && f.etat !== 'mort').length
+  if (exp.result)
+    return (
+      <div className="resultat-exp">
+        <div className="etoiles-resultat">
+          {[0, 1, 2].map((i) => (
+            <span key={i} className={i < exp.result!.etoiles ? 'pleine' : 'vide'}>
+              ★
+            </span>
+          ))}
+        </div>
+        {exp.result.lignes.map((l, i) => (
+          <p key={i}>{l}</p>
+        ))}
+        <button className="principal" style={{ width: '100%', marginTop: 10 }} onClick={() => fermer()}>
+          Rentrer au village
+        </button>
+      </div>
+    )
+  return (
+    <>
+      <div className="statut-exp">
+        Vos troupes : <b>{vivantsJoueur}</b> · Défenseurs : <b>{vivantsEnnemis}</b>
+        {v.mur > 0 && exp.battle.breche && ' · brèche ouverte !'}
+      </div>
+      {/* les mêmes hommes obéissent aux mêmes ordres, loin de chez eux */}
+      <BarreOrdres />
+      <DieuxRapides />
+      <button className="danger" style={{ width: '100%', marginTop: 8 }} onClick={() => retraite()}>
+        Sonner la retraite
+      </button>
+    </>
+  )
+}
+
+/** la même bataille sur la carte peinte : sans WebGL 2, ou pour qui la préfère */
+function CarteExpedition({ reprendre }: { reprendre?: () => void }) {
   const s = useGame()
   const exp = s.expedition
   const svgRef = useRef<SVGSVGElement | null>(null)
@@ -574,8 +654,6 @@ export function ExpeditionScene() {
   const v = VILLAGES_PAR_ID[exp.villageId]
   const geo = GEO_EXPEDITION
   const wallMax = WALL_HP[v.mur]
-  const vivantsJoueur = exp.battle.fighters.filter((f) => f.camp === 'attaque' && f.etat !== 'mort' && f.etat !== 'fuite').length
-  const vivantsEnnemis = exp.battle.fighters.filter((f) => f.camp === 'defense' && f.etat !== 'mort').length
   /*
    * Ce que le décor doit montrer à terre. Une CHAÎNE et non un `Set` : la scène
    * se re-rend quatre fois par seconde, et `CoeurVillage` est mémoïsé sur cette
@@ -592,9 +670,7 @@ export function ExpeditionScene() {
         style={{ maxWidth: 'min(1080px, 94vw)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <h2>
-          {exp.intention === 'secours' ? `Délivrance de ${v.nom}` : `Assaut sur ${v.nom}`}
-        </h2>
+        <h2>{titreExpedition(exp)}</h2>
         {/* hauteur pilotée, largeur déduite du ratio 900×560 : aucune bande noire */}
         <svg
           ref={svgRef}
@@ -642,35 +718,11 @@ export function ExpeditionScene() {
           </button>
         )}
 
-        {exp.result ? (
-          <div className="resultat-exp">
-            <div className="etoiles-resultat">
-              {[0, 1, 2].map((i) => (
-                <span key={i} className={i < exp.result!.etoiles ? 'pleine' : 'vide'}>
-                  ★
-                </span>
-              ))}
-            </div>
-            {exp.result.lignes.map((l, i) => (
-              <p key={i}>{l}</p>
-            ))}
-            <button className="principal" style={{ width: '100%', marginTop: 10 }} onClick={() => s.fermerExpedition()}>
-              Rentrer au village
-            </button>
-          </div>
-        ) : (
-          <>
-            <div className="statut-exp">
-              Vos troupes : <b>{vivantsJoueur}</b> · Défenseurs : <b>{vivantsEnnemis}</b>
-              {v.mur > 0 && exp.battle.breche && ' · brèche ouverte !'}
-            </div>
-            {/* les mêmes hommes obéissent aux mêmes ordres, loin de chez eux */}
-            <BarreOrdres />
-            <DieuxRapides />
-            <button className="danger" style={{ width: '100%', marginTop: 8 }} onClick={() => s.retraiteExpedition()}>
-              Sonner la retraite
-            </button>
-          </>
+        <CommandesExpedition exp={exp} />
+        {reprendre && !exp.result && (
+          <button style={{ width: '100%', marginTop: 8 }} onClick={reprendre}>
+            Voir l’assaut en 3D
+          </button>
         )}
       </div>
     </div>

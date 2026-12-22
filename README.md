@@ -130,6 +130,15 @@ seule l'action : bélier, brèche, héros ou simple soldat.
 
 ![Avant et après : les quatre dieux, un bâtiment touché, une brèche](docs/3d-dieux-degats.jpg)
 
+**Une plaine vivante, une marche souple.** L'herbe pousse sous les pas du chef, plie sous les
+rafales et s'écrase à son passage ; elle naît dans la carte graphique, sans rien stocker. Les
+nuages sont des volumes que le soleil traverse, et leur ombre glisse sur la plaine. La cape est
+une étoffe simulée : elle traîne à la course et s'enroule au virage. Le chef a de l'élan, et la
+caméra le suit sans à-coup : sur le même parcours, son pire saut est divisé par dix. Une
+manette se branche et fonctionne : le stick dose le pas.
+
+![Avant et après : la plaine, le blé, la cape en course, le pied de la porte](docs/3d-herbe-ciel-cape.jpg)
+
 Deux règles ont changé avec ce lot : en temps de paix, les édifices et le mur entamés se réparent
 en deux minutes de jeu ; une ruine laissée par un dieu se déblaie, mais le niveau perdu l'est
 pour de bon.
@@ -144,6 +153,7 @@ pour de bon.
 | **A** / **E**, **C** (vue du ciel) | pivoter / recentrer la cité |
 | **V** / **B** / **F** (assaut) | suivre l'action / point de vue suivant / front le plus menacé |
 | **5** à **8** (assaut) | Zeus, Poséidon, Athéna, Arès |
+| **Manette** | sticks : marcher et regarder ; gâchette ou épaule droite : courir ; boutons bas, gauche, haut : sauter, agir, aller à un lieu |
 | **Carte 2D** | revenir à la carte d'origine, qui sert aussi de repli sans WebGL 2 |
 
 **Défauts trouvés en regardant les images, puis corrigés** : forêt dépouillée vue du ciel, cape
@@ -154,9 +164,10 @@ sur un combat, image figée jusqu'à 3 s à l'ouverture et 0,5 s à chaque chant
 plus désormais).
 
 **Limites connues** : dans un navigateur vierge, la vue s'ouvre en 7,5 à 8 s, dont 1,4 s d'image
-figée au tout début. Sur une RTX 5060 en 1920 × 1080, une image sort en 7 ms (médiane), plafonnée
-par l'écran, avec quelques images de 35 à 90 ms pendant un assaut ; la finesse baisse d'elle-même
-si la carte peine, mais rien n'a été essayé sur un poste modeste ni un vrai téléphone. Quand le
+figée au tout début. Sur une RTX 5060 en 1920 × 1080, la carte graphique calcule une image en 6,5 à
+9,2 ms selon la vue, dont 0 à 1,1 ms pour l'herbe, les nuages et la cape, avec quelques images de 35 à 90 ms pendant un assaut ; la finesse baisse d'elle-même
+si la carte peine, puis remonte après un temps de calme ; au palier le plus sobre, l'herbe disparaît. Rien n'a été
+essayé sur un poste modeste, un vrai téléphone ni avec une manette réelle (seulement simulée). Quand le
 suivi saute d'un front à l'autre, un toit peut traverser l'image une seconde ou deux. Soldats et
 habitants se croisent parfois devant une porte, et les gravats d'une brèche disparaissent d'un coup
 quand Poséidon la referme. Les duels n'ont pas de scène de bataille. Piste à creuser : faire progresser le chef, et le laisser combattre.
@@ -459,7 +470,7 @@ et ce qui le fait bouger. Et tout menu se referme de trois façons : sa **croix*
 | **Contenu** | **41 dilemmes**, **55 missions** en 5 actes verrouillés, **54 hauts faits**, campagne en 5 actes |
 | **Modes** | bac à sable, **campagne « La Chute »**, **siège sans fin**, **défi hebdomadaire** à graine partagée, plus **Nouvelle Partie +** |
 | **Temps** | saisons × 6 météos, cycle jour/nuit, vitesses ×1→×8, résolution hors-ligne jusqu'à 8 h |
-| **Tests** | **1 743 tests** Vitest et **7 parcours** Playwright de bout en bout |
+| **Tests** | **1 763 tests** Vitest et **7 parcours** Playwright de bout en bout |
 | **Sauvegarde** | `localStorage`, 3 emplacements, export/import en texte - aucun serveur, aucun compte |
 
 ## Stack
@@ -483,7 +494,7 @@ npm run dev:test  # mode test : ressources illimitées, chantiers/recrues instan
                   #    bouton « Attaque » pour déclencher un assaut à la demande
 npm run build     # production dans dist/ (châssis, art et récit en trois morceaux)
 npm run preview   # tester le build
-npm test          # 1 743 tests Vitest sur les règles du jeu
+npm test          # 1 763 tests Vitest sur les règles du jeu
 ```
 
 Les sept parcours de bout en bout sont en Playwright **Python** - la technologie déjà présente au

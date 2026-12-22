@@ -125,6 +125,15 @@ hero or plain soldier.
 
 ![Before and after: the four gods, a damaged building, a breach](docs/3d-dieux-degats.jpg)
 
+**A living plain, smoother walking.** Grass grows under the chief's feet, bends in the gusts and
+flattens as he passes; it is generated on the GPU, with nothing stored. Clouds are volumes lit
+through by the sun, and their shadows drift across the plain. The cape is simulated cloth: it
+trails when he runs and wraps when he turns. The chief has momentum and the camera follows without
+jolts: on the same route, its worst jump is ten times smaller. Gamepads work, with analogue
+walking speed.
+
+![Before and after: the plain, the wheat, the cape at a run, the foot of the gate](docs/3d-herbe-ciel-cape.jpg)
+
 Two rules changed along the way: in peacetime, damaged buildings and walls repair themselves in two
 minutes of game time; a ruin left by a god is cleared away, but the lost level is gone for good.
 
@@ -138,6 +147,7 @@ minutes of game time; a ruin left by a god is cleared away, but the lost level i
 | **Q** / **E** (by key position), **C** (sky view) | rotate / re-centre the city |
 | **V** / **B** / **F** (assault) | follow the action / next viewpoint / most threatened front |
 | **5** to **8** (assault) | Zeus, Poseidon, Athena, Ares |
+| **Gamepad** | sticks: walk and look; right trigger or bumper: run; bottom, left, top buttons: jump, act, go to a place |
 | **Carte 2D** | back to the original map, also the fallback without WebGL 2 |
 
 **Flaws found by looking at the images, then fixed**: forest losing its leaves from the sky, cape
@@ -148,9 +158,11 @@ fight, a picture frozen for up to 3 s on opening and 0.5 s whenever a building w
 at most now).
 
 **Known limits**: in a fresh browser the view opens in 7.5 to 8 s, including 1.4 s of frozen picture
-at the very start. On an RTX 5060 at 1920 × 1080 a frame takes 7 ms (median), capped by the display,
-with a few frames of 35 to 90 ms during an assault; detail drops by itself when the card struggles,
-but nothing was tried on a modest machine or a real phone. When the follow camera jumps from one
+at the very start. On an RTX 5060 at 1920 × 1080 the GPU spends 6.5 to 9.2 ms per frame depending on
+the view, 0 to 1.1 ms of it on grass, clouds and cape, with a few frames of 35 to 90 ms during an
+assault; detail drops by itself when the card struggles, then climbs back after a calm spell; at the
+lowest tier the grass is gone. Nothing was tried on a modest machine, a real phone or a physical
+gamepad (only a simulated one). When the follow camera jumps from one
 front to another, a roof may cross the picture for a second or two. Soldiers and townsfolk sometimes
 walk through each other near a door, and the rubble of a breach vanishes at once when Poseidon
 closes it. Duels have no battle scene. An idea to explore: letting the chief progress, and
@@ -447,7 +459,7 @@ moves it. And every menu closes three ways: its **cross**, the **Esc** key, or a
 | **Content** | **41 dilemmas**, **55 missions** across 5 gated acts, **54 feats**, a campaign in 5 acts |
 | **Modes** | sandbox, **"The Fall" campaign**, **endless siege**, **weekly challenge** on a shared seed, plus **New Game +** |
 | **Time** | 4 seasons × 6 weathers, day/night cycle, ×1→×8 speeds, offline resolution up to 8 h |
-| **Tests** | **1,743** Vitest tests and **7** end-to-end Playwright journeys |
+| **Tests** | **1,763** Vitest tests and **7** end-to-end Playwright journeys |
 | **Saves** | `localStorage`, 3 slots, text export/import - no server, no account |
 
 ## Stack
@@ -471,7 +483,7 @@ npm run dev:test  # test mode: unlimited resources, instant builds and recruits,
                   #    an "Attack" button to trigger an assault on demand
 npm run build     # production into dist/ (shell, art and story in three chunks)
 npm run preview   # test the build
-npm test          # 1,743 Vitest tests on the game rules
+npm test          # 1,763 Vitest tests on the game rules
 ```
 
 The seven end-to-end journeys are in Playwright **Python** - the technology already present in

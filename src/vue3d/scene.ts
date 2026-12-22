@@ -22,6 +22,7 @@ import { Bataille, BLEU } from './bataille'
 import { apparent, Casse } from './casse'
 import { Effroi } from './effroi'
 import { MODELES, selonDistance } from './engins'
+import { Dosage } from './dosage'
 import { Drape } from './drape'
 import { lireManette } from './manette'
 import { Divin } from './divin'
@@ -76,8 +77,6 @@ function repere(): Maillage {
   return m
 }
 
-/** du plus beau au plus sobre : palier du moteur, pixels calculés par pixel affiché */
-const ECHELONS: readonly [palier: number, echelle: number][] = [[3, 1.5], [3, 1.25], [3, 1], [2, 1], [1, 1], [1, 0.85], [0, 0.85], [0, 0.7], [0, 0.55]]
 
 export class Scene3D {
   readonly m: Moteur
@@ -104,9 +103,10 @@ export class Scene3D {
   /** heure imposée par le joueur, ou null pour suivre celle du jeu */
   heure: number | null = null
   /** durée moyenne d'une image, en millisecondes */
-  duree = 16
-  /** la meilleure cadence tenue depuis l'ouverture : celle de l'écran */
-  private rythme = 99
+  readonly dosage: Dosage
+  get duree(): number {
+    return this.dosage.duree
+  }
   private decors: Decors = {}
   /** les voisins, leurs jardins et leurs bêtes : voir cite/vie.ts */
   private vie: Vie | null = null
@@ -121,11 +121,6 @@ export class Scene3D {
   private t = 0
   private dernier = 0
   private horloge = { tic: 0, a: 0 }
-  /** pixels calculés par pixel du canvas : au-delà de 1, on suréchantillonne */
-  echelle = 1
-  private echelon = -1
-  private plafond = 0
-  private mesures: number[] = []
   private debit: Record<string, number> = {}
   private enBataille = false
   private amb!: Ambiance
@@ -154,6 +149,7 @@ export class Scene3D {
 
   constructor(canvas: HTMLCanvasElement) {
     this.m = new Moteur(canvas)
+    this.dosage = new Dosage(this.m)
     this.regard.relief = this.relief
     this.regard.prise = () => this.cadreur.lacher()
     this.m.grouper('repere', repere(), false)
@@ -922,10 +918,10 @@ export class Scene3D {
     this.dernier = ms
     const dt = Math.min(0.06, brut / 1000)
     this.t += dt
-    this.doser(brut)
+    this.dosage.doser(brut)
     const dpr = Math.min(2, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1)
     // un écran dense n'a pas besoin qu'on suréchantillonne en plus : on borne le nombre de pixels calculés
-    this.m.dimensionner(w * dpr, h * dpr, Math.min(this.echelle, Math.sqrt(4.6e6 / (w * h * dpr * dpr))))
+    this.m.dimensionner(w * dpr, h * dpr, Math.min(this.dosage.echelle, Math.sqrt(4.6e6 / (w * h * dpr * dpr))))
     const s = useGame.getState()
     // le store bat à 4 Hz : on prolonge son horloge entre deux battements
     if (this.horloge.tic !== s.lastSeen) this.horloge = { tic: s.lastSeen, a: ms }
@@ -977,42 +973,6 @@ export class Scene3D {
       .sort((p, q) => p.d - q.d)
       .slice(0, 24)
     this.m.rendre(c, this.amb, this.t)
-  }
-
-  /**
-   * Le réglage automatique monte et descend une échelle de paliers. Il suit le
-   * temps de la carte graphique quand elle le donne ; sinon la seule cadence,
-   * qui ne dit jamais s'il reste de la marge : on ne fait alors que descendre.
-   */
-  private doser(ms: number): void {
-    if (this.echelon < 0) this.graduer(ECHELONS.findIndex(([q]) => q === this.m.qualite) + (this.m.qualite === 3 ? 2 : 0))
-    if (ms > 250) return
-    this.mesures.push(ms)
-    if (this.mesures.length < 50) return
-    const tri = this.mesures.sort((a, b) => a - b)
-    this.duree = tri[25]
-    this.mesures = []
-    if (this.m.force) return
-    const { gpu } = this.m
-    // une carte au repos baisse sa fréquence, et son chrono compte l'attente de l'écran : tant que la cadence tient, rien ne presse
-    // au-dessus de x1, une image qui déborde du balayage de l'écran coûte la moitié de la cadence : la finesse ne le vaut pas
-    this.rythme = Math.min(this.rythme, this.duree)
-    const saute = this.echelle > 1 && this.duree > Math.max(this.rythme, 6) * 1.5
-    const lent = gpu === null ? this.duree > 23 : gpu > 9 && (this.duree > 19.5 || saute)
-    if (lent && this.echelon < ECHELONS.length - 1) {
-      this.plafond = this.echelon + 1
-      this.graduer(this.echelon + 1)
-    } else if (gpu !== null && this.duree < 19.5 && this.echelon > this.plafond) {
-      const surface = (ECHELONS[this.echelon - 1][1] / ECHELONS[this.echelon][1]) ** 2
-      if (Math.min(gpu, this.duree) * surface < 11) this.graduer(this.echelon - 1)
-    }
-  }
-
-  private graduer(i: number): void {
-    this.echelon = i
-    this.echelle = ECHELONS[i][1]
-    this.m.regler(ECHELONS[i][0])
-    this.m.oublierMesures()
   }
 
   /** où l'on voit un combattant, quel que soit son camp */

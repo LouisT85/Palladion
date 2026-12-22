@@ -19,6 +19,7 @@ import { Moteur, type Ambiance } from '../moteur'
 import { Obstacles } from '../obstacles'
 import * as G from '../personnages'
 import * as B from '../plantes'
+import { Dosage } from '../dosage'
 import { Drape } from '../drape'
 import { lireManette } from '../manette'
 import { Regard, type Mode, type Pose } from '../regard'
@@ -35,7 +36,6 @@ type Allie = { id: string; unite: UnitId; heros?: HeroId }
 export const CIEL: Pose = { x: 14, y: 2, z: 2, lacet: 0.75, site: 0.42, dist: 78 }
 /** le chef arrive avec sa colonne et regarde la porte */
 const ARRIVEE = { x: 66, z: 11, plac: -1.25 }
-const ECHELONS: readonly [palier: number, echelle: number][] = [[3, 1.5], [3, 1.25], [3, 1], [2, 1], [1, 1], [1, 0.85], [0, 0.85], [0, 0.7], [0, 0.55]]
 /** toutes les files d'exemplaires : ce que la mêlée réclame, et ce que le site y ajoute */
 export const FILES = ['chef', 'navire', 'brasier', 'civil', 'civil~', ...MODELES.map(([k]) => k)]
 /** aux tours d'une place ennemie, nos fanions bleus n'ont rien à faire */
@@ -54,7 +54,10 @@ export class SceneExpedition {
   private drape = new Drape()
   readonly regard = new Regard()
   pret = false
-  duree = 16
+  readonly dosage: Dosage
+  get duree(): number {
+    return this.dosage.duree
+  }
   heure: number | null = null
   /** le soldat à portée de voix */
   proche: Allie | null = null
@@ -78,17 +81,12 @@ export class SceneExpedition {
   private fixe: Atelier
   private camp: Atelier
   private flotte: Quad[]
-  private echelle = 1
-  private echelon = -1
-  private plafond = 0
-  private mesures: number[] = []
-  /** la meilleure cadence tenue depuis l'ouverture : celle de l'écran */
-  private rythme = 99
 
   constructor(canvas: HTMLCanvasElement, exp: ExpeditionEnCours) {
     const v = (this.v = VILLAGES_PAR_ID[exp.villageId])
     const t = v.terrain
     const m = (this.m = new Moteur(canvas))
+    this.dosage = new Dosage(m)
     for (const [k, f, ombre] of MODELES) m.grouper(k, f(), ombre)
     // ceux qui poussent les béliers
     m.grouper('civil', G.incarner(G.personnage('civil')))
@@ -328,9 +326,9 @@ export class SceneExpedition {
     this.dernier = ms
     const dt = Math.min(0.06, brut / 1000)
     this.t += dt
-    this.doser(brut)
+    this.dosage.doser(brut)
     const dpr = Math.min(2, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1)
-    this.m.dimensionner(w * dpr, h * dpr, Math.min(this.echelle, Math.sqrt(4.6e6 / (w * h * dpr * dpr))))
+    this.m.dimensionner(w * dpr, h * dpr, Math.min(this.dosage.echelle, Math.sqrt(4.6e6 / (w * h * dpr * dpr))))
     // le store bat à 4 Hz : on prolonge son horloge entre deux battements
     if (this.horloge.tic !== s.lastSeen) this.horloge = { tic: s.lastSeen, a: ms }
     const now = s.lastSeen + Math.min(400, ms - this.horloge.a)
@@ -387,37 +385,6 @@ export class SceneExpedition {
     this.m.feux = foyers(lumieres, cam.oeil[0] * 0.35 + cam.cible[0] * 0.65, cam.oeil[2] * 0.35 + cam.cible[2] * 0.65)
     this.m.pied = this.regard.mode === 'pied' ? [this.regard.px, this.regard.py, this.regard.pz] : [0, -99, 0]
     this.m.rendre(cam, this.amb, t)
-  }
-
-  /** même réglage que la cité : le temps de la carte graphique d'abord, la cadence à défaut */
-  private doser(ms: number): void {
-    if (this.echelon < 0) this.graduer(ECHELONS.findIndex(([q]) => q === this.m.qualite) + (this.m.qualite === 3 ? 2 : 0))
-    if (ms > 250) return
-    this.mesures.push(ms)
-    if (this.mesures.length < 50) return
-    const tri = this.mesures.sort((a, b) => a - b)
-    this.duree = tri[25]
-    this.mesures = []
-    if (this.m.force) return
-    const { gpu } = this.m
-    // une carte au repos baisse sa fréquence, et son chrono compte l'attente de l'écran : tant que la cadence tient, rien ne presse
-    // au-dessus de x1, une image qui déborde du balayage de l'écran coûte la moitié de la cadence : la finesse ne le vaut pas
-    this.rythme = Math.min(this.rythme, this.duree)
-    const saute = this.echelle > 1 && this.duree > Math.max(this.rythme, 6) * 1.5
-    const lent = gpu === null ? this.duree > 23 : gpu > 9 && (this.duree > 19.5 || saute)
-    if (lent && this.echelon < ECHELONS.length - 1) {
-      this.plafond = this.echelon + 1
-      this.graduer(this.echelon + 1)
-    } else if (gpu !== null && this.duree < 19.5 && this.echelon > this.plafond) {
-      const surface = (ECHELONS[this.echelon - 1][1] / ECHELONS[this.echelon][1]) ** 2
-      if (Math.min(gpu, this.duree) * surface < 11) this.graduer(this.echelon - 1)
-    }
-  }
-  private graduer(i: number): void {
-    this.echelon = i
-    this.echelle = ECHELONS[i][1]
-    this.m.regler(ECHELONS[i][0])
-    this.m.oublierMesures()
   }
 
   projeter(p: V3): [number, number, number, number] {

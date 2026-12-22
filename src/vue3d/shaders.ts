@@ -42,16 +42,21 @@ uniform vec3 uHorizon;
 uniform float uNuit;
 uniform float uCouvert;    // 0 ciel clair → 1 plafond bas
 vec3 cielBase(vec3 d){
-  float h=clamp(d.y,0.,1.);
-  vec3 c=mix(uHorizon,uZenith,1.-pow(1.-h,4.6));
-  float s=max(dot(d,uSoleil),0.);
+  float h=clamp(d.y,0.,1.), k=1.-pow(1.-h,4.6), s=max(dot(d,uSoleil),0.);
+  // soleil bas : le miel reste de son côté, l'horizon d'en face bleuit ; entre l'or et le bleu,
+  // une bande pâle, car en ligne droite de l'un à l'autre le ciel virerait au mauve
+  float bas=smoothstep(.5,.16,uSoleil.y)*(1.-uCouvert), dos=.5-.5*dot(d.xz,uSoleil.xz)/max(length(d.xz)*length(uSoleil.xz),1e-3);
+  vec3 hz=mix(uHorizon,dot(uHorizon,vec3(.33))*vec3(.8,.96,1.22),bas*.6*dos*dos);
+  vec3 c=mix(hz,uZenith,k)+vec3(.06,.1,.055)*6.75*k*k*(1.-k)*bas;
   c+=uSoleilCol*(pow(s,4.)*.045+pow(s,40.)*.14)*(1.-uCouvert*.8)*(1.-uNuit*.75);
   return c;
 }
-// la brume prend la couleur du ciel, et s'embrase vers le soleil
+// la brume prend la couleur du ciel, et s'embrase vers le soleil. Elle dort au ras du sol :
+// de haut, le regard n'en traverse qu'une tranche, et l'air qu'il voit dessous est bleu
 vec3 voiler(vec3 col, vec3 V, float dist, float brume){
-  float b=1.-exp(-pow(dist*brume,1.35)); vec3 dv=normalize(vec3(-V.x,max(-V.y,0.)+.03,-V.z));
-  float s=max(dot(-V,uSoleil),0.); vec3 c=cielBase(dv)*.94+uSoleilCol*pow(s,3.)*.075*(1.-uCouvert);
+  float dy=abs(V.y)*dist/34.+.001, b=1.-exp(-pow(dist*brume*(1.-exp(-dy))/dy,1.35)); vec3 dv=normalize(vec3(-V.x,max(-V.y,0.)+.03,-V.z));
+  float s=max(dot(-V,uSoleil),0.); vec3 c=cielBase(dv)*.94+uSoleilCol*pow(s,3.)*.085*(1.-uCouvert);
+  c=mix(c,uZenith*1.15+uHorizon*.22,smoothstep(.12,.6,V.y)*.75);
   return mix(col,c,clamp(b,0.,1.));
 }
 `
@@ -59,6 +64,10 @@ vec3 voiler(vec3 col, vec3 V, float dist, float brume){
 /**
  * Trois cartes d'ombre côte à côte dans une seule texture. Le filtre à neuf
  * lectures pondérées (tente de 5 x 5) est lisse sans tirage au sort : rien ne grouille.
+ *
+ * Le soleil n'est pas un point : ce qui touche le sol y porte une ombre franche,
+ * ce qui le domine de haut une ombre molle. La carte suivante, aux mailles trois
+ * fois plus larges, donne ce flou sans une lecture de trop au même endroit.
  */
 export const OMBRES = /* glsl */ `
 uniform sampler2DShadow uOmbre;
@@ -75,6 +84,13 @@ float carte(vec3 c, float k, float px){
   for(int j=0;j<3;j++) for(int i=0;i<3;i++) s+=wu[i]*wv[j]*textureLod(uOmbre,vec3((b.x+du[i]+k)/3.,b.y+dv[j],c.z),0.);
   return s/144.;
 }
+const float HAUT=.0082;
+// la même en quatre lectures, pour une ombre déjà molle
+float carteMolle(vec3 c, float k, float px){
+  vec2 uv=c.xy/px, b=floor(uv+.5), st=uv+.5-b; b=(b-.5)*px; vec2 w0=3.-2.*st, w1=1.+2.*st, d0=((2.-st)/w0-1.)*px, d1=(st/w1+1.)*px;
+  return (w0.x*w0.y*textureLod(uOmbre,vec3((b.x+d0.x+k)/3.,b.y+d0.y,c.z),0.)+w1.x*w0.y*textureLod(uOmbre,vec3((b.x+d1.x+k)/3.,b.y+d0.y,c.z),0.)
+    +w0.x*w1.y*textureLod(uOmbre,vec3((b.x+d0.x+k)/3.,b.y+d1.y,c.z),0.)+w1.x*w1.y*textureLod(uOmbre,vec3((b.x+d1.x+k)/3.,b.y+d1.y,c.z),0.))/16.;
+}
 uniform vec3 uNues;       // dérive des nuages, seuil où ils prennent corps, force de leur ombre
 float ombre(vec3 P, vec3 N){
   float s=1., reste=1.;
@@ -82,8 +98,15 @@ float ombre(vec3 P, vec3 N){
     if(i>=uNbCasc||reste<=0.) break;
     vec3 c=(uVPO[i]*vec4(P+N*uCasc[i].x,1.)).xyz*.5+.5; vec2 m=abs(c.xy-.5); float bord=max(m.x,m.y);
     if(bord>.49||c.z>1.) continue;
-    float w=1.-smoothstep(.44,.49,bord);
-    s-=reste*w*(1.-carte(vec3(c.xy,c.z-uCasc[i].y),float(i),uCasc[i].z)); reste*=1.-w;
+    float w=1.-smoothstep(.44,.49,bord), net=carte(vec3(c.xy,c.z-uCasc[i].y),float(i),uCasc[i].z);
+    if(uQualite>1&&i+1<uNbCasc){
+      vec3 e=(uVPO[i+1]*vec4(P+N*uCasc[i+1].x,1.)).xyz*.5+.5; vec2 q=abs(e.xy-.5); float dans=1.-smoothstep(.42,.48,max(q.x,q.y));
+      // HAUT : on ne compte plus que ce qui se dresse à plus de trois mètres
+      float mou=dans>0.?carteMolle(vec3(e.xy,e.z-uCasc[i+1].y-HAUT),float(i+1),uCasc[i+1].z):1.;
+      // en pleine ombre haute, rien à départager : on s'épargne la dernière lecture
+      if(mou<.998) net=mix(net,mou<.002?0.:min(mou,1.-clamp(carteMolle(vec3(c.xy,c.z-uCasc[i].y-HAUT),float(i),uCasc[i].z)-net,0.,1.)),dans);
+    }
+    s-=reste*w*(1.-net); reste*=1.-w;
   }
   vec2 nu=(P.xz+uSoleil.xz/max(uSoleil.y,.25)*80.)*.0181+vec2(uNues.x,0.);
   return s*(1.-uNues.z*smoothstep(uNues.y-.02,uNues.y+.13,masse(nu)));
@@ -211,6 +234,19 @@ void main(){ vec4 c=textureLod(uA,vQ,0.); float y=c.b, s=0.;
     s+=1.-m*m; }
   float couvert=smoothstep(.7,1.6,c.r-y); o=vec4(s/14.*mix(1.,.5,couvert),0,0,1); }`
 
+/**
+ * La lumière rebondie, tirée du même relevé et refaite quand le soleil a tourné :
+ * r, le sol de cette case est au soleil ; v, un mur ensoleillé lui fait face, et
+ * de quelle distance. Une rue à l'ombre s'éclaire de ce qui l'entoure.
+ */
+export const FS_REBOND = /* glsl */ `#version 300 es
+precision highp float; in vec2 vQ; out vec4 o; uniform sampler2D uA; uniform vec3 uSoleil;
+float haut(vec2 w){ return textureLod(uA,w/170.+.5,0.).r; }
+float auSoleil(vec3 p){ float s=1., t=.7; for(int i=0;i<14;i++){ vec3 q=p+uSoleil*t; s=min(s,smoothstep(.5,-.4,haut(q.xz)-q.y)); t*=1.38; } return s; }
+void main(){ vec2 w=(vQ-.5)*170., d=-normalize(uSoleil.xz+1e-4); vec4 c=textureLod(uA,vQ,0.); float y=max(c.b,-2.), mur=0.;
+  for(int i=0;i<6;i++){ float t=.7+float(i)*.9+float(i*i)*.12; vec2 q=w+d*t; float h=haut(q)-y; if(h>1.2) mur=max(mur,auSoleil(vec3(q.x-d.x*.9,y+min(h*.6,3.),q.y-d.y*.9))*exp(-t*.17)); }
+  o=vec4(auSoleil(vec3(w.x,y+.15,w.y))*(1.-smoothstep(.4,1.,c.r-y)),mur,0.,1.); }`
+
 const couches: Record<number, keyof typeof ETENDUE> = {
   [MAT.UNI]: 'LISSE', [MAT.ENDUIT]: 'ENDUIT', [MAT.PIERRE]: 'PIERRE', [MAT.MOELLON]: 'MOELLON', [MAT.TUILE]: 'TUILE', [MAT.BOIS]: 'BOIS', [MAT.CHAUME]: 'CHAUME',
   [MAT.FEUILLE]: 'RAMEAU', [MAT.MARBRE]: 'MARBRE', [MAT.TISSU]: 'TISSU', [MAT.FEU]: 'LISSE', [MAT.BRONZE]: 'LISSE', [MAT.SOL]: 'LISSE', [MAT.ROCHE]: 'ROCHE',
@@ -225,7 +261,32 @@ export const LUMIERE = /* glsl */ `
 uniform vec3 uAmbHaut, uAmbBas;
 // lobe de Trowbridge-Reitz ; la rugosité ne descend jamais jusqu'au miroir
 float reflet(vec3 N, vec3 V, vec3 L, float rug){ vec3 H=normalize(L+V); float nh=max(dot(N,H),0.), a=max(rug*rug,.02), d=nh*nh*(a*a-1.)+1.; return a*a/(3.1416*d*d)*.25/max(.12+max(dot(N,V),0.),.2); }
-vec3 ambiante(vec3 N){ return mix(uAmbBas,uAmbHaut,smoothstep(-.7,.9,N.y))+uSoleilCol*.05*max(dot(N,normalize(vec3(-uSoleil.x,.15,-uSoleil.z))),0.); }
+vec3 ambiante(vec3 N){ return mix(uAmbBas,uAmbHaut,smoothstep(-.7,.9,N.y))+uSoleilCol*vec3(.036,.032,.026)*max(dot(N,normalize(vec3(-uSoleil.x,.15,-uSoleil.z))),0.); }
+`
+
+/** ce que le sol et les murs au soleil renvoient à leur voisinage : voir FS_REBOND */
+export const REBOND = /* glsl */ `
+uniform sampler2D uRebond;
+vec3 rebond(vec3 P, vec3 N, float pied){
+  vec2 r=textureLod(uRebond,enToits(P.xz+N.xz*1.6),0.).rg, dos=-normalize(uSoleil.xz+1e-4);
+  float sol=r.x*max(uSoleil.y,0.)*(.5-.5*N.y)*exp(-max(pied,0.)*.14), mur=r.y*length(uSoleil.xz)*max(.3+.7*dot(N.xz,dos),0.)*exp(-max(pied,0.)*.07);
+  return uSoleilCol*(vec3(.46,.37,.25)*sol+vec3(.2,.155,.1)*mur);
+}
+`
+
+/**
+ * Le film d'eau que la pluie laisse sur ce qui est à plat : il reflète le ciel,
+ * les murs qui le cachent, et la nuit les braseros. Appelé sous la pluie seulement.
+ */
+export const MOUILLURE = /* glsl */ `
+vec3 mouillure(vec3 P, vec3 N, vec3 V, float film){
+  vec3 Nm=normalize(mix(N,vec3(0.,1.,0.),.55)+vec3(bruit(P.xz*11.+uT*3.1)-.5,0.,bruit(P.xz*11.-uT*2.7)-.5)*.05), R=reflect(-V,Nm); R.y=max(R.y,.03); R=normalize(R);
+  float F=.025+.62*pow(1.-max(dot(Nm,V),0.),4.), mur=0., t=.5;
+  for(int i=0;i<6;i++){ vec3 q=P+R*t; if(max(abs(q.x),abs(q.z))<TOITS_U*.49) mur=max(mur,smoothstep(-.3,.5,textureLod(uToits,enToits(q.xz),0.).r-q.y)); t*=1.75; }
+  vec3 c=mix(cielBase(R)*1.15,uAmbBas*vec3(.42,.36,.28)*1.3,mur*.9)*F;
+  for(int i=0;i<uNbFeux;i++){ vec3 d=uFeux[i].xyz-P; float q2=dot(d,d); if(q2<400.) c+=vec3(1.,.47,.15)*(.25+.75*uNuit)*pow(max(dot(R,normalize(d)),0.),48.)*2.4/(2.+q2*.09); }
+  return c*film;
+}
 `
 
 export const FS_SCENE = /* glsl */ `#version 300 es
@@ -246,6 +307,8 @@ ${OMBRES}
 ${TOITS}
 ${FEUX}
 ${LUMIERE}
+${REBOND}
+${MOUILLURE}
 void main(){
   if(vP.y>uMod.y||(uMod.w<0.&&vP.y<-uMod.w-50.)) discard;
   vec3 V=uOeil-vP; float dist=length(V); V/=dist;
@@ -366,12 +429,14 @@ void main(){
   ao*=ciel*mix(1.,creux,.85);
   vec3 dir=uSoleilCol*s; float dif=max(nl,0.)*mix(1.,creux,.45);
   vec3 col=A*(1.-metal)*(dir*dif+ambiante(N)*ao);
+  if(dedans) col+=A*(1.-metal)*rebond(vP,N,pied)*mix(1.,creux,.7);
   col+=A*dir*trans*max(dot(-V,L)*.5+.3,0.)*(1.-dif)*.6;
   if(vMat==18) col+=A*dir*pow(max(dot(-V,L),0.),4.)*.9; // le soleil derrière l'arbre l'allume tout entier
   vec3 F0=mix(vec3(spec),A,metal); float fr=pow(1.-max(dot(N,V),0.),5.)*(1.-rug); vec3 F=F0+(1.-F0)*fr*.7;
   col+=dir*max(nl,0.)*F*reflet(N,V,L,rug);
   vec3 R=reflect(-V,N); vec3 env=cielBase(vec3(R.x,abs(R.y),R.z)); env=mix(uAmbBas,env,smoothstep(-.25,.25,R.y));
   col+=env*F*ao*mix(.35,1.7,metal)*(1.-rug*.5);
+  if(mo>0.&&metal<.5&&trans<=0.) col+=mouillure(vP,N,V,mo*plat*mix(.45,1.,creux)*ao);
   col+=A*lueurs(vP,N)*mix(1.,creux,.5);
   col+=vec3(1.,.5,.16)*emis*1.9;
   col+=vec3(.95,.72,.25)*uSurvol*(.1+.5*pow(1.-max(dot(N,V),0.),3.));
@@ -403,6 +468,8 @@ ${OMBRES}
 ${TOITS}
 ${FEUX}
 ${LUMIERE}
+${REBOND}
+${MOUILLURE}
 void main(){
   vec3 V=uOeil-vP; float dist=length(V); V/=dist; vec2 W=vP.xz; vec3 Ng=normalize(vN);
   float n1=fbm(W*.07), n2=fbm(W*.55+9.), n3=fbm(W*2.1+3.); float pres=1.-smoothstep(18.,42.,dist);
@@ -473,8 +540,9 @@ void main(){
   }
   vec3 L=uSoleil; float nl=dot(N,L); float om=ombre(vP,Ng); vec3 dir=uSoleilCol*om; float ao=vou*mix(1.,creux,.85);
   vec3 col=A*(dir*max(nl,0.)*mix(1.,creux,.5)+ambiante(N)*ao);
+  if(dedans) col+=A*rebond(vP,N,0.)*creux;
   float fr=pow(1.-max(dot(N,V),0.),5.)*(1.-rug), F=.025+.975*fr*.7; col+=dir*max(nl,0.)*F*reflet(N,V,L,rug);
-  if(uMouille>0.){ vec3 R=reflect(-V,N); col+=cielBase(vec3(R.x,abs(R.y),R.z))*F*ao*(1.-rug)*1.1; }
+  if(uMouille>0.) col+=mouillure(vP,N,V,uMouille*(1.-smoothstep(.3,.9,abri))*max(flaque,(pave*.75+terre*.14)*mix(.4,1.,creux))*ao);
   col+=A*lueurs(vP,N)*mix(1.,creux,.5);
   o=vec4(serrer(voiler(col,V,dist,uBrume)),1.);
 }`
@@ -543,19 +611,50 @@ export const VS_PLEIN = /* glsl */ `#version 300 es
 out vec2 vQ;
 void main(){ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); vQ=p; gl_Position=vec4(p*2.-1.,1.,1.); }`
 
+/**
+ * Les nuages, à demi-définition : une couche épaisse traversée pas à pas. Leur
+ * matière est assez molle pour s'agrandir sans perte, et ce que l'on gagne en
+ * pixels paie les pas qui leur donnent du volume. En sortie, la couleur déjà
+ * pesée et ce qu'ils laissent voir du ciel.
+ */
+export const FS_NUAGES = /* glsl */ `#version 300 es
+precision highp float;
+in vec2 vQ; out vec4 o;
+uniform mat4 uInv; uniform vec3 uOeil; uniform float uT; uniform int uPas;
+${BRUIT}
+${CIEL}
+// la hauteur jusqu'où le nuage bourgeonne au-dessus de ce point ; le bruit replié fait des lobes ronds et des plis francs
+float dome(vec2 p, float seuil){ float m=masse(p)-seuil; if(m<-.05) return -1.;
+  return sqrt(max(m,0.))*1.75-.12+(abs(bruit(p*3.9+2.7)*2.-1.)-.4)*.5*smoothstep(-.05,.12,m); }
+float volume(vec2 p, float h, float seuil, vec2 fin){ float s=dome(p,seuil); if(s<-.5) return -1.; vec2 g=vec2(h*2.7,-h*3.3);
+  return s+((abs(bruit(p*9.1+g)*2.-1.)-.45)*.32*fin.x+(abs(bruit(p*20.7-g*2.)*2.-1.)-.45)*.17*fin.y)*smoothstep(-.06,.3,s)-h; }
+void main(){
+  vec4 q=uInv*vec4(vQ*2.-1.,1.,1.); vec3 d=normalize(q.xyz/q.w-uOeil); o=vec4(0.,0.,0.,1.); if(d.y<=.005) return;
+  vec2 e=d.xz/(d.y+.12), so=normalize(uSoleil.xz+1e-4);
+  float s=max(dot(d,uSoleil),0.), seuil=mix(.56,.2,uCouvert), pas=1./float(uPas), T=1.; ivec2 dam=ivec2(gl_FragCoord.xy)&1; float h=pas*(float(dam.x^dam.y)*.5+float(dam.y)*.25);
+  // d'un pas à l'autre le regard glisse d'autant plus que la couche est loin : un lobe plus fin que ce glissement se dédoublerait en peigne
+  vec2 fin=smoothstep(vec2(1.05),vec2(.4),length(e)*.61*pas*vec2(9.1,20.7)); float pente=max(uSoleil.y,.1)*1.3, g=pow(s,6.); vec3 S=vec3(0.);
+  vec3 omb=mix(uHorizon*vec3(.62,.64,.72),uZenith*1.5,.42)*.8, cla=uHorizon*.3+vec3(dot(uSoleilCol,vec3(.33)))*.2+uSoleilCol*.27;
+  for(int i=0;i<uPas&&T>.02;i++,h+=pas){
+    vec2 p=e*(1.+h*.42)*1.45+vec2(uT*.006,0.); float v=volume(p,h,seuil,fin); if(v<=0.) continue;
+    // ce qui se dresse entre ce point et le soleil : le lobe voisin, puis la masse derrière lui ; et la base, que rien n'éclaire
+    float ep=max(dome(p+so*.09,seuil)-h-.09*pente,0.)+max(dome(p+so*.3,seuil)-h-.3*pente,0.)*.8+(1.-h)*.16;
+    float lum=exp(-ep*2.6)*.8+exp(-ep*.7)*.2, a=1.-exp(-min(v,.3)*pas*110.);
+    vec3 nu=mix(omb*mix(.72,1.15,h),cla,lum)+uSoleilCol*g*(.04+exp(-v*9.))*.24; nu=mix(nu,uHorizon*mix(.45,.98,lum)*mix(.8,1.05,h),uCouvert*.85); S+=T*a*nu; T*=1.-a; }
+  float k=smoothstep(.01,.14,d.y); o=vec4(S*k,mix(1.,T<.03?0.:T,k));
+}`
+
 export const FS_CIEL = /* glsl */ `#version 300 es
 precision highp float;
 in vec2 vQ; out vec4 o;
 uniform mat4 uInv; uniform vec3 uOeil; uniform float uT; uniform float uEclair;
-uniform vec3 uAstre; uniform int uPas; // pas de la marche dans les nuages ; 0 : une simple nappe
+uniform float uBrume; uniform vec3 uAstre; uniform int uPas; // 0 : pas de nuages en volume, une simple nappe
+uniform sampler2D uNuees;
 ${BRUIT}
 ${PLAGE}
 ${CIEL}
 // des cumulus : une masse, festonnée de bouillons, sur une base plate
 float nuage(vec2 p){ float m=fbm(p*.5+3.)*1.07; vec2 w=p*2.3; float b=0., a=.5; for(int i=0;i<4;i++){ b+=a*abs(bruit(w)*2.-1.); w=w*2.13+vec2(5.2,1.3); a*=.5; } return m*1.05-b*.34+.1; }
-// le même, en volume : une base plate, un sommet qui bourgeonne ; h : 0 en bas, 1 en haut
-float volume(vec2 p, float h, float seuil){ float m=masse(p)-seuil-h*h*.3-.05*smoothstep(.12,0.,h); if(m<-.02) return 0.;
-  float e=abs(bruit(p*4.6+vec2(h*3.1,-h*2.3))*2.-1.)*.62+abs(bruit(p*10.3+vec2(-h*5.7,h*6.1))*2.-1.)*.38; return max(m-e*.16*(.35+h),0.); }
 void main(){
   vec4 q=uInv*vec4(vQ*2.-1.,1.,1.); vec3 d=normalize(q.xyz/q.w-uOeil);
   vec3 c=cielBase(d);
@@ -568,29 +667,26 @@ void main(){
     vec2 e=d.xz/(d.y+.12);
     vec3 g=floor(d*190.); float st=h21(g.xy+g.z*7.13); vec3 fg=fract(d*190.)-.5;
     c+=vec3(.85,.92,1.)*smoothstep(.9965,1.,st)*smoothstep(.42,.05,length(fg))*uNuit*(1.-uCouvert)*2.*smoothstep(.02,.2,d.y)*(.7+.3*sin(uT*2.+st*900.));
-    // des cirrus très hauts, peignés par le vent
-    vec2 ci=vec2(e.x*.35+e.y*.12,e.y*1.5-e.x*.4)+uT*.002; float fil=smoothstep(.5,.95,fbm(ci+fbm(ci*.6)*.9)*1.25)*smoothstep(.1,.4,d.y)*(1.-uCouvert); c=mix(c,uHorizon*.7+uSoleilCol*.12,fil*.3);
+    // des cirrus très hauts, peignés par le vent : ils prennent le soleil avant tout le monde
+    vec2 ci=vec2(e.x*.35+e.y*.12,e.y*1.5-e.x*.4)+uT*.002; float fil=smoothstep(.5,.95,fbm(ci+fbm(ci*.6)*.9)*1.25)*smoothstep(.1,.4,d.y)*(1.-uCouvert); c=mix(c,c*.6+uHorizon*.3+uSoleilCol*.13,fil*.34);
     if(uPas>0){
-      float seuil=mix(.56,.2,uCouvert), pas=1./float(uPas), T=1.; vec3 S=vec3(0.); float h=pas*fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))));
-      vec2 so=uSoleil.xz/max(uSoleil.y,.25)*.16; float g=pow(max(s,0.),10.);
-      vec3 omb=mix(uHorizon,uZenith*1.25,.35)*.92, cla=uHorizon*.5+vec3(dot(uSoleilCol,vec3(.33)))*.17+uSoleilCol*.21;
-      for(int i=0;i<uPas&&T>.02;i++,h+=pas){
-        vec2 p=e*(1.+h*.3)*1.45+vec2(uT*.006,0.); float v=volume(p,h,seuil); if(v<=0.) continue;
-        float ep=v*.35+volume(p+so*.5,min(h+.16,1.),seuil)+max(masse(p+so*1.6)-seuil-.12,0.)*.8;
-        float lum=exp(-ep*7.)*.75+exp(-ep*1.8)*.25; float a=1.-exp(-v*pas*95.);
-        vec3 nu=mix(omb*mix(.78,1.08,h),cla,lum)+uSoleilCol*g*exp(-ep*5.)*.3; nu=mix(nu,uHorizon*mix(.45,.98,lum)*mix(.85,1.05,h),uCouvert*.85); S+=T*a*nu; T*=1.-a; }
-      float k=(1.-T)*smoothstep(.01,.14,d.y); c=mix(c,S/max(1.-T,.001),k*.97);
+      // la moyenne exacte d'un carré de deux mailles : le décalage des pas, réglé sur la même maille, s'y annule
+      vec2 t=vec2(textureSize(uNuees,0)), p=vQ*t-1., f=fract(p), i0=floor(p); vec2 pa=(i0+.5+1./(2.-f))/t, pb=(i0+2.5)/t, wa=(2.-f)*.5, wb=f*.5;
+      vec4 n=(textureLod(uNuees,pa,0.)*wa.x+textureLod(uNuees,vec2(pb.x,pa.y),0.)*wb.x)*wa.y+(textureLod(uNuees,vec2(pa.x,pb.y),0.)*wa.x+textureLod(uNuees,pb,0.)*wb.x)*wb.y;
+      c=c*n.a+n.rgb;
     } else {
     vec2 w=e*1.55+vec2(uT*.006,0.); float seuil=mix(.5,.1,uCouvert); float n=nuage(w);
     float k=smoothstep(seuil,seuil+mix(.09,.25,uCouvert),n)*smoothstep(.015,.12,d.y);
     // la lumière traverse : on compte la matière entre ce point et le soleil
     vec2 vs=normalize(uSoleil.xz-d.xz*dot(uSoleil,d)+1e-4)*.13; float ep=0.; for(int i=1;i<=3;i++) ep+=max(nuage(w+vs*float(i))-seuil,0.);
     float lum=exp(-ep*2.2), coeur=smoothstep(0.,.3,n-seuil);
-    vec3 omb=mix(uHorizon*1.05,uZenith*1.3,.3)*mix(1.1,.85,coeur), cla=uHorizon*.55+vec3(dot(uSoleilCol,vec3(.33)))*.16+uSoleilCol*.2;
-    vec3 nu=mix(omb,cla,lum*(1.-coeur*.25))+uSoleilCol*pow(max(s,0.),12.)*(1.-coeur)*.25;
+    vec3 omb=mix(uHorizon*vec3(.66,.68,.76),uZenith*1.5,.4)*mix(1.,.8,coeur), cla=uHorizon*.35+vec3(dot(uSoleilCol,vec3(.33)))*.19+uSoleilCol*.25;
+    vec3 nu=mix(omb,cla,lum*(1.-coeur*.4))+uSoleilCol*pow(max(s,0.),12.)*(1.-coeur)*.25;
     nu=mix(nu,uHorizon*mix(.42,.95,lum)*(1.1-.4*coeur),uCouvert*.85);
     c=mix(c,nu,k*mix(.92,.95,uCouvert)); }
   }
+  // par temps de brume le plafond se perd dans le lait, surtout au ras de l'horizon
+  c=mix(c,cielBase(normalize(vec3(d.x,.06,d.z)))*1.04,smoothstep(.004,.013,uBrume)*exp(-max(d.y,0.)*1.7)*.9);
   c+=vec3(.75,.8,1.)*uEclair*.8;
   o=vec4(serrer(c),1.);
 }`
@@ -673,34 +769,59 @@ precision highp float;
 layout(location=0) in vec4 aP;   // xyz, taille
 layout(location=1) in vec4 aC;   // rvb, opacité
 layout(location=2) in float aG;
-uniform mat4 uVP; uniform vec3 uDroite, uHautCam; out vec2 vQ; out vec4 vC; out float vG;
+uniform mat4 uVP; uniform vec3 uDroite, uHautCam; uniform float uT; out vec2 vQ; out vec2 vB; out vec4 vC; out float vG;
 void main(){ vec2 c=vec2(gl_VertexID&1,(gl_VertexID>>1)&1)*2.-1.; vQ=c; vC=aC; vG=aG;
-  gl_Position=uVP*vec4(aP.xyz+(uDroite*c.x+uHautCam*c.y)*aP.w,1.); }`
+  // chaque bouffée tourne à sa façon ; la colonne entière ondule, d'autant plus qu'elle s'est élargie
+  float a=aG*37.+uT*(fract(aG*9.7)-.5)*.5; vB=mat2(cos(a),-sin(a),sin(a),cos(a))*c;
+  vec3 P=aP.xyz; if(aG>0.){ float k=.42*smoothstep(.3,1.9,aP.w), y=P.y+(P.x+P.z)*.13; P.xz+=k*vec2(sin(y*.62-uT*.8)+.5*sin(y*1.41-uT*1.5),sin(y*.8-uT*.6+2.)); }
+  gl_Position=uVP*vec4(P+(uDroite*c.x+uHautCam*c.y)*aP.w,1.); }`
 export const FS_PART = /* glsl */ `#version 300 es
-precision highp float; in vec2 vQ; in vec4 vC; in float vG; out vec4 o; uniform vec3 uLum;
+precision highp float; in vec2 vQ; in vec2 vB; in vec4 vC; in float vG; out vec4 o; uniform vec3 uLum, uSol; uniform vec2 uCote; // ce que le ciel, puis le soleil, donnent à la fumée, et de quel côté de l'image il se tient
 ${BRUIT}
 ${PLAGE}
 void main(){ float r=length(vQ); if(r>1.) discard; bool vif=vG<0.;
-  float n=vif?1.:.35+fbm(vQ*1.7+vG*31.)*1.35;
-  float a=vC.a*pow(1.-r,vif?1.4:.9)*n; o=vec4(serrer(vC.rgb*(vif?vec3(1):uLum)),clamp(a,0.,1.)); }`
+  // la fumée se déchire par le bord et s'éclaire par la tranche ; son dessous reste dans l'ombre
+  float n=fbm(vB*1.5+vG*31.), m=vif?pow(1.-r,1.4):smoothstep(.12,.95,(1.-r)*1.25+(n-.5)*1.5)*(.45+n);
+  vec3 lu=uLum*(.8+.25*vQ.y)+uSol*clamp(.45+.6*dot(vQ,uCote)+(n-.5)*.8,0.,1.);
+  o=vec4(serrer(vC.rgb*(vif?vec3(1.):lu)),clamp(vC.a*m,0.,1.)); }`
 
-/** pluie et neige : un cube de gouttes qui suit la caméra, sans une donnée en mémoire */
+/**
+ * Ce qui tombe ou flotte : un cube de gouttes qui suit la caméra, sans une donnée
+ * en mémoire. 0 la pluie, 1 la neige, 2 la poussière d'or des contre-jours, 3 les
+ * feuilles de l'automne.
+ */
 export const VS_METEO = /* glsl */ `#version 300 es
-precision highp float; uniform mat4 uVP; uniform vec3 uOeil, uDroite; uniform float uT, uType; out float vA; out vec2 vQ;
+precision highp float; uniform mat4 uVP; uniform vec3 uOeil, uDroite, uSoleil; uniform float uT, uType; out float vA; out vec2 vQ; out vec3 vT;
+${TOITS}
 float h(float n){ return fract(sin(n)*43758.5453); }
 void main(){ int id=gl_VertexID/6; int c=gl_VertexID%6; float i=float(id);
   vec2 q=vec2[6](vec2(-1,0),vec2(1,0),vec2(1,1),vec2(-1,0),vec2(1,1),vec2(-1,1))[c];
-  vec3 B=uType<.5?vec3(34.,24.,34.):vec3(30.,20.,30.); vec3 p=vec3(h(i+.1),h(i+.37),h(i+.71))*B;
-  float v=uType<.5?26.+8.*h(i):1.3+h(i); p.y-=uT*v; p.x+=uT*(uType<.5?3.:.7);
-  if(uType>.5) p.xz+=vec2(sin(uT*.9+i),cos(uT*.7+i*1.3))*.5;
-  p=mod(p-uOeil,B)-B*.5+uOeil;
+  vec3 B=uType<.5?vec3(34.,24.,34.):uType<1.5?vec3(30.,20.,30.):uType<2.5?vec3(20.,7.,20.):vec3(28.,11.,28.); vec3 p=vec3(h(i+.1),h(i+.37),h(i+.71))*B;
+  float v=uType<.5?26.+8.*h(i):uType<1.5?1.3+h(i):uType<2.5?.03+.05*h(i):.45+.5*h(i); p.y-=uT*v; p.x+=uT*(uType<.5?3.:uType<1.5?.7:uType<2.5?.12:.55);
+  if(uType>.5) p.xz+=vec2(sin(uT*.9+i),cos(uT*.7+i*1.3))*(uType>2.5?.9:.5);
+  if(uType>1.5&&uType<2.5) p.y+=sin(uT*.5+i*2.1)*.35;
+  p=mod(p-uOeil,B)-B*.5+uOeil; vT=vec3(1.);
   float d=length(p-uOeil); vA=smoothstep(17.,9.,d)*smoothstep(2.5,6.,d); vQ=q;
-  if(uType<.5) p+=uDroite*q.x*.0045+vec3(.12,1.,0.)*q.y*.5; else p+=(uDroite*q.x+vec3(0,1,0)*(q.y*2.-1.))*(.02+.022*h(i+5.));
+  if(uType<.5) p+=uDroite*q.x*.0045+vec3(.12,1.,0.)*q.y*.5;
+  else if(uType<1.5) p+=(uDroite*q.x+vec3(0,1,0)*(q.y*2.-1.))*(.013+.019*h(i+5.));
+  else if(uType<2.5){
+    // un grain ne se voit que là où le soleil le frappe, et quand on regarde vers lui ; le relevé des toits dit quels murs l'en privent
+    // (la carte d'ombre le dirait mieux, mais lue d'un shader de sommets elle fait tomber le contexte sous Direct3D)
+    float s=1., t=.8; for(int k=0;k<6;k++){ vec3 e=p+uSoleil*t; if(max(abs(e.x),abs(e.z))<TOITS_U*.49) s=min(s,smoothstep(.3,-.3,textureLod(uToits,enToits(e.xz),0.).r-e.y)); t*=1.9; }
+    vA=smoothstep(9.8,6.,d)*smoothstep(1.4,3.,d)*s*(.06+pow(max(dot(normalize(p-uOeil),uSoleil),0.),3.))*(.5+.5*sin(uT*(.6+h(i+2.))+i*3.));
+    p+=(uDroite*q.x+vec3(0,1,0)*(q.y*2.-1.))*max(.004+.005*h(i+5.),d*.0011);
+  } else {
+    // elle tourne sur elle-même en tombant, et montre tantôt son plat, tantôt sa tranche
+    vA=smoothstep(13.5,10.,d)*smoothstep(1.2,2.4,d); float a=uT*(1.1+2.*h(i+3.))+i, b=uT*(.8+1.5*h(i+4.))+i*2.; vec3 u=normalize(vec3(cos(a),sin(b)*.8,sin(a))), w=normalize(cross(u,vec3(sin(b),.4,cos(a))));
+    p+=(u*q.x*.5+w*(q.y*2.-1.))*(.028+.022*h(i+5.)); vT=mix(vec3(.5,.13,.03),vec3(.62,.36,.07),h(i+6.))*(.65+.6*abs(w.y)); }
   gl_Position=uVP*vec4(p,1.); }`
 export const FS_METEO = /* glsl */ `#version 300 es
-precision highp float; in float vA; in vec2 vQ; uniform float uType; uniform vec3 uLum; out vec4 o;
+precision highp float; in float vA; in vec2 vQ; in vec3 vT; uniform float uType; uniform vec3 uLum; out vec4 o;
 ${PLAGE}
-void main(){ float a=vA; if(uType>.5){ float r=length(vec2(vQ.x,vQ.y*2.-1.)); a*=smoothstep(1.,.3,r); o=vec4(serrer(uLum*1.5),a*.9); }
+void main(){ float a=vA; vec2 q=vec2(vQ.x,vQ.y*2.-1.); float r=length(q);
+  if(uType>2.5){ float w=(1.-q.y*q.y)*(.8+.25*q.y); a*=smoothstep(w,w-.18,abs(q.x)); if(a<.02) discard; o=vec4(serrer(uLum*vT*(1.-.35*smoothstep(.12,.0,abs(q.x)))),a); }
+  else if(uType>1.5) o=vec4(serrer(uLum*3.2),a*smoothstep(1.,.1,r));
+  else if(uType>.5) o=vec4(serrer(uLum*1.5),a*smoothstep(1.,.3,r)*.9);
   else o=vec4(serrer(uLum*1.15),a*.2); }`
 
 export const VS_ECLAIR = /* glsl */ `#version 300 es
@@ -737,19 +858,44 @@ void main(){ vec4 c=texture(uA,vQ); vec2 s=c.rb*.3; float w=.3;
 export const FS_SEUIL = /* glsl */ `#version 300 es
 precision highp float; in vec2 vQ; out vec4 o; uniform sampler2D uA; uniform float uSeuil;
 ${PLAGE}
-void main(){ vec2 t=1./vec2(textureSize(uA,0)); vec3 c=vec3(0);
-  // -1 : l'image compressée s'ouvre ; 0 : simple réduction ; au-dessus, le seuil des éclats
-  for(int i=0;i<4;i++){ vec3 s=texture(uA,vQ+(vec2(i&1,i>>1)*2.-1.)*t).rgb; if(uSeuil<0.) s=ouvrir(s); s=min(s,vec3(12.)); float l=max(s.r,max(s.g,s.b)); c+=s*(uSeuil>0.?smoothstep(uSeuil,uSeuil*2.4,l):1.); }
-  o=vec4(c*.25,1); }`
+void main(){ vec2 t=1./vec2(textureSize(uA,0)); vec4 c=vec4(0);
+  // -1 : l'image compressée s'ouvre ; 0 : simple réduction, l'éclat va dans l'alpha ; au-dessus, le seuil des éclats
+  for(int i=0;i<4;i++){ vec3 s=texture(uA,vQ+(vec2(i&1,i>>1)*2.-1.)*t).rgb; if(uSeuil<0.) s=ouvrir(s); s=min(s,vec3(12.)); float l=max(s.r,max(s.g,s.b)), k=smoothstep(uSeuil,uSeuil*2.4,l); c+=uSeuil>0.?vec4(s*k,1.):vec4(s,l*smoothstep(1.2,3.2,l)); }
+  o=c*.25; }`
 export const FS_FLOUG = /* glsl */ `#version 300 es
 precision highp float; in vec2 vQ; out vec4 o; uniform sampler2D uA; uniform vec2 uDir;
-void main(){ vec3 c=texture(uA,vQ).rgb*.227; c+=(texture(uA,vQ+uDir*1.385).rgb+texture(uA,vQ-uDir*1.385).rgb)*.316; c+=(texture(uA,vQ+uDir*3.23).rgb+texture(uA,vQ-uDir*3.23).rgb)*.0703; o=vec4(c,1); }`
+void main(){ o=texture(uA,vQ)*.227+(texture(uA,vQ+uDir*1.385)+texture(uA,vQ-uDir*1.385))*.316+(texture(uA,vQ+uDir*3.23)+texture(uA,vQ-uDir*3.23))*.0703; }`
+
+/** le flou que mérite une profondeur : à vingt-cinq mètres tout est encore net */
+const NETTETE = /* glsl */ `float flouDe(float z, float zl){ return z>.99999?0.:max(smoothstep(28.,160.,zl)*.55,smoothstep(1.5,.5,zl)*.8); }`
+/**
+ * La source du flou : l'image réduite, où chaque point ne pèse que s'il est
+ * flou lui-même. Le manteau du chef ne bave donc pas sur la colline derrière lui.
+ */
+export const FS_CHAMP = /* glsl */ `#version 300 es
+precision highp float; in vec2 vQ; out vec4 o; uniform sampler2D uA, uProf; uniform vec2 uPlans;
+${NETTETE}
+void main(){ vec2 t=1.6/vec2(textureSize(uA,0)); vec4 s=vec4(0.);
+  for(int i=0;i<9;i++){ vec2 q=vQ+t*vec2(float(i%3)-1.,float(i/3)-1.); float z=textureLod(uProf,q,0.).r, w=flouDe(z,uPlans.x*uPlans.y/(uPlans.y-z*(uPlans.y-uPlans.x))); s+=vec4(textureLod(uA,q,0.).rgb,1.)*w; }
+  o=s/9.; }`
+
+/**
+ * Les rais : du point regardé vers le soleil, on compte les trouées par où il
+ * passe, entre les branches, les merlons, les nuages. Seul compte ce qui
+ * l'entoure de près : un ciel grand ouvert ne voile pas l'image.
+ */
+export const FS_RAIS = /* glsl */ `#version 300 es
+precision highp float; in vec2 vQ; out vec4 o; uniform sampler2D uProf, uNuees; uniform vec3 uAstreEcran; // x, y, largeur sur hauteur
+void main(){ vec2 d=(uAstreEcran.xy-vQ)/26., p=vQ+d*fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584)))); float s=0.;
+  for(int i=0;i<26;i++){ vec2 a=(p-uAstreEcran.xy)*vec2(uAstreEcran.z,1.); s+=step(.99999,textureLod(uProf,p,0.).r)*textureLod(uNuees,p,0.).a*exp(-dot(a,a)*26.)*(1.-float(i)/34.); p+=d; }
+  vec2 l=(vQ-uAstreEcran.xy)*vec2(uAstreEcran.z,1.); o=vec4(s/26.*exp(-length(l)*1.5)); }`
 
 export const FS_FINAL = /* glsl */ `#version 300 es
 precision highp float; in vec2 vQ; out vec4 o;
-uniform sampler2D uA, uAO, uB1, uB2, uProf, uFlou; uniform vec2 uAstreEcran, uChamp, uPlans; uniform float uRayons, uExpo, uT, uNuit, uForceAO, uHalo, uPique; uniform vec3 uTeinte;
+uniform sampler2D uA, uAO, uB1, uB2, uProf, uFlou, uRais; uniform vec2 uChamp, uPlans; uniform float uRayons, uExpo, uT, uNuit, uForceAO, uHalo, uPique; uniform vec3 uTeinte;
 ${PLAGE}
 float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+${NETTETE}
 // courbe filmique (Hable) : un pied qui creuse les ombres, une épaule qui retient les blancs
 vec3 film(vec3 x){ return (x*(.22*x+.03)+.002)/(x*(.22*x+.3)+.06)-.0333; }
 void main(){
@@ -760,19 +906,26 @@ void main(){
   vec3 c=ouvrir(m); vec4 a=texture(uAO,vQ);
   // l'occlusion mord l'ombre plus que le plein soleil
   float clair=smoothstep(.25,1.6,dot(c,vec3(.3,.59,.11))*uExpo); float k=exp(-a.g*2.2)*uForceAO;
-  c*=mix(vec3(1),mix(vec3(.13,.1,.11),vec3(1),mix(a.r,1.,clair*.4)),k); c*=1.+(a.b-.5)*.5*k*exp(-a.g*9.);
-  // le lointain se fond, le nez dans l'herbe aussi ; puis un voile : la lumière bave un peu, comme dans un objectif
-  float z=texture(uProf,vQ).r, zl=uPlans.x*uPlans.y/(uPlans.y-z*(uPlans.y-uPlans.x)); vec3 fl=texture(uFlou,vQ).rgb;
-  c=mix(c,fl,uChamp.x*max(smoothstep(24.,150.,zl)*.62,smoothstep(1.5,.55,zl)*.8));
-  c=mix(c,texture(uB2,vQ).rgb,(.07+.09*uChamp.y)*uHalo); c+=texture(uB1,vQ).rgb*(.1+.07*uChamp.y)*uHalo;
-  if(uRayons>.01){ vec2 d=(uAstreEcran-vQ)/28.; vec2 p=vQ+d*h21(gl_FragCoord.xy); float s=0.;
-    for(int i=0;i<28;i++){ s+=step(.99999,textureLod(uProf,p,0.).r)*(1.-float(i)/28.); p+=d; }
-    c+=uTeinte*s/14.*uRayons*exp(-length(uAstreEcran-vQ)*2.2); }
-  c=film(c*uExpo*2.6)/film(vec3(9.));
+  c*=mix(vec3(1),mix(vec3(.2,.16,.14),vec3(1),mix(a.r,1.,clair*.4)),k); // au fond d'un creux la lumière a rebondi plusieurs fois : elle en sort brune, jamais noire c*=1.+(a.b-.5)*.5*k*exp(-a.g*9.);
+  // le lointain se fond, le nez dans l'herbe aussi ; le ciel, lui, est déjà assez mou
+  float z=texture(uProf,vQ).r, zl=uPlans.x*uPlans.y/(uPlans.y-z*(uPlans.y-uPlans.x)); vec4 fl=texture(uFlou,vQ);
+  c=mix(c,fl.rgb/max(fl.a,.01),uChamp.x*flouDe(z,zl)*smoothstep(.01,.12,fl.a));
+  // la clarté : chaque plage se détache un peu de ce qui l'entoure de loin ; bornée, elle ne cerne personne
+  vec4 large=texture(uB2,vQ); float lp=dot(c,vec3(.3,.59,.11)), lg=dot(large.rgb,vec3(.3,.59,.11));
+  c*=mix(1.,exp2(clamp(log2((lp+.02)/(lg+.02)),-1.3,1.3)*.13),uHalo);
+  // le halo de l'objectif : serré autour des éclats, large et léger au-delà ; il s'ajoute, il ne voile pas
+  c+=(texture(uB1,vQ).rgb*(.11+.05*uChamp.y)+large.rgb/(lg+.02)*large.a*(.1+.12*uChamp.y))*uHalo;
+  // les rais emplissent l'air : plus il y en a jusqu'à la chose, plus ils se voient
+  c+=uTeinte*texture(uRais,vQ).r*uRayons*mix(.25,1.,smoothstep(2.,35.,zl));
+  // les couches de la pellicule bavent l'une sur l'autre : une lumière forte blanchit au lieu de saturer, un ocre au soleil va vers la crème et non vers la moutarde
+  c*=uExpo*2.6*mix(vec3(1.),vec3(1.05,1.,.86),uChamp.y); c=c*.87+vec3(c.r*.03+c.g*.07+c.b*.03,c.r*.05+c.g*.05+c.b*.03,c.r*.03+c.g*.06+c.b*.04);
+  c=film(c)/film(vec3(8.5));
   c=pow(clamp(c,0.,1.),vec3(1./2.2));
-  // étalonnage : ombres froides, lumières de miel
-  float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,mix(1.14+.06*uChamp.y,1.02,uNuit)); c*=mix(vec3(1.),vec3(1.035,1.,.93),uChamp.y);
-  c+=(vec3(-.008,.0,.016)*(1.-smoothstep(0.,.45,l))+vec3(.01,.004,-.012)*smoothstep(.4,.95,l))*(1.-uNuit);
+  // étalonnage : ombres un peu froides, lumières de crème
+  float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,mix(1.3-.3*smoothstep(.6,1.,l),1.04,uNuit));
+  // sous la lune l'œil ne voit plus le vert : l'ombre tire au bleu, les braises gardent leur feu
+  c=mix(c,l*vec3(.8,.97,1.28),uNuit*.38*(1.-smoothstep(.2,.7,l))*smoothstep(.12,-.06,c.r-max(c.g,c.b)));
+  c+=(vec3(-.006,.002,.012)*(1.-smoothstep(0.,.45,l))+vec3(.012,.004,-.012)*smoothstep(.4,.95,l))*(1.-uNuit);
   vec2 v=vQ-.5; c*=1.-dot(v,v)*.38;
   c+=(h21(gl_FragCoord.xy+fract(uT)*61.)-.5)/200.;
   o=vec4(c,1.);

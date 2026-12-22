@@ -95,6 +95,8 @@ export class Maillage {
   usure = 0.88
   /** ce qui porte la même marque bouge d'un bloc : un volet est fait de dix planches */
   marque = 0
+  /** le fil du bois, quand on le connaît : 131, une écorce dont u suit la branche ; 0, moteur.ts le devine */
+  fil = 0
   /** déjà prêt pour la carte graphique : le téléversement n'a plus rien à calculer */
   appret?: { boite: [number, number, number, number, number, number]; idx: Uint32Array }
   /** le fil du bois est déjà écrit dans les sommets */
@@ -110,6 +112,11 @@ export class Maillage {
 
   constructor(graine = 1) {
     this.rnd = alea(graine)
+  }
+
+  /** l'échelle du repère en cours : qui pose des coordonnées de dessin brutes doit la défaire */
+  get echelle(): number {
+    return this.k
   }
 
   /** exécute `f` dans un repère local déplacé, tourné autour de Y et mis à l'échelle */
@@ -155,6 +162,7 @@ export class Maillage {
     this.f[i + 6] = v * this.k
     this.b[o + 28] = mat
     this.b[o + 29] = this.os
+    this.b[o + 30] = this.fil
     this.b[o + 31] = this.marque
     return this.n++
   }

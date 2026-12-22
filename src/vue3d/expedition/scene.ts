@@ -226,9 +226,9 @@ export class SceneExpedition {
       m.poserSol(sol.px, SOL_PX)
       const semis = S.semer(v.terrain, v.id.length * 13 + v.id.charCodeAt(0), douve, s.saison, sol, bourg.arbres, this.bati)
       for (const [k, d] of Object.entries(semis)) {
-        if ((B.ESSENCES as readonly string[]).includes(k)) m.grouper(k, B.plante(k as B.Essence, s.saison))
+        if (d.length && (B.ESSENCES as readonly string[]).includes(k)) for (const [q, a, bande] of B.modeler(k as B.Essence, s.saison)) m.grouper(q, a, true, undefined, bande)
         if (k === 'ble') m.grouper(k, B.moisson(s.saison))
-        m.repartir(k, d, d.length / 12, true)
+        for (const [q, v] of B.partager(k, d)) m.repartir(q, v, v.length / 12, true)
       }
     }
     const breche = exp.battle.breche && v.mur > 0

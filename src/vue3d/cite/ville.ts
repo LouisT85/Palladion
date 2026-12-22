@@ -87,7 +87,7 @@ export function treille(a: Atelier, w: number, d: number, h: number, y = 0, feui
   const k = Math.round(w * d * 1.5)
   for (let i = 0; i < k; i++) {
     const [u, v] = [(m.rnd() - 0.5) * (w + 0.3), (m.rnd() - 0.5) * (d + 0.3)]
-    houppier(m, [u, y + h + 0.14, v], [0.42, 0.13, 0.42], 18, 0.17, [122, 136, 66], { bouquets: 1, large: 1.05, long: 1.05, monte: 0.1, clair: 1.15 })
+    houppier(m, [u, y + h + 0.14, v], [0.42, 0.13, 0.42], 18, 0.17, [122, 136, 66], { bouquets: 1, large: 1.05, long: 1.05, monte: 0.1, clair: 1.15, port: 'palme' })
     if (i % 3 === 0) for (let j = 0; j < 6; j++) m.sphere(u + (m.rnd() - 0.5) * 0.08, y + h - 0.04 - j * 0.035, v + (m.rnd() - 0.5) * 0.08 * (1 - j / 7), 0.032, MAT.UNI, [86, 48, 74], 5)
   }
 }

@@ -12,7 +12,7 @@ import { animerAtelier, MODELES_ATELIER } from './cite/metiers'
 import { tracer, type Enceinte } from './cite/murs'
 import { dansCiterne, degager, elever, VANTAUX, paysCreuse, percerTerrain, PIECES_DEFENSE, vantauxDe } from './cite/ouvrages'
 import { Pans } from './cite/pans'
-import { border, LISIERE } from './abords'
+import { border } from './abords'
 import { CARREAUX, daller, passages, seuils } from './rues'
 import { FLAMME_FANAL, Haies, type Point } from './voirie'
 import { Defense } from './defense'
@@ -269,14 +269,12 @@ export class Scene3D {
         this.m.grouper('ble', B.moisson(s.saison), false, undefined, [0, 26])
         this.m.grouper('ble~', B.moisson(s.saison, true), true, undefined, [26, 1e9])
         for (const e of B.ESSENCES) {
-          yield
-          const fleuri = B.FLEURIS.find((f) => f === e)
-          const loin = L.LOINTAINS.find((f) => f === e)
-          const relais = fleuri ? LISIERE : L.RELAIS_ARBRE
-          this.m.grouper(e, B.plante(e, s.saison), true, undefined, fleuri || loin ? [0, relais] : undefined)
-          const m = fleuri ? B.planteLoin(fleuri, s.saison) : loin && L.arbreLoin(loin, s.saison, true)
-          if (m) this.m.grouper(`${e}~`, m, true, undefined, [relais, 1e9])
+          for (const [k, m, bande] of B.modeler(e, s.saison)) {
+            this.m.grouper(k, m, true, undefined, bande)
+            yield
+          }
           // ceux des coteaux ne portent pas d'ombre : la leur est peinte à leur pied
+          const loin = L.LOINTAINS.find((f) => f === e)
           if (loin) this.m.grouper(L.nomLoin(loin), L.arbreLoin(loin, s.saison), false, undefined, [0, L.PORTEE_ARBRE])
         }
       }
@@ -292,7 +290,7 @@ export class Scene3D {
     yield
     if (change('semis', `${this.cles.sol}/${creuse}`)) {
       const semis = creuse ? degager(this.semis) : this.semis
-      for (const [k, v] of Object.entries(semis)) for (const q of [k, `${k}~`]) this.m.repartir(q, v, v.length / 12, true)
+      for (const [e, l] of Object.entries(semis)) for (const [k, v] of B.partager(e, l)) this.m.repartir(k, v, v.length / 12, true)
       this.troncs = souches(semis)
       this.relief.planter(semis)
       this.regard.haies = new Haies(semis, this.regard.haies?.chute ?? (s.battle ? 1 : 0))

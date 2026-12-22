@@ -11,7 +11,7 @@
  * la teinte reste celle du sommet, et un même enduit sert au blanc et à l'ocre.
  */
 
-export const COUCHES = ['PIERRE', 'MOELLON', 'ENDUIT', 'TUILE', 'BOIS', 'CHAUME', 'TISSU', 'MARBRE', 'TERRE', 'GRAVIER', 'HERBE', 'DALLE', 'ROCHE', 'LISSE', 'RAMEAU', 'FIL', 'ECORCE', 'GALET', 'FLEUR'] as const
+export const COUCHES = ['PIERRE', 'MOELLON', 'ENDUIT', 'TUILE', 'BOIS', 'CHAUME', 'TISSU', 'MARBRE', 'TERRE', 'GRAVIER', 'HERBE', 'DALLE', 'ROCHE', 'LISSE', 'RAMEAU', 'FIL', 'ECORCE', 'GALET'] as const
 export type Couche = (typeof COUCHES)[number]
 
 /** étendue d'une couche dans le monde, en unités : au-delà, le motif se répète */
@@ -34,7 +34,204 @@ export const ETENDUE: Record<Couche, readonly [number, number]> = {
   FIL: [5.76, 0.96],
   ECORCE: [3.84, 1.92],
   GALET: [1.8, 1.8],
-  FLEUR: [2, 2],
+}
+
+/**
+ * La couche RAMEAU est une planche d'herbier : seize cases, un port de feuille
+ * par case. Le rang de la case voyage dans les coordonnées du panneau (voir
+ * `rameau` dans plantes.ts) : une essence de plus ne coûte ni couche ni lecture.
+ */
+export const RAMEAUX = ['menu', 'olivier', 'chene', 'aiguilles', 'ecailles', 'laurier', 'fleurs', 'epis', 'palme', 'nu', 'graminee', 'masse', 'massefine', 'massepin', 'coussin', 'boutons'] as const
+export type Rameau = (typeof RAMEAUX)[number]
+
+/** le même tirage que `al` dans les shaders de cuisson, bit pour bit : une table tirée ici se relit là-bas */
+function tirage(x: number, y: number, per: number, g: number): number {
+  const u = (a: number) => a >>> 0
+  const mul = (a: number) => Math.imul(a, 1664525)
+  let a = u(mul(u((x % per) + g * 131)) + 1013904223)
+  let b = u(mul(u((y % per) + g * 977)) + 1013904223)
+  a = u(a + mul(b))
+  b = u(b + mul(a))
+  a = u(a ^ (a >>> 16))
+  b = u(b ^ (b >>> 16))
+  a = u(a + mul(b))
+  b = u(b + mul(a))
+  a = u(a ^ (a >>> 16))
+  b = u(b ^ (b >>> 16))
+  return (u(a ^ b) & 0xffffff) / 16777215
+}
+
+type P2 = [number, number]
+type Ton = readonly [number, number, number]
+/** genres de pièce : 0 à 5 une feuille (voir `feuille` dans le shader), puis le brin de bois et la fleur ouverte */
+const BRIN = 6
+const FLEUR = 7
+/** ce qu'une case pose en i : l'attache, la direction, la longueur, la demi-largeur */
+type Piece = { o: P2; an: number; L: number; l: number; ge: number; plo?: number; ton: Ton; /** le bout du brin, plus fin que son départ */ fin?: number; creux?: number; vire?: P2 }
+
+/** autant de pièces par case, au plus ; quatre texels chacune */
+export const HERBIER_MAX = 128
+const HERBIER_TEXELS = 4
+
+const mixer = (a: Ton, b: Ton, k: number): Ton => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]
+const fois = (a: Ton, k: number): Ton => [a[0] * k, a[1] * k, a[2] * k]
+const cap = (a: number): P2 => [Math.sin(a), Math.cos(a)]
+/** un revers d'argent : l'olivier en montre un sur trois */
+const REVERS: Ton = [1.5, 1.42, 1.62]
+/** un rameau se ramifie en quatre brins : départ, direction, longueur ; `fourche` dans le shader dessine le même bois */
+const FOURCHE = [[0, -1, 0.03, 1.86], [-0.01, -0.62, -0.66, 1.16], [0.02, -0.4, 0.68, 1.06], [0.02, 0.02, -0.52, 0.86]] as const
+
+/**
+ * Les feuilles de l'herbier, case par case. Le shader les tirait lui-même : à
+ * chaque pixel, cent vingt-six fois cinq hasards, et le lancement perdait plus
+ * de deux secondes. Tirées ici, il n'a plus qu'à écarter celles qui sont loin.
+ */
+export function herbier(): Float32Array {
+  const t = new Float32Array(RAMEAUX.length * HERBIER_MAX * HERBIER_TEXELS * 4)
+  RAMEAUX.forEach((nom, k) => {
+    let rang = 0
+    const poser = (p: Piece) => {
+      if (rang >= HERBIER_MAX) throw new Error(`herbier : la case ${nom} déborde`)
+      const d = cap(p.an)
+      const plo = p.plo ?? 0
+      // la fleur s'inscrit dans un cercle autour de son coeur, la feuille autour de son milieu ; la marge est celle de l'ombre portée
+      const mi = p.ge === FLEUR ? 0 : p.L / 2
+      const r = p.ge === FLEUR ? p.L + 0.08 : p.ge === BRIN ? p.L / 2 + p.l + 0.06 : Math.max(Math.hypot(p.L * 0.65, p.l * 1.3 + Math.abs(plo) * p.L * 1.33 + 0.05), p.L * 0.6 + 0.05)
+      const v = p.vire ?? [0, 0]
+      t.set([p.o[0] + d[0] * mi, p.o[1] + d[1] * mi, r * r, p.ge, d[0], d[1], p.L, p.l, plo, p.fin ?? 0, v[0], v[1], ...p.ton, p.creux ?? 1], (k * HERBIER_MAX + rang++) * HERBIER_TEXELS * 4)
+    }
+    const g = k * 7 + 1
+    const al = (x: number, y: number, h = g) => tirage(x, y, HERBIER_MAX, h)
+    const n = { menu: 96, olivier: 116, chene: 46, aiguilles: 110, ecailles: 100, laurier: 18, fleurs: 8, epis: 98, palme: 9, nu: 63, graminee: 30, masse: 104, massefine: 126, massepin: 126, coussin: 60, boutons: 9 }[nom]
+    if (nom === 'epis')
+      for (let b = 0; b < 7; b++) {
+        const an = (b - 3) * 0.17 + (al(b, 8, 2) - 0.5) * 0.12
+        poser({ o: [(b - 3) * 0.05, -1], an, L: 1.55 + 0.35 * al(b, 9, 3) - 0.05 * Math.abs(b - 3), l: 0.009, fin: 0.006, ge: BRIN, ton: fois([0.62, 1.25, 0.3], 0.95), creux: 0.85 })
+      }
+    for (let i = 0; i < n; i++) {
+      const u = i / n
+      const [x1, x2, x3, x4] = [al(i, 1), al(i, 2), al(i, 3), al(i, 4)]
+      const s = i & 1 ? -1 : 1
+      const vif = 0.74 + 0.42 * x2
+      const ton = fois(mixer([1.1, 1.02, 0.78], [0.9, 1, 1.08], x4), vif)
+      const plo = (x3 - 0.5) * 0.3
+      const vire: P2 = [(x1 - 0.5) * 0.8, (x3 - 0.5) * 0.8]
+      const feuille = (p: Omit<Piece, 'ton' | 'plo' | 'vire'> & { ton?: Ton; plo?: number }) => poser({ ton, plo, vire, ...p })
+      if (nom === 'menu' || nom === 'olivier' || nom === 'chene') {
+        // le long de chaque brin, une feuille à droite, une feuille à gauche ; celles du chêne se serrent au bout
+        const [bx, by, ba, bl] = FOURCHE[i % 4]
+        const nb = n / 4
+        const rg = Math.floor(i / 4)
+        const chene = nom === 'chene'
+        const t0 = (rg + 0.5) / nb
+        const le = chene ? 1 - (1 - t0) * (1 - t0) * 0.8 : 0.12 + 0.88 * t0
+        const cote = rg > nb - 1.5 ? 0 : rg % 2 ? -1 : 1
+        const c = cap(ba)
+        const o: P2 = [bx + c[0] * bl * (chene ? 0.84 : 0.94) * le, by + c[1] * bl * (chene ? 0.84 : 0.94) * le]
+        const an = ba + cote * (nom === 'menu' ? 1.05 : chene ? 1.25 : 0.92) * (1 - 0.42 * le) * (chene ? 0.6 + 0.7 * x3 : 1) + (x1 - 0.5) * (chene ? 1 : 0.62)
+        if (nom === 'menu') {
+          const L = 0.25 * (1 - 0.3 * le) * (0.75 + 0.5 * x3)
+          feuille({ o, an, L, l: L * 0.25, ge: 0 })
+        } else if (chene) {
+          const L = 0.4 * (0.75 + 0.4 * x3)
+          feuille({ o, an, L, l: L * 0.29, ge: 2, plo: plo * 0.8 })
+        } else feuille({ o, an, L: 0.31 * (1 - 0.28 * le) * (0.75 + 0.5 * x3), l: 0.0265, ge: 1, ton: x4 > 0.64 ? fois(REVERS, 0.78 + 0.3 * x2) : ton })
+      } else if (nom === 'aiguilles') {
+        const y = -0.62 + u * 1.02
+        const an = s * (1.35 + (0.12 - 1.35) * u * u) * (0.5 + 0.65 * x1) + (x3 - 0.5) * 0.25
+        feuille({ o: [0.05 * Math.sin(y * 2.6 + 3), y], an, L: 0.68 * (0.7 + 0.45 * x2) * (1 - 0.25 * u), l: 0.0125, ge: 3, ton: fois(ton, 0.86 + 0.3 * u) })
+      } else if (nom === 'ecailles') {
+        const doux = mixer(ton, [1.05, 1, 0.85], 0.4)
+        if (i < 22) {
+          const y = -0.86 + Math.floor(i / 2) * 0.125
+          feuille({ o: [0.05 * Math.sin(y * 2.6 + 4), y], an: s * (0.8 - 0.16 * u) + (x1 - 0.5) * 0.12, L: 1.06 * (1 - (0.68 * (y + 0.86)) / 1.5), l: 0.034, ge: 5, ton: doux })
+        } else {
+          // sur chaque rameau d'écailles, quatre ramilles
+          const j = Math.floor((i - 22) / 4)
+          const jj = (i - 22) % 4
+          if (j > 18) continue
+          const y = -0.86 + Math.floor(j / 2) * 0.125
+          const a = (j % 2 ? -1 : 1) * 0.74
+          const LL = 1.06 * (1 - (0.68 * (y + 0.86)) / 1.5)
+          const c = cap(a)
+          const q = LL * (0.2 + 0.19 * jj)
+          feuille({ o: [0.05 * Math.sin(y * 2.6 + 4) + c[0] * q, y + c[1] * q], an: a + (jj % 2 ? 0.62 : -0.62) + (x1 - 0.5) * 0.2, L: LL * 0.42 * (1 - 0.13 * jj), l: 0.032, ge: 5, ton: doux })
+        }
+      } else if (nom === 'laurier') {
+        // des verticilles de trois ; la longueur s'arrête au bord de la case
+        const y = -0.92 + Math.floor(i / 3) * 0.21
+        const an = ((i % 3) - 1) * (0.8 - 0.35 * u) + (x1 - 0.5) * 0.32
+        let L = 0.95 * (1 - 0.3 * u) * (0.85 + 0.25 * x2)
+        if (y + L * Math.cos(an) > 0.95) L = (0.95 - y) / Math.max(Math.cos(an), 0.3)
+        feuille({ o: [0.05 * Math.sin(y * 2.6 + 5), y], an, L, l: 0.058, ge: 1, plo: (x3 - 0.5) * 0.22 })
+      } else if (nom === 'epis') {
+        const b = i % 7
+        const le = Math.floor(i / 7) / 13
+        const a = (b - 3) * 0.17 + (al(b, 8, 2) - 0.5) * 0.12
+        const H = 1.55 + 0.35 * al(b, 9, 3) - 0.05 * Math.abs(b - 3)
+        const c = cap(a)
+        const q = H * (le < 0.08 ? 0.5 : 0.6 + le * 0.38)
+        const an = a + ((i + Math.floor(i / 7)) % 3 < 0.5 ? 0 : s * (0.75 - 0.3 * le)) + (x1 - 0.5) * 0.4
+        feuille({ o: [(b - 3) * 0.05 + c[0] * q, -1 + c[1] * q], an, L: 0.105 * (1 - 0.3 * le), l: 0.032, ge: 0, ton: fois(mixer([0.82, 0.8, 0.9], [1.35, 1.25, 1.3], x4 * x4), 0.8 + 0.3 * le) })
+      } else if (nom === 'palme') {
+        const y = -0.7 + u * 0.95
+        const bout = i === 8
+        feuille({ o: [0, bout ? 0.16 : y], an: bout ? 0.1 : s * (1.42 - 1.05 * u) + (x1 - 0.5) * 0.3, L: 0.8 * (0.78 + 0.3 * x2) * (1 - 0.16 * u), l: 0, ge: 4 })
+      } else if (nom === 'nu') {
+        // un arbre binaire, relu depuis la souche
+        const code = i + 1
+        const nv = Math.floor(Math.log2(code + 0.01))
+        let pos: P2 = [0, -1]
+        let av = pos
+        let ang = 0
+        let LL = 0.62
+        let id = 1
+        for (let j = 0; j <= nv; j++) {
+          if (j > 0) {
+            const bit = (code >> (nv - j)) & 1
+            id = id * 2 + bit
+            ang += (bit ? 1 : -1) * (0.3 + 0.34 * al(id, 7, 4))
+            LL *= 0.74 + 0.12 * al(id, 9, 5)
+          }
+          const c = cap(ang)
+          av = pos
+          pos = [pos[0] + c[0] * LL, pos[1] + c[1] * LL]
+        }
+        const ra = 0.026 * 0.62 ** nv
+        poser({ o: av, an: ang, L: LL, l: ra, fin: ra * 0.68, ge: BRIN, ton: [0.8 + 0.4 * x2, 0.8 + 0.4 * x2, 0.8 + 0.4 * x2] })
+      } else if (nom === 'graminee') {
+        const y = -0.35 + u * 1.15
+        feuille({ o: [0.28 * Math.max(y, 0) * y + s * 0.1 * (1 - u) * (0.3 + x2), y], an: s * 0.45 + (x1 - 0.5) * 0.5, L: 0.3, l: 0.05, ge: 0, ton: mixer([0.8, 0.78, 0.75], [1.25, 1.2, 1.05], x4) })
+      } else if (nom === 'masse' || nom === 'massefine') {
+        // un bouquet vu de loin : le rayon fait des lobes, son bord n'est jamais un cercle
+        const fine = nom === 'massefine'
+        const a0 = i * 2.39996
+        const R = Math.sqrt(u) * 0.84 * (fine ? 0.88 + 0.2 * Math.sin(a0 * 3 + 1) : 0.82 + 0.26 * Math.sin(a0 * 5 + 1))
+        const an = a0 + (x1 - 0.5) * 2.6
+        const c = cap(a0)
+        const d = cap(an)
+        const L = (fine ? 0.34 : 0.225) * (0.75 + 0.5 * x2)
+        feuille({ o: [c[0] * R - d[0] * 0.1, c[1] * R - d[1] * 0.1], an, L, l: fine ? 0.026 : L * 0.25, ge: fine ? 1 : 0, ton: fine ? (x4 > 0.62 ? fois(REVERS, 0.7 + 0.35 * x2) : fois(ton, 0.7 + 0.45 * x3)) : fois(ton, 0.6 + 0.62 * x3) })
+      } else if (nom === 'massepin') {
+        const j = Math.floor(i / 14)
+        const c = cap(j * 2.39996)
+        const q = Math.sqrt(j / 9) * 0.74
+        feuille({ o: [c[0] * q, c[1] * q - 0.26], an: ((i % 14) / 13 - 0.5) * 3 + (x1 - 0.5) * 0.3, L: 0.5 * (0.7 + 0.45 * x2), l: 0.0155, ge: 3, ton: fois(ton, 0.72 + 0.4 * al(j, 5, 6)) })
+      } else if (nom === 'coussin') {
+        const an = (u - 0.5) * 2.5 + (x1 - 0.5) * 0.35
+        feuille({ o: [(x3 - 0.5) * 0.36, -0.98], an, L: 1.75 * (0.62 + 0.35 * x2) * (1 - 0.22 * Math.abs(an)), l: 0.026, ge: 1, plo: (x3 - 0.5) * 0.16, ton: fois(ton, 0.85 + 0.3 * x4) })
+      } else {
+        // le laurier-rose : quelques fleurs ouvertes, des boutons pointus entre elles
+        const a0 = i * 2.39996 + 0.6
+        const c = cap(a0)
+        const q = Math.sqrt((i + 0.2) / n) * 0.68
+        const o: P2 = [c[0] * q, c[1] * q]
+        if (i < (nom === 'fleurs' ? 4 : 2)) poser({ o, an: x1 * 6, L: 0.52 * (0.84 + 0.26 * x2), l: 0, ge: FLEUR, ton: [1, 1, 1], creux: x4, vire: [(x1 - 0.5) * 0.7, (x2 - 0.5) * 0.7] })
+        else feuille({ o: [o[0] - c[0] * 0.1, o[1] - c[1] * 0.1], an: a0, L: 0.3, l: 0.05, ge: 1, plo: 0, ton: fois([0.86, 0.62, 0.66], 0.8 + 0.3 * x2) })
+      }
+    }
+  })
+  return t
 }
 
 /** constantes de couche, à inclure dans les shaders qui lisent le tableau */
@@ -70,10 +267,34 @@ vec3 galets(vec2 p, vec2 per, float dens, float g){
   return o;
 }
 #define PI 3.14159265
-void main(){ vec2 q=vQ; vec3 a=vec3(1); float h=0., r=.9, c=1.;
+`
+const DEBUT = /* glsl */ `
+void main(){ vec2 q=vQ; vec3 a=vec3(1); float h=0., r=.9, c=1.; vec2 tourne=vec2(0); // la pente, quand elle ne se déduit pas de la hauteur
 `
 const FIN = /* glsl */ `
-oA=vec4(max(a,0.),h); oB=vec4(clamp(r,0.,1.),clamp(c,0.,1.),0.,1.); }`
+oA=vec4(max(a,0.),h); oB=vec4(clamp(r,0.,1.),clamp(c,0.,1.),tourne); }`
+
+/** ce qu'il faut à une couche en plus de l'outillage commun */
+const AIDE: Partial<Record<Couche, string>> = {
+  RAMEAU: /* glsl */ `
+uniform highp sampler2D uHerbier;
+#define MAX_PIECES ${HERBIER_MAX}
+// une feuille attachée en o, tendue vers d : distance au bord (positive dedans), place le long et en travers
+// genre 0 ovale, 1 lancéolée, 2 lobée comme le chêne, 3 aiguille, 4 palmée comme le figuier, 5 rameau d'écailles
+vec3 feuille(vec2 p, vec2 o, vec2 d, float L, float l, int genre, float ploie){
+  p-=o; vec2 k=vec2(dot(p,d),dot(p,vec2(-d.y,d.x)));
+  if(genre==4){ k.x-=L*.42; float R=L*.58, an=atan(k.y,k.x), rr=length(k); float lob=R*(.46+.54*pow(.5+.5*cos(an*5.5),.75))*(1.-.05*an*an); lob*=smoothstep(3.14,2.6,abs(an))*.75+.25;
+    float e=lob-rr, tige=min(.014-abs(k.y),min(k.x+L*.42,-k.x)); return vec3(max(e,tige),clamp(rr/R,0.,1.),abs(fract(an*.8754+.5)*2.-1.)); }
+  float t=k.x/L; if(t<-.15||t>1.15) return vec3(-1.,0.,0.); k.y-=ploie*L*t*t; float u=clamp(t,0.,1.), w;
+  if(genre==0) w=pow(sin(PI*pow(u,.8)),.75); else if(genre==1) w=pow(sin(PI*pow(u,.72)),.8);
+  else if(genre==2) w=(.22+.95*u)*sqrt(max(1.-pow(u,5.),0.))*(.74+.26*cos(u*PI*7.4)); else if(genre==3) w=1.-u*u*u; else w=(1.-u*.6)*(.72+.28*cos(u*L*64.));
+  w*=l; return vec3(min(w-abs(k.y),(min(t,1.-t)+.015)*L*.6),u,k.y/max(w,1e-4)); }
+float brin(vec2 p, vec2 a, vec2 b, float ra, float rb){ vec2 v=b-a, w=p-a; float t=clamp(dot(w,v)/dot(v,v),0.,1.); return mix(ra,rb,t)-length(w-v*t); }
+vec2 cap(float a){ return vec2(sin(a),cos(a)); }
+// un rameau se ramifie : quatre brins, chacun son départ, sa direction et sa longueur
+vec4 fourche(int j){ return j==0?vec4(0.,-1.,.03,1.86):j==1?vec4(-.01,-.62,-.66,1.16):j==2?vec4(.02,-.4,.68,1.06):vec4(.02,.02,-.52,.86); }
+float brins(vec2 p, float r){ float m=-1.; for(int j=0;j<4;j++){ vec4 b=fourche(j); m=max(m,brin(p,b.xy,b.xy+cap(b.z)*b.w*.94,r*(j==0?1.:.75),r*.4)); } return m; }`,
+}
 
 /** h : hauteur en unités du monde ; r : rugosité ; c : creux (1 à l'air libre) */
 const CORPS: Record<Couche, string> = {
@@ -197,11 +418,28 @@ const CORPS: Record<Couche, string> = {
   LISSE: /* glsl */ `
   float g=fb(q*6.,vec2(6.),1.), f=fb(q*40.,vec2(40.),2.); h=g*.004+f*.0012; a=vec3(.95+.07*g)*(.97+.06*f); r=.75+.2*g; c=1.;`,
 
-  // un rameau : neuf folioles alternées le long d'une tige ; l'alpha porte la distance au bord
+  // l'herbier : seize cases de rameaux, leurs feuilles lues dans la table ; l'alpha porte la distance au bord, la pente dit comment chacune se tourne
   RAMEAU: /* glsl */ `
-  vec2 p=q*2.-1.; float m=-1., id=0., ner=0.;
-  for(int i=0;i<9;i++){ float s=i%2==0?1.:-1., y=-.82+float(i)*.19; vec2 d=i==8?vec2(0,1):normalize(vec2(s*.85,.6)); vec2 o=p-vec2(0.,y)-d*.34; vec2 l=vec2(dot(o,d),dot(o,vec2(-d.y,d.x))); float t=1.-length(l/vec2(.36,.15)); if(t>m){ m=t; id=al(vec2(i,1.),vec2(16.),2.); ner=smoothstep(.02,.0,abs(l.y)); } }
-  m=max(m,1.-abs(p.x)/.03-step(.75,p.y)*9.); h=clamp(.5+m*.5,0.,1.); a=vec3(.78+.36*id)*(.82+.3*clamp(m,0.,1.)); a*=1.-.16*ner; r=.7; c=1.;`,
+  vec2 ca=floor(q*4.); int k=int(ca.x+ca.y*4.+.5); vec2 p=(fract(q*4.)*2.-1.)*1.04; float m=-1.;
+  vec3 bois=vec3(1.3,.86,.78); float tg=.05*sin(p.y*2.6+float(k)); // la tige ondule un peu
+  float tige=-1.;
+  if(k<3) tige=brins(p,.016+.003*float(k)); else if(k==3) tige=min(.026-abs(p.x-tg),.35-p.y); else if(k==4) tige=min(.02-abs(p.x-tg),.5-p.y);
+  else if(k==5) tige=min(.018-abs(p.x-tg),.2-p.y); else if(k==8) tige=brin(p,vec2(0.,-1.),vec2(0.,.2),.026,.014); else if(k==10) tige=min(.012-abs(p.x-.28*max(p.y,0.)*p.y),.85-p.y);
+  if(tige>-.03){ m=tige; a=bois*(.8+.3*al(floor(p*40.),vec2(128.),float(k)*7.+1.)); c=.8; }
+  else if(k==7) a=vec3(.59,1.19,.29); // entre les épis, la couleur du chaume : c'est elle que les mipmaps mêlent au bord
+  for(int i=0;i<MAX_PIECES;i++){ vec4 A=texelFetch(uHerbier,ivec2(i*4,k),0); if(A.z<=0.) break; vec2 w=p-A.xy; if(dot(w,w)>A.z) continue; // trop loin pour toucher ce pixel : ni lecture ni calcul
+    vec4 B=texelFetch(uHerbier,ivec2(i*4+1,k),0), C=texelFetch(uHerbier,ivec2(i*4+2,k),0), D=texelFetch(uHerbier,ivec2(i*4+3,k),0); int ge=int(A.w+.5); vec2 d=B.xy;
+    if(ge==6){ vec2 o=A.xy-d*B.z*.5; float e=brin(p,o,o+d*B.z,B.w,C.y); if(e>m){ m=e; a=D.rgb; c=D.a; tourne=vec2(0); } continue; }
+    if(ge==7){ // cinq pétales vrillés, un coeur plus vif
+      float R=B.z, rr=length(w)/R, se=fract((atan(w.y,w.x)+atan(d.x,d.y))*.79577), bo=.58+.42*pow(sin(PI*pow(se,.7)),.55), m9=(bo-rr)*R; m=max(m,m9);
+      if(m9>0.){ a=mix(vec3(.78,.5,.55),vec3(1.12,1.1,1.08),smoothstep(.02,.5,rr))*(.84+.22*se)*(.86+.26*D.a)*mix(.66,1.,smoothstep(0.,.17,min(se,1.-se)))*(.86+.22*rr); a=mix(a,vec3(1.1,1.02,.5),smoothstep(.13,.05,rr)); c=1.; tourne=C.zw; }
+      else { float ov=smoothstep(-.07,0.,m9); a*=1.-.38*ov; c*=1.-.3*ov; } continue; }
+    vec3 e=feuille(p,A.xy-d*B.z*.5,d,B.z,B.w,ge,C.x);
+    // la dernière venue passe devant, et porte ombre sur celles qu'elle couvre
+    if(e.x>0.){ m=max(m,e.x); vec2 nx=vec2(-d.y,d.x); float ner=ge==4?smoothstep(.16,.0,e.z)*1.3:ge<3?smoothstep(.22,.04,abs(e.z)):0.;
+      a=D.rgb*(ge==4?.66+.46*e.y:.8+.3*e.y)*(1.+.2*ner); c=.86+.14*e.y; tourne=nx*(ge==3||ge==4?0.:e.z*.42)+C.zw; }
+    else { float ov=smoothstep(-.045,0.,e.x); a*=1.-.3*ov; c*=1.-.22*ov; m=max(m,e.x); } }
+  h=clamp(.5+m*18.,0.,1.); h=max(h,.14)*step(max(abs(p.x),abs(p.y)),1.); r=.62; a=min(a,vec3(1.95));`,
 
   // la pierre qu'on foule : grain serré, piqûres, un voile de lichen, quelques fils de quartz
   GALET: /* glsl */ `
@@ -209,19 +447,12 @@ const CORPS: Record<Couche, string> = {
   float ve=smoothstep(.93,1.,cr(q*3.+(g2-.5)*.4,vec2(3.),6.)); float li=smoothstep(.56,.7,fb(q*8.,vec2(8.),9.))*smoothstep(.35,.6,g2);
   h=g*.012+g2*.01+f*.0045-pit.x*.014-gr.x*.012+ve*.002; a=vec3(.8+.32*g)*(.82+.32*g2)*(.84+.3*f); a*=1.-.13*pit.z; a*=1.-.08*gr.z; a=mix(a,a*vec3(1.12,1.1,1.02),ve*.6); a=mix(a,vec3(1.02,1.02,.84)*(.8+.3*f),li*.45);
   r=.72+.2*g2; c=1.-.16*pit.z-.1*gr.z;`,
-
-  // la dentelle d'un rameau fleuri : cinq corolles de cinq pétales, du ciel entre elles
-  FLEUR: /* glsl */ `
-  vec2 p=q*2.-1.; float m=-1., co=0., id=0., et=0.;
-  for(int i=0;i<6;i++){ float k=float(i); vec2 c=i==0?vec2(.05,-.02):vec2(cos(k*1.2566+.3),sin(k*1.2566+.3))*(.6+.1*al(vec2(k,2.),vec2(16.),3.)); float R=i==0?.42:.3+.1*al(vec2(k,3.),vec2(16.),4.);
-    vec2 d=p-c; float a=atan(d.y,d.x)+k*2.1, l=length(d)/R; float pe=abs(cos(a*2.5)); float bord=.5+.5*pow(pe,.55)-.07*smoothstep(.9,1.,pe); float t=1.-l/bord; if(t>m){ m=t; co=l; id=al(vec2(k,5.),vec2(16.),6.); et=smoothstep(.13,.07,abs(l-.26))*step(.55,abs(sin(a*7.)))+smoothstep(.14,.05,l); } }
-  h=clamp(.5+m*1.1,0.,1.); a=mix(vec3(.98,.62,.7),vec3(1.04),smoothstep(.08,.6,co))*(.88+.2*id); a=mix(a,vec3(1.05,.82,.36),clamp(et,0.,1.)*.7); r=.8; c=1.;`,
 }
 
-export const FS_CUISSON = Object.fromEntries(COUCHES.map((c) => [c, OUTILLAGE + CORPS[c] + FIN])) as Record<Couche, string>
+export const FS_CUISSON = Object.fromEntries(COUCHES.map((c) => [c, OUTILLAGE + (AIDE[c] ?? '') + DEBUT + CORPS[c] + FIN])) as Record<Couche, string>
 
 /** le guide du dallage : pour chaque point, où est le centre de SA dalle. Une dalle est posée entière ou pas du tout. */
-export const FS_GUIDE = `${OUTILLAGE}
+export const FS_GUIDE = `${OUTILLAGE}${DEBUT}
   vec2 w=(vec2(fb(q*6.,vec2(6.),1.),fb(q*6.,vec2(6.),2.))-.5)*.22; Pave v=pav(q*11.+w,vec2(11.),.86,3.); oA=vec4(v.v*.545*.5+.5,v.id,clamp(v.e*2.,0.,1.)); oB=vec4(0); }`
 
 /** de la hauteur à la pente, puis rangement dans les deux tableaux */
@@ -230,5 +461,5 @@ precision highp float; in vec2 vQ; layout(location=0) out vec4 oC; layout(locati
 uniform sampler2D uA, uB; uniform vec2 uEtendue; uniform float uBrut;
 void main(){ vec2 t=1./vec2(textureSize(uA,0)); vec4 a=textureLod(uA,vQ,0.), b=textureLod(uB,vQ,0.);
   vec2 d=vec2(textureLod(uA,vQ+vec2(t.x,0),0.).a-textureLod(uA,vQ-vec2(t.x,0),0.).a,textureLod(uA,vQ+vec2(0,t.y),0.).a-textureLod(uA,vQ-vec2(0,t.y),0.).a)/(2.*t*uEtendue);
-  if(uBrut>.5) d=vec2(0); vec3 n=normalize(vec3(-d,1.));
+  if(uBrut>.5) d=-b.zw; vec3 n=normalize(vec3(-d,1.));
   oC=vec4(a.rgb*.5,uBrut>.5?a.a:clamp(a.a*7.+.1,0.,1.)); oN=vec4(n.xy*.5+.5,b.r,b.g); }`

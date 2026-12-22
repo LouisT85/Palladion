@@ -275,7 +275,9 @@ void main(){
     A*=mix(.66,1.,smoothstep(.0,.35,pied));
   } else if(vMat==7){
     // couverture d'alpha : le bord du feuillage se fond dans les quatre échantillons
-    alpha=clamp((ta.a-.5)/bordF+.5,0.,1.); if(alpha<.1) discard;
+    // de loin, la moyenne du rameau passe sous le seuil et l'arbre se dépouille : le seuil descend avec elle
+    float seuil=mix(.5,min(.5,textureLod(uMatA,vec3(.5,.5,C_RAMEAU),20.).a-.06),smoothstep(3.,7.5,log2(max(length(gx),length(gy))*float(textureSize(uMatA,0).x)+1e-6)));
+    alpha=clamp((ta.a-seuil)/bordF+.5,0.,1.); if(alpha<.1) discard;
     A*=.8+.4*bruit(W*.6+vP.y); A*=mix(vec3(1.),vec3(1.12,1.04,.8),bruit(W*2.3)*.7); trans=.6; spec=.035; pente*=.4;
     if(dot(N,V)<0.) N=normalize(N+V*.6);
   } else if(vMat==9){ trans=.35; if(!gl_FrontFacing) N=-N; A*=.86+.26*fbm(vUv*1.1);

@@ -361,11 +361,17 @@ export class Scene3D {
     }
     if (perche) return null
     if (s.buildings.ferme.level >= 2 && Math.hypot(px - T.ENCLOS.x, pz - T.ENCLOS.z) < 4.2) return { genre: 'mouton' }
+    // du seuil on doit déjà pouvoir agir ; entre deux voisins, le plus proche l'emporte
+    let reste = 0
     for (const b of BUILDING_IDS) {
       const l = T.LIEUX[b]
-      if (Math.hypot(px - l.x, pz - l.z) < (b === 'remparts' ? 4 : l.r * (b === 'agora' ? 0.4 : 0.6) + 1.7)) return { genre: 'lieu', id: b }
+      const d = Math.hypot(px - l.x, pz - l.z) - (b === 'remparts' ? 4 : b === 'agora' ? l.r * 0.4 + 1.7 : l.r * 0.7 + 2.6)
+      if (d < reste) {
+        reste = d
+        c = { genre: 'lieu', id: b }
+      }
     }
-    return null
+    return c
   }
 
   /** monter et descendre se voient : le chef suit les marches ou les barreaux */

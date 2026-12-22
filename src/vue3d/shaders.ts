@@ -511,9 +511,10 @@ void main(){
   { float q=dot(pente,pente); if(q>.9) pente*=sqrt(.9/q); vec2 e=(step(.5,vRive)*2.-1.)*coin*ech*.85; N=normalize(T*pente.x+B*pente.y+N*sqrt(max(1.-dot(pente,pente),.05))+Rx*e.x+Ry*e.y); }
   if(!gl_FrontFacing&&vMat==18) N=-N;
 
-  // la neige se pose sur ce qui regarde le ciel, et jamais sous un toit
+  // la neige se pose sur ce qui regarde le ciel, et jamais sous un toit ; le hasard du terrain compte peu
+  // pour un feuillage : il tient dans une seule tache, l'arbre entier serait blanc et son voisin nu
   if(uNeige>0.&&vMat!=14&&vP.y-uPlage>-.25){
-    float nq=fbm(W*.32+5.); float nn=smoothstep(.0,.3,N.y-(vMat==7?.24+.4*(1.-mince):vMat==18?.05:.42)+(nq-.55)*.9)*uNeige*(1.-couv.y);
+    float nq=fbm(W*.32+5.); float nn=smoothstep(.0,.3,N.y-(vMat==7?.21+.4*(1.-mince):vMat==18?.05:.42)+(nq-.55)*(vMat==7?.3:.9))*uNeige*(1.-couv.y);
     if(vMat==17) nn*=1.-.85*vC.a*smoothstep(.36,.56,fbm(W*.9+3.)); // là où l'on passe, la neige ne tient pas
     A=mix(A,vec3(.82,.87,.95)*(.92+.1*nq),nn); rug=mix(rug,.75,nn); creux=mix(creux,1.,nn);
   }

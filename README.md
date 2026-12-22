@@ -167,16 +167,18 @@ sur un combat, image figée jusqu'à 3 s à l'ouverture et 0,5 s à chaque chant
 plus désormais).
 
 **Au téléphone**, le jeu se joue couché : tenu debout, il propose de basculer en paysage et en plein
-écran (sur iPhone, il faut tourner l'appareil soi-même). Un stick sous le pouce gauche (au-delà du cercle, le chef court), « Sauter » et
-l'action du moment sous le droit, et l'on tourne la tête d'un autre doigt sans s'arrêter. Le bandeau
-défile, les ordres d'assaut et d'expédition se rangent selon que l'appareil est debout ou couché, et
-la leçon de Zeus fait glisser le bandeau vers ce qu'elle montre. Le jeu s'installe sur l'écran
-d'accueil et se rouvre sans réseau. L'image vise les vrais pixels de l'écran : le jeu part d'après la
-puce, puis monte tant que la cadence tient. « Plus » permet d'imposer une qualité et affiche la
-cadence mesurée. Trouvé en testant : des noms superposés pouvaient figer la page, un pilier cachait le
-chef pendant sa création, la tunique perçait la cape.
+écran (sur iPhone, il faut tourner l'appareil soi-même). L'écran appartient à la cité : **une seule
+barre** en haut (réserves, habitants, ce qui presse, temps, Menu), **un volet à la fois**, toujours à
+droite, et les ordres d'assaut en une rangée sous les pouces. **La caméra tient au doigt** : le point
+de la plaine qu'on touche reste dessous pendant qu'on le déplace (0 pixel d'écart mesuré), deux doigts
+approchent, tournent et penchent autour de ce qu'ils tiennent, et la vue file un peu quand on lâche.
+Dans la peau du chef, un stick naît sous le pouce gauche, « Sauter » et l'action du moment sont sous le
+droit. La leçon de Zeus se suit au doigt : sa carte se pose à côté de ce qu'elle montre et se réduit à
+l'ordre à suivre quand un panneau s'ouvre. Le jeu s'installe sur l'écran d'accueil et se rouvre sans
+réseau. L'image vise les vrais pixels de l'écran : le jeu part d'après la puce, puis monte tant que la
+cadence tient. Le menu permet d'imposer une qualité et affiche la cadence mesurée.
 
-![Création du chef, marche, assaut et expédition au format téléphone](docs/telephone.jpg)
+![Le téléphone, avant et après : remparts, assaut, brèche et fin d'expédition](docs/telephone.jpg)
 
 **Limites connues** : dans un navigateur vierge, la vue s'ouvre en 7,5 à 8 s, dont 1,4 s d'image
 figée au tout début. Sur une RTX 5060 en 1920 × 1080, la carte graphique calcule une image en 6,5 à
@@ -232,7 +234,9 @@ Une journée de jeu vaut **deux ans de vie**. Les habitants vieillissent (un enf
 remplacer et ne porte pas les armes, un ancien rend moins et finit par mourir), **font foyer**
 entre maisons différentes, et un enfant né dans un foyer **apprend le métier d'un de ses
 parents**. Marier son forgeron, c'est se donner des forgerons ; le laisser mourir célibataire,
-c'est perdre la forge avec lui.
+c'est perdre la forge avec lui. Mais un village décimé ne se retrouve plus aux mains des enfants :
+les naissances cessent au quart de la population, et au-delà d'un tiers les aînés prennent l'âge
+d'homme.
 
 Et le même arbitrage vaut pour l'armée : **un soldat est un villageois en moins** - il quitte
 l'atelier, ne produit plus et mange le double.
@@ -486,7 +490,7 @@ et ce qui le fait bouger. Et tout menu se referme de trois façons : sa **croix*
 | **Contenu** | **41 dilemmes**, **55 missions** en 5 actes verrouillés, **54 hauts faits**, campagne en 5 actes |
 | **Modes** | bac à sable, **campagne « La Chute »**, **siège sans fin**, **défi hebdomadaire** à graine partagée, plus **Nouvelle Partie +** |
 | **Temps** | saisons × 6 météos, cycle jour/nuit, vitesses ×1→×8, résolution hors-ligne jusqu'à 8 h |
-| **Tests** | **1 773 tests** Vitest et **7 parcours** Playwright de bout en bout |
+| **Tests** | **1 796 tests** Vitest et **7 parcours** Playwright de bout en bout |
 | **Sauvegarde** | `localStorage`, 3 emplacements, export/import en texte - aucun serveur, aucun compte |
 
 ## Stack
@@ -510,7 +514,7 @@ npm run dev:test  # mode test : ressources illimitées, chantiers/recrues instan
                   #    bouton « Attaque » pour déclencher un assaut à la demande
 npm run build     # production dans dist/ (châssis, art et récit en trois morceaux)
 npm run preview   # tester le build
-npm test          # 1 773 tests Vitest sur les règles du jeu
+npm test          # 1 796 tests Vitest sur les règles du jeu
 ```
 
 Les sept parcours de bout en bout sont en Playwright **Python** - la technologie déjà présente au
@@ -549,7 +553,7 @@ Le détail vit dans [`docs/ROADMAP.md`](docs/ROADMAP.md). En résumé :
   gênant : palette daltonisme, taille de texte, `prefers-reduced-motion`, focus clavier
 - **Équilibrage d'ensemble** - une vingtaine de systèmes se sont ajoutés en peu de temps, et leurs
   multiplicateurs se cumulent : il faut un banc d'essai qui joue mille minutes sans écran
-- **Mobile** - à éprouver sur de vrais appareils ; les grands panneaux restent denses au doigt
+- **Mobile** - à éprouver sur de vrais appareils (chauffe, cadence, encoches)
 - **Localisation EN** de l'interface (la structure des textes est déjà centralisée)
 
 ---

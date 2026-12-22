@@ -379,6 +379,7 @@ export class SceneExpedition {
     const cam = this.divin.trembler(r.camera(dt, w / h), w / h)
     this.oeil = cam.oeil
     this.m.feux = foyers(lumieres, cam.oeil[0] * 0.35 + cam.cible[0] * 0.65, cam.oeil[2] * 0.35 + cam.cible[2] * 0.65)
+    this.m.pied = this.regard.mode === 'pied' ? [this.regard.px, this.regard.py, this.regard.pz] : [0, -99, 0]
     this.m.rendre(cam, this.amb, t)
   }
 

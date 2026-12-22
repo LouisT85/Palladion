@@ -960,6 +960,7 @@ export class Scene3D {
     this.regard.suivi = this.regard.mode === 'survol' ? vue : null
     this.cam = this.divin.trembler(this.regard.camera(dt, w / h), w / h)
     this.m.sujet = this.regard.sujet
+    this.m.pied = this.regard.mode === 'pied' ? [this.regard.px, this.regard.py, this.regard.pz] : [0, -99, 0]
     // les vingt-quatre foyers les plus proches éclairent ; les autres se contentent de brûler
     const c = this.cam
     const cx = c.oeil[0] * 0.35 + c.cible[0] * 0.65

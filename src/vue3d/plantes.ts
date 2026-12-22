@@ -1,7 +1,7 @@
 import { alea } from '../components/map/art'
 import { type BuildingId } from '../game/types'
 import { MAT, Maillage } from './maillage'
-import { borne, bruit, cross, fbm, norm, sub, type V3 } from './maths'
+import { borne, bruit, cross, fbm, mix, norm, sub, type V3 } from './maths'
 import { surPont, LIEUX, auLarge, hauteur, lit, parcelles, ENCLOS, versRoute, type PlanSol } from './terrain'
 
 // ── Les plantes ──────────────────────────────────────────────────────────────
@@ -239,22 +239,42 @@ export function dresser(m: Maillage, e: Essence, saison: Saison3D): void {
 export function touffe(ble: boolean): Maillage {
   const m = new Maillage(ble ? 31 : 30)
   const R = m.rnd
-  for (let i = 0; i < (ble ? 7 : 6); i++) {
-    const a = R() * 6.28
-    const x = (R() - 0.5) * (ble ? 0.42 : 0.36)
-    const z = (R() - 0.5) * (ble ? 0.42 : 0.36)
-    const h = ble ? 0.75 + R() * 0.2 : 0.12 + R() * 0.2
-    const w = ble ? 0.03 : 0.013
-    const dx = Math.cos(a) * w
-    const dz = Math.sin(a) * w
-    const px = (R() - 0.5) * 0.22
-    const pz = (R() - 0.5) * 0.22
-    const hx = ble ? 1.5 : 0.12
+  /** une lame du point p au point q, large de w puis de v ; a, b : clarté en bas et en haut, qui dit aussi la prise au vent */
+  const lame = (p: V3, q: V3, a: number, w: number, v: number, bas: number, haut: number) => {
+    const [dx, dz] = [Math.cos(a), Math.sin(a)]
     m.panneau(
-      [[x - dx, -0.03, z - dz], [x + dx, -0.03, z + dz], [x + px + dx * hx, h, z + pz + dz * hx], [x + px - dx * hx, h, z + pz - dz * hx]],
+      [[p[0] - dx * w, p[1], p[2] - dz * w], [p[0] + dx * w, p[1], p[2] + dz * w], [q[0] + dx * v, q[1], q[2] + dz * v], [q[0] - dx * v, q[1], q[2] - dz * v]],
       [[0, 0], [1, 0], [1, 1], [0, 1]],
-      [0, 1, 0], MAT.HERBE, [255, 255, 255], [0, 0, 255, 255],
+      [0, 1, 0], MAT.HERBE, [255, 255, 255], [bas, bas, haut, haut],
     )
+  }
+  if (!ble) {
+    for (let i = 0; i < 6; i++) {
+      const [a, x, z, h] = [R() * 6.28, (R() - 0.5) * 0.36, (R() - 0.5) * 0.36, 0.12 + R() * 0.2]
+      lame([x, -0.03, z], [x + (R() - 0.5) * 0.22, h, z + (R() - 0.5) * 0.22], a, 0.011, 0.0015, 0, 255)
+    }
+    return m
+  }
+  // une tige fine, une feuille qui retombe, et l'épi, barbu, qui penche sous son poids
+  for (let i = 0; i < 13; i++) {
+    const [a, x, z, h] = [R() * 6.28, (R() - 0.5) * 0.46, (R() - 0.5) * 0.46, 0.6 + R() * 0.2]
+    const [px, pz] = [(R() - 0.5) * 0.14, (R() - 0.5) * 0.14]
+    const cou: V3 = [x + px, h, z + pz]
+    lame([x, -0.03, z], cou, a, 0.0065, 0.0045, 0, 190)
+    const l = 0.1 + R() * 0.045
+    const p = Math.hypot(px, pz) || 1
+    const bout: V3 = [cou[0] + (px / p) * l * 0.5, h + l * 0.86, cou[2] + (pz / p) * l * 0.5]
+    const mil: V3 = [mix(cou[0], bout[0], 0.4), mix(cou[1], bout[1], 0.5), mix(cou[2], bout[2], 0.4)]
+    for (const q of [a, a + 1.57]) {
+      lame(cou, mil, q, 0.007, 0.0165, 190, 225)
+      lame(mil, bout, q, 0.0165, 0.004, 225, 255)
+    }
+    lame(bout, [bout[0] + (px / p) * 0.05, bout[1] + 0.075, bout[2] + (pz / p) * 0.05], a, 0.007, 0.001, 235, 255)
+    if (i % 2) {
+      const b = R() * 6.28
+      const y = h * (0.35 + R() * 0.3)
+      lame([x + px * 0.5, y, z + pz * 0.5], [x + px * 0.5 + Math.cos(b) * 0.13, y + 0.05, z + pz * 0.5 + Math.sin(b) * 0.13], b + 1.57, 0.007, 0.001, 110, 170)
+    }
   }
   return m
 }

@@ -2,6 +2,7 @@ import { alea } from '../components/map/art'
 import { MAT, PAS, type Maillage } from './maillage'
 import { add, borne, cross, inverse, mul, norm, ortho, perspective, produit, projeter, regarder, sub, type M4, type V3 } from './maths'
 import { COUCHES, ETENDUE, FS_CUISSON, FS_GUIDE, FS_PENTE, type Couche } from './matieres'
+import * as G from './gazon'
 import * as S from './shaders'
 import * as D from './shaders-divins'
 
@@ -231,6 +232,8 @@ export class Moteur {
   private H = 0
   /** palier de qualité en cours, 0 à 3 */
   qualite = 2
+  /** les pieds du chef, qui couchent l'herbe */
+  pied: V3 = [0, -99, 0]
   /** vrai si le palier est imposé : le réglage automatique n'y touche plus */
   force = false
   /** temps passé par la carte graphique sur une image, en ms ; null tant qu'on n'a pas pu le mesurer */
@@ -261,6 +264,7 @@ export class Moteur {
     P('scene', S.VS_SCENE, S.FS_SCENE)
     P('sol', S.VS_SCENE, S.FS_SOL)
     P('herbe', S.VS_HERBE, S.FS_HERBE)
+    P('gazon', G.VS_GAZON, G.FS_GAZON)
     P('toits', S.VS_OMBRE, S.FS_TOITS)
     P('voute', S.VS_PLEIN, S.FS_VOUTE)
     for (const c of COUCHES) P(`c-${c}`, S.VS_PLEIN, FS_CUISSON[c])
@@ -962,6 +966,26 @@ export class Moteur {
     }
   }
 
+  /** l'herbe qui pousse autour de l'œil : voir gazon.ts */
+  private semer(a: Ambiance, cam: Camera, t: number): void {
+    const tapis = G.TAPIS[this.qualite]
+    if (!tapis.length || cam.oeil[1] > G.PLAFOND_GAZON + 8) return
+    const gl = this.gl
+    const p = this.progs.gazon
+    gl.useProgram(p.p)
+    gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
+    this.communs(p, a, cam, t)
+    gl.uniform3f(p.u.uPied, ...this.pied)
+    gl.uniform1f(p.u.uVent, a.vent)
+    gl.bindVertexArray(this.vide)
+    const v = sub(cam.cible, cam.oeil)
+    for (const q of tapis) {
+      gl.uniform3i(p.u.uCoin, ...G.coin(q, cam.oeil[0], cam.oeil[2], v[0], v[2]), q.n)
+      gl.uniform4f(p.u.uBrin, q.pas, q.large, q.seg, q.n * q.pas * 0.55)
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, q.seg * 2 + 1, q.n * q.n)
+    }
+  }
+
   /** vu d'aplomb, une fois par changement de la cité : ce qui abrite, et la part de ciel qui reste */
   private relever(a: Ambiance): void {
     const gl = this.gl
@@ -1142,6 +1166,8 @@ export class Moteur {
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE)
     }
 
+    this.semer(a, cam, t)
+
     // le ciel derrière tout, à la profondeur maximale
     gl.depthFunc(gl.LEQUAL)
     gl.depthMask(false)
@@ -1149,6 +1175,7 @@ export class Moteur {
     gl.useProgram(p.p)
     gl.bindVertexArray(this.vide)
     gl.uniformMatrix4fv(p.u.uInv, false, this.inv)
+    gl.uniform1i(p.u.uPas, [0, 0, 14, 22][this.qualite])
     this.communs(p, a, cam, t)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
 

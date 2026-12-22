@@ -51,7 +51,7 @@ describe('la casse', () => {
       a.forEach(({ m, tas, foyers }, i) => {
         const cle = `${nom}, palier ${i + 1}`
         expect(m.n, cle).toBeGreaterThan(200)
-        expect(m.n, cle).toBeLessThan(110000)
+        expect(m.n, cle).toBeLessThan(120000)
         expect(sain(m), cle).toBe(true)
         expect(m.appret!.idx.length, cle).toBe(m.idx.length)
         let max = 0

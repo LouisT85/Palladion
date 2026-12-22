@@ -2,6 +2,7 @@ import { MAP } from '../game/data'
 import { type BuildingId } from '../game/types'
 import { MAT, Maillage } from './maillage'
 import { borne, bruit, fbm, lisse, mix, norm } from './maths'
+import { courbe, ecart } from './voirie'
 
 /*
  * ═══════════════════════════ LA TROADE EN RELIEF ═══════════════════════════
@@ -113,7 +114,7 @@ export function maillerTerrain(douve: boolean): Maillage {
       const a = (i / ANG) * Math.PI * 2
       const x = Math.cos(a) * r
       const z = Math.sin(a) * r
-      const y = lit(x, z, douve)
+      const y = lit(x, z, douve) - (douve && surPont(x, z, 0.4) ? 0 : encaisse(x, z))
       const d = e + r * 0.004
       const n = norm([lit(x - d, z, douve) - lit(x + d, z, douve), 2 * d, lit(x, z - d, douve) - lit(x, z + d, douve)])
       m.sommet([x, y, z], n, [255, 255, 255], x, z, MAT.SOL)
@@ -220,10 +221,19 @@ export function versRoute(x: number, z: number): number {
   return d
 }
 
+/** le lit de la chaussée, creusé d'un pouce : le pied se pose sur le DESSUS des pavés, et la terre reste entre eux */
+let voie: ReturnType<typeof courbe> | null = null
+export function encaisse(x: number, z: number): number {
+  if (x < 4 || Math.abs(z) > 14) return 0
+  return 0.07 * lisse(2.7, 1.7, ecart((voie ??= courbe(ROUTES[0], 0.4)), x, z).d)
+}
+
 export interface PlanSol {
   px: Uint8Array
   /** vrai si l'herbe peut pousser là */
   herbe: (x: number, z: number) => boolean
+  /** vrai sur une place dallée */
+  dalle?: (x: number, z: number) => boolean
 }
 
 /** les quatre calques du dernier plan, chacun avec ce dont il dépendait */
@@ -291,7 +301,7 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
     g.filter = flou(0.75)
     g.strokeStyle = '#fff'
     ROUTES.forEach((r, i) => {
-      g.lineWidth = i === 0 ? 3.1 : i < 6 ? 2.1 : 1.9
+      g.lineWidth = i === 0 ? 3.9 : i < 6 ? 2.1 : 1.9
       tracer(g, r)
     })
     g.fillStyle = '#d0d0d0'
@@ -310,25 +320,18 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
       }
   })
   // la valeur décide dalle par dalle : le flou n'adoucit pas le bord, il l'ébrèche
-  calque(1, [Math.max(1, Math.min(3, niv.agora)), niv.temple >= 3, niv.remparts >= 4], (g) => {
+  calque(1, [Math.max(1, Math.min(3, niv.agora)), niv.temple >= 3], (g) => {
     g.filter = flou(0.55)
     g.fillStyle = '#fff'
     g.strokeStyle = '#fff'
     if (niv.agora >= 3) rect(g, -1, 1.2, 17.5, 12.5, 0)
     else if (niv.agora === 2) rect(g, -1, 1.5, 11, 8, 0)
     if (niv.temple >= 3) rect(g, -11, -15, 17.5, 15.5, LIEUX.temple.lacet)
-    if (niv.remparts >= 4) {
-      g.lineWidth = 2.6
-      tracer(g, ROUTES[0].slice(2))
-      g.lineWidth = 1.7
-      for (const i of [1, 2, 3, 4, 5]) tracer(g, ROUTES[i])
-    }
   })
   // les ornières : deux sillons à l'écart d'un essieu, là où passent les chars
-  calque(2, niv.remparts >= 4, (g) => {
+  calque(2, 0, (g) => {
     g.filter = flou(0.12)
-    for (const i of [0, 6, 7, 8]) {
-      const r = i === 0 && niv.remparts >= 4 ? ROUTES[0].slice(0, 4) : ROUTES[i]
+    for (const r of ROUTES.slice(6)) {
       g.strokeStyle = '#fff'
       g.lineWidth = 1.5
       tracer(g, r)
@@ -360,5 +363,6 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
       const i = (v * SOL_PX + u) * 4
       return px[i] < 118 && px[i + 1] < 40 && px[i + 3] < 60
     },
+    dalle: (x, z) => dalles[Math.floor((z / SOL_U + 0.5) * SOL_PX) * SOL_PX + Math.floor((x / SOL_U + 0.5) * SOL_PX)] > 110,
   })
 }

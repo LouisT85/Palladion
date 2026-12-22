@@ -8,7 +8,7 @@ import { batir, batirRemparts, echafauder } from './cite'
 import { vivre } from './cite/vie'
 import { Maillage, MAT, PAS, USURE } from './maillage'
 import { orienterBois } from './moteur'
-import { ESSENCES, plante } from './plantes'
+import { ESSENCES, FLEURIS, plante, planteLoin } from './plantes'
 import { avecFinesse, GENRES, incarner, personnage } from './personnages'
 import { Obstacles } from './obstacles'
 import { hauteur, LIEUX } from './terrain'
@@ -150,7 +150,10 @@ describe('la ville', () => {
       for (const s of ['printemps', 'ete', 'automne', 'hiver'] as const) {
         const { n } = plante(e, s)
         expect(n, `${e} ${s}`).toBeGreaterThan(0)
-        expect(n, `${e} ${s}`).toBeLessThan(4000)
+        // l'arbre en fleurs est ciselé, mais on ne le voit que de près : à l'horizon, un modèle léger le remplace
+        const fleuri = FLEURIS.find((f) => f === e)
+        expect(n, `${e} ${s}`).toBeLessThan(fleuri ? 26000 : 4000)
+        if (fleuri) expect(planteLoin(fleuri, s).n, `${e} ${s}, au loin`).toBeLessThan(4000)
       }
   })
 })

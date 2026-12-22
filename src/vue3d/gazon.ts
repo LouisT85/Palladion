@@ -57,7 +57,9 @@ void main(){
   float sec=smoothstep(.46,.82,fbm(W*.11+31.)+n3*.16)*uSec*.62, murs=smoothstep(.86,.55,vou)*.75;
   float tt=max(max(s.r,sec),murs)+(n2-.5)*.42+(n3-.5)*.34, dru=(1.-smoothstep(.26,.68,tt))*(1.-smoothstep(.08,.3,s.g))*(1.-smoothstep(.1,.3,s.a))*(1.-smoothstep(.0,.4,smoothstep(.05,-.45,t.b-uPlage+(n2-.5)*.35)));
   if(h.z>dru*(1.15-.6*uNeige)) return;
-  float haut=(.105+.17*smoothstep(.3,.72,n2*.6+n1*.4)+.05*n3)*(.55+.8*h.w)*mix(.45,1.,dru)*(1.-.45*uNeige);
+  // au bord des chemins, là où le pied ne va plus et où l'eau s'arrête, l'herbe est grasse
+  float talus=smoothstep(.015,.12,s.r)*smoothstep(.62,.25,s.r);
+  float haut=(.105+.17*smoothstep(.3,.72,n2*.6+n1*.4)+.05*n3+.1*talus)*(.55+.8*h.w)*mix(.45,1.,dru)*(1.-.45*uNeige);
   haut*=smoothstep(uBrin.w,uBrin.w*(.62+.2*h.x),d)*smoothstep(TOITS_U*.49,TOITS_U*.45,borde)*smoothstep(${PLAFOND_GAZON.toFixed(1)},${(PLAFOND_GAZON * 0.6).toFixed(1)},uOeil.y-t.b);
   if(haut<.012) return;
   int seg=int(uBrin.z), v=gl_VertexID; float u=float(v/2)/float(seg), cote=v==seg*2?0.:float(v&1)*2.-1.;
@@ -70,7 +72,7 @@ void main(){
   vec2 pli=face*(.18+.42*h.y)+vec2(.93,.36)*uVent*(.62*raf*raf+.07*fr)+face.yx*.04*fr*uVent;
   vec2 e=W-uPied.xz; float le=length(e), foule=smoothstep(.42,.12,le)*step(abs(t.b-uPied.y),.4); pli=mix(pli,e/max(le,.02)*1.5,foule);
   float l=length(pli), x=haut*u*u*min(l,1.6)*.8; vec3 P=vec3(W.x,t.b-.01,W.y); P.y+=haut*u*(1.-.3*min(l,1.5)*u)*(1.-.55*foule); P.xz+=pli/max(l,.01)*x+bord*cote*large;
-  vec3 g=mix(uHerbeA,uHerbeB,smoothstep(.26,.66,n1*.6+n2*.4)); g*=mix(vec3(.82,.9,.8),vec3(1.25,1.08,.8),smoothstep(.25,.7,n3)); g=mix(g,vec3(dot(g,vec3(.35,.5,.15)))*vec3(1.1,1.,.72),.22);
+  vec3 g=mix(uHerbeA,uHerbeB,smoothstep(.26,.66,n1*.6+n2*.4)); g*=mix(vec3(.82,.9,.8),vec3(1.25,1.08,.8),smoothstep(.25,.7,n3)); g=mix(g,vec3(dot(g,vec3(.35,.5,.15)))*vec3(1.1,1.,.72),.06);
   g=mix(g,vec3(.46,.36,.15),smoothstep(1.-.42*uSec,1.,h.w+.12*n3)*.75); g*=mix(vec3(.88,1.,.82),vec3(1.12,1.04,.95),h.y); g=mix(g,vec3(.8,.85,.93),uNeige*smoothstep(.1,.75,u)*(.55+.4*h.y));
   vA=g*mix(.62,1.32,u); vH=u; vP=P; vN=normalize(vec3(pli.x*.35+face.x*.3+bord.x*cote*.25,1.,pli.y*.35+face.y*.3+bord.y*cote*.25)); gl_Position=uVP*vec4(P,1.);
 }`
@@ -90,7 +92,7 @@ void main(){
   float s=ombre(vP+vec3(0.,.02,0.),vec3(0.,1.,0.)), jour=mix(.5,1.,vH);
   // le soleil traverse le brin quand on regarde vers lui
   float trav=pow(max(dot(-V,L),0.),3.)*(.35+.65*vH);
-  vec3 col=A*(uSoleilCol*s*(max(dot(N,L),0.)*jour+trav*.8)+ambiante(N)*mix(.42,1.,vH)+lueurs(vP,vec3(0.,1.,0.)));
+  vec3 col=A*vec3(1.35,1.2,.5)*uSoleilCol*s*(trav*1.05+.1*vH)+A*(uSoleilCol*s*max(dot(N,L),0.)*jour+ambiante(N)*mix(.42,1.,vH)+lueurs(vP,vec3(0.,1.,0.)));
   col+=uSoleilCol*s*reflet(N,V,L,mix(.55,.3,uMouille))*.035*vH;
   o=vec4(serrer(voiler(col,V,dist,uBrume)),1.);
 }`

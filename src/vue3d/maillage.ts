@@ -30,6 +30,10 @@ export const MAT = {
   /** prend la teinte de l'instance : tuniques, boucliers, panaches */
   TEINTE: 15,
   HERBE: 16,
+  /** la pierre de la chaussée : grain lu dans le monde, teinte par exemplaire */
+  PAVE: 17,
+  /** pétales : dentelle de corolles sur les arbres, facettes nues dans les talus (voir fleurs.ts) */
+  PETALE: 18,
 } as const
 
 /** membres articulés, lus par le shader de sommets */

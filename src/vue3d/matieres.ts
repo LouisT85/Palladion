@@ -11,7 +11,7 @@
  * la teinte reste celle du sommet, et un même enduit sert au blanc et à l'ocre.
  */
 
-export const COUCHES = ['PIERRE', 'MOELLON', 'ENDUIT', 'TUILE', 'BOIS', 'CHAUME', 'TISSU', 'MARBRE', 'TERRE', 'GRAVIER', 'HERBE', 'DALLE', 'ROCHE', 'LISSE', 'RAMEAU', 'FIL', 'ECORCE'] as const
+export const COUCHES = ['PIERRE', 'MOELLON', 'ENDUIT', 'TUILE', 'BOIS', 'CHAUME', 'TISSU', 'MARBRE', 'TERRE', 'GRAVIER', 'HERBE', 'DALLE', 'ROCHE', 'LISSE', 'RAMEAU', 'FIL', 'ECORCE', 'GALET', 'FLEUR'] as const
 export type Couche = (typeof COUCHES)[number]
 
 /** étendue d'une couche dans le monde, en unités : au-delà, le motif se répète */
@@ -33,6 +33,8 @@ export const ETENDUE: Record<Couche, readonly [number, number]> = {
   RAMEAU: [2, 2],
   FIL: [5.76, 0.96],
   ECORCE: [3.84, 1.92],
+  GALET: [1.8, 1.8],
+  FLEUR: [2, 2],
 }
 
 /** constantes de couche, à inclure dans les shaders qui lisent le tableau */
@@ -198,6 +200,20 @@ const CORPS: Record<Couche, string> = {
   vec2 p=q*2.-1.; float m=-1., id=0., ner=0.;
   for(int i=0;i<9;i++){ float s=i%2==0?1.:-1., y=-.82+float(i)*.19; vec2 d=i==8?vec2(0,1):normalize(vec2(s*.85,.6)); vec2 o=p-vec2(0.,y)-d*.34; vec2 l=vec2(dot(o,d),dot(o,vec2(-d.y,d.x))); float t=1.-length(l/vec2(.36,.15)); if(t>m){ m=t; id=al(vec2(i,1.),vec2(16.),2.); ner=smoothstep(.02,.0,abs(l.y)); } }
   m=max(m,1.-abs(p.x)/.03-step(.75,p.y)*9.); h=clamp(.5+m*.5,0.,1.); a=vec3(.78+.36*id)*(.82+.3*clamp(m,0.,1.)); a*=1.-.16*ner; r=.7; c=1.;`,
+
+  // la pierre qu'on foule : grain serré, piqûres, un voile de lichen, quelques fils de quartz
+  GALET: /* glsl */ `
+  float g=fb(q*5.,vec2(5.),1.), g2=fb(q*19.,vec2(19.),2.), f=fb(q*84.,vec2(84.),3.); vec3 pit=galets(q*66.,vec2(66.),.1,4.), gr=galets(q*31.,vec2(31.),.05,5.);
+  float ve=smoothstep(.93,1.,cr(q*3.+(g2-.5)*.4,vec2(3.),6.)); float li=smoothstep(.56,.7,fb(q*8.,vec2(8.),9.))*smoothstep(.35,.6,g2);
+  h=g*.012+g2*.01+f*.0045-pit.x*.014-gr.x*.012+ve*.002; a=vec3(.8+.32*g)*(.82+.32*g2)*(.84+.3*f); a*=1.-.13*pit.z; a*=1.-.08*gr.z; a=mix(a,a*vec3(1.12,1.1,1.02),ve*.6); a=mix(a,vec3(1.02,1.02,.84)*(.8+.3*f),li*.45);
+  r=.72+.2*g2; c=1.-.16*pit.z-.1*gr.z;`,
+
+  // la dentelle d'un rameau fleuri : cinq corolles de cinq pétales, du ciel entre elles
+  FLEUR: /* glsl */ `
+  vec2 p=q*2.-1.; float m=-1., co=0., id=0., et=0.;
+  for(int i=0;i<6;i++){ float k=float(i); vec2 c=i==0?vec2(.05,-.02):vec2(cos(k*1.2566+.3),sin(k*1.2566+.3))*(.6+.1*al(vec2(k,2.),vec2(16.),3.)); float R=i==0?.42:.3+.1*al(vec2(k,3.),vec2(16.),4.);
+    vec2 d=p-c; float a=atan(d.y,d.x)+k*2.1, l=length(d)/R; float pe=abs(cos(a*2.5)); float bord=.5+.5*pow(pe,.55)-.07*smoothstep(.9,1.,pe); float t=1.-l/bord; if(t>m){ m=t; co=l; id=al(vec2(k,5.),vec2(16.),6.); et=smoothstep(.13,.07,abs(l-.26))*step(.55,abs(sin(a*7.)))+smoothstep(.14,.05,l); } }
+  h=clamp(.5+m*1.1,0.,1.); a=mix(vec3(.98,.62,.7),vec3(1.04),smoothstep(.08,.6,co))*(.88+.2*id); a=mix(a,vec3(1.05,.82,.36),clamp(et,0.,1.)*.7); r=.8; c=1.;`,
 }
 
 export const FS_CUISSON = Object.fromEntries(COUCHES.map((c) => [c, OUTILLAGE + CORPS[c] + FIN])) as Record<Couche, string>

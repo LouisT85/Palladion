@@ -38,6 +38,8 @@ export interface Ambiance {
   /** 0 rien, 1 pluie, 2 neige */
   chute: 0 | 1 | 2
   vent: number
+  /** l'heure dorée, 0..1 : brume de miel, halo plus large */
+  dor?: number
   /** cote où le sable remplace la terre ; 0, le bord de mer de la cité */
   plage?: number
 }
@@ -51,7 +53,7 @@ export interface Camera {
 /** boîte englobante : [xmin, ymin, zmin, xmax, ymax, zmax] */
 type Boite = [number, number, number, number, number, number]
 /** ce que le maillage contient décide du programme qui le peint */
-type Genre = 'bati' | 'gens' | 'sol' | 'herbe' | 'dieu' | 'voile'
+type Genre = 'bati' | 'gens' | 'sol' | 'herbe' | 'fleur' | 'dieu' | 'voile'
 
 export interface Objet {
   vao: WebGLVertexArrayObject
@@ -76,6 +78,8 @@ interface Groupe {
   ombre: boolean
   boite: Boite
   genre: Genre
+  /** entre quelles distances de l'œil on le dessine : le même arbre a un modèle de près et un de loin */
+  bande?: [number, number]
   /** les exemplaires rangés par carré de terrain : on ne dessine que les carrés visibles */
   carres: { de: number; nb: number; boite: Boite }[]
 }
@@ -216,6 +220,7 @@ export class Moteur {
   private ombreCote = 0
   private cascades: { vp: M4; r: number }[] = []
   private image = 0
+  private yeux: V3 = [0, 0, 0]
   private matA: WebGLTexture | null = null
   private matN: WebGLTexture | null = null
   private guide: WebGLTexture | null = null
@@ -254,6 +259,8 @@ export class Moteur {
   sujet: [number, number, number, number] = [0, 0, 0, 0]
   /** l'étoffe du chef : voir drape.ts */
   cape: Float32Array | null = null
+  /** profondeur de champ, 0..1 : le lointain se fond et le tout premier plan s'adoucit */
+  champ = 0
   /** embrasement du ciel par la foudre, 0..1 */
   flash = 0
   vp: M4 = new Float32Array(16)
@@ -270,6 +277,7 @@ export class Moteur {
     P('sol', S.VS_SCENE, S.FS_SOL)
     P('herbe', S.VS_HERBE, S.FS_HERBE)
     P('gazon', G.VS_GAZON, G.FS_GAZON)
+    P('fleur', S.VS_FLEUR, S.FS_FLEUR)
     P('toits', S.VS_OMBRE, S.FS_TOITS)
     P('voute', S.VS_PLEIN, S.FS_VOUTE)
     for (const c of COUCHES) P(`c-${c}`, S.VS_PLEIN, FS_CUISSON[c])
@@ -477,7 +485,7 @@ export class Moteur {
       this.lier(0, crue[0].tex, pente.u.uA)
       this.lier(1, crue[1].tex, pente.u.uB)
       gl.uniform2f(pente.u.uEtendue, ...ETENDUE[c])
-      gl.uniform1f(pente.u.uBrut, c === 'RAMEAU' ? 1 : 0)
+      gl.uniform1f(pente.u.uBrut, c === 'RAMEAU' || c === 'FLEUR' ? 1 : 0)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       yield
     }
@@ -620,7 +628,7 @@ export class Moteur {
   }
 
   /** un modèle répété : `inst` = 12 flottants par exemplaire (voir le shader) */
-  grouper(cle: string, m: Maillage, ombre = true, genre?: Genre): void {
+  grouper(cle: string, m: Maillage, ombre = true, genre?: Genre, bande?: [number, number]): void {
     const gl = this.gl
     const ancien = this.groupes.get(cle)
     if (ancien) {
@@ -637,7 +645,7 @@ export class Moteur {
       gl.vertexAttribDivisor(5 + i, 1)
     }
     gl.bindVertexArray(null)
-    this.groupes.set(cle, { ...o, genre: genre ?? o.genre, inst, nb: 0, ombre, carres: [] })
+    this.groupes.set(cle, { ...o, genre: genre ?? o.genre, inst, nb: 0, ombre, bande, carres: [] })
   }
   repartir(cle: string, d: Float32Array, nb: number, fixe = false): void {
     const g = this.groupes.get(cle)
@@ -785,7 +793,7 @@ export class Moteur {
     this.hdr = this.creuser(hdr)
     const m = (v: number, k: number) => Math.max(1, v >> k)
     this.ao = [this.cible(m(w, 1), m(h, 1)), this.cible(m(w, 1), m(h, 1))]
-    this.halo = [2, 2, 4, 4].map((k) => this.cible(m(w, k), m(h, k)))
+    this.halo = [2, 2, 4, 4, 2, 2].map((k) => this.cible(m(w, k), m(h, k)))
   }
 
   private lier(unite: number, tex: WebGLTexture, u?: WebGLUniformLocation): void {
@@ -941,10 +949,12 @@ export class Moteur {
     gl.uniform4f(p.u.uMod, 1, 1e4, a.vent, 0)
     if (p.u.uSurvol) gl.uniform1f(p.u.uSurvol, 0)
     const { herbe, portee } = PALIERS[this.qualite]
+    const net = [0.5, 0.75, 1, 1.3][this.qualite]
+    const { yeux } = this
     if (p.u.uCape && this.cape) gl.uniform4fv(p.u.uCape, this.cape)
     for (const [cle, g] of this.groupes) {
       if (!g.nb || (ombre && !g.ombre) || (g.genre !== genre && !(ombre && genre === 'bati' && g.genre === 'herbe'))) continue
-      const touffe = cle === 'touffe'
+      const touffe = cle === 'touffe' || g.genre === 'fleur'
       if (p.u.uCapeVive) gl.uniform1f(p.u.uCapeVive, cle === 'chef' && this.cape ? 1 : 0)
       gl.bindVertexArray(g.vao)
       gl.bindBuffer(gl.ARRAY_BUFFER, g.inst)
@@ -957,6 +967,10 @@ export class Moteur {
       for (const c of g.carres) {
         if (!vu(c.boite)) continue
         let n = c.nb
+        if (g.bande) {
+          const d = Math.hypot((c.boite[0] + c.boite[3]) / 2 - yeux[0], (c.boite[1] + c.boite[4]) / 2 - yeux[1], (c.boite[2] + c.boite[5]) / 2 - yeux[2])
+          if (d < g.bande[0] * net || d >= g.bande[1] * net) continue
+        }
         if (touffe && oeil) {
           const d = Math.hypot((c.boite[0] + c.boite[3]) / 2 - oeil[0], (c.boite[2] + c.boite[5]) / 2 - oeil[2]) - CARRE * 0.7
           if (d > portee) continue
@@ -1137,6 +1151,7 @@ export class Moteur {
 
     this.relire()
     this.image++
+    this.yeux = cam.oeil
     const q = PALIERS[this.qualite]
     const c = this.chrono
     if (c && !c.actif && c.file.length < 6) {
@@ -1166,11 +1181,12 @@ export class Moteur {
     gl.viewport(0, 0, this.W, this.H)
     gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT)
     let p = this.progs.scene
-    for (const [nom, genre] of [['scene', 'bati'], ['gens', 'gens'], ['herbe', 'herbe'], ['sol', 'sol']] as const) {
+    for (const [nom, genre] of [['scene', 'bati'], ['gens', 'gens'], ['herbe', 'herbe'], ['fleur', 'fleur'], ['sol', 'sol']] as const) {
       p = this.progs[nom]
       gl.useProgram(p.p)
       gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
       this.communs(p, a, cam, t)
+      if (p.u.uPied) gl.uniform3f(p.u.uPied, ...this.pied)
       if (p.u.uSujet) gl.uniform4fv(p.u.uSujet, genre === 'bati' ? this.sujet : [0, 0, 0, 0])
       if (genre === 'bati' || genre === 'gens') gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE)
       this.dessiner(p, a, genre, this.vp, false, cam.oeil)
@@ -1312,15 +1328,22 @@ export class Moteur {
     if (q.halo) {
     p = this.progs.seuil
     this.plein(p, this.halo[0])
+    // d'abord l'image entière, réduite : elle sert au flou du lointain, et le halo s'en tire
+    this.plein(p, this.halo[4])
     this.lier(0, peinte.tex, p.u.uA)
-    gl.uniform1f(p.u.uSeuil, 1.15)
+    gl.uniform1f(p.u.uSeuil, -1)
+    trois()
+    this.plein(p, this.halo[0])
+    this.lier(0, this.halo[4].tex, p.u.uA)
+    gl.uniform1f(p.u.uSeuil, 1)
     trois()
     flouter(0, 1, 2)
     this.plein(p, this.halo[2])
-    this.lier(0, this.halo[0].tex, p.u.uA)
+    this.lier(0, this.halo[4].tex, p.u.uA)
     gl.uniform1f(p.u.uSeuil, 0)
     trois()
     flouter(2, 3, 3)
+    if (this.champ > 0) flouter(4, 5, 1)
     }
 
     // on arrête le chrono avant de toucher au canvas : l'attente de l'écran s'y compterait comme du travail
@@ -1342,6 +1365,9 @@ export class Moteur {
     gl.uniform2f(p.u.uAstreEcran, as[0] * 0.5 + 0.5, as[1] * 0.5 + 0.5)
     gl.uniform1f(p.u.uForceAO, q.occlusion ? 1 : 0)
     gl.uniform1f(p.u.uHalo, q.halo ? 1 : 0)
+    this.lier(5, this.halo[4].tex, p.u.uFlou)
+    gl.uniform2f(p.u.uChamp, q.halo ? this.champ : 0, a.dor ?? 0)
+    gl.uniform2f(p.u.uPlans, 0.25, 1400)
     gl.uniform1f(p.u.uPique, borne(1.1 - (0.55 * this.W) / this.canvas.width, 0.25, 0.7))
     gl.uniform1f(p.u.uRayons, (q.halo ? vu : 0) * 0.075 * (1 - a.couvert) * (1 - a.nuit * 0.8))
     gl.uniform3f(p.u.uTeinte, ...a.lumiere)

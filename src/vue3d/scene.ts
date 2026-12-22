@@ -12,6 +12,7 @@ import { animerAtelier, MODELES_ATELIER } from './cite/metiers'
 import { tracer, type Enceinte } from './cite/murs'
 import { degager, elever, VANTAUX, paysCreuse, percerTerrain, PIECES_DEFENSE, vantauxDe } from './cite/ouvrages'
 import { Pans } from './cite/pans'
+import { border, LISIERE } from './abords'
 import { Defense } from './defense'
 import { BETES, Betail, rangDe, souches, vivre, type Vie } from './cite/vie'
 import { Atelier } from './cite/commun'
@@ -171,6 +172,7 @@ export class Scene3D {
     this.files.brasier = new File12()
     this.m.grouper('rocher', B.rocher())
     this.m.grouper('touffe', B.touffe(false), false)
+    border(this.m)
     this.m.grouper('ble', B.touffe(true))
     for (const o of OUTILS) this.m.grouper(`o-${o}`, G.incarner(modelerOutil(o)))
     for (const k of ['chef', ...OUTILS.map((o) => `o-${o}`), ...G.GENRES.flatMap((g) => [g, `${g}~`]), ...MODELES.map(([k]) => k), ...MODELES_ATELIER.map(([k]) => k), ...BETES.map(([k]) => k), 'mouton', 'mouette', ...PIECES.map(([k]) => k)]) this.files[k] = new File12()
@@ -245,7 +247,9 @@ export class Scene3D {
       if (change('saison', s.saison)) {
         for (const e of B.ESSENCES) {
           yield
-          this.m.grouper(e, B.plante(e, s.saison))
+          const deux = (B.FLEURIS as readonly string[]).includes(e)
+          this.m.grouper(e, B.plante(e, s.saison), true, undefined, deux ? [0, LISIERE] : undefined)
+          if (deux) this.m.grouper(`${e}~`, B.planteLoin(e as (typeof B.FLEURIS)[number], s.saison), true, undefined, [LISIERE, 1e9])
         }
       }
       this.semis = B.semer(niv, s.saison, sol, this.vie?.plantes)
@@ -253,7 +257,7 @@ export class Scene3D {
     yield
     if (change('semis', `${this.cles.sol}/${creuse}`)) {
       const semis = creuse ? degager(this.semis) : this.semis
-      for (const [k, v] of Object.entries(semis)) this.m.repartir(k, v, v.length / 12, true)
+      for (const [k, v] of Object.entries(semis)) for (const q of [k, `${k}~`]) this.m.repartir(q, v, v.length / 12, true)
       this.troncs = souches(semis)
       this.relief.planter(semis)
     }
@@ -960,6 +964,7 @@ export class Scene3D {
     lireManette(this.regard, dt, !s.panel && !s.popOuvert)
     this.cam = this.divin.trembler(this.regard.camera(dt, w / h), w / h)
     this.m.sujet = this.regard.sujet
+    this.m.champ = this.regard.mode === 'pied' ? 1 : 0
     this.m.pied = this.regard.mode === 'pied' ? [this.regard.px, this.regard.py, this.regard.pz] : [0, -99, 0]
     // les vingt-quatre foyers les plus proches éclairent ; les autres se contentent de brûler
     const c = this.cam

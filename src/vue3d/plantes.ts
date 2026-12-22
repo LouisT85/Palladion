@@ -2,7 +2,10 @@ import { alea } from '../components/map/art'
 import { type BuildingId } from '../game/types'
 import { MAT, Maillage } from './maillage'
 import { borne, bruit, cross, fbm, mix, norm, sub, type V3 } from './maths'
-import { surPont, LIEUX, auLarge, hauteur, lit, parcelles, ENCLOS, versRoute, type PlanSol } from './terrain'
+import { arbre, type Arbre } from './vergers'
+import { clore, courbe, DEMI_VOIE, ecart, paver, VARIANTES } from './voirie'
+import { fleurir, fleurirPre, FLEURS } from './fleurs'
+import { ROUTES, surPont, LIEUX, auLarge, hauteur, lit, parcelles, ENCLOS, versRoute, type PlanSol } from './terrain'
 
 // ── Les plantes ──────────────────────────────────────────────────────────────
 
@@ -98,7 +101,7 @@ export function tronc(m: Maillage, p: [number, number, number, number][], seg: n
 }
 
 export type Saison3D = 'printemps' | 'ete' | 'automne' | 'hiver'
-export const ESSENCES = ['cypres', 'olivier', 'chene', 'pin', 'parasol', 'figuier', 'buisson', 'laurier', 'lavande', 'haute'] as const
+export const ESSENCES = ['cypres', 'olivier', 'chene', 'pin', 'parasol', 'figuier', 'buisson', 'laurier', 'lavande', 'haute', 'amandier', 'judee', 'tamaris'] as const
 export type Essence = (typeof ESSENCES)[number]
 
 const ECORCE: RVB = [118, 98, 76]
@@ -107,6 +110,13 @@ const GRIS: RVB = [138, 126, 106]
 export function plante(e: Essence, saison: Saison3D): Maillage {
   const m = new Maillage(11 + ESSENCES.indexOf(e))
   dresser(m, e, saison)
+  return m
+}
+/** ceux dont le modèle est trop fin pour l'horizon : on en taille un second, voir `BANDES` */
+export const FLEURIS = ['amandier', 'judee', 'tamaris'] as const
+export function planteLoin(e: Arbre, saison: Saison3D): Maillage {
+  const m = new Maillage(11 + ESSENCES.indexOf(e))
+  arbre(m, e, saison, true)
   return m
 }
 /** fait pousser une plante dans un maillage existant : l'arbre d'une cour appartient à la cour */
@@ -215,6 +225,8 @@ export function dresser(m: Maillage, e: Essence, saison: Saison3D): void {
       const q = (s: number, k: number): V3 => [b[0] + d[0] * k + w[0] * s, b[1] + d[1] * k, b[2] + d[2] * k + w[2] * s]
       m.panneau([q(-1, -1.1), q(1, -1.1), q(1, 1), q(-1, 1)], [[-1, -1], [1, -1], [1, 1], [-1, 1]], [0, 0.9, 0.3], MAT.FEUILLE, c, [90, 90, 200, 200])
     }
+  } else if (e === 'amandier' || e === 'judee' || e === 'tamaris') {
+    arbre(m, e, saison)
   } else {
     // les herbes folles : hautes, penchées, montées en graine
     for (let i = 0; i < 13; i++) {
@@ -286,7 +298,7 @@ export interface Semis {
 /** répartit arbres, herbe et blés ; tout est tiré d'une graine fixe */
 export function semer(niv: Record<BuildingId, number>, saison: Saison3D, sol: PlanSol, enVille: readonly (readonly [Essence, number, number, number])[] = []): Semis {
   const R = alea(77)
-  const l: Record<string, number[]> = { touffe: [], ble: [], rocher: [], ...Object.fromEntries(ESSENCES.map((e) => [e, []])) }
+  const l: Record<string, number[]> = { touffe: [], ble: [], rocher: [], fanal: [], cloture0: [], cloture1: [], cloture2: [], ...Object.fromEntries([...ESSENCES, ...FLEURS, ...Array.from({ length: VARIANTES }, (_, i) => `pave${i}`)].map((e) => [e, []])) }
   const douve = niv.remparts >= 3
   const planter = (e: string, x: number, z: number, k: number, y = lit(x, z, douve)) => {
     const t = 0.86 + R() * 0.28
@@ -328,6 +340,7 @@ export function semer(niv: Record<BuildingId, number>, saison: Saison3D, sol: Pl
     const z = Math.sin(a) * r
     if (libre(x, z, 1)) planter(R() < 0.62 ? 'buisson' : 'rocher', x, z, 0.5 + R() * 0.8)
   }
+  border(l, niv, saison, sol, libre)
   // en ville : chaque arbre a sa place, voir cite/vie.ts
   for (const [e, x, z, k] of enVille) planter(e, x, z, k, 0)
   // les herbes folles, par nappes, là où personne ne passe
@@ -374,6 +387,66 @@ export function semer(niv: Record<BuildingId, number>, saison: Saison3D, sol: Pl
         }
     }
   return Object.fromEntries(Object.entries(l).map(([k, v]) => [k, new Float32Array(v)]))
+}
+
+/** la grand-route et ses abords : la chaussée, les talus en fleurs, les amandiers, la clôture et ses lampes */
+function border(l: Record<string, number[]>, niv: Record<BuildingId, number>, saison: Saison3D, sol: PlanSol, libre: (x: number, z: number, marge: number) => boolean): void {
+  const R = alea(1207)
+  const douve = niv.remparts >= 3
+  const y = (x: number, z: number) => lit(x, z, douve)
+  const route = ROUTES[0]
+  const axe = courbe(route, 0.1)
+  const dalle = (x: number, z: number) => sol.dalle?.(x, z) ?? false
+  const passe = (x: number, z: number) => (douve && surPont(x, z, 0.1)) || dalle(x, z)
+  // la vieille voie a perdu des pierres ; la cité la relève en grandissant
+  paver(l, route, { demi: DEMI_VOIE, y, entier: [0.72, 0.84, 0.94, 1, 1][niv.remparts], saute: passe }, 31)
+  if (niv.remparts >= 4)
+    for (const i of [1, 2, 3, 4, 5]) {
+      const avant = [route, ...ROUTES.slice(1, i)].map((r) => courbe(r, 0.4))
+      paver(l, ROUTES[i], { demi: 0.95, y, entier: 0.97, saute: (x, z) => passe(x, z) || avant.some((c, k) => ecart(c, x, z).d < (k ? 0.95 : DEMI_VOIE) + 0.1) }, 40 + i)
+    }
+  // rien ne pousse sur une autre route, dans un champ, au pied des autels de la porte, ni dans la ville
+  const champs = (x: number, z: number) => parcelles(4).some((p) => Math.abs(x - p.x) < p.w / 2 + 1 && Math.abs(z - p.z) < p.d / 2 + 1)
+  const autres = ROUTES.slice(1).map((r) => courbe(r, 0.4))
+  const herbeux = (x: number, z: number) => Math.hypot(x, z) > 40.5 && !champs(x, z) && auLarge(x, z) < -7 && autres.every((c) => ecart(c, x, z).d > 1.6)
+  fleurir(l, route, saison, { y, libre: (x, z) => herbeux(x, z) && ecart(axe, x, z).d > DEMI_VOIE - 0.1, demi: DEMI_VOIE, large: 2.6, dense: 17 }, 51)
+  for (const i of [6, 7, 8]) {
+    const moi = courbe(ROUTES[i], 0.4)
+    fleurir(l, ROUTES[i], saison, { y, libre: (x, z) => Math.hypot(x, z) > 40.5 && !champs(x, z) && auLarge(x, z) < -7 && ecart(moi, x, z).d > 1.1 && ecart(axe, x, z).d > 2.6 && sol.herbe(x, z), demi: 1.15, large: 1.7, dense: 5 }, 52 + i)
+  }
+  fleurirPre(l, saison, 9000, (r) => {
+    const a = r() * 6.28
+    const q = 41 + r() * 50
+    return [Math.cos(a) * q, Math.sin(a) * q]
+  }, (x, z) => herbeux(x, z) && ecart(axe, x, z).d > DEMI_VOIE + 0.4 && sol.herbe(x, z), y, 60)
+  // les arbres en fleurs : une haie lâche de part et d'autre, puis des vergers qu'on devine au loin
+  const planter = (e: string, x: number, z: number, k: number) => {
+    l[e].push(x, y(x, z), z, R() * 6.28, 1, 1, 1, k, R() * 6.28, 0, 0, 0)
+    if (saison === 'printemps' || (saison === 'ete' && e === 'tamaris')) l.jonchee.push(x, y(x, z), z, R() * 6.28, 1, e === 'amandier' ? 1 : 0.8, e === 'amandier' ? 1 : 0.9, k, R() * 6.28, 0, 0, 0)
+  }
+  const espece = () => {
+    const q = R()
+    return q < 0.5 ? 'amandier' : q < 0.78 ? 'judee' : 'tamaris'
+  }
+  for (const cote of [-1, 1])
+    for (let s = 1; s < 42; s += 6.4 + R() * 3.4) {
+      const p = axe[Math.min(axe.length - 1, Math.round(s / 0.1))]
+      const e = 4.3 + R() * 2.4 + (cote > 0 ? 0.7 : 0)
+      const [x, z] = [p.x - p.dz * e * cote, p.z + p.dx * e * cote]
+      if (libre(x, z, 1.4) && ecart(axe, x, z).d > 3.6) planter(espece(), x, z, 0.92 + R() * 0.4)
+    }
+  for (let i = 0; i < 26; i++) {
+    const a = R() * 6.28
+    const q = 52 + R() * 92
+    const [cx, cz] = [Math.cos(a) * q, Math.sin(a) * q]
+    const e = espece()
+    for (let j = 0; j < 4 + R() * 5; j++) {
+      const [x, z] = [cx + (R() - 0.5) * 15, cz + (R() - 0.5) * 15]
+      if (Math.hypot(x, z) > 45 && libre(x, z, 2) && ecart(axe, x, z).d > 5) planter(R() < 0.75 ? e : espece(), x, z, 0.8 + R() * 0.5)
+    }
+  }
+  // la clôture, au sud de la route : au-delà, les prés du village
+  clore(l, route, { y, libre: herbeux, cote: 1, ecart: DEMI_VOIE + 1.15, de: 1, a: 41 }, 71)
 }
 
 /** un bloc de calcaire : une sphère bousculée puis taillée à facettes */

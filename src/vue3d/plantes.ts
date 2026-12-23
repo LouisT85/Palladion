@@ -177,7 +177,7 @@ export function moisson(saison: Saison3D, loin = false): Maillage {
     return m
   }
   const vert = saison === 'printemps'
-  const [tigeT, feuilleT, epiT]: RVB[] = vert ? [[104, 132, 62], [86, 124, 56], [138, 158, 88]] : [[214, 182, 116], [204, 174, 112], [234, 198, 124]]
+  const [tigeT, feuilleT, epiT]: RVB[] = vert ? [[104, 132, 62], [86, 124, 56], [138, 158, 88]] : [[208, 170, 98], [196, 162, 94], [226, 180, 94]]
   const nuance = (t: RVB, k: number): RVB => teinte(t[0] * k, t[1] * k, t[2] * k)
   for (let i = 0; i < 11; i++) {
     const [a, x, z] = [R() * 6.28, (R() - 0.5) * 0.36, (R() - 0.5) * 0.17]

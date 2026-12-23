@@ -337,7 +337,7 @@ vec4 nappes(vec2 W, float n2){
 vec3 verdure(float n1, float n2, float n3, vec4 q){
   vec3 g=mix(uHerbeA,uHerbeB,smoothstep(.26,.66,n1*.6+n2*.4))*mix(vec3(.82,.9,.8),vec3(1.22,1.07,.82),smoothstep(.25,.7,n3));
   g*=mix(vec3(1.),vec3(.78,.98,.86),q.x*.55); g=mix(g,g*vec3(.74,.94,1.05),q.y*.6);
-  return mix(g,vec3(dot(g,vec3(.5,.6,.1)))*vec3(1.55,1.22,.58),clamp(q.z*uSec*.62+uSec*.08,0.,.7)); }
+  return mix(g,vec3(dot(g,vec3(.5,.6,.1)))*vec3(1.42,1.06,.42),clamp(q.z*uSec*.62+uSec*.08,0.,.7)); }
 // la corolle du lieu : une nappe, une espèce ; h mêle quelques voisines. Au printemps blanc, or, mauve et ponceau ; l'été s'éteint, l'automne a ses colchiques
 vec3 corolles(vec2 W, float h){ float k=bruit(W*.075+vec2(5.,60.))*1.5-.25+(h-.5)*.34;
   if(uSec<.4) return k<.3?vec3(.84,.82,.76):k<.52?vec3(.86,.58,.04):k<.72?vec3(.5,.33,.74):vec3(.74,.045,.03);
@@ -349,7 +349,8 @@ float floraison(){ return uSec<.4?1.:uSec>.9?.6:uSec>.6?.5:0.; }
 export const BRIN = /* glsl */ `
 vec3 brin(vec3 A, vec3 N, vec3 V, float s, float h, float pied, float petale){
   vec3 L=uSoleil; float dos=max(dot(-V,L),0.), ras=1.-clamp(L.y*1.15,0.,1.); dos=dos*dos*(.35+.65*dos);
-  vec3 T=mix(A*vec3(1.5,1.28,.4),A*vec3(1.2,1.12,1.1),petale);
+  // une paille sèche est claire mais ne laisse guère passer le jour : sans ce frein, un blé mûr à contre-jour vire au blanc
+  vec3 T=mix(A*vec3(1.5,1.28,.4)/(1.+2.4*dot(A,vec3(.3,.6,.1))),A*vec3(1.2,1.12,1.1),petale);
   return uSoleilCol*s*(A*(max(dot(N,L),0.)+.3*ras*h)*mix(.3,1.,pied)+T*(.1+1.05*dos)*h*pied)+A*ambiante(N)*pied; }
 `
 

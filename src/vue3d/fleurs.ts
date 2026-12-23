@@ -385,7 +385,7 @@ const PALETTE: Record<Saison3D, [Fleur, number, number, Teintes][]> = {
 }
 
 /** le pré les porterait trop haut : celles-ci restent à leur mesure */
-const TAILLE: Partial<Record<Fleur, number>> = { chardon: 0.7, sauge: 0.84, coquelicot: 0.86, marguerite: 0.92 }
+const TAILLE: Partial<Record<Fleur, number>> = { chardon: 0.7, sauge: 0.7, coquelicot: 0.86, marguerite: 0.92 }
 
 export interface Talus {
   y: (x: number, z: number) => number
@@ -464,7 +464,8 @@ export function fleurirPre(vers: Record<string, Liste>, saison: Saison3D, nb: nu
       for (let j = 0; j < taille * (0.6 + R() * 0.8); j++) {
         const [a, k] = [R() * 6.28, Math.sqrt(R()) * e]
         const [x, z] = [cx + Math.cos(a) * k * 1.5, cz + Math.sin(a) * k]
-        if (libre(x, z)) vers[f].push(x, y(x, z), z, R() * 6.28, 1, 1, 1, 0.8 + R() * 0.4, R() * 6.28, 0, 0, 0)
+        // un homme fait 1,2 de haut : au milieu du pré, sans talus dessous, la sauge lui viendrait à l'épaule
+        if (libre(x, z)) vers[f].push(x, y(x, z), z, R() * 6.28, 1, 1, 1, (0.8 + R() * 0.4) * (f === 'sauge' ? 0.66 : 1), R() * 6.28, 0, 0, 0)
       }
     }
 }

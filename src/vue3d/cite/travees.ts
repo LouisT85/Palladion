@@ -14,6 +14,7 @@ import { cos, meler, nuancer, P, PI, sin } from './commun'
 import { de, type Macon } from './macon'
 import { DEDANS, ecart, LEVRE, PASU, POTERNE, presDe } from './murs'
 import { ecaille, type Nappe } from './parement'
+import { claie, cuir, tronc } from './rondins'
 import { brin, feuilleFiguier, pot, rosace } from './sculpture'
 
 const R = R_MUR
@@ -64,7 +65,7 @@ export function sousRonde(k: Macon, i: number): void {
     const s = Math.floor(((i / 4) * 3) % 5)
     if (s === 0) {
       // des pieux de rechange, appointés d'avance, et le billot où on les taille
-      for (let j = 0; j < 7; j++) k.pieu(-1.3 + j * 0.17, -0.05, z + 0.44 + de(i, j) * 0.1, 0.055, 1.7 + de(i, j + 9) * 0.35, 0.22, 0.008, nuancer(j % 3 ? C.boisClair : P.boisGris, 0.8 + de(i, j + 20) * 0.35), (de(i, j + 30) - 0.5) * 0.2, -0.36, 6)
+      for (let j = 0; j < 7; j++) tronc(m, [-1.3 + j * 0.17, -0.05, z + 0.44 + de(i, j) * 0.1], [-1.3 + j * 0.17 + (de(i, j + 30) - 0.5) * 0.2, 1.6 + de(i, j + 9) * 0.35, z + 0.1 + de(i, j) * 0.1], 0.062 + de(i, j + 20) * 0.02, i * 5 + j, { S: 6, J: 2, tors: 0.06, ecorce: j % 3 ? 0.5 : 0, pointe: 0.24 })
       m.tour(0.6, 0, z + 0.15, [[0.25, 0], [0.23, 0.08], [0.22, 0.42], [0, 0.42]], 11, MAT.BOIS, C.bois)
       m.poutre([0.62, 0.4, z + 0.16], [0.86, 0.86, z + 0.3], 0.02, MAT.BOIS, C.boisClair, 5)
       m.boite(0.6, 0.4, z + 0.13, 0.05, 0.1, 0.2, MAT.BRONZE, C.bronze)
@@ -73,11 +74,7 @@ export function sousRonde(k: Macon, i: number): void {
       // des peaux qui sèchent, tendues à la corde
       for (let j = 0; j < 3; j++) {
         const [x, l, y] = [-1.1 + j * 0.95, 0.62 + de(i, j) * 0.16, 0.95 + de(i, j + 5) * 0.2]
-        const t = [hex('#8a6240'), hex('#a88a62'), hex('#6b5038')][(j + i) % 3]
-        const c = m.sommet([x, h - 0.2 - y * 0.45, z + 0.17], [0, 0, 1], t, 0, 0, MAT.TISSU)
-        const bord: [number, number][] = [[-0.5, 0], [-0.4, -0.3], [-0.56, -0.7], [-0.3, -0.74], [-0.1, -1], [0.12, -0.97], [0.3, -0.76], [0.55, -0.68], [0.41, -0.3], [0.5, 0], [0.16, -0.05], [-0.15, -0.04]]
-        bord.forEach(([u, v]) => m.sommet([x + u * l, h - 0.2 + v * y, z + 0.12], [u * 0.6, 0, 0.85], nuancer(t, 0.8), u, v, MAT.TISSU))
-        for (let q = 0; q < 12; q++) m.idx.push(c, c + 1 + q, c + 1 + ((q + 1) % 12))
+        cuir(m, x, h - 0.24, z + 0.13, l * 1.12, y, i + j * 3)
         for (const q of [-1, 1]) pend(x + q * l * 0.48, h - 0.22)
       }
     } else if (s === 2) {
@@ -106,12 +103,7 @@ export function sousRonde(k: Macon, i: number): void {
     } else {
       // des claies d'osier pour boucher la prochaine brèche, une corde lovée au poteau
       for (const [x, p] of [[-0.9, 0.42], [-0.35, 0.3]]) a.dans(x, 0, z + p, 0, () => {
-        const f = (u: number, y: number, e: number): V3 => [u, y, e - y * 0.2]
-        for (let q = 0; q < 6; q++) k.perche(f(-0.55 + q * 0.22, -0.02, 0), f(-0.55 + q * 0.22, 1.42, 0), 0.02, C.bois, 4)
-        for (let q = 0; q < 10; q++) for (let v = 0; v < 5; v++) {
-          const o = (q + v) % 2 ? 0.026 : -0.026
-          k.perche(f(-0.58 + v * 0.232, 0.1 + q * 0.13, o), f(-0.33 + v * 0.232, 0.1 + q * 0.13, -o), 0.03, nuancer(hex('#a08250'), 0.75 + de(q, v + i) * 0.4), 3, MAT.CHAUME)
-        }
+        claie(m, 0, 0.1, 0, 1.12, 1.35, i + Math.round(x * 10))
       })
       for (let q = 0; q < 5; q++) m.dePres(() => brin(m, Array.from({ length: 9 }, (_, v): V3 => [0.75 + cos((v / 8) * 2 * PI) * (0.17 + q * 0.012), h - 0.55 + sin((v / 8) * 2 * PI) * (0.24 + q * 0.012), z + 0.1 + q * 0.02]), () => 0.016, 5, MAT.CHAUME, nuancer(C.chaume, 0.85 + (q % 2) * 0.15), 2))
       a.panier(1.25, z + 0.1, 0.9)

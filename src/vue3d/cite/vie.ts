@@ -1,4 +1,5 @@
 import type { BuildingId } from '../../game/types'
+import { auvent } from '../chaume'
 import { C, MAT, Maillage, USURE, type Teinte } from '../maillage'
 import { mix, norm, type V3 } from '../maths'
 import { bloc, houppier, tronc, type Essence, type Saison3D } from '../plantes'
@@ -318,6 +319,7 @@ function etable(a: Atelier, v: Maillage, chaume: boolean): void {
   m.poutre([-1.7, 1.76, 0.82], [1.7, 1.76, 0.82], 0.055, MAT.BOIS, C.boisSombre, 6)
   const mat = chaume ? MAT.CHAUME : MAT.TUILE
   m.quad([-1.75, 1.84, 1.15], [1.75, 1.84, 1.15], [1.75, 2.4, -1.15], [-1.75, 2.4, -1.15], mat, chaume ? P.chaume : C.toit)
+  if (chaume) auvent(m, [-1.75, 1.84, 1.15], [1.75, 1.84, 1.15], [1.75, 2.4, -1.15], [-1.75, 2.4, -1.15], P.chaume, { dessous: 0.08 })
   m.quad([1.75, 1.79, 1.15], [-1.75, 1.79, 1.15], [-1.75, 2.35, -1.15], [1.75, 2.35, -1.15], MAT.BOIS, C.boisSombre)
   m.boite(0.7, 0.35, -0.5, 1.2, 0.3, 0.4, MAT.BOIS, C.bois, true)
   foin(v, 0.7, 0.62, -0.5, 0.5, 0.16)
@@ -373,6 +375,7 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
   const a = new Atelier(new Maillage(97), true)
   const { m } = a
   m.usure = USURE[n]
+  m.soigne = true
   const v = new Maillage(98)
   const plantes: EnVille[] = []
   const betes: Bete[] = []
@@ -519,6 +522,7 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
     ['cypres', -8.6, -25.9, 1.05], ['cypres', 15.4, -2.9, 0.75], ['cypres', 21, -2.4, 0.75], ['laurier', 20.8, 3.7, 0.95],
     ['laurier', -3.2, -9.8, 0.9], ['laurier', 11.2, 6.4, 0.8], ['lavande', 13.4, 3.4, 1], ['lavande', 10.4, 3.7, 1], ['olivier', -26.2, 1.8, 0.8],
   ])
+  m.ranger()
   return { dur: a, tendre: v, plantes, betes }
 }
 

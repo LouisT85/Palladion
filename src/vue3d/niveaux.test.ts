@@ -145,6 +145,18 @@ describe('la ville', () => {
     for (let n = 2; n <= 4; n++) expect(USURE[n]).toBeLessThan(USURE[n - 1])
   })
 
+  it('ne redessine pas ses parures dans la carte des ombres, et n’en perd aucune', () => {
+    for (const n of [1, 2])
+      for (const b of ['agora', 'maisons', 'temple', 'caserne'] as const) {
+        const { m } = batir(b, n)
+        const [, corps, tout, ombre] = m.bornes!
+        expect(tout, `${b} ${n}`).toBe(m.idx.length)
+        // la paille et les pans de bois : de quoi gagner, mais jamais le volume lui-même
+        expect(corps - ombre!, `${b} ${n}`).toBeGreaterThan(1000)
+        expect(ombre!, `${b} ${n}`).toBeGreaterThan(3000)
+      }
+  })
+
   it('garde des plantes légères en toute saison', () => {
     for (const e of ESSENCES)
       for (const s of ['printemps', 'ete', 'automne', 'hiver'] as const)

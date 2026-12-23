@@ -1,4 +1,5 @@
 import { alea } from '../components/map/art'
+import { bouquet, cloche, lits, rampant, selle } from './chaume'
 import { cross, dot, norm, sub, type V3 } from './maths'
 
 /*
@@ -78,7 +79,9 @@ export const C = {
 } as const
 
 /** l'usure de l'enduit par niveau : le hameau s'écaille, la capitale vient d'être repeinte */
-export const USURE = [1, 1, 0.88, 0.4, 0.06] as const
+export const USURE = [1, 1, 0.92, 0.4, 0.06] as const
+/** au-delà de cette usure, un mur enduit n'est encore que du torchis : le shader y met la paille et les claies (code 7, voir calibrer) */
+export const SEUIL_TORCHIS = 0.9
 
 export const PAS = 32 // octets par sommet
 
@@ -120,9 +123,12 @@ export class Maillage {
   appret?: { boite: [number, number, number, number, number, number]; idx: Uint32Array }
   /** le fil du bois est déjà écrit dans les sommets */
   oriente = false
-  /** la liste va de ce qui ne sert que de loin à ce qui ne sert que de près : [début du commun, sa fin, longueur totale] */
-  bornes?: [number, number, number]
+  /** la liste va de ce qui ne sert que de loin à ce qui ne sert que de près : [début du commun, sa fin, longueur totale, fin de ce qui porte ombre] */
+  bornes?: [number, number, number, number?]
+  /** l'ouvrage finira par `ranger` : `parure` peut mettre à part ce qui n'a pas besoin d'ombre */
+  soigne = false
   private menus: number[] = []
+  private parures: number[] = []
   private esquisses: number[] = []
   private px = 0
   private py = 0
@@ -249,6 +255,7 @@ export class Maillage {
     this.sommet(d, n, t, ...uv(d), mat, extra)
     this.rive = 0
     if (rives && this.lot !== LOT_COULURE) this.calibrer(mat, a, b, d, rives) // sous un appui, le mur continue
+    if (mat === MAT.ENDUIT && this.usure > SEUIL_TORCHIS && !this.fil && Math.max(lu, Math.hypot(...ad)) > 0.3) for (let k = this.n - 4; k < this.n; k++) this.b[k * PAS + 30] = 7
     this.idx.push(i, i + 1, i + 2, i, i + 2, i + 3)
   }
 
@@ -335,7 +342,8 @@ export class Maillage {
   /**
    * Des quatre sommets qu'on vient de poser, dit au shader comment la pierre s'y taille : un
    * linteau, un appui, une marche sont d'un seul bloc (5) ; une assise basse se monte en petites
-   * pierres (6). L'octet 30, qui porte ailleurs le fil du bois, ne sert à rien d'autre sur la pierre.
+   * pierres (6). Un pan de mur enduit du hameau ou du bourg est en torchis (7). L'octet 30, qui
+   * porte ailleurs le fil du bois, ne sert à rien d'autre sur la pierre ni sur l'enduit.
    */
   calibrer(mat: number, a: V3, b: V3, d: V3, rives: number): void {
     if (mat !== MAT.PIERRE && mat !== MAT.MOELLON) return
@@ -505,7 +513,7 @@ export class Maillage {
     const yb = y - deb * p
     const yh = y + h
     // sous les tuiles, l'égout et la rive sont des planches
-    const [mr, tr]: [number, Teinte] = mat === MAT.TUILE ? [MAT.BOIS, C.bois] : [MAT.UNI, t]
+    const [mr, tr]: [number, Teinte] = mat === MAT.TUILE ? [MAT.BOIS, C.bois] : mat === MAT.CHAUME ? [mat, [t[0] * 0.5, t[1] * 0.48, t[2] * 0.46]] : [MAT.UNI, t]
     const e0 = mat === MAT.TUILE ? 0.045 : 0
     for (const s of [1, -1]) {
       const g = s > 0 ? a : b
@@ -522,7 +530,16 @@ export class Maillage {
       }
     }
     if (mat === MAT.TUILE) this.faitage([a - 0.03, yh + ep + 0.01, z], [b + 0.03, yh + ep + 0.01, z], 0.135, t)
-    if (mat === MAT.CHAUME) this.poutre([a, yh + ep, z], [b, yh + ep, z], 0.22, MAT.CHAUME, t, 7)
+    if (mat === MAT.CHAUME) {
+      // la paille se pose sur ces pans-là, en rangs, et déborde de l'égout comme de la rive
+      const la = Math.hypot(zb, zb * p)
+      const k = Math.min(1, 0.42 + la * 0.3)
+      const g = x * 3.7 + z * 5.1 + w * 2.3 + h
+      const y0 = yb + ep
+      for (const s of [1, -1])
+        lits(this, rampant([s > 0 ? a : b, y0, z + s * zb], [s > 0 ? b : a, y0, z + s * zb], [s > 0 ? b : a, yh + ep, z], [s > 0 ? a : b, yh + ep, z]), { lg: b - a, la, t, graine: g + s, k, haut: 1 - 0.2 / la, dessous: ep + 0.02 })
+      selle(this, [a, yh + ep, z], [b, yh + ep, z], p, t, { k, graine: g })
+    }
     // les pignons
     const e = w / 2
     this.quad([x + e, y, z + d / 2], [x + e, y, z - d / 2], [x + e, yh, z], [x + e, yh, z], matPignon, pignon, 0, y)
@@ -534,10 +551,19 @@ export class Maillage {
     const a = w / 2 + deb
     const b = d / 2 + deb
     const s: V3 = [x, y + h, z]
-    const c: V3[] = [[x - a, y, z + b], [x + a, y, z + b], [x + a, y, z - b], [x - a, y, z - b]]
+    // sous la paille, le lattis rentre : elle arrondit les angles
+    const f = mat === MAT.CHAUME ? 0.92 : 1
+    const c: V3[] = [[x - a * f, y, z + b * f], [x + a * f, y, z + b * f], [x + a * f, y, z - b * f], [x - a * f, y, z - b * f]]
+    if (mat === MAT.CHAUME) {
+      const la = Math.hypot(a, h)
+      const g = x * 3.7 + z * 5.1 + w
+      lits(this, cloche(x, z, a, 0.06, y + 0.04, y + h + 0.02, { carre: true, ez: b / a }), { lg: 7.6 * a, la, t, graine: g, ferme: true, part: (v) => 1 - v * 0.96, k: Math.min(1, 0.45 + la * 0.28), dessous: 0.14, haut: 1 - 0.12 / la, pas: 0.15 })
+      bouquet(this, x, y + h + 0.06, z, 0.17, t, g)
+    }
     for (let i = 0; i < 4; i++) {
       const [p, q] = [c[i], c[(i + 1) % 4]]
       this.quad(p, q, s, s, mat, t)
+      if (mat === MAT.CHAUME) continue
       if (mat !== MAT.TUILE || a < 0.5) {
         this.poutre(p, s, 0.09, MAT.UNI, t, 5)
         continue
@@ -585,13 +611,28 @@ export class Maillage {
     f()
     this.idx = g
   }
-  /** l'ouvrage est fini : l'esquisse d'abord, le corps, puis le menu détail */
+  /**
+   * Ce que pose `f` double un volume qui porte déjà son ombre : la paille sur son lattis, la
+   * poutre à demi noyée dans le mur. On le peint partout, mais la carte des ombres s'en passe,
+   * elle qui redessine tout plusieurs fois. Si l'ouvrage n'est pas `soigne`, rien n'est mis à part.
+   */
+  parure(f: () => void): void {
+    if (!this.soigne || this.idx === this.menus || this.idx === this.esquisses) return f()
+    const g = this.idx
+    this.idx = this.parures
+    f()
+    this.idx = g
+  }
+  /** l'ouvrage est fini : l'esquisse d'abord, le corps, sa parure, puis le menu détail */
   ranger(): void {
-    const [a, b] = [this.esquisses.length, this.idx.length]
-    this.idx = this.esquisses.concat(this.idx, this.menus)
+    const [a, b, c] = [this.esquisses.length, this.idx.length, this.parures.length]
+    this.idx = this.esquisses.concat(this.idx, this.parures, this.menus)
     this.esquisses = []
     this.menus = []
-    this.bornes = [a, a + b, this.idx.length]
+    this.parures = []
+    this.bornes = [a, a + b + c, this.idx.length]
+    if (this.soigne) this.bornes.push(a + b)
+    this.soigne = false
   }
 
   tampon(): Uint8Array {

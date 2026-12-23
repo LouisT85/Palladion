@@ -13,6 +13,7 @@ interface Colis {
   n: number
   boite: [number, number, number, number, number, number]
   idx: Uint32Array
+  bornes?: Maillage['bornes']
 }
 export interface Rendu {
   decor: Omit<Decor, 'm' | 'fins'> & { m: Colis; fins: { m: Colis; x: number; z: number }[] }
@@ -26,16 +27,16 @@ export interface Commande {
 
 const emballer = (m: Maillage): Colis => {
   aussitot(appreter(m))
-  return { data: (m as unknown as { data: ArrayBuffer }).data.slice(0, m.n * PAS), n: m.n, boite: m.appret!.boite, idx: m.appret!.idx }
+  return { data: (m as unknown as { data: ArrayBuffer }).data.slice(0, m.n * PAS), n: m.n, boite: m.appret!.boite, idx: m.appret!.idx, bornes: m.bornes }
 }
-function* deballer({ data, n, boite, idx }: Colis): Generator<void, Maillage> {
+function* deballer({ data, n, boite, idx, bornes }: Colis): Generator<void, Maillage> {
   const m = new Maillage()
   const l: number[] = []
   for (let i = 0; i < idx.length; i++) {
     l.push(idx[i])
     if (i % 40000 === 39999) yield
   }
-  Object.assign(m, { data, f: new Float32Array(data), b: new Uint8Array(data), s: new Int8Array(data), w: new Uint32Array(data), n, idx: l, appret: { boite, idx } })
+  Object.assign(m, { data, f: new Float32Array(data), b: new Uint8Array(data), s: new Int8Array(data), w: new Uint32Array(data), n, idx: l, bornes, appret: { boite, idx } })
   return m
 }
 

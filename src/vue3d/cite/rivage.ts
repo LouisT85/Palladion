@@ -1,4 +1,5 @@
 import { alea } from '../../components/map/art'
+import { coiffe } from '../chaume'
 import { C, hex, MAT, type Maillage, type Teinte } from '../maillage'
 import { mix, type V3 } from '../maths'
 import { houppier, type Saison3D } from '../plantes'
@@ -595,7 +596,11 @@ function moulin(a: Atelier, n: number, saison: Saison3D): void {
     else m.tour(0, 0.8, 0, [[1.345, 0], [1.33, 0.22]], 26, MAT.ENDUIT, P.bleu)
     // la calotte de bardeaux, qui pivote pour prendre le vent
     const Y = [[1.38, 0], [1.12, 0.42], [0.76, 0.86], [0.36, 1.22], [0, 1.45]]
-    for (let i = 0; i < 4; i++) m.tour(0, h + Y[i][1] - 0.02, 0, [[Y[i][0] + 0.03, 0], [Y[i][0] + 0.03, 0.05], [Y[i + 1][0], Y[i + 1][1] - Y[i][1] + 0.05]], 20, n >= 4 ? MAT.TUILE : MAT.CHAUME, nuancer(n >= 4 ? C.toit : C.chaume, 0.88 + i * 0.05))
+    if (n >= 4) for (let i = 0; i < 4; i++) m.tour(0, h + Y[i][1] - 0.02, 0, [[Y[i][0] + 0.03, 0], [Y[i][0] + 0.03, 0.05], [Y[i + 1][0], Y[i + 1][1] - Y[i][1] + 0.05]], 20, MAT.TUILE, nuancer(C.toit, 0.88 + i * 0.05))
+    else {
+      m.tour(0, h, 0, [[1.34, 0], [0.04, 1.36]], 16, MAT.CHAUME, nuancer(C.chaume, 0.6))
+      coiffe(m, 0, 0, 1.44, h + 0.02, h + 1.42, C.chaume, { graine: 8, creux: 0.02, bouquet: 0.13 })
+    }
     m.poutre([0, h + 1.35, 0], [0, h + 2, 0], 0.03, MAT.BOIS, C.boisSombre, 5)
     if (n >= 4) {
       m.sphere(0, h + 1.62, 0, 0.09, MAT.BRONZE, C.or, 8)

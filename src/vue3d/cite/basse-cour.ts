@@ -100,18 +100,18 @@ export function meule(m: Maillage, x: number, z: number, k: number, coupe: numbe
   // les lits, l'un sur l'autre, dont la pluie a fait pendre les franges
   ;[0.4, 0.78, 1.14, 1.46, 1.74].forEach((h0, j) => {
     const h = h0 * k
-    const nb = Math.round((bord(0, h) * TAU) / 0.105)
+    const nb = Math.round((bord(0, h) * TAU) / 0.07)
     for (let i = 0; i < nb; i++) {
       const a = ((i + R() * 0.7) / nb) * TAU
       if (entame(a, h - 0.1) < -0.01) continue
       const l = (0.15 + R() * 0.16) * k
-      const [w, e] = [0.048 + R() * 0.034, 0.012 + R() * 0.03]
+      const [w, e] = [0.034 + R() * 0.022, 0.012 + R() * 0.026] // fines et presque d'un ton : larges, on dirait des écailles
       const pt = (b: number, hh: number, s: number, dec: number): V3 => {
         const q = bord(b, Math.max(0, hh)) + dec
         return [x + sin(b) * q + cos(b) * s, pied + hh, z + cos(b) * q - sin(b) * s]
       }
       const b = a + (R() - 0.5) * 0.05
-      const t = nuancer(meler(PAILLE, FOIN[(i + j) % 4], 0.6), 0.84 + R() * 0.24 - 0.06 * doux(1.1, 1.9, h0))
+      const t = nuancer(meler(PAILLE, FOIN[(i + j) % 4], 0.35), 0.92 + R() * 0.13 - 0.06 * doux(1.1, 1.9, h0))
       m.quad(pt(b, h - l, -w * 0.35, e), pt(b, h - l * (0.8 + R() * 0.3), w * 0.45, e), pt(a, h + 0.05, w, 0.012), pt(a, h + 0.05, -w, 0.012), MAT.CHAUME, t, i * 0.13, h)
     }
   })

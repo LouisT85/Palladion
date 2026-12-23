@@ -626,7 +626,7 @@ export function rives(m: Maillage, R: Alea, x: number, y: number, b: number, p: 
 // ── ce qui vit contre les murs ───────────────────────────────────────────────
 
 /** une peau tendue sur son cadre, appuyé en arrière : elle sèche, lacée tout autour */
-export function peauTendue(a: Atelier, R: Alea, x: number, y: number, z: number, lac: number, k = 1, t: Teinte = [150, 106, 68]): void {
+export function peauTendue(a: Atelier, R: Alea, x: number, y: number, z: number, lac: number, k = 1, t: Teinte = [142, 106, 74]): void {
   const { m } = a
   a.dans(x, y, z, lac, () => {
     const [w, h, pe] = [0.62 * k, 1.5 * k, 0.24]
@@ -645,12 +645,12 @@ export function peauTendue(a: Atelier, R: Alea, x: number, y: number, z: number,
       return [s * (u + 0.035 * flou(j * 1.7, s, g)) * w * 0.98, 0.15 + v * 0.79 + 0.012 * flou(j * 2.3, s * 2, g + 3)]
     }
     for (const s of [1, -1]) {
-      const c = m.sommet(q(0, 0.56, 0.02 * s + 0.03), norm([0, 0.22, s]), nuancer(meler(t, [186, 146, 102], 0.6), 1.05), 0, 0, MAT.UNI)
+      const c = m.sommet(q(0, 0.56, 0.02 * s + 0.03), norm([0, 0.22, s]), nuancer(meler(t, [178, 144, 106], 0.6), 1.05), 0, 0, MAT.UNI)
       for (const [f, tt] of [[0.5, 1], [0.86, 0.9], [1, 0.58]]) for (let i = 0; i <= L; i++) {
         const [u, v] = bord(i)
         // sèche, elle gondole un peu entre deux lacets
         const e = (f > 0.9 ? 0.016 : 0.006) * (i % 2 ? 1 : -1)
-        m.sommet(q(u * f, 0.56 + (v - 0.56) * f, 0.03 + 0.016 * s * (1 - f) + e), norm([u * 0.12 + e * 6, 0.22 + (v - 0.5) * 0.1, s]), nuancer(meler(meler(t, [186, 146, 102], 0.6 * (1 - f)), [88, 56, 36], 0.75 * doux(0.0, 0.45, flou(u * f * 4, v * 5, g))), tt), u, v * h, MAT.UNI)
+        m.sommet(q(u * f, 0.56 + (v - 0.56) * f, 0.03 + 0.016 * s * (1 - f) + e), norm([u * 0.12 + e * 3, 0.22 + (v - 0.5) * 0.1, s]), nuancer(meler(meler(t, [178, 144, 106], 0.6 * (1 - f)), [88, 56, 36], 0.75 * doux(0.0, 0.45, flou(u * f * 4, v * 5, g))), tt), u, v * h, MAT.UNI)
       }
       for (let i = 0; i < L; i++) {
         // le contour tourne dans le sens des aiguilles : la face se ferme à rebours

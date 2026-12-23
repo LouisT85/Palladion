@@ -364,6 +364,7 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
     // hors les murs le bord des pierres avance et recule : là où elles manquent, la terre du chemin reprend
     rue(ROUTES[0], DEMI_VOIE - 0.28, V.voute ? SEUIL_PORTE[1] : PORTE, 90)
     if (V.rang >= 3) ROUTES.slice(0, 6).forEach((r, i) => rue(r, i ? DEMI_RUE : DEMI_VOIE, -90, PORTE))
+    else if (V.rang) rue(ROUTES[0], DEMI_VOIE - 0.28, 12, PORTE)
   })
   // les ornières : deux sillons à l'écart d'un essieu, là où passent les chars
   calque(2, 0, (g) => {

@@ -83,7 +83,7 @@ export function voirie(niv: Record<BuildingId, number>, routes: readonly Point[]
     let k = places.length ? lisse(0.5, 0.05, place(x, z)) : 0
     for (let i = 0; i < rues.length && k < 1; i++) {
       const b = boites[i]
-      if (x < b[0] || z < b[1] || x > b[2] || z > b[3] || (i === 0 && ((rang < 3 && x < PORTE) || (voute && x > SEUIL_PORTE[0] && x < SEUIL_PORTE[1])))) continue
+      if (x < b[0] || z < b[1] || x > b[2] || z > b[3] || (i === 0 && ((rang < 1 && x < 18) || (voute && x > SEUIL_PORTE[0] && x < SEUIL_PORTE[1])))) continue
       const { axe, demi } = rues[i]
       k = Math.max(k, lisse(demi + (i ? 0.55 : 0.9), demi - 0.1, ecart(axe, x, z).d))
     }
@@ -97,6 +97,9 @@ export function pierrer(l: Record<string, Liste>, v: Voirie, routes: readonly Po
   const { rang } = v
   const dehors = [0.72, 0.84, 0.94, 1, 1][rempart]
   const dedans = [0, 0.08, 0.42, 0.93, 1][rang]
+  // la grand-route ne s'arrête pas à la porte : elle entre, entière, et se perd en allant vers la place tant que la cité est jeune
+  const auCoeur = [0, 0.5, 0.8, dedans, dedans][rang]
+  const grandRue = (x: number) => (x > PORTE ? dehors : auCoeur + (Math.max(dehors, auCoeur) - auCoeur) * lisse(rang ? 9 : 17, 29, x))
   const passage = (x: number, z: number) => v.voute && x > SEUIL_PORTE[0] && x < SEUIL_PORTE[1] && Math.abs(z) < 2.2
   const rues = routes.slice(0, 6).map((r) => courbe(r, 0.3))
   const demi = (i: number) => (i ? DEMI_RUE : DEMI_VOIE)
@@ -105,7 +108,7 @@ export function pierrer(l: Record<string, Liste>, v: Voirie, routes: readonly Po
   for (let i = 0; i < 6; i++) {
     if (i && rang < 1) continue
     // jetées dans la terre, elles dépassent ; dans un lit creusé, leur dessus est au ras de la rue
-    paver(l, routes[i], { demi: demi(i), y, haut: rang < 3 && i ? 0.012 : 0, talus: i === 0, entier: i ? dedans : (x) => (x > PORTE ? dehors : dedans), saute: (x, z) => pont(x, z) || passage(x, z) || pris(i, x, z) || (i === 0 && rang < 3 && x < PORTE && bruit(x * 0.8, z * 0.8) < 0.3) }, 31 + i * 7)
+    paver(l, routes[i], { demi: demi(i), y, haut: rang < 3 && i ? 0.012 : 0, talus: i === 0, entier: i ? dedans : grandRue, saute: (x, z) => pont(x, z) || passage(x, z) || pris(i, x, z) || (i === 0 && rang < 3 && x < PORTE && bruit(x * 0.8, z * 0.8) < 0.42 * (1 - grandRue(x))) }, 31 + i * 7)
   }
   if (rang < 3) return
   // ── là où deux rues se joignent, où une rue bute en biais sur une place, il reste des coins : on les cale de petites pierres

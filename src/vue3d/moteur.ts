@@ -282,6 +282,8 @@ export class Moteur {
   private apres: Cible | null = null
   /** ce que l'on suit des yeux et le rayon à dégager devant lui : voir `Regard.sujet` */
   sujet: [number, number, number, number] = [0, 0, 0, 0]
+  /** plus près de l'œil que cela, un passant s'efface ; par les yeux du chef, on tolère les visages */
+  frole = 2
   /** l'étoffe du chef : voir drape.ts */
   cape: Float32Array | null = null
   /** profondeur de champ, 0..1 : le lointain se fond et le tout premier plan s'adoucit */
@@ -1029,6 +1031,7 @@ export class Moteur {
       const prete = ombre && cle.endsWith('~') && !this.groupes.get(cle.slice(0, -1))?.ombre
       const touffe = cle.startsWith('touffe') || g.genre === 'fleur'
       if (p.u.uCapeVive) gl.uniform1f(p.u.uCapeVive, cle === 'chef' && this.cape ? 1 : 0)
+      if (p.u.uSujet && genre === 'gens') gl.uniform4f(p.u.uSujet, 0, 0, 0, cle === 'chef' ? 0 : -this.frole)
       gl.bindVertexArray(g.vao)
       gl.bindBuffer(gl.ARRAY_BUFFER, g.inst)
       const jeter = (de: number, nb: number) => {

@@ -42,6 +42,9 @@ const lisse = (a: number, b: number, x: number) => {
   return k * k * (3 - 2 * k)
 }
 
+/** de combien la maille du moellon se resserre au bourg, là où le mur n'a pas ses blocs */
+export const SERRE = 1.7
+
 /** les gestes communs aux quatre enceintes */
 export class Macon {
   readonly m
@@ -117,6 +120,8 @@ export class Macon {
     const { m } = this
     const nn = norm(cross(sub(p[1], p[0]), sub(p[2], p[0])))
     const lat = Math.abs(nn[0]) > 0.7
+    // les moellons du bourg se ramassent au champ : leur maille est plus menue que celle de la matière
+    if (this.n === 2 && mt === MAT.MOELLON) ech = SERRE
     const i = m.n
     if (rives) m.lot = (m.lot + 4) % 15
     p.forEach((q, k) => {
@@ -126,6 +131,14 @@ export class Macon {
     m.coin()
     if (rives) m.calibrer(mt, p[0], p[1], p[3], rives)
     m.idx.push(i, i + 1, i + 2, i, i + 2, i + 3)
+  }
+  /** un pavé de maçonnerie dont la maille suit celle des murs voisins */
+  masse(x: number, y: number, z: number, w: number, h: number, d: number, mt: number, t: Teinte): void {
+    const [a, b, c, e] = [x - w / 2, x + w / 2, z - d / 2, z + d / 2]
+    this.facette([[a, y, e], [b, y, e], [b, y + h, e], [a, y + h, e]], t, mt)
+    this.facette([[b, y, c], [a, y, c], [a, y + h, c], [b, y + h, c]], t, mt)
+    this.facette([[b, y, e], [b, y, c], [b, y + h, c], [b, y + h, e]], t, mt)
+    this.facette([[a, y, c], [a, y, e], [a, y + h, e], [a, y + h, c]], t, mt)
   }
   /** tronçon d'anneau : parement extérieur, intérieur, dessus et abouts */
   anneau(t0: number, t1: number, r0: number, r1: number, y0: number, y1: number, mt: number, c: Teinte, bouts = false, dessous = false): void {
@@ -293,22 +306,30 @@ export class Macon {
     bossage(this.m, x, y, z, r, 1, t, S)
   }
   /** bloc équarri tombé n'importe comment */
-  bloc(x: number, y: number, z: number, s: number, c: Teinte, mt: number = this.n === 2 ? MAT.ROCHE : MAT.ENDUIT): void {
+  bloc(x: number, y: number, z: number, s: number, c: Teinte, mt: number = this.n === 2 ? MAT.PIERRE : MAT.ENDUIT): void {
     const { m } = this
+    // au bourg ce sont des cailloux : aucun coin n'est d'équerre, et le grain court d'une seule pièce
+    const rude = this.n === 2 && mt === MAT.PIERRE
+    const g = Math.round(x * 31 + z * 57)
+    const fil = m.fil
+    if (rude) m.fil = 5
     const [ra, rb, rc] = [m.rnd() * 6.28, (m.rnd() - 0.5) * 1.1, (m.rnd() - 0.5) * 0.9]
     const [dx, dy, dz] = [s * (0.6 + m.rnd() * 0.4), s * 0.42, s * 0.45]
     const q = (i: number, j: number, k: number): V3 => {
-      let [px, py, pz] = [i * dx, j * dy, k * dz]
+      const o = rude ? 0.66 + de(g, 31 + i + j * 3 + k * 9) * 0.44 : 1
+      let [px, py, pz] = [i * dx * o, j * dy * (rude ? 0.75 + de(g, 51 + i + j * 3 + k * 9) * 0.4 : 1), k * dz * o]
       ;[py, pz] = [py * cos(rb) - pz * sin(rb), py * sin(rb) + pz * cos(rb)]
       ;[px, py] = [px * cos(rc) - py * sin(rc), px * sin(rc) + py * cos(rc)]
       return [x + px * cos(ra) + pz * sin(ra), y + py, z - px * sin(ra) + pz * cos(ra)]
     }
-    m.quad(q(-1, -1, 1), q(1, -1, 1), q(1, 1, 1), q(-1, 1, 1), mt, c)
-    m.quad(q(1, -1, -1), q(-1, -1, -1), q(-1, 1, -1), q(1, 1, -1), mt, c)
-    m.quad(q(1, -1, 1), q(1, -1, -1), q(1, 1, -1), q(1, 1, 1), mt, c)
-    m.quad(q(-1, -1, -1), q(-1, -1, 1), q(-1, 1, 1), q(-1, 1, -1), mt, c)
-    m.quad(q(-1, 1, 1), q(1, 1, 1), q(1, 1, -1), q(-1, 1, -1), mt, c)
-    m.quad(q(-1, -1, -1), q(1, -1, -1), q(1, -1, 1), q(-1, -1, 1), mt, c)
+    const [bords, u0, v0] = rude ? [RIVE.TOUTES, x, y] : [0, 0, 0]
+    m.quad(q(-1, -1, 1), q(1, -1, 1), q(1, 1, 1), q(-1, 1, 1), mt, c, u0, v0, 0, bords)
+    m.quad(q(1, -1, -1), q(-1, -1, -1), q(-1, 1, -1), q(1, 1, -1), mt, c, u0, v0, 0, bords)
+    m.quad(q(1, -1, 1), q(1, -1, -1), q(1, 1, -1), q(1, 1, 1), mt, c, u0, v0, 0, bords)
+    m.quad(q(-1, -1, -1), q(-1, -1, 1), q(-1, 1, 1), q(-1, 1, -1), mt, c, u0, v0, 0, bords)
+    m.quad(q(-1, 1, 1), q(1, 1, 1), q(1, 1, -1), q(-1, 1, -1), mt, c, u0, v0, 0, bords)
+    m.quad(q(-1, -1, -1), q(1, -1, -1), q(1, -1, 1), q(-1, -1, 1), mt, c, u0, v0, 0, bords)
+    m.fil = fil
   }
 
   // ── ce qui pousse, ce qui se fend ─────────────────────────────────────────

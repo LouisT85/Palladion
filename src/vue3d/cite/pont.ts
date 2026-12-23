@@ -4,6 +4,7 @@ import type { V3 } from '../maths'
 import { cos, nuancer, P, sin, PI, type Atelier } from './commun'
 import { de, PIERRES } from './macon'
 import { assises, bloc, veine, type Nappe } from './parement'
+import { tronc } from './rondins'
 import { bossage } from './sculpture'
 
 const FOND = -2.1
@@ -12,9 +13,36 @@ const A = DOUVE[0] + 0.35
 const B = DOUVE[1] - 0.3
 const MI = (A + B) / 2
 
+/**
+ * Tant que nul n'a creusé de douve, c'est la boue qu'il faut franchir : au
+ * hameau, des rondins couchés dans l'ornière ; au bourg, un pavé de grosses
+ * dalles entre deux bordures. Rien n'y dépasse la semelle.
+ */
+function seuil(a: Atelier, n: number): void {
+  const { m } = a
+  if (n < 1) return
+  if (n === 1) {
+    for (let i = 0; i < 15; i++) {
+      const x = 33.75 + i * 0.235
+      const r = 0.1 + de(i, 501) * 0.02
+      tronc(m, [x + (de(i, 502) - 0.5) * 0.09, 0.035 - r + de(i, 503) * 0.012, -1.45 - de(i, 504) * 0.34], [x, 0.035 - r + de(i, 505) * 0.012, 1.45 + de(i, 506) * 0.34], r, 5100 + i, { S: 8, J: 3, tors: 0.02, r2: r, ecorce: de(i, 507) < 0.3 ? 1 : 0, bouts: 3, k: 0.86 })
+    }
+    for (const s of [-1, 1]) {
+      // deux longrines les tiennent, calées de piquets
+      tronc(m, [33.7, 0.06, s * 1.66], [37.2, 0.05, s * 1.7], 0.09, 5120 + s, { S: 8, J: 5, tors: 0.08, ecorce: 1, bouts: 3 })
+      for (let i = 0; i < 4; i++) tronc(m, [34.1 + i * 0.95, -0.1, s * 1.83], [34.1 + i * 0.95 + 0.03, 0.3 + de(i, 508) * 0.12, s * 1.84], 0.04, 5130 + i * 2 + s, { S: 5, J: 1, ecorce: 1, bouts: 2 })
+    }
+    return
+  }
+  const f: Nappe = (u, y, e) => [y, e, -u]
+  const rangs = [34.38, 34.86, 35.4, 35.86, 36.4, 36.9, 37.4]
+  for (let i = 0; i < rangs.length - 1; i++) assises(m, f, -1.62, 1.62, [rangs[i], rangs[i + 1]], { mat: MAT.PIERRE, t: (_u, _y, g) => nuancer(veine(PIERRES[2].t, g), 0.9), s: 0.035, large: [0.42, 0.95], g: 5200 + i * 31 })
+  for (const s of [-1, 1]) for (let i = 0; i < 6; i++) bloc(m, (u, y, e) => [34.4 + u, y, s * (1.86 + e) * 1], i * 0.5, i * 0.5 + 0.48, -0.08, 0.14 + de(i, s + 509) * 0.07, 0.05, MAT.PIERRE, veine(PIERRES[2].t, 5300 + i + s * 9), 5300 + i + s * 9, 1.2)
+}
+
 /** le pont de la porte, en repère du monde : poutres sur pile au niveau 3, arche au niveau 4 */
 export function pont(a: Atelier, n: number): void {
-  if (n < 3) return
+  if (n < 3) return seuil(a, n)
   const { m } = a
   const t = PIERRES[n].t
   const pave = (x0: number, x1: number, y0: number, y1: number, d: number, z = 0, c: Teinte = t, mat: number = MAT.PIERRE) => m.boite((x0 + x1) / 2, y0, z, x1 - x0, y1 - y0, d, mat, c)

@@ -124,6 +124,17 @@ describe('le calendrier du siège pilote les assauts', () => {
     expect(s.battle!.secteurs.length).toBe(vagueSiege(1).fronts)
   })
 
+  it('suit la vitesse du temps : à ×8, le répit fond huit fois plus vite', () => {
+    useGame.getState().choisirMode('siege')
+    const avant = useGame.getState().siege!.prochaineAt
+    useGame.setState({ vitesse: 8, lastSeen: Date.now() - 1000 })
+    useGame.getState().tick()
+    const gagne = avant - useGame.getState().siege!.prochaineAt
+    // une seconde s'écoule d'elle-même, les sept autres se retranchent de l'échéance
+    expect(gagne).toBeGreaterThan(6900)
+    expect(gagne).toBeLessThan(7500)
+  })
+
   it('n’enchaîne pas deux vagues d’un coup : une bataille en cours suspend le calendrier', () => {
     useGame.getState().choisirMode('siege')
     useGame.setState((s) => ({ siege: { ...s.siege!, prochaineAt: Date.now() - 1000 } }))

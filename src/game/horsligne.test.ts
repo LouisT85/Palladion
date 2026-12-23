@@ -269,6 +269,20 @@ describe('production pendant l’absence', () => {
   })
 })
 
+describe('une réserve qui déborde l’entrepôt', () => {
+  it('garde ce qui dépasse, sans rien y ajouter : une récompense ne se reprend pas', () => {
+    const s = rechargerApres(120_000, {
+      ...socle(),
+      buildings: niveaux({ agora: 1 }),
+      resources: { bois: 480, pierre: 340, grain: 100, bronze: 100 },
+    })
+    expect(s.resources.bois).toBe(480)
+    // l'autre se remplit, et s'arrête au bord
+    expect(s.resources.pierre).toBeGreaterThan(340)
+    expect(s.resources.pierre).toBeLessThanOrEqual(350)
+  })
+})
+
 describe('assauts nocturnes', () => {
   it('applique à la lettre les pertes et les dégâts de l’assaut échu', () => {
     const now = Date.now()
@@ -290,6 +304,7 @@ describe('assauts nocturnes', () => {
       incomingWave: vague,
       incomingFronts: ['porte', 'sud'],
       defRecompense: { bronze: 30, faveur: 8, bonus: false },
+      tutoriel: null,
       warned: true,
       nextAttackAt: now - 5_000,
     })
@@ -322,6 +337,14 @@ describe('assauts nocturnes', () => {
     expect(s.nextAttackAt).toBeLessThan(now - 5_000 + ASSAUT_MAX_MS)
   })
 
+  it('attend la fin de la leçon : Zeus parle, l’ennemi patiente, page fermée comprise', () => {
+    const now = Date.now()
+    const s = rechargerApres(OFFLINE_CAP_MS, { ...socle(), tutoriel: 4, nextAttackAt: now - OFFLINE_CAP_MS + 60_000 })
+    expect(s.stats.perdus + s.stats.repousses).toBe(0)
+    // la minute qui restait en partant reste au retour
+    expect(s.nextAttackAt - Date.now()).toBeGreaterThan(55_000)
+  })
+
   it('ne résout jamais plus de trois assauts, et montre par où ils sont entrés', () => {
     const now = Date.now()
     const s = rechargerApres(OFFLINE_CAP_MS, {
@@ -331,6 +354,7 @@ describe('assauts nocturnes', () => {
       createdAt: now - 20 * 3_600_000,
       buildings: niveaux({ agora: 2, remparts: 1 }),
       wallHp: WALL_HP[1],
+      tutoriel: null,
       nextAttackAt: now - OFFLINE_CAP_MS,
     })
 

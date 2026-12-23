@@ -348,6 +348,12 @@ export function metierManquant(deja: BuildingId[]): BuildingId {
   return choix
 }
 
+/** les prénoms de femme de la liste ci-dessous : une chef ne naît pas barbue */
+export const NOMS_FEMININS: ReadonlySet<string> = new Set([
+  'Aglaé', 'Briséis', 'Chryséis', 'Danaé', 'Eurydice', 'Phyllis', 'Hélénè', 'Ismène', 'Kalliopé', 'Lysippé', 'Myrrhine',
+  'Nausicaa', 'Olympias', 'Penthéa', 'Rhodè', 'Sostraté', 'Théano', 'Xanthippé', 'Andromaque', 'Phrynè',
+])
+
 /** noms grecs donnés aux habitants - le village cesse d'être un compteur */
 export const NOMS_VILLAGEOIS = [
   'Alexios', 'Nikandros', 'Théron', 'Kleitos', 'Damon', 'Lysandre', 'Périclès', 'Straton',

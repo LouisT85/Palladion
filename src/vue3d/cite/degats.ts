@@ -336,7 +336,11 @@ function chute(r: Releve, x: number, y: number, z: number, lisse = false): numbe
   const pied = y - pose(r, x, z)
   return t + (lisse ? 0 : (grain(x * 2.3 + 7, y * 2.3, z * 2.3) - 0.5) * 0.5 + (grain(x * 6, y * 6 + 3, z * 6) - 0.5) * 0.2) + (pied < 1 ? (1 - Math.max(0, pied)) * 2.2 : 0)
 }
-const chuteDe = (r: Releve, i: number, x: number, y: number, z: number): number => (Number.isNaN(r.chutes[i]) ? (r.chutes[i] = chute(r, x, y, z)) : r.chutes[i])
+// on relit toujours la mémoire, même au premier calcul : elle arrondit, et une ruine doit renaître au bit près
+const chuteDe = (r: Releve, i: number, x: number, y: number, z: number): number => {
+  if (Number.isNaN(r.chutes[i])) r.chutes[i] = chute(r, x, y, z)
+  return r.chutes[i]
+}
 /** le sol qui porte l'ouvrage ici : la terre, ou le haut d'un soubassement */
 const pose = (r: Releve, x: number, z: number): number => Math.max(solDeBase(r), solDe(r, x, z))
 const solDeBase = (r: Releve): number => Math.max(0, hauteurs[r.id] ?? (hauteurs[r.id] = hauteur(LIEUX[r.id].x, LIEUX[r.id].z)))

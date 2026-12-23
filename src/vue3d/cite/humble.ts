@@ -379,9 +379,9 @@ export function chaumer(a: Atelier, R: Alea, lattis: (u: number, v: number) => V
     const b = m.n
     for (let k = 0; k <= nb; k++) {
       const [bas, top] = p(k / nb)
-      const e = (R() - 0.5) * 0.05
+      const e = (R() - 0.5) * (rive ? 0.014 : 0.05) // une rive trop bosselée passerait pour un bambou
       const q = n(k / nb)
-      for (const [w, c] of [[0, 0.5], [0.5, 0.92], [1, 1.04]]) m.sommet([0, 1, 2].map((i) => bas[i] + (top[i] - bas[i]) * w + q[i] * (e + 0.03 * sin(w * PI))) as unknown as V3, q, nuancer(meler(t, VIEILLE, rive ? 0.75 : 0.4), c * (0.88 + R() * 0.24)), rive ? w * ep : (k / nb) * l, rive ? (k / nb) * l : w * ep, MAT.CHAUME)
+      for (const [w, c] of [[0, 0.5], [0.5, 0.92], [1, 1.04]]) m.sommet([0, 1, 2].map((i) => bas[i] + (top[i] - bas[i]) * w + q[i] * (e + 0.03 * sin(w * PI))) as unknown as V3, q, nuancer(meler(t, VIEILLE, rive ? 0.75 : 0.4), c * (rive ? 0.84 + R() * 0.07 : 0.88 + R() * 0.24)), rive ? w * ep : (k / nb) * l, rive ? (k / nb) * l : w * ep, MAT.CHAUME)
     }
     for (let k = 0; k < nb; k++) for (let w = 0; w < 2; w++) {
       const i = b + k * 3 + w
@@ -412,7 +412,7 @@ export function chaumer(a: Atelier, R: Alea, lattis: (u: number, v: number) => V
       const [c0, k] = [age(u + (R() - 0.5) * (1.1 / L0), v0 + (R() - 0.5) * (0.9 / LV)), 0.93 + R() * 0.14]
       const c = R() < 0.06 ? meler(c0, [222, 188, 122], 0.55) : c0 // une botte neuve parmi les vieilles
       const [lev, biais, roule] = [0.034 + R() * 0.03, ((R() - 0.5) * 0.24) / rangs, (R() - 0.5) * 0.3]
-      const n = N(u, Math.max(0.01, vb))
+      const n = N(u, Math.max(0.01, vb)) // une seule normale par botte : la mesurer à chaque brin doublait le temps de pose
       const dv = pente(u, Math.max(0.02, Math.min(0.98, v0)))
       const e = norm(cross(n, dv))
       const nn = (q: number): V3 => norm([0, 1, 2].map((x) => n[x] + dv[x] * q + e[x] * roule) as unknown as V3)
@@ -423,10 +423,10 @@ export function chaumer(a: Atelier, R: Alea, lattis: (u: number, v: number) => V
       // toit se lit comme des écailles ou des feuilles mortes
       for (let q = 0; q <= DENTS; q++) {
         const s = (q / DENTS) * 2 - 1
-        m.sommet(P(lim(u + (s + (R() - 0.5) * 0.12) * w * 1.04), vb + s * biais + ((q % 2 ? 0.17 : -0.05) + (R() - 0.5) * 0.2) / rangs, ep + lev * (q % 2 ? 1.1 : 0.85)), nn(0.5), nuancer(c, k * (1.02 + R() * 0.16)), deb + s * w * L0, vb * LV, MAT.CHAUME)
+        m.sommet(plus(S(lim(u + (s + (R() - 0.5) * 0.12) * w * 1.04), vb + s * biais + ((q % 2 ? 0.17 : -0.05) + (R() - 0.5) * 0.2) / rangs), n, ep + lev * (q % 2 ? 1.1 : 0.85)), nn(0.5), nuancer(c, k * (1.02 + R() * 0.16)), deb + s * w * L0, vb * LV, MAT.CHAUME)
       }
       for (const [q, v, e1, tt, nq] of [[1, vb + (vh - vb) * 0.5, ep + lev * 0.9 + 0.012, 0.94, 0.1], [2, vh, ep - 0.012, 0.56, -0.1]])
-        for (const s of [-1, 1]) m.sommet(P(lim(u + s * w * (q === 2 ? 0.8 : 1)), v, e1), nn(nq), nuancer(c, k * tt), deb + s * w * L0, v * LV, MAT.CHAUME)
+        for (const s of [-1, 1]) m.sommet(plus(S(lim(u + s * w * (q === 2 ? 0.8 : 1)), v), n, e1), nn(nq), nuancer(c, k * tt), deb + s * w * L0, v * LV, MAT.CHAUME)
       const h = b + DENTS + 1
       for (let q = 0; q < DENTS; q++) m.idx.push(b + q, b + q + 1, h + (q < DENTS / 2 ? 0 : 1))
       m.idx.push(b + DENTS / 2, h + 1, h, h, h + 1, h + 3, h, h + 3, h + 2)

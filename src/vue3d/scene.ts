@@ -17,6 +17,7 @@ import { border } from './abords'
 import { CARREAUX, daller, passages, seuils } from './rues'
 import { FLAMME_FANAL, Haies, type Point } from './voirie'
 import { Defense } from './defense'
+import { mouette, mouton } from './cite/betes'
 import { BETES, Betail, rangDe, souches, vivre, type Vie } from './cite/vie'
 import { Atelier } from './cite/commun'
 import { Finitions } from './cite/finitions'
@@ -176,9 +177,9 @@ export class Scene3D {
     }
     for (const [k, f, ombre] of MODELES) this.m.grouper(k, f(), ombre)
     for (const [k, f] of MODELES_ATELIER) this.m.grouper(k, f())
-    this.m.grouper('mouton', G.mouton())
+    this.m.grouper('mouton', mouton())
     for (const [k, f, ombre] of BETES) this.m.grouper(k, f(), ombre)
-    this.m.grouper('mouette', G.mouette(), false)
+    this.m.grouper('mouette', mouette(), false)
     for (const [k, f] of PIECES) this.m.grouper(k, f())
     const feu = new Atelier(new Maillage(3))
     feu.flamme(0, 0, 0, 1, 0)
@@ -862,7 +863,7 @@ export class Scene3D {
       if (d && s.buildings[b].level > 0 && this.casse.palier(b) < 4) animerAtelier(d, t, F, paix && !nuit && !this.casse.deserte(b) && s.villageois.some((v) => v.poste === b))
     }
     // les bêtes
-    if (paix) this.betail?.image(F, t, dt, nuit, r.mode === 'pied' && !r.perche ? r : null, r.obstacles)
+    if (paix) this.betail?.image(F, t, dt, nuit, r.mode === 'pied' && !r.perche ? r : null, r.obstacles, this.cam?.oeil)
     if (s.buildings.ferme.level >= 2)
       for (let i = 0; i < 4 + s.buildings.ferme.level; i++) {
         const w = t * 0.05 + i * 2.4
@@ -875,7 +876,7 @@ export class Scene3D {
         const [x, z, o] = [-42 + Math.cos(a) * r, 52 + Math.sin(a) * r, this.cam?.oeil]
         // elle s'élève à l'approche de l'œil, sans quoi une aile barre toute l'image
         const ecart = o ? Math.max(0, 14 - Math.hypot(x - o[0], z - o[2])) : 0
-        F.mouette.mettre(x, 9 + (i % 4) * 1.7 + Math.sin(t * 0.5 + i) + ecart * 1.2, z, -a, [1, 1, 1], 1, i * 1.3, 1)
+        F.mouette.mettre(x, 9 + (i % 4) * 1.7 + Math.sin(t * 0.5 + i) + ecart * 1.2, z, -a, [1, 1, 1], 1, i * 1.3, 1, 0.5 + 0.5 * Math.sin(t * 0.55 + i * 2))
       }
     const houle = (x: number, z: number) => T.Y_EAU + Math.sin(t * 0.9 + x * 0.3 + z * 0.2) * 0.07
     const debout = (b: BuildingId) => (this.casse.palier(b) < 4 ? s.buildings[b].level : 0)

@@ -239,7 +239,7 @@ export function appentis(a: Atelier, w: number, d: number, h0: number, h1: numbe
   const e = 0.13
   if (mat === MAT.CHAUME) {
     // les tirages de l'ancienne frange : on les rend, pour que l'atelier d'après garde ses cartes
-    for (let x = x0; x < x1 - 0.1; x += 0.12) for (let k = 0; k < 4; k++) m.rnd()
+    for (let x = x0; x < x1 - 0.1; x += 0.12) void (m.rnd() + m.rnd())
     const g = m.monde([0, h0, 0])
     const R = alea(Math.round(Math.abs(g[0] * 53 + g[2] * 91 + w * 17)) + 7)
     chaumer(a, R, (u, v) => { const z = z0 + (z1 - z0) * v; return [x1 - (x1 - x0) * u, y(z) - 0.03 * sin(u * PI), z] }, { ep: 0.15, t: nuancer(t, 0.98), libre: true, perches: [0.32, 0.8], mousse: 0.35, rang: 0.19, botte: 0.14 })

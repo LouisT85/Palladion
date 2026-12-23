@@ -1,4 +1,4 @@
-import type { Moteur } from '../moteur'
+import type { Bande, Moteur } from '../moteur'
 import type { Decor, Finition } from './commun'
 
 /*
@@ -15,6 +15,8 @@ import type { Decor, Finition } from './commun'
 
 /** jusqu'où on le montre, au palier 2 */
 const PORTEE = 22
+/** ce qui tient dans la main : une figue, une frange, qui s'effacent grain à grain, et vite : à demi présentes, elles feraient une résille */
+const MENU: Bande = [0, 14, 1.6]
 const UN = (x: number, z: number) => new Float32Array([x, 0, z, 0, 1, 1, 1, 1, 0, 0, 0, 0])
 
 export class Finitions {
@@ -45,8 +47,8 @@ export class Finitions {
       const q = p.g.next()
       if (q.done) {
         p.g = undefined
-        p.coins = q.value.map(({ m, x, z }, i) => {
-          this.m.grouper(`menu-${b}-${i}`, m, false, undefined, [0, PORTEE])
+        p.coins = q.value.map(({ m, x, z, menu }, i) => {
+          this.m.grouper(`menu-${b}-${i}`, m, false, undefined, menu ? MENU : [0, PORTEE])
           return [`menu-${b}-${i}`, x, z]
         })
         this.placer(p)

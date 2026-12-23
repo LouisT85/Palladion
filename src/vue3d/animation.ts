@@ -427,6 +427,11 @@ bool humain(int os, float ph, inout vec3 p, inout vec3 n){
   if(os<3||os==5||os==6||os==7||os==8||os==15||os==16||os==18||os==19) return false;
   animer(ph);
   float cote=os==22||os==33||os==24||os==4||os==28?1.:-1.;
+  if(os==31&&aUv.x>30.){ // l'œil vit : la paupière tombe en un éclair, la prunelle saute d'un point à l'autre. aUv porte son centre, voir personnages.ts
+    float k=aUv.x>50.?1.:0., t=uT*.31+gr*5., i=floor(uT*.7+gr*3.); vec2 c=vec2(aUv.x-(k>.5?60.:40.),aUv.y), q=vec2(p.y,p.z)-c;
+    if(k>.5) q=rot(.66*smoothstep(.965,.98,fract(t))*smoothstep(1.,.985,fract(t)))*q;
+    else p.x+=q.y*.24*(fract(sin(i*12.99+gr)*437.5)-.5);
+    p.yz=q+c; }
   if(os==20||os==31) tronc(p,n,os==31?1.:smoothstep(.985,1.045,p.y));
   else if(os==21||os==22||os==32||os==33){ Jambe j=jg; if(cote>0.) j=jd; jambe(j,cote,os>30?1.:0.,p,n); }
   else if(os==23||os==24||os==3||os==4) peauBras(lesBras(cote),cote,p,n,os<5?1.:0.);
@@ -445,8 +450,14 @@ void machine(int os, float ph, inout vec3 p, inout vec3 n){
     vec2 c=vec2(.34,aCol.a*6.-4.); p.yz=rot(-ph)*(p.yz-c)+c; n.yz=rot(-ph)*n.yz; }
   else if(os==16){ float c=coup(clamp(-iAnim.z-2.,0.,1.))*aCol.a; p.z+=c*.5; p.y+=c*c*.07; }
   else if(os==18){ p.yz=rot(-iAnim.y)*p.yz; n.yz=rot(-iAnim.y)*n.yz; }
-  else if(os==1||os==2){ float a=sin(ph)*.75*iAnim.y*(os==1?1.:-1.); p.y-=.5; p.yz=rot(a)*p.yz; n.yz=rot(a)*n.yz; p.y+=.5; }
-  else if(os==5||os==6){ float b=sin(uT*(5.+iAnim.y)+iAnim.x)*.6*(os==5?1.:-1.); p.xy=rot(b)*p.xy; n.xy=rot(b)*n.xy; }
+  else if(os==1||os==2){ // la cuisse reste dans le corps, le canon se plie quand la patte revient devant
+    float s=os==1?1.:-1., a=sin(ph)*.75*iAnim.y*s*smoothstep(.66,.44,p.y), f=max(0.,-cos(ph)*s)*min(iAnim.y,1.)*max(0.,.28-p.y);
+    p.yz+=vec2(.45,-.95)*f; p.y-=.5; p.yz=rot(a)*p.yz; n.yz=rot(a)*n.yz; p.y+=.5; }
+  else if(os==5||os==6){ // l'aile bat du poignet : le bout suit avec retard et se referme en remontant ; geste 1, elle plane
+    float s=os==5?1.:-1., w=uT*(5.+iAnim.y)+iAnim.x, e=aCol.a, v=1.-iAnim.z, b=(sin(w)*.6*v-.12*iAnim.z+e*e*.62*sin(w-1.15)*v)*s;
+    p.x*=1.-.2*e*max(0.,-cos(w))*v; p.xy=rot(b)*p.xy; n.xy=rot(b)*n.xy; }
+  else if(os==7){ // l'échine d'une bête : elle respire, tourne la tête, bat de la queue
+    float t=smoothstep(.28,.8,p.z), q=max(-p.z-.42,0.), g=iAnim.x; p.x*=1.+.02*sin(uT*1.9+g); p.x+=t*.085*sin(uT*.43+g)*sin(uT*.29+g*2.)+q*.8*(.25+iAnim.y)*sin(uT*(4.+4.*iAnim.y)+g); p.y+=t*(.022*sin(uT*.61+g*3.)+.03*iAnim.y*sin(ph*2.)); }
 }
 void placer(out vec3 P, out vec3 N){
   vec3 p=aPos; vec3 n=aNor.xyz;

@@ -14,10 +14,10 @@ import { auLarge, hauteur, LIEUX } from './terrain'
  */
 
 /** on ne voit plus un galet à trente pas : la bande compte pour les téléphones autant que pour l'œil */
-const PORTEE = { galets: 42, varech: 60, coquilles: 20 }
+export const PORTEE = { galets: 42, varech: 60, coquilles: 20 }
 
 /** une poignée de galets à demi enfouis */
-function galets(g: number): Maillage {
+export function galets(g: number): Maillage {
   const m = new Maillage(g)
   for (let i = 0; i < 7; i++) {
     const a = i * 2.4
@@ -34,7 +34,7 @@ function galets(g: number): Maillage {
   return m
 }
 /** un paquet de posidonie sèche : des rubans emmêlés, plus noirs dessous */
-function varech(g: number): Maillage {
+export function varech(g: number): Maillage {
   const m = new Maillage(g)
   for (let i = 0; i < 30; i++) {
     // la mer couche les brins dans le sens du flot, quelques-uns seulement se rebiffent
@@ -54,7 +54,7 @@ function varech(g: number): Maillage {
   return m
 }
 /** trois coquilles et un éclat, à peine de quoi accrocher la lumière */
-function coquilles(): Maillage {
+export function coquilles(): Maillage {
   const m = new Maillage(11)
   for (let i = 0; i < 5; i++) {
     const t: Teinte = ([[236, 222, 200], [226, 190, 164], [240, 234, 220], [204, 176, 150], [232, 206, 176]] as Teinte[])[i]
@@ -71,7 +71,7 @@ function coquilles(): Maillage {
   return m
 }
 /** une branche que la mer a écorcée et le soleil blanchie */
-function epave(g: number): Maillage {
+export function epave(g: number): Maillage {
   const m = new Maillage(g)
   const t: Teinte = [178, 166, 146]
   const l: V3[] = [[-0.85, 0.05, 0], [-0.4, 0.07, 0.06], [0.1, 0.055, -0.03], [0.55, 0.08, 0.05], [0.95, 0.14, 0.16]]

@@ -911,7 +911,8 @@ export class Moteur {
     if (u.uRebond) this.lier(8, this.rebond[0].tex, u.uRebond)
     if (u.uSol) this.lier(1, this.sol, u.uSol)
     if (u.uGuide) this.lier(6, this.guide!, u.uGuide)
-    if (u.uPays) this.lier(8, this.pays, u.uPays)
+    // le sol lit à la fois le rebond (8) et la carte du pays : chacun son unité
+    if (u.uPays) this.lier(9, this.pays, u.uPays)
     f1('uPortee', PALIERS[this.qualite].portee)
     if (u.uNbFeux) {
       const n = Math.min(FEUX_MAX, this.feux.length)

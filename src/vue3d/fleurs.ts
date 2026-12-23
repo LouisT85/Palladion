@@ -134,10 +134,11 @@ function panicule(m: Maillage, p: V3, a: number, long: number, haut: number, t: 
   const R = m.rnd
   const [ca, sa] = [Math.cos(a), Math.sin(a)]
   const q = (k: number): V3 => [p[0] + ca * long * 0.5 * k * k, p[1] + long * k * (1 - 0.35 * k), p[2] + sa * long * 0.5 * k * k]
-  const v = vent(p[1], haut)
+  // un épillet suit le vent de la tige qui le porte, jamais davantage : sa pointe filerait à l'horizontale
+  const v = (k: number) => vent(q(k)[1], haut)
   if (serre || loin) {
     const g = long * (serre ? 0.14 : 0.22)
-    for (const n of loin ? [[sa, 0.4, -ca]] : [[sa, 0.4, -ca], [ca, 0.5, sa]]) petale(m, q(-0.05), q(1), g, norm(n as V3), t, mat, v, 255, 0.4)
+    for (const n of loin ? [[sa, 0.4, -ca]] : [[sa, 0.4, -ca], [ca, 0.5, sa]]) petale(m, q(-0.05), q(1), g, norm(n as V3), t, mat, v(0), v(1), 0.4)
     return
   }
   ruban(m, [q(0), q(0.5), q(1)], [0.0026, 0.0019, 0], a + 1.57, [0, 1, 0], haut, t, mat)
@@ -147,7 +148,7 @@ function panicule(m: Maillage, p: V3, a: number, long: number, haut: number, t: 
     const c = q(k)
     const b = a + (i % 2 ? 1 : -1) * (0.5 + R() * 1.3)
     const l = long * 0.17 * (1.2 - k * 0.6)
-    petale(m, c, [c[0] + Math.cos(b) * l * 0.42, c[1] + l * (1.05 - R() * 0.45), c[2] + Math.sin(b) * l * 0.42], l * 0.26, norm([Math.cos(b + 1.57), 0.25, Math.sin(b + 1.57)]), melange(t, [226, 208, 158], R() * 0.3), mat, v, 255, 0.6)
+    petale(m, c, [c[0] + Math.cos(b) * l * 0.42, c[1] + l * (1.05 - R() * 0.45), c[2] + Math.sin(b) * l * 0.42], l * 0.26, norm([Math.cos(b + 1.57), 0.25, Math.sin(b + 1.57)]), melange(t, [226, 208, 158], R() * 0.3), mat, v(k), v(k), 0.6)
   }
 }
 /** une poignée d'herbes montées en graine : feuilles basses, chaumes fins, panicules légères */
@@ -232,7 +233,7 @@ export function fleur(f: Fleur, loin = false): Maillage {
       const [bas, som]: [Teinte, Teinte] = [melange([156, 128, 200], [202, 146, 190], ton), melange([226, 210, 246], [250, 220, 232], ton)]
       if (loin) {
         const c = sur(p, s, 0.46)
-        for (const n of [[1, 0.4, 0], [0, 0.4, 1]] as V3[]) petale(m, c, [s[0], s[1] + 0.02, s[2]], 0.042, norm(n), melange(bas, som, 0.5), MAT.PETALE, vent(c[1], haut), vent(h, haut), 0.3)
+        for (const n of [[1, 0.4, 0], [0, 0.4, 1]] as V3[]) petale(m, c, [s[0], s[1] + 0.02, s[2]], 0.034, norm(n), melange(bas, som, 0.4), MAT.PETALE, vent(c[1], haut), vent(h, haut), 0.3)
         continue
       }
       // le cœur de l'épi est plein : sans lui, les corolles flottent comme des confettis

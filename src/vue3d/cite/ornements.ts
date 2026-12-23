@@ -283,11 +283,20 @@ export function drap(m: Maillage, x: number, y: number, z: number, w: number, h:
       return [x + (u - 0.5) * w * (1 - k * 0.07) + cos(q) * 0.012 * k, y + e + (e < 0 ? (u - 0.35) * e * 0.13 : 0), z + p + (p < 0 ? -1 : 1) * pli * 0.05 * k]
     }, { mat: MAT.TISSU, t: (u) => nuer(c, 0.84 + 0.2 * (0.5 + 0.5 * sin(u * TAU * 3.4 + sin(u * 9) * 0.6))), uv: [w, h] })
 }
+/** la nappe d'un étal : elle tombe droit, à peine froncée, un liseré tissé près du bord. Face à +Z, `y` au plateau */
+export function nappage(m: Maillage, w: number, y: number, z: number, h: number, t: Teinte, t2: Teinte): void {
+  const q = (u: number) => sin(u * 31) * 0.6 + sin(u * 17 + 1) * 0.4
+  for (const [v0, v1, c] of [[0, 0.76, t], [0.76, 0.86, t2], [0.86, 1, t]] as [number, number, Teinte][])
+    nappe(m, 20, 1, (u, v) => {
+      const k = mix(v1, v0, v)
+      return [(u - 0.5) * w, y - h * k * (1 + 0.05 * q(u) * k), z + 0.012 + q(u) * 0.016 * k]
+    }, { mat: MAT.TISSU, t: (u) => nuer(c, 0.94 + 0.07 * q(u)), uv: [w * 0.4, h * 0.4] })
+}
 /** ce qui sèche sous l'auvent : une tresse d'ail, des oignons ou un bouquet de thym */
 export function botte(m: Maillage, x: number, y: number, z: number, quoi: number): void {
   m.poutre([x, y, z], [x, y - 0.12, z + 0.02], 0.006, MAT.UNI, C.boisSombre, 3)
-  if (quoi === 2) return void Array.from({ length: 13 }, (_, i) => petale(m, [x, y - 0.1, z + 0.02], [x + sin(i * 2.4) * 0.1, y - 0.36 - (i % 3) * 0.03, z + 0.03 + cos(i * 2.4) * 0.05], 0.035, [0, 0, 1], 0.01, MAT.UNI, nuer([116, 122, 74], 0.7 + (i % 4) * 0.14)))
-  for (let i = 0; i < 9; i++) m.sphere(x + (i % 2 ? 0.032 : -0.032), y - 0.13 - i * 0.035, z + 0.035 + (i % 3) * 0.008, 0.036 - i * 0.0012, MAT.UNI, quoi ? nuer([150, 84, 52], 0.85 + (i % 3) * 0.12) : nuer(C.creme, 0.84 + (i % 3) * 0.07), 6)
+  if (quoi === 2) return void Array.from({ length: 22 }, (_, i) => petale(m, [x, y - 0.1, z + 0.02], [x + sin(i * 2.4) * (0.05 + (i % 4) * 0.018), y - 0.31 - (i % 5) * 0.022, z + 0.03 + cos(i * 2.4) * 0.05], 0.017, [0, 0, 1], 0.006, MAT.UNI, nuer([112, 118, 74], 0.62 + (i % 4) * 0.13)))
+  for (let i = 0; i < 9; i++) m.sphere(x + (i % 2 ? 0.032 : -0.032), y - 0.13 - i * 0.035, z + 0.035 + (i % 3) * 0.008, 0.036 - i * 0.0012, MAT.UNI, quoi ? nuer([150, 84, 52], 0.85 + (i % 3) * 0.12) : nuer([206, 192, 164], 0.84 + (i % 3) * 0.07), 6)
 }
 /**
  * Ce qui fait qu'un marchand n'est pas son voisin, dans le repère de l'étal : les

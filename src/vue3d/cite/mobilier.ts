@@ -491,6 +491,8 @@ export function brasero(a: Atelier, x: number, z: number, y = 0, k = 1): void {
       const [r, h] = courbe([[0, 0.02, 0.7], [0.2, 0.13, 0.735], [0.45, 0.235, 0.81], [0.7, 0.272, 0.9], [0.8, 0.312, 0.935], [0.88, 0.312, 0.952], [0.94, 0.27, 0.945], [1, 0.2, 0.905]])(w)
       return [cos(-b) * (r + (w > 0.15 && w < 0.7 ? 0.007 * abs(sin(b * 6)) : 0)), h, sin(-b) * (r + (w > 0.15 && w < 0.7 ? 0.007 * abs(sin(b * 6)) : 0))]
     }, { mat: MAT.BRONZE, boucle: true, t: (u, w) => (w > 0.9 ? [58, 46, 40] : nuancer(C.bronze, w > 0.72 ? 1.12 : 0.74 + 0.28 * abs(sin(u * TAU * 6)))) })
+    // le lit de braise, qui suffit aux feux qu'on ne voit que du bas des murs ; puis chaque charbon
+    m.tour(0, 0.9, 0, [[0.212, 0], [0, 0.022]], 9, MAT.UNI, [104, 48, 30])
     a.fin(({ m: f }) => { for (let i = 0; i < 13; i++) {
       const [b, r] = [i * 2.4, 0.235 * sqrt(i / 13)]
       f.sphere(cos(b) * r, 0.915 + 0.035 * (1 - r / 0.24), sin(b) * r, 0.042, i % 4 ? MAT.UNI : MAT.FEU, i % 4 ? ([[46, 36, 32], [150, 54, 24], [92, 78, 70]] as Teinte[])[i % 3] : [196, 72, 26], 5, 0.03)

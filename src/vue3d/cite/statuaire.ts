@@ -437,7 +437,7 @@ function lire(mat: number, c: Uint8Array, k: number, os: number, p: V3, peau: nu
   return [GRAIN.CHAIR, oeil ? mix(r, 1, 0.25) : r]
 }
 
-function mouler(q: Posture, fin: Finesse): Moulage {
+function mouler(q: Posture, fin: Finesse, seule: boolean): Moulage {
   const { cheveux } = q
   const parts: Maillage[] = avecFinesse(fin, () => {
     const l = [patron(q.corps, fin)]
@@ -469,7 +469,8 @@ function mouler(q: Posture, fin: Finesse): Moulage {
     if (q.ecu) {
       const e = new Maillage(1)
       const [, lacet, site, r, blason = 'gorgone'] = q.ecu
-      ecu(e, r, blason, null, fin > 1 ? 40 : fin ? 28 : 14)
+      // l'ébauche garde un écu lisse : son relief percerait sous celui de la figure finie
+      ecu(e, r, cheveux && !fin && !seule ? 'nu' : blason, null, fin > 1 ? 40 : fin || seule ? 28 : 14)
       const f = new Float32Array(e.tampon().buffer)
       const s = new Int8Array(e.tampon().buffer)
       // incliné, tourné, porté à sa place : il ne suit aucun os
@@ -544,10 +545,13 @@ const PEAUX: Partial<Record<Genre, number>> = { femme: 178, femme2: 142, drape: 
 const POILS: Partial<Record<Genre, number>> = { femme: 42, femme2: 24, drape: 71, civil: 42, citoyen: 52, civil2: 24 }
 const clarteDe = (g: Genre) => PEAUX[g] ?? 150
 
-export function moulage(k: Modele, fin: Finesse): Moulage {
-  const cle = `${k}${fin}`
+/** habille d'avance un des corps d'où sort la déesse : le moulage qui suit n'a plus qu'à le poser, et l'image ne s'arrête pas */
+export const degrossir = (g: Genre, fin: Finesse): void => void avecFinesse(fin, () => patron(g, fin))
+/** `seule` : une ébauche que rien n'habillera, et dont l'écu doit donc être ciselé */
+export function moulage(k: Modele, fin: Finesse, seule = false): Moulage {
+  const cle = `${k}${fin}${seule}`
   let m = gardes.get(cle)
-  if (!m) gardes.set(cle, (m = mouler(POSTURES[k], fin)))
+  if (!m) gardes.set(cle, (m = mouler(POSTURES[k], fin, seule)))
   return m
 }
 

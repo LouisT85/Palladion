@@ -11,8 +11,8 @@ import { C, hasard, hex, LOT_COULURE, MAT, Maillage, RIVE, type Teinte } from '.
 import { cross, norm, sub, type V3 } from '../maths'
 import { GESTE, type Outil, type Tache } from '../travail'
 import { brasero as dresserBrasero, chargement, clouter, corbeille, etal as dresserEtal, type Metier } from './mobilier'
-import { bucrane, cimaise, croisillon, glyphes, gouttes, graver, ionique, moulure, oves, palmette, rampant, rosace } from './ornements'
-import { ALLIAGES, couler, ecu, masque, moulage, type Modele } from './statuaire'
+import { bucrane, croisillon, glyphes, gouttes, graver, ionique, moulure, oves, palmette, rampant, rosace } from './ornements'
+import { ALLIAGES, couler, degrossir, ecu, masque, moulage, type Modele } from './statuaire'
 
 /** le petit mobilier d'un coin de quartier, autour de (x, z) : on ne le dessine que de près */
 export interface Finition {
@@ -104,7 +104,8 @@ export class Atelier implements Decor {
   /** de quoi est fait le dernier mur percé : ses baies s'encadrent en conséquence */
   private parement: number = MAT.ENDUIT
   private fines: { p: V3; lacet: number; k: number; usure: number; f: (a: Atelier) => void; menu: boolean }[] = []
-  constructor(readonly m: Maillage) {}
+  /** `meuble` : quelqu'un viendra chercher le petit mobilier (voir finitions.ts) ; ailleurs, une statue doit se suffire */
+  constructor(readonly m: Maillage, readonly meuble = false) {}
 
   /**
    * Le petit mobilier : lampes, coupes, gouttes sous la corniche, tapis au parapet. `f`
@@ -113,6 +114,7 @@ export class Atelier implements Decor {
    * `menu` : une figue, une frange, un copeau, qui passent sous le pixel bien avant le reste.
    */
   fin(f: (a: Atelier) => void, menu = false): void {
+    if (!this.meuble) return
     const p = this.m.monde([0, 0, 0])
     const d = sub(this.m.monde([1, 0, 0]), p)
     this.fines.push({ p, lacet: Math.atan2(-d[2], d[0]), k: Math.hypot(...d), usure: this.m.usure, f, menu })
@@ -439,7 +441,7 @@ export class Atelier implements Decor {
     const nc = r < 0.14 ? 12 : r < 0.24 ? 16 : 20
     const u = [0, 0.3, 0.62, 0.9]
     // le pied garde la poussière et l'eau des dalles, le haut l'ombre du toit
-    const c = [0.8, 0.99, 1.01, 0.95].map((k) => nuancer(t, k))
+    const c = [0.8, 0.99, 1.01, 0.91].map((k) => nuancer(t, k))
     const base = m.n
     for (const [l, v] of u.entries()) {
       const q = r * (1 - 0.21 * Math.pow(v / 0.9, 1.8))
@@ -460,19 +462,18 @@ export class Atelier implements Decor {
     // gorgerin, annelets, échine en coussin, tailloir
     const q = r * 0.79
     const [g, e] = [y + h * 0.9, h * 0.0045]
-    m.tour(x, g, z, [[q, -e * 5], [q * 0.95, -e * 4.2], [q * 0.98, -e]], 14, mat, nuancer(t, 0.9))
     // deux annelets, rougis comme on le voit encore au fond des creux
     m.tour(x, g, z, [[q * 0.99, -e], [q * 1.07, -e * 0.2], [q * 1.12, e * 1]], 14, MAT.ENDUIT, P.rouge)
     m.galbe(x, g, z, [[q * 1.12, e], [q * 1.38, h * 0.021], [q * 1.6, h * 0.037], [q * 1.64, h * 0.045], [q * 1.54, h * 0.05]], 16, mat, t, 1, 1)
-    m.boite(x, y + h * 0.95, z, r * 2.72, h * 0.038, r * 2.72, mat, nuancer(t, 1.03), true)
-    m.boite(x, y + h * 0.988, z, r * 2.84, h * 0.012, r * 2.84, mat, nuancer(t, 1.06), true)
+    m.boite(x, y + h * 0.95, z, r * 2.72, h * 0.05, r * 2.72, mat, nuancer(t, 1.03), true)
+    this.fin((a) => a.m.boite(x, y + h * 0.988, z, r * 2.84, h * 0.0115, r * 2.84, mat, nuancer(t, 1.06), true))
   }
 
   /** la colonne ionique, plus fine : base à deux tores, fût à filets, crosses. Pour les étages */
   colonnette(x: number, z: number, y: number, h: number, r: number, t: Teinte = P.marbre): void {
     const { m } = this
     m.boite(x, y, z, r * 2.9, r * 0.36, r * 2.9, MAT.MARBRE, t)
-    m.galbe(x, y + r * 0.36, z, [[r * 1.42, 0], [r * 1.46, r * 0.2], [r * 1.18, r * 0.36], [r * 1.12, r * 0.5], [r * 1.3, r * 0.64], [r * 1.05, r * 0.82]], 14, MAT.MARBRE, t, 1, 2)
+    m.galbe(x, y + r * 0.36, z, [[r * 1.42, 0], [r * 1.46, r * 0.2], [r * 1.18, r * 0.36], [r * 1.12, r * 0.5], [r * 1.3, r * 0.64], [r * 1.05, r * 0.82]], 12, MAT.MARBRE, t, 1, 1)
     const [y0, y1] = [y + r * 1.15, y + h - r * 1.02]
     const nc = 12
     const base = m.n
@@ -543,7 +544,7 @@ export class Atelier implements Decor {
         const nc = Math.round(d / 0.42)
         for (let i = 0; i <= nc; i++) this.triglyphe(-d / 2 + (i * d) / nc, h + 0.1, 0, 0.17, 0.2)
       })
-      moulure(m, 0, h + 0.27, 0, w + 0.1, d + 0.1, cimaise(0.13, 0.11), MAT.MARBRE, t)
+      moulure(m, 0, h + 0.27, 0, w + 0.1, d + 0.1, [[0, 0], [0.02, 0.018], [0.081, 0.057], [0.13, 0.09], [0.13, 0.11], [0, 0.11]], MAT.MARBRE, t)
       this.fin((a) => {
         for (let i = 0; i <= nt; i++) gouttes(a.m, -w / 2 + (i * w) / nt, h + 0.078, d / 2 + 0.075, 0.16, 5, 0.012, t)
         for (let i = 0; i < nt; i++) if (i % 2) rosace(a.m, -w / 2 + ((i + 0.5) * w) / nt, h + 0.19, d / 2 + 0.055, 0.075, 8, MAT.MARBRE, nuancer(P.rouge, 1.15))
@@ -560,7 +561,7 @@ export class Atelier implements Decor {
     const pil = (x: number, z: number) => {
       m.boite(x, y, z, 0.3, l, 0.09, MAT.PIERRE, C.pierreClaire)
       m.boite(x, y, z, 0.38, 0.16, 0.15, MAT.PIERRE, C.pierreClaire)
-      moulure(m, x, y + l - 0.17, z, 0.3, 0.09, [[0, 0], [0.02, 0.02], [0.02, 0.05], [0.05, 0.1], [0.05, 0.17]], MAT.PIERRE, C.pierreClaire, 11)
+      this.fin((a) => moulure(a.m, x, y + l - 0.17, z, 0.3, 0.09, [[0, 0], [0.02, 0.02], [0.02, 0.05], [0.05, 0.1], [0.05, 0.17]], MAT.PIERRE, C.pierreClaire, 11))
     }
     const jour = (x: number, z: number) => {
       const b = y + l * 0.56
@@ -718,7 +719,7 @@ export class Atelier implements Decor {
       moulure(m, x, y, z, b, b, p([[0, 0.165], [0.008, 0.168], [0.01, 0.176], [0.021, 0.186], [0.023, 0.191]]), MAT.MARBRE, t)
       this.fin((a) => {
         const e = h * 0.012
-        graver(a.m, x, y + h * 0.15, z + b / 2 + 0.004, h * 0.0145, ['ΑΘΗΝΑΙΗΙ', 'ΟΙ ΤΡΩΕΣ', 'ΑΝΕΘΗΚΑΝ'], P.rouge)
+        graver(a.m, x, y + h * 0.1515, z + b / 2 + 0.004, h * 0.0128, ['ΑΘΗΝΑΙΗΙ', 'ΟΙ ΤΡΩΕΣ', 'ΑΝΕΘΗΚΑΝ'], P.rouge)
         for (let k = 0; k < 4; k++) a.dans(x, y, z, (k * PI) / 2, () => {
           // le dé est encadré d'un filet
           for (const s of [-1, 1]) {
@@ -734,8 +735,10 @@ export class Atelier implements Decor {
     m.marque = this.volet
     // de loin une ébauche suffit ; de près, la figure finie l'habille, et l'ébauche tient dedans
     const al = or ? ALLIAGES.or : ALLIAGES.marbre
-    couler(m, moulage('promachos', 0), x, y + h * 0.22, z, 0, h * 0.55, al, 1, undefined, brut, 0.011)
+    couler(m, moulage('promachos', 0, !this.meuble), x, y + h * 0.22, z, 0, h * 0.55, al, 1, undefined, brut, this.meuble ? 0.011 : 0)
     m.marque = 0
+    this.fin(() => degrossir('femme', 1))
+    this.fin(() => degrossir('femme2', 1))
     this.fin((a) => couler(a.m, moulage('promachos', 1), x, y + h * 0.22, z, 0, h * 0.55, al, 1, undefined, brut))
   }
   tente(x: number, z: number, a: number, w = 1.5, h = 1.9, t: Teinte = C.creme): void {
@@ -839,6 +842,18 @@ export function fronton(a: Atelier, x: number, y: number, z: number, w: number, 
           // mutules sous le larmier
           m.boite(u, y + 0.665, p / 2 + 0.15, 0.25, 0.035, 0.2, MAT.ENDUIT, P.bleu, true)
         }
+        // la façade garde ses médaillons de loin, quand le relief ne se dessine pas encore, et là où rien ne viendra les couvrir
+        if (k === 0) for (let i = 0; i < nt; i++) {
+          if (a.meuble && i % 3 === 2) continue
+          const [c, v, R] = [-l / 2 + 0.13 + (i + 0.5) * pas, y + 0.505, a.meuble ? 0.09 : 0.12]
+          const q = i % 3 ? t : C.bronze
+          const [mat, o] = [i % 3 ? MAT.MARBRE : MAT.BRONZE, m.sommet([c, v, p / 2 + (a.meuble ? 0.006 : 0.05)], [0, 0, 1], q, 0, 0, i % 3 ? MAT.MARBRE : MAT.BRONZE)]
+          for (let j = 0; j <= 10; j++) {
+            const [e, g] = [sin((j / 10) * 2 * PI), cos((j / 10) * 2 * PI)]
+            m.sommet([c + e * R, v + g * R, p / 2 + 0.004], norm([e * 0.4, g * 0.4, 1]), q, e * R, g * R, mat)
+            if (j) m.idx.push(o, o + j, o + j + 1)
+          }
+        }
         const metopes = (a: Atelier) => {
           for (let i = 0; i < nt; i++) {
             const c = -l / 2 + 0.13 + (i + 0.5) * pas
@@ -882,8 +897,10 @@ export function fronton(a: Atelier, x: number, y: number, z: number, w: number, 
   }
   // rampants moulurés devant et derrière, acrotères en palmette
   const R: [number, number][] = [[-0.02, 0.1], [0.05, 0.12], [0.06, 0.2], [0.1, 0.205], [0.105, 0.17], [0.18, 0.235], [0.2, 0.235], [0.2, 0.05]]
+  // celui du dos, qu'on ne longe que de loin, se contente d'un profil plus court
+  const D = R.filter((_, i) => i !== 1 && i !== 4 && i !== 5)
   for (const f of [1, -1]) {
-    rampant(m, x, w / 2 + 0.27, y + 0.83 - 0.02 - (0.22 * h) / (w / 2 + 0.05) + 0.02, h + (0.22 * h) / (w / 2 + 0.05) + 0.02, z + f * (d / 2 + 0.07), R, MAT.MARBRE, (i) => (i === 3 || i === 4 ? P.rouge : i === 2 ? nuancer(t, 0.9) : t), f)
+    rampant(m, x, w / 2 + 0.27, y + 0.83 - 0.02 - (0.22 * h) / (w / 2 + 0.05) + 0.02, h + (0.22 * h) / (w / 2 + 0.05) + 0.02, z + f * (d / 2 + 0.07), f > 0 ? R : D, MAT.MARBRE, (i) => (f < 0 ? (i === 2 ? P.rouge : t) : i === 3 || i === 4 ? P.rouge : i === 2 ? nuancer(t, 0.9) : t), f)
     const za = z + f * (d / 2 + 0.16)
     m.boite(x, y + 1 + h, za, 0.3, 0.12, 0.24, MAT.MARBRE, t)
     palmette(m, x, y + 1.12 + h, za, scul ? 0.62 : 0.5, MAT.BRONZE, [176, 130, 62], C.bronze)

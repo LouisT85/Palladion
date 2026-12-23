@@ -187,13 +187,14 @@ function potager(a: Atelier, v: Maillage, w: number, d: number, saison: Saison3D
     const [bx, bz] = [-w / 2 + 0.16, d / 2 - 0.14]
     f.poutre([bx, 0.16, bz], [bx + 0.06, 1.0, bz + 0.03], 0.016, MAT.BOIS, C.boisClair, 6)
     f.boite(bx - 0.004, 0.0, bz, 0.15, 0.2, 0.014, MAT.BRONZE, nuancer(C.bronze, 0.75))
-    if (Math.round(w * 100 + d * 10) % 3 === 1) epouvantail(f, w * 0.2, -d * 0.08)
     if (saison !== 'hiver') {
       fenouil(f, -w * 0.36, -d / 2 + 0.24, 1)
       fenouil(f, w / 2 - 0.3, -d / 2 + 0.3, 0.86)
       cardon(f, -w / 2 + 0.42, d * 0.12, 1)
     }
   })
+  // il se voit par-dessus le mur, et son ombre passe la rue
+  if (Math.round(w * 100 + d * 10) % 3 === 1) epouvantail(m, w * 0.2, -d * 0.08)
   for (let i = 0; i < n; i++) {
     const x = -w / 2 + ((i + 0.5) * w) / n
     m.poutre([x, -0.02, -d / 2 + 0.2], [x, -0.02, d / 2 - 0.2], 0.15, MAT.ENDUIT, nuancer(TERREAU, 0.85 + (i % 2) * 0.1), 8)
@@ -369,7 +370,7 @@ const VOLETS = [P.bleu, P.vert, P.rouge, P.bleu]
 
 export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
   const n = rangDe(niv)
-  const a = new Atelier(new Maillage(97))
+  const a = new Atelier(new Maillage(97), true)
   const { m } = a
   m.usure = USURE[n]
   const v = new Maillage(98)

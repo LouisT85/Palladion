@@ -208,6 +208,23 @@ jusqu'à la plus basse. Chaque image envoyait 4,9 millions de triangles, bien pl
 Sur une puce Intel UHD, qui sert ici de téléphone lent, à finesse égale (858 × 348, puis 1326 × 537),
 l'image passe de 151 à 63 ms du ciel et de 141 à 91 ms derrière le chef.
 
+**Deux parties d'essai**, l'une au téléphone (748 × 330), l'autre à l'ordinateur, par des agents
+qui pilotaient un vrai navigateur, ont ensuite relevé une trentaine de défauts. Les plus gênants :
+
+- on n'y voyait plus **combien de soldats partent en expédition** : une classe de style au même nom avait
+  emporté les compteurs hors de la fenêtre ;
+- **un assaut éclatait sous la leçon de Zeus** et la bloquait : l'ennemi attend désormais qu'elle soit finie ;
+- **une récompense de mission se perdait** quand l'entrepôt était plein, dès la première : elle entre
+  entière. Un butin, lui, reste borné par l'entrepôt, et le compte rendu dit ce qui n'a pas trouvé de place ;
+- **après une défaite, les ouvriers perdaient leur poste** : ils le gardent pendant que l'édifice se relève ;
+- en siège sans fin, la bannière de la vague couvrait les boutons de la bataille, et ×8 n'accélérait pas son
+  compte à rebours ;
+- les objectifs de « La Chute » s'écrasaient dans une colonne de 75 pixels.
+
+Le geste « retour » d'Android referme ce qui est ouvert au lieu de quitter le jeu ; au clavier, Échap ferme aussi
+les fiches et Tab reste dans la fenêtre ouverte ; la caméra descendue sur un chantier remonte quand on
+referme la fiche.
+
 ![Le téléphone, avant et après : remparts, assaut, brèche et fin d'expédition](docs/telephone.jpg)
 
 **Limites connues** : dans un navigateur vierge, la vue s'ouvre en 9 s environ, dont 1,5 s d'image figée
@@ -522,7 +539,7 @@ et ce qui le fait bouger. Et tout menu se referme de trois façons : sa **croix*
 | **Contenu** | **41 dilemmes**, **55 missions** en 5 actes verrouillés, **54 hauts faits**, campagne en 5 actes |
 | **Modes** | bac à sable, **campagne « La Chute »**, **siège sans fin**, **défi hebdomadaire** à graine partagée, plus **Nouvelle Partie +** |
 | **Temps** | saisons × 6 météos, cycle jour/nuit, vitesses ×1→×8, résolution hors-ligne jusqu'à 8 h |
-| **Tests** | **1 854 tests** Vitest et **7 parcours** Playwright de bout en bout |
+| **Tests** | **1 864 tests** Vitest et **7 parcours** Playwright de bout en bout |
 | **Sauvegarde** | `localStorage`, 3 emplacements, export/import en texte - aucun serveur, aucun compte |
 
 ## Stack
@@ -546,7 +563,7 @@ npm run dev:test  # mode test : ressources illimitées, chantiers/recrues instan
                   #    bouton « Attaque » pour déclencher un assaut à la demande
 npm run build     # production dans dist/ (châssis, art et récit en trois morceaux)
 npm run preview   # tester le build
-npm test          # 1 854 tests Vitest sur les règles du jeu
+npm test          # 1 864 tests Vitest sur les règles du jeu
 ```
 
 Les sept parcours de bout en bout sont en Playwright **Python** - la technologie déjà présente au

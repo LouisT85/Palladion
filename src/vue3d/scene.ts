@@ -7,6 +7,7 @@ import { jourDe, murMax, useGame } from '../game/store'
 import type { BuildingId, UnitId } from '../game/types'
 import { phaseJour } from '../components/map/Terrain'
 import { ambianceDe } from './ambiance'
+import { herbeDeButte } from './cite/metiers'
 import { aFlot, animerRivage, arpenter, assise, batir, batirRemparts, echafauder, enMer, inachever, ouvriers, palier, PIECES, piqueter, planter, RELAIS, RONDE, TREUIL, type Decor } from './cite'
 import { animerAtelier, MODELES_ATELIER } from './cite/metiers'
 import { tracer, type Enceinte } from './cite/murs'
@@ -285,6 +286,7 @@ export class Scene3D {
         }
       }
       const venus = B.semer(niv, s.saison, sol, this.vie?.plantes)
+      if (niv.carriere > 0) venus.touffe = new Float32Array([...venus.touffe, ...herbeDeButte(niv.carriere)])
       yield
       // au-delà de la plaine, on fait place aux champs et l'on plante ce que des mains ont planté
       const v = L.reboiser(venus)

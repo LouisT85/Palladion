@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 're
 import { BUILDING_IDS } from '../game/data'
 import { HEROS } from '../game/heros'
 import { useGame } from '../game/store'
+import { Picto } from '../components/ui/Picto'
 import type { Mode } from './regard'
 import type { Scene3D } from './scene'
 import { destinations, etatPan, type Destination } from './suivi'
@@ -14,7 +15,7 @@ const arc = (a: number, d: number) => {
 }
 
 /** le plan de la cité, nord en haut : où l'on est, où l'on se bat, où l'on peut aller */
-export function Plan({ scene, mode, aller, ouvert, ouvrir }: { scene: RefObject<Scene3D | null>; mode: Mode; aller: (d: Destination, plan?: boolean) => void; ouvert: boolean; ouvrir: (v: boolean) => void }) {
+export function Plan({ scene, mode, aller, ouvert, ouvrir, changer, ordonner }: { scene: RefObject<Scene3D | null>; mode: Mode; aller: (d: Destination, plan?: boolean) => void; ouvert: boolean; ouvrir: (v: boolean) => void; changer?: (m: Mode) => void; ordonner?: () => void }) {
   const chef = useRef<SVGGElement>(null)
   const oeil = useRef<SVGGElement>(null)
   const but = useRef<SVGCircleElement>(null)
@@ -97,8 +98,19 @@ export function Plan({ scene, mode, aller, ouvert, ouvrir }: { scene: RefObject<
         </g>
         <text x={0} y={-56} className="nord">N</text>
       </svg>
-      <button aria-expanded={ouvert} onClick={() => ouvrir(!ouvert)}>
-        {verbe} <kbd>G</kbd>
+      {/* au téléphone, les deux façons de voir tiennent en un bouton, sous le plan */}
+      {changer && (
+        <button className="v3d-bascule" onClick={() => changer(mode === 'pied' ? 'survol' : 'pied')}>
+          <Picto id={mode === 'pied' ? 'oeil' : 'personne'} /> {mode === 'pied' ? 'Ciel' : 'Chef'}
+        </button>
+      )}
+      {ordonner && (
+        <button className="principal" onClick={ordonner}>
+          Ordres
+        </button>
+      )}
+      <button aria-expanded={ouvert} aria-label={verbe} onClick={() => ouvrir(!ouvert)}>
+        {changer ? 'Lieux' : <>{verbe} <kbd>G</kbd></>}
       </button>
       {ouvert && (
         <div className="v3d-lieux" ref={liste} role="group" aria-label={verbe} onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), ouvrir(false))}>

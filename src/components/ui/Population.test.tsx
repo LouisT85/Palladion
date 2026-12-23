@@ -53,7 +53,7 @@ describe('recensement des habitants', () => {
     })
     m = monter(<PanneauPopulation onFermer={RIEN} />)
     expect(m.q('.modale-sous')?.textContent).toContain('3/7 habitants')
-    expect(m.q('.modale-sous')?.textContent).toContain('2 sans emploi')
+    expect(m.q('.modale-sous')?.textContent).toContain('2 adultes sans emploi')
   })
 
   it('signale l’habitant sans emploi comme enrôlable à la caserne', () => {

@@ -45,9 +45,9 @@ def corps() -> None:
 
 def ouvrir_le_panneau(sc: Scene) -> str:
     """« Vos parties » se trouve au bas de l'aide - c'est le seul chemin qui y mène."""
-    sc.clic_bouton("❔")
+    sc.clic_bouton("?")
     sc.attendre_texte("survivre à l’ombre de Troie", "l’aide ne s’ouvre pas")
-    sc.clic_bouton("💾 Vos parties")
+    sc.clic_bouton("Vos parties")
     sc.attendre_texte("Vos parties", "le panneau des sauvegardes ne s’ouvre pas")
     sc.attendre_visible(".emplacement")
     return sc.texte_de(".modale-chassis")

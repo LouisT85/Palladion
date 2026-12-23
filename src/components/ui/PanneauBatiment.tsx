@@ -4,7 +4,7 @@ import { BlocDuel } from './Duel'
 import { BlocLazaret } from './Lazaret'
 import { useState } from 'react'
 import { BUILDINGS, DEFENSES_DEFS, DEFENSE_IDS, REDOUTE_CADENCE_MS, REDOUTE_MAX, REDOUTE_PORTEE, redouteDmg, structureMax, LOT_ECHANGE, MARGE_PORT, METIERS, PROD, RENDEMENT_HORS_METIER, RES, TOURS_MAX, TOUR_COUTS, TOUR_PORTEE, UNITS, UNIT_IDS, coutEchange } from '../../game/data'
-import { candidatsPour, fmtDuree, metierDe, murMax, oisifs, peutPayer, popCap, postesPourvus, postesTotal, rendement, useGame } from '../../game/store'
+import { candidatsPour, enrolables, fmtDuree, metierDe, murMax, oisifs, peutPayer, popCap, postesPourvus, postesTotal, rendement, useGame } from '../../game/store'
 import type { BuildingId, ResourceId } from '../../game/types'
 import { Icone, Montant, type IconeId } from './Icones'
 import { Astuce } from './Infobulle'
@@ -181,7 +181,7 @@ function BlocOuvriers({ id, onVoirHabitants }: { id: BuildingId; onVoirHabitants
 function BlocHabitants({ onVoirHabitants }: { onVoirHabitants: () => void }) {
   const s = useGame()
   const cap = popCap(s)
-  const libres = oisifs(s)
+  const libres = enrolables(s)
   return (
     <div className="bloc">
       <h3>Habitants - {s.pop}/{cap}</h3>
@@ -195,8 +195,8 @@ function BlocHabitants({ onVoirHabitants }: { onVoirHabitants: () => void }) {
       </div>
       <div className="desc" style={{ fontSize: 12, color: '#93a7b4' }}>
         {libres.length > 0
-          ? `${libres.length} villageois sans emploi - à placer dans un atelier ou à enrôler à la caserne.`
-          : 'Tous les habitants ont un métier : aucun bras libre pour l’enrôlement.'}
+          ? `${libres.length} adulte${libres.length > 1 ? 's' : ''} sans emploi - à placer dans un atelier ou à enrôler à la caserne.`
+          : 'Tous les adultes ont un métier : aucun bras libre pour l’enrôlement.'}
       </div>
       <button style={{ width: '100%', marginTop: 7 }} onClick={onVoirHabitants}>
         Voir les habitants
@@ -209,19 +209,22 @@ function BlocCaserne({ onVoirHabitants }: { onVoirHabitants: () => void }) {
   const s = useGame()
   const now = s.lastSeen
   // une recrue est un bras retiré au village : seuls les oisifs partent (un artisan reste à son poste)
-  const dispo = oisifs(s).length
+  const dispo = enrolables(s).length
+  const enfants = oisifs(s).length - dispo
   return (
     <>
       <div className="bloc">
         <h3>Recruter (1 villageois par recrue)</h3>
         <div className="desc" style={{ fontSize: 12, marginBottom: 6 }}>
-          Villageois disponibles :{' '}
-          <b style={{ color: dispo > 0 ? '#5fae7d' : '#d05a41' }}>{dispo} sans emploi</b>
-          <span style={{ color: '#93a7b4' }}> - les artisans restent à leur poste.</span>
+          À enrôler :{' '}
+          <b style={{ color: dispo > 0 ? '#5fae7d' : '#d05a41' }}>
+            {dispo} adulte{dispo > 1 ? 's' : ''} sans emploi
+          </b>
+          {enfants > 0 && <span style={{ color: '#93a7b4' }}> ({enfants} enfant{enfants > 1 ? 's' : ''} encore trop jeune{enfants > 1 ? 's' : ''})</span>}
         </div>
         {dispo === 0 && (
           <div style={{ fontSize: 12, color: '#d98a4e', marginBottom: 6 }}>
-            Aucun bras libre : retirez un artisan de son atelier pour l’enrôler.
+            Aucun adulte libre : retirez un artisan de son atelier pour l’enrôler, ou attendez le prochain arrivant.
           </div>
         )}
         {UNIT_IDS.map((u) => {
@@ -247,7 +250,7 @@ function BlocCaserne({ onVoirHabitants }: { onVoirHabitants: () => void }) {
                     titre={`Lever un ${def.nom.toLowerCase()}`}
                     emoji={<Icone id={u} taille={18} />}
                     resume="Un habitant sans emploi prend les armes : le village perd un bras, la garnison gagne un homme."
-                    note={dispo < 1 ? 'Aucun villageois sans emploi à enrôler.' : `${dispo} habitant(s) disponible(s).`}
+                    note={dispo < 1 ? 'Aucun adulte sans emploi à enrôler.' : `${dispo} adulte${dispo > 1 ? 's' : ''} disponible${dispo > 1 ? 's' : ''}.`}
                   >
                     <button onClick={() => s.recruter(u, 1)} disabled={!peutPayer(s.resources, def.cost) || dispo < 1}>
                       +1
@@ -259,7 +262,7 @@ function BlocCaserne({ onVoirHabitants }: { onVoirHabitants: () => void }) {
                     resume="Cinq recrues à la file : elles se forment l’une après l’autre, dans l’ordre de la file."
                     note={
                       dispo < 5
-                        ? `Il faut 5 villageois sans emploi (${dispo} disponible${dispo > 1 ? 's' : ''}).`
+                        ? `Il faut 5 adultes sans emploi (${dispo} disponible${dispo > 1 ? 's' : ''}).`
                         : undefined
                     }
                   >
@@ -618,9 +621,9 @@ export function PanneauBatiment() {
           Niveau {b.level}/4 {!def.interieur && '· hors des murs'}
         </div>
       </header>
-      <div className="desc">{def.desc}</div>
+      <div className="desc panneau-dit">{def.desc}</div>
       {b.level > 0 && (
-        <div className="desc" style={{ marginTop: 6, fontStyle: 'italic', color: '#a8bac4' }}>
+        <div className="desc panneau-dit" style={{ marginTop: 6, fontStyle: 'italic', color: '#a8bac4' }}>
           « {def.niveaux[b.level - 1]} »
         </div>
       )}
@@ -748,7 +751,7 @@ export function PanneauBatiment() {
       {id === 'temple' && b.level > 0 && <BlocLazaret />}
 
       {!auMax && (
-        <div className="bloc">
+        <div className="bloc bloc-agrandir">
           <h3>
             {b.level === 0 ? 'Construire' : `Améliorer → niveau ${cible}`}
           </h3>

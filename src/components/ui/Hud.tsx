@@ -16,6 +16,7 @@ import {
   tauxParMinute,
   merFermee,
   useGame,
+  enrolables,
 } from '../../game/store'
 import { METEOS, SAISONS } from '../../game/saisons'
 import { VILLAGES_PAR_ID } from '../../game/expeditions'
@@ -24,6 +25,7 @@ import { HerosRapides } from './Heros'
 import { Icone, Montant } from './Icones'
 import { Astuce, Infobulle } from './Infobulle'
 import { BarreOrdres } from './Ordres'
+import { coucher } from './Paysage'
 import { Picto } from './Picto'
 import { JetonPlanDefense } from './PlanDefense'
 import { PanneauPopulation } from './Population'
@@ -111,6 +113,7 @@ export function BoutonPleinEcran() {
   const basculer = () => {
     try {
       if (document.fullscreenElement) document.exitFullscreen()?.catch(() => {})
+      else if (window.matchMedia?.('(pointer: coarse)').matches) void coucher()
       else document.documentElement.requestFullscreen()?.catch(() => {})
     } catch {
       // refus du navigateur : le jeu reste jouable en fenêtre
@@ -178,7 +181,8 @@ export function BarreRessources() {
   const taux = tauxParMinute(s)
   const stock = stockageMax(s)
   const cap = popCap(s)
-  const sansEmploi = s.villageois.filter((v) => v.poste === null).length
+  const sansEmploi = enrolables(s).length
+  const enfants = s.villageois.filter((v) => v.poste === null).length - sansEmploi
   // postes ouverts par les ateliers mais que personne ne tient
   const postesVides = BATIMENTS_A_POSTES.reduce((a, b) => a + Math.max(0, postesTotal(s, b) - postesPourvus(s, b)), 0)
 
@@ -287,10 +291,11 @@ export function BarreRessources() {
             { label: 'Population', valeur: `${s.pop} / ${cap}`, fort: true },
             { label: 'Habitations', valeur: `niveau ${s.buildings.maisons.level}` },
             {
-              label: 'Sans emploi',
+              label: 'Adultes sans emploi',
               valeur: sansEmploi,
               couleur: sansEmploi === 0 ? '#93a7b4' : '#e8c04a',
             },
+            { label: 'Enfants', valeur: enfants },
             { label: 'Postes non tenus', valeur: postesVides, couleur: postesVides > 0 ? '#d98a4e' : '#7fc79b' },
           ]}
           note={
@@ -471,7 +476,7 @@ export function DieuxRapides() {
               }
             >
               <button aria-label={`${dieu.nom}, ${dieu.benediction.nom} : ${cd > 0 ? `prêt dans ${Math.ceil(cd / 1000)} s` : `${cout} de faveur`}`} disabled={faveur < cout || cd > 0} onClick={() => benir(g)}>
-                <Icone id={g} taille={16} />{' '}
+                <Icone id={g} taille={16} /> <span className="qui">{dieu.nom}</span>
                 {cd > 0 ? `${Math.ceil(cd / 1000)}s` : <Montant n={cout} id="faveur" taille={13} />}
               </button>
             </Astuce>
@@ -494,7 +499,7 @@ export function DieuxRapides() {
  * réponses possibles. On ne peut plus le manquer, et on ne peut plus l'ignorer
  * sans le savoir.
  */
-function BandeauSecours() {
+export function BandeauSecours() {
   const appel = useGame((s) => s.appelSecours)
   const now = useGame((s) => s.lastSeen)
   const enCours = useGame((s) => s.battle !== null || s.expedition !== null)
@@ -533,6 +538,104 @@ function BandeauSecours() {
   )
 }
 
+/** le moral de la ligne et le champion d'en face : ce qu'on surveille pendant qu'on se bat */
+export function EtatAssaut() {
+  const battle = useGame((s) => s.battle)
+  const now = useGame((s) => s.lastSeen)
+  if (!battle) return null
+  /*
+   * Le champion achéen. Tant qu'il est debout, on affiche son nom, sa vie et
+   * la manœuvre qu'il prépare avec le décompte : c'est ce qui permet de choisir
+   * entre le tuer d'abord et laisser tomber sa capacité.
+   */
+  const champ = battle.champion
+  const def = champ ? CHAMPION_PAR_ID[champ.id] : null
+  const porteur = champ ? battle.fighters.find((f) => f.id === champ.fighterId) : undefined
+  const vieChamp = porteur && porteur.maxHp > 0 ? Math.max(0, porteur.hp / porteur.maxHp) : 0
+  const avantManoeuvre = champ && !champ.lancee ? Math.max(0, champ.capaciteA - now) : 0
+  /*
+   * Le moral de la garnison. Sans ce chiffre, la panique se voyait sans se
+   * comprendre : des hommes rompaient et le joueur n'avait aucun moyen de
+   * savoir qu'il était à deux pertes de voir sa ligne céder - ni qu'un héros
+   * appelé maintenant la retiendrait.
+   */
+  const moral = battle.moral?.defense ?? 1
+  const heroTient = battle.fighters.some((f) => f.heros && f.camp === 'defense' && f.etat !== 'mort' && f.etat !== 'fuite')
+  const seuil = heroTient ? SEUIL_PANIQUE_HEROS : SEUIL_PANIQUE
+  const rompt = moral < seuil
+  return (
+    <>
+      <div className="detail moral-ligne">
+        <span className={`moral-jauge${rompt ? ' rompt' : ''}`}>
+          <div style={{ width: `${Math.round(moral * 100)}%` }} />
+          {/* le seuil de rupture, tracé sur la jauge : on voit venir */}
+          <span className="moral-seuil" style={{ left: `${Math.round(seuil * 100)}%` }} />
+        </span>
+        {rompt ? (
+          <b style={{ color: '#e0715a' }}>La ligne rompt - vos hommes lâchent</b>
+        ) : (
+          <span>Ligne tenue · rupture sous {Math.round(seuil * 100)} %</span>
+        )}
+        {/*
+          « - un héros rallie » en toutes lettres poussait cette ligne sur DEUX
+          rangs dans un panneau de 330 px, et deux rangs de moral, c'était 15 px
+          pris à la bande libre. L'emblème dit la même chose ; l'astuce donne le
+          chiffre, qui est ce qui compte vraiment.
+        */}
+        {heroTient && (
+          <Astuce
+            titre="Un héros rallie la ligne"
+            resume="Tant qu’un héros tient debout de votre côté, vos hommes endurent bien plus avant de rompre."
+            lignes={[
+              { label: 'Rupture, sans héros', valeur: `${Math.round(SEUIL_PANIQUE * 100)} %` },
+              { label: 'Rupture, héros debout', valeur: `${Math.round(SEUIL_PANIQUE_HEROS * 100)} %`, fort: true },
+            ]}
+            note="S’il tombe ou s’enfuit, le seuil remonte aussitôt."
+          >
+            <b className="moral-heros"><Picto id="bouclier" titre="Un héros rallie la ligne" /></b>
+          </Astuce>
+        )}
+      </div>
+      {champ && def && (
+        <div className={`champion-ligne${champ.abattu ? ' abattu' : ''}`}>
+          <span className="champion-nom">
+            <Picto e={champ.emoji} /> {champ.nom}
+          </span>
+          {champ.abattu ? (
+            <span className="champion-mort">abattu - sa manœuvre est morte avec lui</span>
+          ) : (
+            <>
+              <Astuce
+                titre={champ.nom}
+                resume={`${Math.round(vieChamp * 100)} % de ses forces. Abattez-le et sa manœuvre meurt avec lui - c’est la seule façon de l’éteindre.`}
+              >
+                <span className="champion-vie">
+                  <i style={{ width: `${Math.round(vieChamp * 100)}%` }} />
+                </span>
+              </Astuce>
+              <Astuce
+                titre={def.capacite.nom}
+                resume={def.capacite.desc}
+                note={
+                  champ.lancee
+                    ? 'Elle est en cours : il est trop tard pour l’empêcher.'
+                    : `Elle tombe dans ${Math.ceil(avantManoeuvre / 1000)} s. Le décompte est annoncé exprès : vous avez le temps de vous y préparer.`
+                }
+              >
+                <span className="champion-manoeuvre">
+                  {champ.lancee
+                    ? `${def.capacite.nom} - en cours`
+                    : `${def.capacite.nom} dans ${Math.ceil(avantManoeuvre / 1000)} s`}
+                </span>
+              </Astuce>
+            </>
+          )}
+        </div>
+      )}
+    </>
+  )
+}
+
 export function BandeauAlerte() {
   const battle = useGame((s) => s.battle)
   const expedition = useGame((s) => s.expedition)
@@ -555,26 +658,6 @@ export function BandeauAlerte() {
 
   if (battle) {
     const restants = battle.fighters.filter((f) => f.camp === 'attaque' && f.etat !== 'mort').length
-    /*
-     * Le champion achéen. Tant qu'il est debout, on affiche son nom, sa vie et
-     * la manœuvre qu'il prépare avec le décompte : c'est ce qui permet de choisir
-     * entre le tuer d'abord et laisser tomber sa capacité.
-     */
-    const champ = battle.champion
-    const def = champ ? CHAMPION_PAR_ID[champ.id] : null
-    const porteur = champ ? battle.fighters.find((f) => f.id === champ.fighterId) : undefined
-    const vieChamp = porteur && porteur.maxHp > 0 ? Math.max(0, porteur.hp / porteur.maxHp) : 0
-    const avantManoeuvre = champ && !champ.lancee ? Math.max(0, champ.capaciteA - now) : 0
-    /*
-     * Le moral de la garnison. Sans ce chiffre, la panique se voyait sans se
-     * comprendre : des hommes rompaient et le joueur n'avait aucun moyen de
-     * savoir qu'il était à deux pertes de voir sa ligne céder - ni qu'un héros
-     * appelé maintenant la retiendrait.
-     */
-    const moral = battle.moral?.defense ?? 1
-    const heroTient = battle.fighters.some((f) => f.heros && f.camp === 'defense' && f.etat !== 'mort' && f.etat !== 'fuite')
-    const seuil = heroTient ? SEUIL_PANIQUE_HEROS : SEUIL_PANIQUE
-    const rompt = moral < seuil
     return (
       /*
        * `assaut` est ADDITIVE : `.bandeau` continue de servir le siège, le défi, le
@@ -590,73 +673,7 @@ export function BandeauAlerte() {
           droit d'occuper sans mordre sur elles. La brèche, elle, se crie.
         */}
         {battle.breche && <div className="detail">Les remparts sont percés : mêlée dans le village !</div>}
-        <div className="detail moral-ligne">
-          <span className={`moral-jauge${rompt ? ' rompt' : ''}`}>
-            <div style={{ width: `${Math.round(moral * 100)}%` }} />
-            {/* le seuil de rupture, tracé sur la jauge : on voit venir */}
-            <span className="moral-seuil" style={{ left: `${Math.round(seuil * 100)}%` }} />
-          </span>
-          {rompt ? (
-            <b style={{ color: '#e0715a' }}>La ligne rompt - vos hommes lâchent</b>
-          ) : (
-            <span>Ligne tenue · rupture sous {Math.round(seuil * 100)} %</span>
-          )}
-          {/*
-            « - un héros rallie » en toutes lettres poussait cette ligne sur DEUX
-            rangs dans un panneau de 330 px, et deux rangs de moral, c'était 15 px
-            pris à la bande libre. L'emblème dit la même chose ; l'astuce donne le
-            chiffre, qui est ce qui compte vraiment.
-          */}
-          {heroTient && (
-            <Astuce
-              titre="Un héros rallie la ligne"
-              resume="Tant qu’un héros tient debout de votre côté, vos hommes endurent bien plus avant de rompre."
-              lignes={[
-                { label: 'Rupture, sans héros', valeur: `${Math.round(SEUIL_PANIQUE * 100)} %` },
-                { label: 'Rupture, héros debout', valeur: `${Math.round(SEUIL_PANIQUE_HEROS * 100)} %`, fort: true },
-              ]}
-              note="S’il tombe ou s’enfuit, le seuil remonte aussitôt."
-            >
-              <b className="moral-heros"><Picto id="bouclier" titre="Un héros rallie la ligne" /></b>
-            </Astuce>
-          )}
-        </div>
-        {champ && def && (
-          <div className={`champion-ligne${champ.abattu ? ' abattu' : ''}`}>
-            <span className="champion-nom">
-              <Picto e={champ.emoji} /> {champ.nom}
-            </span>
-            {champ.abattu ? (
-              <span className="champion-mort">abattu - sa manœuvre est morte avec lui</span>
-            ) : (
-              <>
-                <Astuce
-                  titre={champ.nom}
-                  resume={`${Math.round(vieChamp * 100)} % de ses forces. Abattez-le et sa manœuvre meurt avec lui - c’est la seule façon de l’éteindre.`}
-                >
-                  <span className="champion-vie">
-                    <i style={{ width: `${Math.round(vieChamp * 100)}%` }} />
-                  </span>
-                </Astuce>
-                <Astuce
-                  titre={def.capacite.nom}
-                  resume={def.capacite.desc}
-                  note={
-                    champ.lancee
-                      ? 'Elle est en cours : il est trop tard pour l’empêcher.'
-                      : `Elle tombe dans ${Math.ceil(avantManoeuvre / 1000)} s. Le décompte est annoncé exprès : vous avez le temps de vous y préparer.`
-                  }
-                >
-                  <span className="champion-manoeuvre">
-                    {champ.lancee
-                      ? `${def.capacite.nom} - en cours`
-                      : `${def.capacite.nom} dans ${Math.ceil(avantManoeuvre / 1000)} s`}
-                  </span>
-                </Astuce>
-              </>
-            )}
-          </div>
-        )}
+        <EtatAssaut />
         {/*
           CE QUE LE JOUEUR PEUT FAIRE de la bataille, et pas seulement regarder.
           Trois SECTIONS dans un seul cadre, séparées par un filet et non par des

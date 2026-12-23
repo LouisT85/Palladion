@@ -537,7 +537,8 @@ svg.carte-exp {
   left: 50%;
   transform: translateX(-50%);
   z-index: 20;
-  background: linear-gradient(180deg, #4a1c12ee, #33130ce6);
+  /* un aplat : un dégradé arrondi figeait la première image de l’assaut un quart de seconde */
+  background: #3f180feb;
   border: 1px solid #8a4530;
   border-radius: 10px;
   padding: 8px 18px;
@@ -965,6 +966,10 @@ button.ordres-pli.actif {
   gap: 6px;
   justify-content: center;
   margin-top: 7px;
+}
+/* le nom ne se lit que sur les gros boutons du téléphone ; à la souris, il est dans la bulle */
+.dieux-rapides .qui {
+  display: none;
 }
 .dieux-rapides button {
   font-size: 12px;
@@ -5828,5 +5833,206 @@ button.plan-poser {
     left: 332px;
     max-width: calc(100% - 344px);
     transform: none;
+  }
+}
+
+/* ═══════════ TÉLÉPHONE ═══════════
+   Debout, deux rangs qui défilent du pouce ; couché, un seul. Rien n'est retiré :
+   ce qui dépasse se fait glisser, et le bord s'estompe pour le dire. */
+.app {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: #12212f;
+}
+@media (pointer: coarse) {
+  body {
+    overscroll-behavior: none;
+  }
+  button,
+  select,
+  .hud .pastille,
+  .hud .res {
+    touch-action: manipulation;
+  }
+  .exp3d {
+    inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .modale-croix {
+    min-width: 42px;
+    min-height: 42px;
+  }
+  .modale button {
+    min-height: 42px;
+  }
+}
+@media (max-width: 760px), (max-height: 500px) {
+  .hud-rang {
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-height: 46px;
+    padding: 2px 0 2px 6px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .hud-rang::-webkit-scrollbar {
+    display: none;
+  }
+  .hud-rang::after {
+    content: '';
+    position: sticky;
+    right: 0;
+    flex: none;
+    align-self: stretch;
+    width: 26px;
+    background: linear-gradient(90deg, transparent, #142536);
+    pointer-events: none;
+  }
+  .hud [data-tuto] {
+    scroll-margin-inline: 44px;
+  }
+  .hud-rang > *,
+  .hud-rang .hud-actions,
+  .hud-rang .ressources,
+  .hud-rang .hud-groupe {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+  .hud-rang .ressources {
+    gap: 4px;
+  }
+  .hud-rang .res {
+    flex: none;
+    min-width: 58px;
+    min-height: 36px;
+    padding: 3px 6px;
+    font-size: 13px;
+  }
+  .res .taux,
+  .res .nom-res {
+    display: none;
+  }
+  .hud-rang .hud-actions {
+    gap: 4px;
+  }
+  .hud-actions button:not(.son-muet),
+  .hud-actions .bouton-aide {
+    min-width: 42px;
+    min-height: 40px;
+    padding: 5px 8px;
+    font-size: 15px;
+  }
+  .hud-rang .hud-groupe {
+    gap: 5px;
+    margin-left: 0;
+    padding-left: 6px;
+    border-left: 1px solid #24384e;
+  }
+  .hud .pastille {
+    min-height: 36px;
+    padding: 3px 9px;
+    font-size: 13px;
+  }
+  .vitesses button {
+    min-width: 40px;
+    min-height: 38px;
+  }
+  .missions-titre {
+    min-height: 40px;
+  }
+}
+@media (max-height: 500px) {
+  header.hud {
+    flex-direction: row;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .hud-rang {
+    flex: none;
+    overflow: visible;
+  }
+  .hud-rang + .hud-rang {
+    border-top: 0;
+    border-left: 1px solid #24384e;
+    background: none;
+  }
+  .hud-rang:first-child::after {
+    display: none;
+  }
+  .son-panneau {
+    position: fixed;
+    top: 54px;
+    left: 10px;
+    width: min(330px, calc(100% - 20px));
+    max-height: calc(100dvh - 64px);
+    overflow-y: auto;
+  }
+}
+@media (max-height: 500px) {
+  /* couché, l'encart de Zeus laisse voir ce qu'il montre : le portrait cède la place */
+  .tuto-zeus {
+    display: none;
+  }
+  .tuto-carte {
+    width: min(400px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+  }
+}
+
+/* tenu debout, le jeu propose de se coucher : rien ne passe devant */
+.paysage {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  padding: 24px;
+  background: #0e1a24;
+  text-align: center;
+}
+.paysage svg {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.paysage .avant {
+  opacity: 0.35;
+}
+.paysage .apres {
+  fill: #0e1a24;
+}
+.paysage h2 {
+  margin: 0;
+  color: var(--gold);
+}
+.paysage p {
+  max-width: 32ch;
+  margin: 0 0 8px;
+  line-height: 1.45;
+}
+.paysage .principal {
+  min-width: 240px;
+  min-height: 54px;
+  font-size: 17px;
+}
+.paysage-debout {
+  min-height: 42px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+@media (max-height: 500px) {
+  /* couché, les grands panneaux prennent la largeur : c'est elle qui abonde */
+  .modale {
+    max-height: calc(100dvh - 12px);
+  }
+  .modale-chassis {
+    width: min(860px, calc(100vw - 24px));
+    max-width: none;
   }
 }

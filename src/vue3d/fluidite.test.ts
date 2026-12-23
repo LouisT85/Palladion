@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Fluidite, MAX_FAITS, MAX_RELEVES_FLUIDITE, type Contexte, type Source } from './fluidite'
 
 const calme: Contexte = { vue: 'chef', bataille: false, chantiers: 0, fenetre: null, vitesse: 1 }
-const scene = (): Source => ({ m: { gpu: 5, qualite: 3, carte: 'Carte d’essai', traine: { phase: 0 } }, echelle: 1, regard: { mode: 'pied', px: 0, pz: 0, allure: 0 } })
+const scene = (): Source => ({ m: { gpu: 5, qualite: 3, puce: 'Carte d’essai', traine: { phase: 0 } }, dosage: { echelle: 1 }, regard: { mode: 'pied', px: 0, pz: 0, allure: 0 } })
 
 describe('le journal de fluidité', () => {
   let t = 0

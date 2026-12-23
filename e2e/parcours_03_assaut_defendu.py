@@ -6,7 +6,7 @@ Le cœur du jeu, et la partie que rien ne vérifiait en entier : on force un
 assaut, le bandeau paraît, chaque pan de l'enceinte affiche sa propre jauge de
 structure, la bataille se joue seule, et elle se CONCLUT par un rapport.
 
-Le parcours a besoin du mode test (port 5199) pour le bouton « 🧪 Attaque » :
+Le parcours a besoin du mode test (port 5199) pour le bouton « Attaque test » :
 sans lui il faudrait attendre le calendrier - onze minutes pour le premier
 assaut d'une partie neuve.
 
@@ -28,6 +28,7 @@ parcours sur un front unique - le multi-front ne serait pas éprouvé.
     python3 e2e/parcours_03_assaut_defendu.py [--port 5199]
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -60,11 +61,11 @@ def corps() -> None:
 
 def forcer_l_assaut(sc: Scene) -> None:
     exige(
-        "🧪 TEST" in sc.texte(),
+        sc.page.locator(".pastille.test").count() > 0,
         "ce parcours exige le serveur en mode test (npm run dev:test, port 5199)",
     )
     exige(sc.etat()["battle"] is None, "une bataille est déjà en cours au démarrage")
-    sc.clic_bouton("🧪 Attaque")
+    sc.clic_bouton("Attaque test")
     sc.attendre(lambda: sc.etat()["battle"] is not None, "l’assaut forcé ne se déclenche pas", delai=30)
 
 
@@ -85,13 +86,13 @@ def lire_le_bandeau(sc: Scene) -> None:
 def lire_les_jauges_par_secteur(sc: Scene) -> None:
     """
     Une jauge par pan assailli, posée à l'aplomb de son mur, portant son nom et
-    ses points de structure (« 🧱 1250 / 1250 »). C'est la seule lecture qui dise
+    ses points de structure (« 1250 / 1250 »). C'est la seule lecture qui dise
     quel pan souffre.
     """
     secteurs = sc.etat()["battle"]["secteurs"]
     exige(secteurs >= 2, f"la vague ne s’est pas répartie sur plusieurs fronts ({secteurs} secteur)")
 
-    jauges = sc.page.locator("svg.carte text").filter(has_text="🧱")
+    jauges = sc.page.locator("svg.carte text").filter(has_text=re.compile(r"\d+ / \d+"))
     sc.attendre(
         lambda: jauges.count() >= secteurs,
         f"seules {jauges.count()} jauge(s) de structure pour {secteurs} secteurs assaillis",
@@ -119,6 +120,8 @@ def attendre_le_rapport(sc: Scene) -> None:
         "l’assaut s’achève sans rapport de bataille",
         delai=30,
     )
+    # en relief, la garnison acclame trois secondes et demie avant que le rapport ne s’ouvre
+    sc.attendre_visible(".voile .modale h2")
     titre = sc.texte_de(".voile .modale h2")
     exige(titre.strip() != "", "le rapport de bataille n’a pas de titre")
     sc.capture("rapport-bataille")

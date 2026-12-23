@@ -193,6 +193,8 @@ import { GRACE_PAR_ID, cumulerFaveurs, dieuDe, graceSuivante, type BonusFaveurs 
 import {
   AGE_ADULTE,
   AGE_LIMITE,
+  ainesAppeles,
+  peutNaitre,
   ANS_PAR_JOUR,
   ageDe,
   estAdulte,
@@ -1069,14 +1071,20 @@ export function rendement(
   return Math.min(1, force / total)
 }
 /** villageois de ce métier qui ne sont affectés nulle part - les meilleurs candidats */
-export function candidatsPour(s: Pick<GameState, 'villageois'>, b: BuildingId): Villageois[] {
-  const libres = s.villageois.filter((v) => v.poste === null)
-  // le bon métier d'abord, les bonnes volontés ensuite
-  return [...libres].sort((x, y) => Number(y.metier === b) - Number(x.metier === b))
+export function candidatsPour(s: Pick<GameState, 'villageois'> & Partial<Pick<GameState, 'lastSeen' | 'createdAt'>>, b: BuildingId): Villageois[] {
+  const jour = s.lastSeen !== undefined && s.createdAt !== undefined ? jourDe({ lastSeen: s.lastSeen, createdAt: s.createdAt }) : 9999
+  // les adultes avant les enfants, et parmi eux le bon métier avant les bonnes volontés
+  const rang = (v: Villageois) => Number(estAdulte(v, jour)) * 2 + Number(v.metier === b)
+  return s.villageois.filter((v) => v.poste === null).sort((x, y) => rang(y) - rang(x))
 }
 /** villageois sans emploi - ceux qu'on peut enrôler ou affecter */
 export function oisifs(s: Pick<GameState, 'villageois'>): Villageois[] {
   return s.villageois.filter((v) => v.poste === null)
+}
+/** ceux que la caserne peut lever : sans emploi, et en âge de porter les armes */
+export function enrolables(s: Pick<GameState, 'villageois' | 'lastSeen' | 'createdAt'>): Villageois[] {
+  const jour = jourDe(s)
+  return s.villageois.filter((v) => v.poste === null && estAdulte(v, jour))
 }
 /** bâtiments qui offrent des postes (dans l'ordre de la carte) */
 export const BATIMENTS_A_POSTES = BUILDING_IDS.filter((b) => POSTES[b] !== undefined)
@@ -1152,13 +1160,14 @@ function syncVillageois(s: GameState): void {
      *
      *  · un FOYER a un enfant. L'enfant porte la maison de son parent, apprend le
      *    métier de son père ou de sa mère, et met huit journées à devenir utile ;
-     *  · à défaut de foyer, quelqu'un ARRIVE de la côte, adulte et avec le métier
-     *    qui manque. C'est plus commode, mais on ne le choisit pas.
+     *  · à défaut de foyer, ou quand le village compte déjà son quart d'enfants,
+     *    quelqu'un ARRIVE de la côte, adulte et avec le métier qui manque. C'est
+     *    plus commode, mais on ne le choisit pas.
      *
      * Marier son forgeron, c'est donc se donner des forgerons. Le laisser mourir
      * célibataire, c'est perdre la forge avec lui.
      */
-    const foyers = foyersFeconds(s.villageois, jour)
+    const foyers = peutNaitre(s.villageois, jour) ? foyersFeconds(s.villageois, jour) : []
     const foyer = foyers.length > 0 ? foyers[Math.floor(Math.random() * foyers.length)] : null
     const conjoint = foyer ? s.villageois.find((v) => v.id === foyer.conjoint) : undefined
     if (foyer && conjoint) {
@@ -1192,6 +1201,13 @@ function syncVillageois(s: GameState): void {
     const i = s.villageois.findIndex((v) => v.poste === null)
     const [parti] = s.villageois.splice(i >= 0 ? i : s.villageois.length - 1, 1)
     if (parti) veuvage(s, parti)
+  }
+  // les adultes sont tombés : les aînés n'attendent pas leurs seize ans pour les remplacer
+  const aines = ainesAppeles(s.villageois, jour)
+  for (const v of aines) v.neLe = jour - AGE_ADULTE / ANS_PAR_JOUR
+  if (aines.length > 0) {
+    const n = aines.length
+    pushToast(s, '👥', n === 1 ? `Le village manque de bras : ${aines[0].nom} prend sa place d’adulte.` : `Le village manque de bras : ${n} jeunes prennent leur place d’adultes.`)
   }
   // un poste supprimé par une rétrogradation libère son occupant
   for (const v of s.villageois) {
@@ -5188,10 +5204,9 @@ if (s.blocus) {
          * de nourrissons ne lève donc pas d'armée - c'est le prix d'une natalité
          * qu'on n'a pas préparée.
          */
-        const jourCourant = jourDe(s)
-        const dispo = s.villageois.filter((v) => v.poste === null && estAdulte(v, jourCourant))
+        const dispo = enrolables(s)
         if (dispo.length < n) {
-          const enfants = s.villageois.filter((v) => v.poste === null && !estAdulte(v, jourCourant)).length
+          const enfants = oisifs(s).length - dispo.length
           pushToast(
             s,
             '👥',

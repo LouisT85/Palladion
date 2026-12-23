@@ -3,6 +3,9 @@ import { C, hex, MAT, type Teinte } from '../maillage'
 import type { V3 } from '../maths'
 import { cos, nuancer, P, sin, PI, type Atelier } from './commun'
 import { de, PIERRES } from './macon'
+import { assises, bloc, veine, type Nappe } from './parement'
+import { tronc } from './rondins'
+import { bossage } from './sculpture'
 
 const FOND = -2.1
 /** nus intérieurs des culées : l'eau passe entre les deux */
@@ -10,9 +13,36 @@ const A = DOUVE[0] + 0.35
 const B = DOUVE[1] - 0.3
 const MI = (A + B) / 2
 
+/**
+ * Tant que nul n'a creusé de douve, c'est la boue qu'il faut franchir : au
+ * hameau, des rondins couchés dans l'ornière ; au bourg, un pavé de grosses
+ * dalles entre deux bordures. Rien n'y dépasse la semelle.
+ */
+function seuil(a: Atelier, n: number): void {
+  const { m } = a
+  if (n < 1) return
+  if (n === 1) {
+    for (let i = 0; i < 15; i++) {
+      const x = 33.75 + i * 0.235
+      const r = 0.1 + de(i, 501) * 0.02
+      tronc(m, [x + (de(i, 502) - 0.5) * 0.09, 0.035 - r + de(i, 503) * 0.012, -1.45 - de(i, 504) * 0.34], [x, 0.035 - r + de(i, 505) * 0.012, 1.45 + de(i, 506) * 0.34], r, 5100 + i, { S: 8, J: 3, tors: 0.02, r2: r, ecorce: de(i, 507) < 0.3 ? 1 : 0, bouts: 3, k: 0.86 })
+    }
+    for (const s of [-1, 1]) {
+      // deux longrines les tiennent, calées de piquets
+      tronc(m, [33.7, 0.06, s * 1.66], [37.2, 0.05, s * 1.7], 0.09, 5120 + s, { S: 8, J: 5, tors: 0.08, ecorce: 1, bouts: 3 })
+      for (let i = 0; i < 4; i++) tronc(m, [34.1 + i * 0.95, -0.1, s * 1.83], [34.1 + i * 0.95 + 0.03, 0.3 + de(i, 508) * 0.12, s * 1.84], 0.04, 5130 + i * 2 + s, { S: 5, J: 1, ecorce: 1, bouts: 2 })
+    }
+    return
+  }
+  const f: Nappe = (u, y, e) => [y, e, -u]
+  const rangs = [34.38, 34.86, 35.4, 35.86, 36.4, 36.9, 37.4]
+  for (let i = 0; i < rangs.length - 1; i++) assises(m, f, -1.62, 1.62, [rangs[i], rangs[i + 1]], { mat: MAT.PIERRE, t: (_u, _y, g) => nuancer(veine(PIERRES[2].t, g), 0.9), s: 0.035, large: [0.42, 0.95], g: 5200 + i * 31 })
+  for (const s of [-1, 1]) for (let i = 0; i < 6; i++) bloc(m, (u, y, e) => [34.4 + u, y, s * (1.86 + e) * 1], i * 0.5, i * 0.5 + 0.48, -0.08, 0.14 + de(i, s + 509) * 0.07, 0.05, MAT.PIERRE, veine(PIERRES[2].t, 5300 + i + s * 9), 5300 + i + s * 9, 1.2)
+}
+
 /** le pont de la porte, en repère du monde : poutres sur pile au niveau 3, arche au niveau 4 */
 export function pont(a: Atelier, n: number): void {
-  if (n < 3) return
+  if (n < 3) return seuil(a, n)
   const { m } = a
   const t = PIERRES[n].t
   const pave = (x0: number, x1: number, y0: number, y1: number, d: number, z = 0, c: Teinte = t, mat: number = MAT.PIERRE) => m.boite((x0 + x1) / 2, y0, z, x1 - x0, y1 - y0, d, mat, c)
@@ -64,12 +94,14 @@ function travee(a: Atelier): void {
     m.poutre([x, 0.5, z], [x, 3.25, z], 0.13, MAT.BOIS, P.rouge, 10, 0.105)
     m.boite(x, 3.05, z, 0.36, 0.16, 0.36, MAT.BOIS, P.bleu, true)
     m.poutre([x, 2.45, z], [x, 3.12, z - s * 0.6], 0.05, MAT.BOIS, C.boisSombre, 5)
-    m.poutre([x + 0.13, 1.75, z], [x + 0.17, 1.75, z], 0.3, MAT.BRONZE, C.bronze, 16, 0.24)
-    m.poutre([x + 0.17, 1.75, z], [x + 0.21, 1.75, z], 0.2, MAT.ENDUIT, P.bleu, 14, 0.08)
+    a.dans(x + 0.13, 1.75, z, PI / 2, () => {
+      bossage(m, 0, 0, 0, 0.31, 1, C.bronze, 24)
+      bossage(m, 0, 0, 0.06, 0.16, 1, P.bleu, 16, MAT.ENDUIT)
+    })
   }
   m.boite(PONT.x1 + 0.12, 3.2, 0, 0.22, 0.24, 5.5, MAT.BOIS, C.bois, true)
   m.boite(PONT.x1 + 0.12, 3.44, 0, 0.42, 0.07, 5.8, MAT.BOIS, nuancer(C.toit, 0.9), true)
-  for (let i = -4; i <= 4; i++) m.poutre([PONT.x1 + 0.22, 3.32, i * 0.55], [PONT.x1 + 0.255, 3.32, i * 0.55], 0.075, MAT.BRONZE, C.bronze, 9, 0.04)
+  for (let i = -4; i <= 4; i++) a.dans(PONT.x1 + 0.225, 3.32, i * 0.55, PI / 2, () => bossage(m, 0, 0, 0, 0.08, 1, i % 2 ? C.or : C.bronze, 14))
   // le garde-corps : poteaux, lisses et croix de Saint-André
   const X = [PONT.x0 + 0.12, 36.05, MI, 38.2, PONT.x1 - 0.22]
   for (const s of [-1, 1]) {
@@ -156,10 +188,20 @@ function arche(a: Atelier, t: Teinte): void {
       // des boucliers de bronze scellés au parapet, un pan sur deux
       if (i % 2) {
         const [x, y] = [(xa + xb) / 2, 0.08 + haut((u + v) / 2) * 0.5]
-        for (const c2 of [-1, 1]) m.poutre([x, y, s * 1.92 + c2 * 0.12], [x, y, s * 1.92 + c2 * 0.155], 0.16, MAT.BRONZE, C.bronze, 12, 0.09)
+        for (const c2 of [-1, 1] as const) bossage(m, x, y, s * 1.92 + c2 * 0.16, 0.165, c2, i % 4 === 1 ? C.bronze : C.or, 24)
       }
       bande(0.17, haut, (k) => haut(k) + 0.09, MAT.MARBRE, P.marbre)
     }
+    m.dePres(() => {
+      // le parapet est bâti de dalles debout, la rive de l'arche de claveaux qu'on peut compter
+      for (const c2 of [-1, 1]) {
+        const p: Nappe = (u, y, e) => [x0 + u, 0.05 + y * (haut(u / (x1 - x0)) - 0.05), s * 1.92 + c2 * (0.12 + e)]
+        assises(m, p, 0.28, x1 - x0 - 0.2, [0, 1], { mat: MAT.ENDUIT, t: (_, __, g) => veine(t, g), s: 0.03, large: [0.5, 0.75], g: 900 + s * 7 + c2 })
+      }
+      const f: Nappe = (u, q, e) => [MI + sin(u / r) * q, yc + cos(u / r) * q, s * (L + 0.052 + e)]
+      const l = (2 * w * r) / K
+      for (let i = 0; i < K; i++) if (i !== (K - 1) / 2) bloc(m, f, -w * r + i * l, -w * r + (i + 1) * l, r, r + E + (i % 2 ? 0.05 : 0), 0.04, MAT.ENDUIT, veine(t, i * 3 + s), i * 7 + s, 0.6)
+    })
     // les dés d'about et leurs pommes de bronze
     for (const x of [x0 + 0.12, x1 - 0.02]) {
       m.boite(x, -0.1, s * 1.92, 0.42, 0.95, 0.42, MAT.PIERRE, t)

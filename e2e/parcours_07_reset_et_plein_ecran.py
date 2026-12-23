@@ -61,9 +61,9 @@ def basculer_en_plein_ecran(sc: Scene) -> None:
 def abandonner_la_cite(sc: Scene) -> None:
     exige(sc.etat()["buildings"]["ferme"]["level"] == 2, "la cité de départ n’est pas celle attendue")
 
-    sc.clic_bouton("❔")
+    sc.clic_bouton("?")
     sc.attendre_texte("survivre à l’ombre de Troie", "l’aide ne s’ouvre pas")
-    sc.clic_bouton("🔥 Recommencer une nouvelle partie")
+    sc.clic_bouton("Recommencer une nouvelle partie")
     sc.attendre_texte("Cette partie sera perdue à jamais", "la demande de confirmation n’apparaît pas")
     sc.capture("confirmation-reset")
     sc.clic_bouton("Tout effacer")

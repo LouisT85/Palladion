@@ -3,7 +3,7 @@ import { Vignette } from '../components/map/Vignette'
 import { Montant } from '../components/ui/Icones'
 import { Picto } from '../components/ui/Picto'
 import { BUILDING_IDS, BUILDINGS } from '../game/data'
-import { chantiersMenes, oisifs, useGame } from '../game/store'
+import { chantiersMenes, enrolables, oisifs, useGame } from '../game/store'
 import type { BuildingId } from '../game/types'
 import { embaucher, ouvrage } from './ouvrage'
 
@@ -17,7 +17,9 @@ export function Ordres({ fermer, aller }: { fermer: () => void; aller: (b: Build
   const lignes = useRef<BuildingId[] | null>(null)
   lignes.current ??= [...BUILDING_IDS].sort((a, b) => RANG[ouvrage(s, a).etat] - RANG[ouvrage(s, b).etat])
   useEffect(() => boite.current?.querySelector<HTMLButtonElement>('.ordre:not(:disabled)')?.focus(), [])
-  const libres = oisifs(s).length
+  // un enfant peut tenir un poste, mais on compte les bras à part, comme dans le bandeau
+  const libres = enrolables(s).length
+  const enfants = oisifs(s).length - libres
   const menes = chantiersMenes(s)
   return (
     <section className="v3d-ordres" ref={boite} aria-label="Donner un ordre">
@@ -28,7 +30,7 @@ export function Ordres({ fermer, aller }: { fermer: () => void; aller: (b: Build
         </button>
         <p>
           <span>
-            <Picto id="personne" /> {libres} sans travail
+            <Picto id="personne" /> {libres} adulte{libres > 1 ? 's' : ''} sans travail{enfants > 0 && `, ${enfants} enfant${enfants > 1 ? 's' : ''}`}
           </span>
           <span>
             <Picto id="marteau" /> {menes} chantier{menes > 1 ? 's' : ''} sur 2

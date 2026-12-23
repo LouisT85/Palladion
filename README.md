@@ -13,7 +13,10 @@ amélioration, à chaque saison, à chaque brèche. Puis publiez votre cité en 
 vingt caractères, et laissez un ami venir s'y casser les dents.
 
 **100 % front-end** (React + TypeScript + SVG + WebGL 2), sauvegarde locale, déployable en statique.
-Zéro image, zéro son téléchargé : **tout est dessiné et synthétisé par le code**.
+Zéro image, zéro son téléchargé : **tout est dessiné et synthétisé par le code** (seules les icônes
+d'installation sont des PNG, tirées d'un dessin vectoriel).
+
+**Jouer, sur téléphone ou ordinateur : <https://palladion.mtsoutienscolaire.workers.dev>**
 
 | Du hameau…                                             | …à la cité de légende                                              |
 | ------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -108,6 +111,16 @@ De gauche à droite : la carte 2D, la première 3D, la version actuelle.
 
 </details>
 
+**Puis tout repassé, à hauteur d'homme.** Murailles, porte, agora, temple, maisons, caserne, redoute,
+forge, carrière, scierie, port et ferme ont été repris aux quatre niveaux, sans changer leur plan : du
+chaume en gerbes, des tuiles une à une, des enduits qui laissent voir la brique, des frontons sculptés,
+des outils près de ceux qui s'en servent. Les rues ont leurs pavés, leurs bordures, leurs étals et leurs
+lavoirs ; la voie d'approche, ses lavandes et ses coquelicots ; l'horizon, ses champs, sa rivière et ses
+hameaux. Les expéditions ont reçu les mêmes matières. Chaque bâtiment a été photographié avant et après,
+sous le même angle et à la même heure, à chacun de ses niveaux.
+
+![Avant et après, à hauteur d'homme : temple, caserne, forge, port et porte](docs/3d-peaufinage.jpg)
+
 ![Création du chef, agora, forge, sommet d'une tour](docs/3d-chef.jpg)
 
 **Une ville qui vit.** Elle se densifie avec la moyenne des niveaux, du hameau à la capitale, et
@@ -120,7 +133,7 @@ brèche ou la porte. La mêlée se forme en croissant autour de la brèche, et l
 acclament avant que le rapport ne s'affiche. Les expéditions se jouent aussi en relief : huit
 types de places, quatre terrains.
 
-![Mêlée dans la cité, assaut vu du ciel, siège d'une forteresse, prise d'un hameau](docs/3d-batailles.jpg)
+![La brèche vue du quartier, assaut vu du ciel, marche sur un fort, approche d'un hameau](docs/3d-batailles.jpg)
 
 **Les dieux, la casse, les défenses.** Zeus, Poséidon, Athéna et Arès apparaissent au-dessus du
 front et agissent sur la pierre et les soldats. Un bâtiment touché se fissure, brûle, tombe en
@@ -130,20 +143,33 @@ seule l'action : bélier, brèche, héros ou simple soldat.
 
 ![Avant et après : les quatre dieux, un bâtiment touché, une brèche](docs/3d-dieux-degats.jpg)
 
+**Une plaine vivante, une marche souple.** L'herbe pousse sous les pas du chef, plie sous les
+rafales et s'écrase à son passage ; elle naît dans la carte graphique, sans rien stocker. Les
+nuages sont des volumes que le soleil traverse, et leur ombre glisse sur la plaine. La cape
+suit les gestes du chef : elle se lève quand il part, s'envole au sprint et reste en arrière au
+virage. Il va au petit trot, sprinte sur demande, et la caméra le suit sans à-coup : sur le même parcours, son pire saut est divisé par dix. Une
+manette se branche et fonctionne : le stick dose le pas.
+
+![Avant et après : la plaine, le blé, la cape en course, le pied de la porte](docs/3d-herbe-ciel-cape.jpg)
+
 Deux règles ont changé avec ce lot : en temps de paix, les édifices et le mur entamés se réparent
 en deux minutes de jeu ; une ruine laissée par un dieu se déblaie, mais le niveau perdu l'est
 pour de bon.
 
 | Commande | Effet |
 | --- | --- |
-| **ZQSD**, flèches ou clic | marcher ; un double-clic y va en courant |
-| **Maj** / **Espace** | courir / sauter |
+| **ZQSD**, flèches ou clic | trotter ; un double-clic ou un long trajet se fait au sprint |
+| **Maj** / **Espace** | sprinter / sauter |
 | **E** | parler, monter, agir sur un lieu |
+| **B**, ou le bouton « Ordres » | donner un ordre : bâtir, améliorer, embaucher ; la caméra va voir le chantier |
+| **R** | bâtir ou améliorer le bâtiment devant lequel on se tient |
 | **Échap** | passer à la vue du ciel |
 | **G**, ou la mini-carte | aller à un lieu |
 | **A** / **E**, **C** (vue du ciel) | pivoter / recentrer la cité |
 | **V** / **B** / **F** (assaut) | suivre l'action / point de vue suivant / front le plus menacé |
 | **5** à **8** (assaut) | Zeus, Poséidon, Athéna, Arès |
+| **Manette** | sticks : marcher et regarder ; gâchette ou épaule droite : courir ; boutons bas, gauche, haut : sauter, agir, aller à un lieu |
+| **I** | mesurer la fluidité et exporter le journal de la partie |
 | **Carte 2D** | revenir à la carte d'origine, qui sert aussi de repli sans WebGL 2 |
 
 **Défauts trouvés en regardant les images, puis corrigés** : forêt dépouillée vue du ciel, cape
@@ -151,12 +177,32 @@ percée par le bras, combattants dans les murs, passants qui flottaient, herbe �
 arbre au milieu d'une rue, porte ouverte en plein assaut, ouvrages terminés avant l'heure. Puis :
 dégâts invisibles sur les bâtiments, trois dieux sur quatre sans image, message d'événement posé
 sur un combat, image figée jusqu'à 3 s à l'ouverture et 0,5 s à chaque chantier fini (0,2 s au
-plus désormais).
+plus désormais). Enfin : lauriers blancs comme du corail sous la neige, blé qui blanchissait à
+contre-jour, sauge haute comme un homme, chef posté face à une maison au lieu de la brèche, image
+figée une demi-seconde au premier assaut.
 
-**Limites connues** : dans un navigateur vierge, la vue s'ouvre en 7,5 à 8 s, dont 1,4 s d'image
-figée au tout début. Sur une RTX 5060 en 1920 × 1080, une image sort en 7 ms (médiane), plafonnée
-par l'écran, avec quelques images de 35 à 90 ms pendant un assaut ; la finesse baisse d'elle-même
-si la carte peine, mais rien n'a été essayé sur un poste modeste ni un vrai téléphone. Quand le
+**Au téléphone**, le jeu se joue couché : tenu debout, il propose de basculer en paysage et en plein
+écran (sur iPhone, il faut tourner l'appareil soi-même). L'écran appartient à la cité : **une seule
+barre** en haut (réserves, habitants, ce qui presse, temps, Menu), **un volet à la fois**, toujours à
+droite, le même menu « Ordres » que sur ordinateur, et les ordres d'assaut en une rangée sous les pouces. **La caméra tient au doigt** : le point
+de la plaine qu'on touche reste dessous pendant qu'on le déplace (0 pixel d'écart mesuré), deux doigts
+approchent, tournent et penchent autour de ce qu'ils tiennent, et la vue file un peu quand on lâche.
+Dans la peau du chef, un stick naît sous le pouce gauche, « Sauter » et l'action du moment sont sous le
+droit. La leçon de Zeus se suit au doigt : sa carte se pose à côté de ce qu'elle montre et se réduit à
+l'ordre à suivre quand un panneau s'ouvre. Le jeu s'installe sur l'écran d'accueil et se rouvre sans
+réseau. L'image vise les vrais pixels de l'écran : le jeu part d'après la puce, puis monte tant que la
+cadence tient. Le menu permet d'imposer une qualité et affiche la cadence mesurée.
+
+![Le téléphone, avant et après : remparts, assaut, brèche et fin d'expédition](docs/telephone.jpg)
+
+**Limites connues** : dans un navigateur vierge, la vue s'ouvre en 9 s environ, dont 1,5 s d'image figée
+au tout début ; c'est environ une seconde de plus qu'avant le peaufinage. Sur le PC de développement (RTX 5060
+portable), la carte graphique calcule une image en 6,4 à 11,4 ms selon la vue en 1600 × 900. En
+1920 × 1080, le jeu tient 72 images par seconde, assaut compris, avec quelques images de 35 à 100 ms
+pendant la bataille ; la finesse baisse d'elle-même
+si la carte peine, puis remonte après un temps de calme ; au palier le plus sobre, l'herbe disparaît. Rien n'a été
+essayé sur un poste modeste ni avec une manette réelle (seulement simulée). Le téléphone a été testé
+en émulation dans Chrome sur PC, debout et couché : ni la chauffe, ni la cadence d'un vrai appareil n'ont été mesurées. Quand le
 suivi saute d'un front à l'autre, un toit peut traverser l'image une seconde ou deux. Soldats et
 habitants se croisent parfois devant une porte, et les gravats d'une brèche disparaissent d'un coup
 quand Poséidon la referme. Les duels n'ont pas de scène de bataille. Piste à creuser : faire progresser le chef, et le laisser combattre.
@@ -205,7 +251,9 @@ Une journée de jeu vaut **deux ans de vie**. Les habitants vieillissent (un enf
 remplacer et ne porte pas les armes, un ancien rend moins et finit par mourir), **font foyer**
 entre maisons différentes, et un enfant né dans un foyer **apprend le métier d'un de ses
 parents**. Marier son forgeron, c'est se donner des forgerons ; le laisser mourir célibataire,
-c'est perdre la forge avec lui.
+c'est perdre la forge avec lui. Mais un village décimé ne se retrouve plus aux mains des enfants :
+les naissances cessent au quart de la population, et au-delà d'un tiers les aînés prennent l'âge
+d'homme.
 
 Et le même arbitrage vaut pour l'armée : **un soldat est un villageois en moins** - il quitte
 l'atelier, ne produit plus et mange le double.
@@ -459,7 +507,7 @@ et ce qui le fait bouger. Et tout menu se referme de trois façons : sa **croix*
 | **Contenu** | **41 dilemmes**, **55 missions** en 5 actes verrouillés, **54 hauts faits**, campagne en 5 actes |
 | **Modes** | bac à sable, **campagne « La Chute »**, **siège sans fin**, **défi hebdomadaire** à graine partagée, plus **Nouvelle Partie +** |
 | **Temps** | saisons × 6 météos, cycle jour/nuit, vitesses ×1→×8, résolution hors-ligne jusqu'à 8 h |
-| **Tests** | **1 743 tests** Vitest et **7 parcours** Playwright de bout en bout |
+| **Tests** | **1 840 tests** Vitest et **7 parcours** Playwright de bout en bout |
 | **Sauvegarde** | `localStorage`, 3 emplacements, export/import en texte - aucun serveur, aucun compte |
 
 ## Stack
@@ -483,7 +531,7 @@ npm run dev:test  # mode test : ressources illimitées, chantiers/recrues instan
                   #    bouton « Attaque » pour déclencher un assaut à la demande
 npm run build     # production dans dist/ (châssis, art et récit en trois morceaux)
 npm run preview   # tester le build
-npm test          # 1 743 tests Vitest sur les règles du jeu
+npm test          # 1 840 tests Vitest sur les règles du jeu
 ```
 
 Les sept parcours de bout en bout sont en Playwright **Python** - la technologie déjà présente au
@@ -492,6 +540,12 @@ dépôt plutôt qu'une dépendance de plus :
 ```bash
 npm run dev:test -- --port 5199 --strictPort   # dans un terminal
 python3 scripts/e2e.py                         # dans un autre
+```
+
+La version en ligne est servie par Cloudflare (fichiers statiques, voir `wrangler.jsonc`) :
+
+```bash
+npm run build && npx wrangler deploy
 ```
 
 ### Regénérer les captures du README
@@ -516,7 +570,7 @@ Le détail vit dans [`docs/ROADMAP.md`](docs/ROADMAP.md). En résumé :
   gênant : palette daltonisme, taille de texte, `prefers-reduced-motion`, focus clavier
 - **Équilibrage d'ensemble** - une vingtaine de systèmes se sont ajoutés en peu de temps, et leurs
   multiplicateurs se cumulent : il faut un banc d'essai qui joue mille minutes sans écran
-- **Tactile et mobile** - la carte s'y prête déjà, le HUD et les panneaux non
+- **Mobile** - à éprouver sur de vrais appareils (chauffe, cadence, encoches)
 - **Localisation EN** de l'interface (la structure des textes est déjà centralisée)
 
 ---

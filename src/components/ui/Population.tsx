@@ -8,6 +8,7 @@ import {
   efficaciteDe,
   jourDe,
   metierDe,
+  enrolables,
   oisifs,
   popCap,
   postesPourvus,
@@ -198,6 +199,8 @@ export function PanneauPopulation({ onFermer }: { onFermer: () => void }) {
   const s = useGame()
   const cap = popCap(s)
   const libres = oisifs(s)
+  const adultes = enrolables(s).length
+  const enfants = libres.length - adultes
   const ateliers = BATIMENTS_A_POSTES.filter((b) => postesTotal(s, b) > 0)
   const placesLibres = ateliers.reduce((a, b) => a + Math.max(0, postesTotal(s, b) - postesPourvus(s, b)), 0)
   // les bras disponibles en tête : c'est là que le joueur a quelque chose à décider
@@ -217,13 +220,16 @@ export function PanneauPopulation({ onFermer }: { onFermer: () => void }) {
       sous={
         <>
           <b style={{ color: '#e8dcc0' }}>{s.pop}</b>/{cap} habitants ·{' '}
-          <b style={{ color: libres.length > 0 ? '#d98a4e' : '#93a7b4' }}>{libres.length} sans emploi</b> ·{' '}
+          <b style={{ color: adultes > 0 ? '#d98a4e' : '#93a7b4' }}>
+            {adultes} adulte{adultes > 1 ? 's' : ''} sans emploi
+          </b>{' '}
+          · {enfants > 0 && `${enfants} enfant${enfants > 1 ? 's' : ''} · `}
           {placesLibres} poste{placesLibres > 1 ? 's' : ''} à pourvoir
         </>
       }
     >
       <>
-        <div style={{ fontSize: 12.5, color: '#cfc4a8', marginTop: 7, lineHeight: 1.45 }}>
+        <div className="recensement-dit" style={{ fontSize: 12.5, color: '#cfc4a8', marginTop: 7, lineHeight: 1.45 }}>
           Un atelier ne produit qu’au prorata de ses postes tenus : une ferme de niveau 3 sans paysan ne rapporte rien de
           plus que la cueillette. <b style={{ color: '#e8dcc0' }}>Chaque habitant a un métier de naissance</b> : à son
           métier il rend pleinement, ailleurs seulement {Math.round(RENDEMENT_HORS_METIER * 100)} %. Personne ne prend son

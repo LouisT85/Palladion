@@ -49,7 +49,7 @@ def carte_poseidon(sc: Scene):
 
 def corps() -> None:
     with parcours("05-pantheon", save=SAVE, port=port_argv()) as sc:
-        mode_test = "🧪 TEST" in sc.texte()
+        mode_test = sc.page.locator(".pastille.test").count() > 0
         ouvrir_le_pantheon(sc)
         faveur_avant, mur_avant = invoquer_le_trident(sc)
         verifier_effet(sc, mur_avant)
@@ -58,7 +58,7 @@ def corps() -> None:
 
 
 def ouvrir_le_pantheon(sc: Scene) -> None:
-    sc.clic_bouton("⚡ Panthéon")
+    sc.clic_bouton("Panthéon")
     sc.attendre_visible('[data-tuto="modale-pantheon"]')
     carte = carte_poseidon(sc)
     sc.attendre(lambda: carte.count() > 0, "Poséidon ne figure pas au panthéon")
@@ -74,7 +74,7 @@ def invoquer_le_trident(sc: Scene) -> tuple[float, int]:
     sc.attendre(lambda: invoquer.count() > 0, "le bouton d’invocation est absent")
     libelle = invoquer.inner_text()
     exige(
-        re.match(r"Invoquer \(\d+ ✨\)", libelle.strip()),
+        re.match(r"Invoquer \(\s*\d+\s*\)", " ".join(libelle.split())),
         f"le bouton n’annonce pas son prix en faveur : « {libelle} »",
     )
     exige(invoquer.is_enabled(), "on ne peut pas invoquer Poséidon avec cent de faveur et un temple bâti")
@@ -105,7 +105,7 @@ def verifier_cooldown(sc: Scene) -> None:
     carte = carte_poseidon(sc)
     bouton = carte.locator(".actions-dieu button").first
     sc.attendre(
-        lambda: "⏳" in bouton.inner_text(),
+        lambda: "prêt dans" in bouton.inner_text(),
         f"le bouton n’affiche pas le cooldown : « {bouton.inner_text()} »",
     )
     exige(not bouton.is_enabled(), "le dieu reste invocable alors que son cooldown court")

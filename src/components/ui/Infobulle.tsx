@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { Picto } from './Picto'
 
 /*
@@ -41,6 +41,71 @@ export interface LigneInfo {
   couleur?: string
 }
 
+/**
+ * Quand l'encart s'ouvre. À la souris, au survol. Au doigt il n'y a pas de survol :
+ * l'encart clignotait le temps du toucher, puis plus rien. Un jeton s'ouvre donc d'un
+ * toucher, et un bouton, qui agit déjà au toucher, s'explique à qui le tient appuyé.
+ */
+function useEcoute(ouvert: boolean, setOuvert: (v: boolean) => void, jeton: boolean) {
+  const doigt = useRef(false)
+  const appui = useRef(0)
+  const tenu = useRef(false)
+  useEffect(() => () => window.clearTimeout(appui.current), [])
+  useEffect(() => {
+    if (!ouvert || !doigt.current) return
+    const fermer = () => setOuvert(false)
+    const id = window.setTimeout(fermer, 7000)
+    // le toucher suivant, où qu'il soit, referme
+    const pret = window.setTimeout(() => window.addEventListener('pointerdown', fermer, true), 0)
+    return () => {
+      window.clearTimeout(id)
+      window.clearTimeout(pret)
+      window.removeEventListener('pointerdown', fermer, true)
+    }
+  }, [ouvert, setOuvert])
+  return {
+    onPointerEnter: (e: PointerEvent) => {
+      doigt.current = e.pointerType === 'touch'
+      if (!doigt.current) setOuvert(true)
+    },
+    onPointerLeave: (e: PointerEvent) => {
+      window.clearTimeout(appui.current)
+      if (e.pointerType !== 'touch') setOuvert(false)
+    },
+    onPointerDown: (e: PointerEvent) => {
+      doigt.current = e.pointerType === 'touch'
+      tenu.current = false
+      if (!doigt.current) {
+        if (!jeton) setOuvert(false)
+        return
+      }
+      window.clearTimeout(appui.current)
+      appui.current = window.setTimeout(() => {
+        tenu.current = true
+        setOuvert(true)
+      }, 480)
+    },
+    onPointerUp: () => window.clearTimeout(appui.current),
+    onPointerCancel: () => window.clearTimeout(appui.current),
+    onContextMenu: (e: MouseEvent) => {
+      if (doigt.current) e.preventDefault()
+    },
+    // on a tenu le bouton pour lire : le relâcher n'agit pas
+    onClickCapture: (e: MouseEvent) => {
+      if (tenu.current) {
+        e.preventDefault()
+        e.stopPropagation()
+        tenu.current = false
+      } else if (jeton && doigt.current && !(e.target instanceof Element && e.target.closest('button'))) setOuvert(!ouvert)
+    },
+    // le clic donne aussi le focus : seule la navigation au clavier rouvre l'astuce, sinon elle couvre ce qu'on vient d'ouvrir
+    onFocus: (e: FocusEvent) => {
+      if (e.target.matches(':focus-visible') && !doigt.current) setOuvert(true)
+    },
+    onBlur: () => setOuvert(false),
+  }
+}
+
 export function Infobulle({
   titre,
   emoji,
@@ -67,6 +132,7 @@ export function Infobulle({
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
   const ancre = useRef<HTMLSpanElement | null>(null)
   const bulle = useRef<HTMLDivElement | null>(null)
+  const ecouter = useEcoute(ouvert, setOuvert, true)
 
   // recalage : l'encart suit son jeton mais ne déborde jamais de la fenêtre
   useEffect(() => {
@@ -89,10 +155,7 @@ export function Infobulle({
       ref={ancre}
       className={className}
       data-tuto={dataTuto}
-      onPointerEnter={() => setOuvert(true)}
-      onPointerLeave={() => setOuvert(false)}
-      onFocus={() => setOuvert(true)}
-      onBlur={() => setOuvert(false)}
+      {...ecouter}
     >
       {children}
       {ouvert && (
@@ -161,6 +224,7 @@ export function Astuce({
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
   const ancre = useRef<HTMLSpanElement | null>(null)
   const bulle = useRef<HTMLDivElement | null>(null)
+  const ecouter = useEcoute(ouvert, setOuvert, false)
 
   useEffect(() => {
     if (!ouvert) return
@@ -182,12 +246,7 @@ export function Astuce({
     <span
       ref={ancre}
       style={{ display: 'contents' }}
-      onPointerEnter={() => setOuvert(true)}
-      onPointerLeave={() => setOuvert(false)}
-      onPointerDown={() => setOuvert(false)}
-      // le clic donne aussi le focus : seule la navigation au clavier rouvre l'astuce, sinon elle couvre ce qu'on vient d'ouvrir
-      onFocus={(e) => e.target.matches(':focus-visible') && setOuvert(true)}
-      onBlur={() => setOuvert(false)}
+      {...ecouter}
     >
       {children}
       {ouvert && (

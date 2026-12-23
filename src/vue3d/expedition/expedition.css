@@ -103,3 +103,31 @@
     display: none;
   }
 }
+/* téléphone couché : les ordres montent en haut à gauche, le pouce garde le bas */
+@media (max-height: 500px) {
+  .exp3d > h2 {
+    top: 6px;
+    right: 8px;
+    left: 346px;
+    overflow: hidden;
+    transform: none;
+    font-size: 15px;
+    text-align: center;
+    text-overflow: ellipsis;
+  }
+  .exp3d-commandes {
+    top: 6px;
+    bottom: auto;
+    left: 6px;
+    width: 332px;
+    max-height: calc(100% - 158px);
+    padding: 6px 8px 8px;
+  }
+  .exp3d-commandes:has(.resultat-exp) {
+    max-height: calc(100% - 12px);
+  }
+  .exp3d-vues {
+    top: auto;
+    bottom: 12px;
+  }
+}

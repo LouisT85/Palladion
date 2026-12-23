@@ -1,12 +1,13 @@
+import { PAR_RADIAN } from './animation'
 import { borne, lisse, mix, type V3 } from './maths'
+import { cadence, foulee } from './travail'
 import { hauteurVolee, type Enceinte, type Guet, type Volee } from './cite/murs'
 import type { Camera } from './moteur'
 import type { Obstacles } from './obstacles'
+import type { Haies } from './voirie'
 import type { Cible } from './paroles'
 import { Itineraire, percee, type Pied, type Prise, type Relief, type Trace } from './suivi'
 import { DOUVE, hauteur, R_MUR, Y_EAU } from './terrain'
-import { PAR_RADIAN } from './animation'
-import { cadence, foulee } from './travail'
 
 /** le chef va au petit trot ; Maj, un double clic ou un long trajet le font sprinter */
 export const TROT = 4.4
@@ -39,7 +40,17 @@ export const auMur = (a: number, u: number, v: number): [number, number] => {
   const r = R_MUR + v
   return [Math.cos(a) * r + Math.sin(a) * u, Math.sin(a) * r - Math.cos(a) * u]
 }
+/** un point de la plaine, en x et z, et l'altitude à laquelle on l'a pris */
+type Sol = [x: number, z: number, h: number]
 const tour = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+/** un ressort amorti au plus juste : il rejoint `but` en `temps` secondes, sans à-coup ni dépassement. [place, vitesse] */
+export const ressort = (x: number, v: number, but: number, temps: number, dt: number): [number, number] => {
+  const w = 2 / temps
+  const e = Math.exp(-w * dt)
+  const d = x - but
+  const q = (v + w * d) * dt
+  return [but + (d + q) * e, (v - w * q) * e]
+}
 
 /*
  * ═══════════════════════════ TROIS FAÇONS DE REGARDER ═══════════════════════════
@@ -93,6 +104,8 @@ export class Regard {
   private elan = 9
   private leve = 0
   private glisse = { x: 0, z: 0, l: 0 }
+  /** le point de la plaine que tient le doigt */
+  private tenue: Sol | null = null
   /** ce que montre le cadreur de la bataille, quand il tient la caméra */
   suivi: (Prise & { x: number; y: number; z: number }) | null = null
   /** part de la largeur que les panneaux couvrent, à gauche et à droite : le sujet se tient dans ce qui reste */
@@ -117,9 +130,15 @@ export class Regard {
   allure = 0
   foulee = 0
   private vy = 0
-  /** l'élan de la marche : on ne part ni ne s'arrête d'un coup */
-  private vit = 0
-  private dir: [number, number] = [0, 1]
+  /** l'élan de la marche, en x et z : on ne part, ne tourne ni ne s'arrête d'un coup */
+  private elanX = 0
+  private elanZ = 0
+  /** ce que la main a demandé de tourner et que la caméra n'a pas encore rendu */
+  private reste: [number, number] = [0, 0]
+  private giro = 0
+  /** le point que suit la caméra : il traîne un peu derrière le chef */
+  private suite = { x: NaN, z: NaN, vx: 0, vz: 0 }
+  private large = 0
   private cote = 0.4
   private voute = 0
   private lache = 0
@@ -154,9 +173,18 @@ export class Regard {
   /** une conversation est ouverte : on ne marche pas en parlant */
   occupe = false
   touches = new Set<string>()
+  /** un doigt tient la caméra : elle le suit au plus près, sans traîner */
+  tenu = false
+  /** la manette : le stick gauche (x à droite, y vers soi), et la course */
+  pousse: [number, number] = [0, 0]
+  presse = false
+  /** le stick à l'écran, sous le pouce : même repère, et s'il court */
+  pouce: [number, number, boolean] = [0, 0, false]
   douve = false
   mur = true
   obstacles: Obstacles | null = null
+  /** la clôture du chemin : elle n'arrête que le chef, l'ennemi l'a couchée avant de passer */
+  haies: Haies | null = null
   /** cadrage à retrouver après l'assaut ; oublié dès que le joueur prend la main */
   private avant: Pose | null = null
 
@@ -167,7 +195,7 @@ export class Regard {
       this.p = { x: this.px, y: this.py + 1, z: this.pz, lacet: -this.plac, site: 0.2, dist: 5 }
       this.but = { ...DEPART, lacet: -this.plac + tour(DEPART.lacet + this.plac) }
     }
-    if (m === 'portrait') this.face = this.corps
+    if (m === 'portrait') this.poserDevant()
     if (m !== de && m !== 'portrait' && de !== 'portrait' && this.derniere) this.passage = { de: this.derniere, t: 0, d: m === 'pied' ? 1.25 : 0.7 }
     if (m === 'pied') this.oeilY = this.py + 1.12
     this.elan = 0
@@ -176,6 +204,22 @@ export class Regard {
     this.suivi = null
     this.arreter()
     this.touches.clear()
+  }
+  /** pour son portrait, le chef se tourne là où rien ne passe entre lui et l'œil */
+  private poserDevant(): void {
+    const libre = (a: number) => {
+      const [s, c] = [Math.sin(a + 0.18), Math.cos(a + 0.18)]
+      let q = 0.5
+      while (q < 3.8 && ![0.3, 0.8, 1.2].some((h) => [-0.35, 0, 0.35].some((l) => this.masque(this.px + s * q + c * l, this.py + h, this.pz + c * q - s * l)))) q += 0.15
+      return q
+    }
+    let [mieux, a0] = [0, this.corps]
+    for (let i = 0; i < 16; i++) {
+      const a = this.corps + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 8)
+      const q = libre(a)
+      if (q > mieux + 0.2) [mieux, a0] = [q, a]
+    }
+    this.face = this.corps = a0
   }
   /** la caméra vole-t-elle encore entre le ciel et le chef ? */
   get enVol(): boolean {
@@ -231,8 +275,8 @@ export class Regard {
       return
     }
     if (this.mode === 'pied') {
-      this.plac += dx * 0.0035
-      this.psite = borne(this.psite - dy * 0.003, -1.25, 0.7)
+      this.reste[0] += dx * 0.0035
+      this.reste[1] -= dy * 0.003
       this.main = 0
       return
     }
@@ -249,10 +293,84 @@ export class Regard {
     this.but.z -= (-dx * s + dy * c) * k
     this.border()
   }
+  /** ce que vaut un geste de (dx, dy) sur la plaine, pour un écran de 900 de haut */
+  private sousLeDoigt(dx: number, dy: number): [number, number] {
+    const k = (this.but.dist * 2 * Math.tan(FOV / 2)) / 900
+    // vu de biais, le sol défile plus vite en profondeur ; au ras de l'horizon il filerait à l'infini
+    const v = dy / Math.max(0.45, Math.sin(this.but.site))
+    const c = Math.cos(this.but.lacet)
+    const s = Math.sin(this.but.lacet)
+    return [-(dx * c + v * s) * k, -(-dx * s + v * c) * k]
+  }
+  /**
+   * Le point de la plaine sous (nx, ny), de -1 à 1, pour la pose qu'on VISE et non pour celle
+   * qu'on voit : la caméra traîne un peu, et s'y fier ferait courir la plaine après le doigt.
+   * `h` : l'altitude du plan qu'on tient ; sans elle, celle du terrain à cet endroit. Tant que
+   * le geste dure elle ne change plus : sur une montagne, la prise sauterait d'un pli à l'autre.
+   */
+  solSous(nx: number, ny: number, ratio: number, h?: number): Sol {
+    const { x, y, z, lacet, site, dist } = this.but
+    const [m0, m1] = this.marges
+    const d = dist * (ratio < 1.35 ? Math.min(2, 1.35 / ratio) : 1) * (1 + (m0 + m1) * 0.6)
+    const [s, c] = [Math.sin(lacet), Math.cos(lacet)]
+    const [si, ci] = [Math.sin(site), Math.cos(site)]
+    const t = Math.tan(FOV / 2)
+    const lat = nx * t * ratio
+    const haut = ny * t
+    const e = (m1 - m0) * d * t * ratio
+    // près de l'horizon la plaine filerait à l'infini : on la tient au plus loin à huit degrés
+    const chute = Math.max(0.14, si - ci * haut)
+    const av = ci + si * haut
+    const viser = (h: number): Sol => {
+      const u = Math.max(1, y + si * d - h) / chute
+      return [x + c * e + s * ci * d + (c * lat - s * av) * u, z - s * e + c * ci * d + (-s * lat - c * av) * u, h]
+    }
+    if (h !== undefined) return viser(h)
+    const [qx, qz] = viser(0)
+    return viser(borne(this.pays.hauteur(qx, qz), this.pays.eau, 4))
+  }
+  /** un doigt se pose : c'est ce point de la plaine qu'il tient, et tout ce qui courait encore s'arrête */
+  saisir(nx: number, ny: number, ratio: number): void {
+    this.glisse.x = this.glisse.z = 0
+    this.tenue = this.mode === 'survol' ? this.solSous(nx, ny, ratio) : null
+  }
+  /** le doigt bouge : la plaine reste dessous */
+  trainer(nx: number, ny: number, ratio: number): void {
+    const suivait = this.suivi
+    this.reprendre()
+    if (suivait || !this.tenue) this.tenue = this.solSous(nx, ny, ratio)
+    // au bout du pays on reprend prise, sinon le doigt reviendrait dans le vide
+    if (this.amener(this.tenue, nx, ny, ratio)) this.tenue = this.solSous(nx, ny, ratio)
+  }
+  /** ce point de la plaine vient se placer là ; vrai s'il n'a pas pu, faute de pays */
+  amener(p: Sol, nx: number, ny: number, ratio: number): boolean {
+    let bute = false
+    for (let i = 0; i < 3; i++) {
+      const q = this.solSous(nx, ny, ratio, p[2])
+      this.but.x += p[0] - q[0]
+      this.but.z += p[1] - q[1]
+      bute = this.border()
+    }
+    return bute
+  }
+  /** le doigt a lâché la plaine en mouvement : elle court encore un peu */
+  lancer(vx: number, vy: number): void {
+    const n = Math.hypot(vx, vy)
+    if (n < 220) return
+    const [x, z] = this.sousLeDoigt(vx * Math.min(1, 2200 / n), vy * Math.min(1, 2200 / n))
+    this.glisse.x = x
+    this.glisse.z = z
+  }
+  /** deux doigts qui tournent, comme sur une carte posée à plat */
+  pivoter(a: number): void {
+    if (this.mode !== 'survol') return
+    this.reprendre()
+    this.but.lacet += a
+  }
   /** on ne perd pas la ville : plus on recule, plus elle reste au milieu */
-  private border(): void {
+  private border(): boolean {
     const b = this.but
-    const max = mix(74, 26, lisse(45, 190, b.dist))
+    const max = mix(84, 40, lisse(60, 190, b.dist))
     const r = Math.hypot(b.x, b.z)
     if (r > max) {
       b.x *= max / r
@@ -260,6 +378,7 @@ export class Regard {
     }
     // de près on vise le sol, de loin le cœur de la cité
     b.y = Math.max(0, this.pays.hauteur(b.x, b.z)) + mix(1.2, 8, lisse(24, 95, b.dist))
+    return r > max
   }
   /** `vers` : le point du sol sous le pointeur, qui ne bouge pas pendant qu'on approche */
   zoomer(f: number, vers: [number, number] | null = null): void {
@@ -344,6 +463,7 @@ export class Regard {
       return x > 0 && Math.abs(z) < l ? { y: Math.max(this.pays.fond, this.pays.hauteur(x, z, this.douve)), large: true } : null
     }
     for (const [bx, bz, br] of this.ronde?.bornes ?? []) if (Math.hypot(x - bx, z - bz) < br + 0.35) return null
+    if (this.haies?.dedans(x, z)) return null
     const o = this.obstacles
     const sec = Math.max(this.pays.hauteur(x, z, this.douve), o?.sol(x, z, depuis) ?? -9)
     const y = Math.max(this.pays.fond, sec)
@@ -466,12 +586,37 @@ export class Regard {
     }
     return d
   }
+  /**
+   * D'où l'on voit ce vers quoi l'on se tourne : la ville s'est serrée, et une maison peut se
+   * dresser devant la brèche. On prend, tout près du poste prévu, la première place dégagée.
+   */
+  enVue<D extends But>(d: D): D {
+    const o = this.obstacles
+    if (!o || !d.vers || d.ronde) return d
+    const [vx, vz] = d.vers
+    const a = Math.atan2(d.z - vz, d.x - vx)
+    const loin = Math.hypot(d.x - vx, d.z - vz)
+    let choix = d
+    let prix = Infinity
+    for (let r = loin; r > 5.4; r -= 0.75)
+      for (let i = -6; i <= 6; i++) {
+        const p = loin - r + Math.abs(i) * 0.9
+        const [c, s] = [Math.cos(a + i * 0.15), Math.sin(a + i * 0.15)]
+        const [x, z] = [vx + c * r, vz + s * r]
+        if (p >= prix || !this.pied(x, z, 0)?.large) continue
+        // de la caméra, dans son dos, jusqu'au bord des gravats
+        let libre = true
+        for (let q = 3.6; q < r + 2.6 && libre; q += 0.3) libre = [-0.4, 0, 0.4].every((w) => !o.bute(vx + c * q - s * w, vz + s * q + c * w, 1.2, 2))
+        if (libre) [choix, prix] = [{ ...d, x, z }, p]
+      }
+    return choix
+  }
   /** s'y trouver d'un coup : ce qui se passe derrière le fondu */
   deposer(ou: But): void {
     const d = this.horsTour(ou)
     const [x, z] = d.ronde ? [d.x, d.z] : (this.itineraire?.sortie(d.x, d.z) ?? [d.x, d.z])
     this.placer(x, z, this.corps, !!d.ronde && !!this.ronde)
-    this.vit = this.vy = 0
+    this.elanX = this.elanZ = this.vy = 0
     if (d.vers) {
       this.plac = Math.atan2(d.vers[0] - this.px, this.pz - d.vers[1])
       this.corps = Math.PI - this.plac
@@ -500,7 +645,7 @@ export class Regard {
     this.volee = null
     this.trajet = null
     this.arreter()
-    this.vit = 0
+    this.elanX = this.elanZ = 0
     if (perche && this.ronde?.saillies) {
       // jamais dans l'épaisseur d'une tour ni contre un râtelier
       const a = Math.atan2(z, x)
@@ -555,14 +700,18 @@ export class Regard {
     if (this.trajet) return this.suivre(dt, this.trajet)
     const t = this.touches
     const ici = (...k: string[]) => (k.some((c) => t.has(c)) ? 1 : 0)
-    const av = this.occupe ? 0 : ici('KeyW', 'ArrowUp') - ici('KeyS', 'ArrowDown')
-    const lat = this.occupe ? 0 : ici('KeyD') - ici('KeyA')
-    this.plac += (ici('ArrowRight') - ici('ArrowLeft')) * dt * 1.9
+    const av = this.occupe ? 0 : ici('KeyW', 'ArrowUp') - ici('KeyS', 'ArrowDown') || -this.pousse[1] || -this.pouce[1]
+    const lat = this.occupe ? 0 : ici('KeyD') - ici('KeyA') || this.pousse[0] || this.pouce[0]
+    this.giro += ((ici('ArrowRight') - ici('ArrowLeft')) * 2 - this.giro) * (1 - Math.exp(-dt * 10))
+    this.plac += this.giro * dt
+    // qui file de côté voit la caméra venir doucement derrière lui, tant que sa main ne la tient pas
+    if (lat && av >= 0 && this.main > 0.4) this.plac += lat * dt * 0.5 * Math.min(1.4, Math.hypot(this.elanX, this.elanZ) / TROT)
     const fx = Math.sin(this.plac)
     const fz = -Math.cos(this.plac)
     let dx = fx * av - fz * lat
     let dz = fz * av + fx * lat
-    let cible = ici('ShiftLeft', 'ShiftRight') ? SPRINT : TROT
+    // les touches vont au trot ou au sprint ; un stick à demi poussé, à demi-pas
+    let cible = (this.presse || this.pouce[2] || ici('ShiftLeft', 'ShiftRight') ? SPRINT : TROT) * Math.min(1, Math.hypot(av, lat) || 1)
     this.main += dt
     if (av || lat) this.arreter()
     else if (!this.occupe) {
@@ -611,18 +760,28 @@ export class Regard {
     }
     const n = Math.hypot(dx, dz)
     let v = 0
-    this.vit += ((n > 0 ? cible : 0) - this.vit) * (1 - Math.exp(-dt * (n > 0 && cible > this.vit ? 9 : 13)))
-    if (n > 0) this.dir = [dx / n, dz / n]
-    if (n > 0 || this.vit > 0.12) {
-      const pas = this.vit * dt
+    // l'élan rejoint la vitesse voulue : on part et on s'arrête net, mais on arrondit les virages
+    const ex = (n > 0 ? (dx / n) * cible : 0) - this.elanX
+    const ez = (n > 0 ? (dz / n) * cible : 0) - this.elanZ
+    const vif = !n ? 13 : this.but2 ? 18 : Math.hypot(this.elanX, this.elanZ) < cible ? 9 : 13
+    const k = 1 - Math.exp(-dt * vif)
+    this.elanX += ex * k
+    this.elanZ += ez * k
+    const vit = Math.hypot(this.elanX, this.elanZ)
+    if (n > 0 || vit > 0.12) {
       const [x0, z0] = [this.px, this.pz]
       // par petits bouts : lancé, il ne doit pas enjamber une cloison entre deux images
-      const n = Math.ceil(pas / 0.15)
-      for (let i = 0; i < n; i++) [this.px, this.pz] = this.permis(this.px + (this.dir[0] * pas) / n, this.pz + (this.dir[1] * pas) / n)
+      const bouts = Math.max(1, Math.ceil((vit * dt) / 0.15))
+      for (let i = 0; i < bouts; i++) [this.px, this.pz] = this.permis(this.px + (this.elanX * dt) / bouts, this.pz + (this.elanZ * dt) / bouts)
       v = Math.hypot(this.px - x0, this.pz - z0) / dt
-      const a = Math.atan2(this.dir[0], this.dir[1])
-      this.corps += tour(a - this.corps) * (1 - Math.exp(-dt * 12))
-      this.coince = this.but2 && v < this.vit * 0.3 ? this.coince + dt : 0
+      if (v < vit * 0.97) {
+        // contre un mur on ne garde que l'élan qui le longe
+        this.elanX = (this.px - x0) / dt
+        this.elanZ = (this.pz - z0) / dt
+      }
+      // vif, mais jamais d'un bloc : un demi-tour prend un cinquième de seconde
+      if (n > 0) this.corps += borne(tour(Math.atan2(dx, dz) - this.corps) * (1 - Math.exp(-dt * 12)), -14 * dt, 14 * dt)
+      this.coince = this.but2 && v < cible * 0.3 ? this.coince + dt : 0
       if (this.coince > 0.4) {
         // on cherche un autre passage, une fois ou deux, puis on renonce
         const d = this.dest
@@ -633,7 +792,7 @@ export class Regard {
           if (d) this.fondre?.(d, false)
         }
       }
-    } else this.vit = 0
+    } else this.elanX = this.elanZ = 0
     // le pas couvre exactement le sol parcouru : le pied posé ne glisse pas
     this.allure += ((v > 0.3 ? foulee(v / TAILLE) : 0) - this.allure) * (1 - Math.exp(-dt * 12))
     if (this.allure > 0.02) this.foulee += Math.min((v * dt) / (PAR_RADIAN * this.allure * TAILLE), cadence(this.allure) * dt * 1.6)
@@ -764,6 +923,8 @@ export class Regard {
       else if (o.libre(this.px, z, this.py)) x = this.px
       else return [this.px, this.pz]
     }
+    // la perche du haut est à mi-cuisse : qui saute passe par-dessus
+    if (this.haies && !this.perche && this.py < this.pays.hauteur(this.px, this.pz, this.douve) + 0.36) [x, z] = this.haies.glisser(this.px, this.pz, x, z)
     if (!this.perche)
       for (const [bx, bz, br] of this.ronde?.bornes ?? []) {
         const d = Math.hypot(x - bx, z - bz)
@@ -895,14 +1056,27 @@ export class Regard {
     if (this.mode === 'portrait') {
       // de face, légèrement décalé : le panneau de création occupe la droite
       const a = this.face + 0.18
-      const c = this.cadre
-      const y = this.py + 0.62 + (1 - Math.min(1, (c - 0.9) / 1.7)) * 0.42
+      const y = this.py + 0.62 + (1 - Math.min(1, (this.cadre - 0.9) / 1.7)) * 0.42
+      // en hauteur, le panneau prend le bas : on recule un peu, on ouvre l'angle, et le chef monte dans ce qui reste
+      const c = ratio > 1 ? this.cadre : this.cadre * 1.3
       const cote = ratio > 1 ? c * 0.3 : 0
-      const cible: V3 = [this.px - Math.cos(a) * -cote, y - (ratio > 1 ? 0 : c * 0.22), this.pz + Math.sin(a) * -cote]
-      return { oeil: [cible[0] + Math.sin(a) * c, y + 0.12, cible[2] + Math.cos(a) * c], cible, fov: 0.62 }
+      const cible: V3 = [this.px - Math.cos(a) * -cote, y - (ratio > 1 ? 0 : c * 0.29), this.pz + Math.sin(a) * -cote]
+      return { oeil: [cible[0] + Math.sin(a) * c, y + 0.12, cible[2] + Math.cos(a) * c], cible, fov: ratio > 1 ? 0.62 : 0.98 }
     }
     if (this.mode === 'pied') {
+      const f = 1 - Math.exp(-dt * 26)
+      this.plac += this.reste[0] * f
+      this.psite = borne(this.psite + this.reste[1] * f, -1.25, 0.7)
+      this.reste = [this.reste[0] * (1 - f), this.reste[1] * (1 - f)]
       this.marcher(dt)
+      const s = this.suite
+      if (!(Math.hypot(s.x - this.px, s.z - this.pz) < 1.6) || this.recul === 0) Object.assign(s, { x: this.px, z: this.pz, vx: 0, vz: 0 })
+      else {
+        ;[s.x, s.vx] = ressort(s.x, s.vx, this.px, 0.1, dt)
+        ;[s.z, s.vz] = ressort(s.z, s.vz, this.pz, 0.1, dt)
+      }
+      const vit = Math.hypot(this.elanX, this.elanZ)
+      this.large = mix(this.large, lisse(TROT, SPRINT, vit), 1 - Math.exp(-dt * 3.5))
       // la tête suit de près, mais sans les à-coups du terrain
       const y = this.py + 1.12
       this.oeilY = Math.abs(this.oeilY - y) > 2 ? y : mix(this.oeilY, y, 1 - Math.exp(-dt * 12))
@@ -912,10 +1086,10 @@ export class Regard {
       const voute = this.recul > 0 && this.enGalerie()
       let large = this.recul > 0 && !voute ? Math.min(0.4, this.recul * 0.12) : 0
       const [cx, cz] = [Math.cos(this.plac), Math.sin(this.plac)]
-      while (large > 0.05 && this.masque(this.px + cx * (large + 0.2), this.oeilY, this.pz + cz * (large + 0.2))) large -= 0.1
+      while (large > 0.05 && this.masque(s.x + cx * (large + 0.2), this.oeilY, s.z + cz * (large + 0.2))) large -= 0.1
       this.cote = mix(this.cote, Math.max(0, large), 1 - Math.exp(-dt * 7))
       const cote = this.cote
-      const tete: V3 = [this.px + cx * cote, this.oeilY + cote * 0.4, this.pz + cz * cote]
+      const tete: V3 = [s.x + cx * cote, this.oeilY + cote * 0.4, s.z + cz * cote]
       // sous la voûte, l'œil tient le milieu du couloir et se hausse un peu
       this.voute = mix(this.voute, voute ? 1 : 0, 1 - Math.exp(-dt * 6))
       if (this.voute > 0.01) {
@@ -926,24 +1100,31 @@ export class Regard {
         tete[2] *= q
       }
       const recul = voute ? Math.min(this.recul, 2.4) : this.recul
-      const arrete = (q: number) => this.masque(tete[0] - d[0] * q, tete[1] - d[1] * q, tete[2] - d[2] * q)
-      let libre = 0
-      while (libre < recul && !arrete(libre + 0.25)) libre += 0.15
-      if (libre < recul) {
-        // au plus juste : un cran de 15 cm se verrait à chaque pas
-        let [a, b] = [Math.max(0, libre - 0.15), libre]
-        for (let i = 0; i < 4; i++) {
-          const m = (a + b) / 2
-          if (arrete(m + 0.25)) b = m
-          else a = m
+      const jusque = (ox: number, oz: number, fin: boolean): number => {
+        const arrete = (q: number) => this.masque(ox - d[0] * q, tete[1] - d[1] * q, oz - d[2] * q)
+        let libre = 0
+        while (libre < recul && !arrete(libre + 0.25)) libre += 0.15
+        if (libre < recul && fin) {
+          // au plus juste : un cran de 15 cm se verrait à chaque pas
+          let [a, b] = [Math.max(0, libre - 0.15), libre]
+          for (let i = 0; i < 4; i++) {
+            const m = (a + b) / 2
+            if (arrete(m + 0.25)) b = m
+            else a = m
+          }
+          libre = a
         }
-        libre = a
+        return Math.min(libre, recul)
       }
-      libre = Math.min(libre, recul)
-      // elle se rapproche aussitôt, et ne recule qu'une fois la voie durablement libre
-      this.lache = libre < this.reculVrai + 0.05 ? 0 : this.lache + dt
-      if (libre < this.reculVrai) this.reculVrai = Math.min(mix(this.reculVrai, libre, 1 - Math.exp(-dt * 20)), libre + 0.3)
-      else if (this.lache > 0.25) this.reculVrai = mix(this.reculVrai, libre, 1 - Math.exp(-dt * 3))
+      const libre = jusque(tete[0], tete[2], true)
+      // un mur qui vient : elle s'approche avant d'y être, sans se presser
+      const bientot = vit > 0.5 ? jusque(tete[0] + this.elanX * 0.28, tete[2] + this.elanZ * 0.28, false) : libre
+      // elle se rapproche en un dixième de seconde, et ne recule qu'une fois la voie durablement libre ;
+      // ce qui la cache entre-temps s'efface en fondu (voir uSujet)
+      this.lache = Math.min(libre, bientot) < this.reculVrai + 0.05 ? 0 : this.lache + dt
+      if (libre < this.reculVrai) this.reculVrai = mix(this.reculVrai, libre, 1 - Math.exp(-dt * 17))
+      else if (bientot < this.reculVrai) this.reculVrai = mix(this.reculVrai, bientot, 1 - Math.exp(-dt * 5))
+      else if (this.lache > 0.25) this.reculVrai = mix(this.reculVrai, libre, 1 - Math.exp(-dt * 2.6))
       const k = this.reculVrai
       const oeil: V3 = [tete[0] - d[0] * k, tete[1] - d[1] * k, tete[2] - d[2] * k]
       oeil[1] = Math.max(oeil[1], this.pays.hauteur(oeil[0], oeil[2], this.douve) + 0.3, this.pays.fond - 0.1)
@@ -951,7 +1132,7 @@ export class Regard {
       oeil[1] = mix(oeil[1], Math.min(oeil[1], this.py + 1.22), this.voute)
       // et sur un écran étroit, il se tourne vers le chef qui longe un pilier
       const e = this.voute * Math.max(0, 1 - ratio) * 3.2
-      return { oeil, cible: [tete[0] + d[0] * 4 + (this.px - tete[0]) * e, tete[1] + d[1] * 4, tete[2] + d[2] * 4 + (this.pz - tete[2]) * e], fov: 0.95 }
+      return { oeil, cible: [tete[0] + d[0] * 4 + (this.px - tete[0]) * e, tete[1] + d[1] * 4, tete[2] + d[2] * 4 + (this.pz - tete[2]) * e], fov: 0.95 + 0.07 * this.large }
     }
     if (this.mode === 'visite') {
       this.tv += dt
@@ -971,7 +1152,7 @@ export class Regard {
       this.but = { x: s.x, y: s.y, z: s.z, lacet: l, site: s.site, dist: s.dist }
     }
     this.elan += dt
-    const f = 1 - Math.exp(-dt * (this.mode === 'visite' ? 1.6 : mix(1, 7, lisse(0, 2, this.elan))))
+    const f = 1 - Math.exp(-dt * (this.mode === 'visite' ? 1.6 : this.tenu ? 20 : mix(1, 7, lisse(0, 2, this.elan))))
     for (const k of ['x', 'y', 'z', 'lacet', 'site', 'dist'] as const) this.p[k] = mix(this.p[k], this.but[k], f)
     const p = this.p
     // écran étroit : on recule pour garder l'enceinte dans le cadre

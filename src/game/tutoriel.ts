@@ -58,6 +58,13 @@ export interface EtapeTuto {
    * qu'il l'ait ouvert PUIS refermé lui-même.
    */
   voir?: 'pantheon' | 'expeditions' | 'heros'
+  /** au téléphone, ni souris ni touches : ce qui s'y dit autrement */
+  tel?: { texte?: string[]; ordre?: string; /** une fois le panneau ouvert, le geste qui reste à faire */ dedans?: string }
+}
+
+/** la même leçon, dite à qui tient le jeu entre ses pouces */
+export function auTelephone(e: EtapeTuto): EtapeTuto {
+  return e.tel ? { ...e, texte: e.tel.texte ?? e.texte, ordre: e.tel.ordre ?? e.ordre } : e
 }
 
 const enChantier = (s: SnapTuto, b: BuildingId): boolean =>
@@ -81,6 +88,12 @@ export const ETAPES: EtapeTuto[] = [
       'Bois, pierre, grain, bronze. Tout part de là : on ne bâtit pas un rempart avec des prières.',
       'Le chiffre du dessous est ce qui rentre chaque minute. S’il passe au rouge, tu manges tes réserves. Passe la souris sur un jeton : il te dira tout.',
     ],
+    tel: {
+      texte: [
+        'Bois, pierre, grain, bronze. Tout part de là : on ne bâtit pas un rempart avec des prières.',
+        'Touche-les, plus tard : tu verras ce qui rentre chaque minute. Au rouge, tu manges tes réserves.',
+      ],
+    },
     cibles: ['ressources'],
     place: 'bas',
   },
@@ -105,6 +118,14 @@ export const ETAPES: EtapeTuto[] = [
     cibles: ['carte-ferme', 'panneau'],
     place: 'droite',
     ordre: 'Cliquez la ferme sur la carte, puis « Lancer la construction »',
+    tel: {
+      texte: [
+        'Un village qui a faim n’obéit pas longtemps. Ta première pierre sera un champ.',
+        'Les emplacements en pointillés attendent qu’on les remplisse. Touche la ferme : ce qu’on peut y faire s’ouvre à côté.',
+      ],
+      ordre: 'Touchez la ferme sur la carte, puis « Lancer la construction »',
+      dedans: 'Touchez « Lancer la construction »',
+    },
     fait: (s) => enChantier(s, 'ferme'),
   },
   {
@@ -118,6 +139,12 @@ export const ETAPES: EtapeTuto[] = [
     cibles: ['vitesses', 'carte-ferme'],
     place: 'bas',
     ordre: 'Accélérez le temps et laissez le chantier s’achever',
+    tel: {
+      texte: [
+        'Rien ne se bâtit d’un claquement de doigts. Deux chantiers de front, pas plus.',
+        'Mais tu peux presser le temps : **×2, ×4, ×8**. Tout accélère, la production comme les assauts.',
+      ],
+    },
     fait: (s) => s.buildings.ferme.level >= 1,
   },
   {
@@ -131,6 +158,7 @@ export const ETAPES: EtapeTuto[] = [
     cibles: ['habitants', 'recensement'],
     place: 'bas',
     ordre: 'Ouvrez « Habitants » et affectez quelqu’un à la ferme',
+    tel: { ordre: 'Touchez vos habitants, puis envoyez quelqu’un à la ferme', dedans: 'En face de la ferme, touchez le nom proposé' },
     fait: (s) => s.villageois.some((v) => v.poste === 'ferme'),
   },
   {
@@ -144,6 +172,7 @@ export const ETAPES: EtapeTuto[] = [
     cibles: ['carte-remparts', 'panneau'],
     place: 'gauche',
     ordre: 'Cliquez la porte à l’est, puis « Lancer la construction »',
+    tel: { ordre: 'Touchez la porte à l’est, puis « Lancer la construction »', dedans: 'Touchez « Lancer la construction »' },
     fait: (s) => enChantier(s, 'remparts'),
   },
   {
@@ -180,6 +209,7 @@ export const ETAPES: EtapeTuto[] = [
     cibles: ['bouton-pantheon', 'modale-pantheon'],
     place: 'bas',
     ordre: 'Ouvrez le Panthéon, puis refermez-le par sa croix (ou Échap)',
+    tel: { ordre: 'Ouvrez le Panthéon, puis refermez-le par sa croix', dedans: 'Regardez, puis refermez par la croix' },
     voir: 'pantheon',
   },
   {
@@ -193,6 +223,7 @@ export const ETAPES: EtapeTuto[] = [
     cibles: ['bouton-expeditions', 'modale-expeditions'],
     place: 'bas',
     ordre: 'Ouvrez la carte des expéditions, puis refermez-la par sa croix',
+    tel: { dedans: 'Regardez, puis refermez par la croix' },
     voir: 'expeditions',
   },
   {
@@ -206,6 +237,7 @@ export const ETAPES: EtapeTuto[] = [
     cibles: ['bouton-heros', 'modale-heros'],
     place: 'bas',
     ordre: 'Ouvrez le panneau des héros, puis refermez-le par sa croix',
+    tel: { dedans: 'Regardez, puis refermez par la croix' },
     voir: 'heros',
   },
   {
@@ -216,6 +248,13 @@ export const ETAPES: EtapeTuto[] = [
       'Quand un objectif est atteint, le bandeau s’allume : réclame, et enchaîne. Si tu ne sais pas où t’y prendre, chaque mission a un bouton qui t’emmène au bon endroit.',
       'Le bouton **Missions**, en haut, déroule le fil entier.',
     ],
+    tel: {
+      texte: [
+        'Cinquante-cinq objectifs jalonnent ton règne, du premier toit à la cité de légende. Chacun paie une récompense qui finance le suivant.',
+        'Ton prochain but se lit toujours en haut de l’écran. S’il est atteint, le bandeau s’allume : touche-le, réclame, et enchaîne.',
+        'Si tu ne sais pas où t’y prendre, chaque mission a un bouton qui t’emmène au bon endroit.',
+      ],
+    },
     cibles: ['missions', 'bouton-missions'],
     place: 'droite',
   },
@@ -227,6 +266,13 @@ export const ETAPES: EtapeTuto[] = [
       'Tu peux presser le temps avec ×2, ×4, ×8, ou les touches 1 à 4. Il repassera seul à ×1 dès qu’on t’attaquera.',
       'Et la carte se manipule : molette pour approcher, glisser pour te déplacer, double-clic pour reprendre la vue d’ensemble.',
     ],
+    tel: {
+      texte: [
+        'Les saisons tournent : l’hiver ferme la mer et vide les greniers. Le ciel change aussi - sous la pluie, un arc porte mal.',
+        'Un doigt déplace la cité. Deux doigts l’approchent, la tournent et la penchent.',
+        'Et pour marcher dans tes rues, touche **Chef** : pouce gauche pour avancer, pouce droit pour regarder.',
+      ],
+    },
     cibles: ['vitesses'],
     place: 'bas',
   },
@@ -239,6 +285,13 @@ export const ETAPES: EtapeTuto[] = [
       'Je regarderai. Nous regarderons tous. Le point d’interrogation en haut te redira tout ceci si ta mémoire flanche.',
       'Que la plaine te soit clémente, mortel.',
     ],
+    tel: {
+      texte: [
+        'Voilà. Bâtis, nourris, arme, honore - et tiens.',
+        'Je regarderai. Nous regarderons tous. L’**Aide**, dans le menu, te redira tout ceci si ta mémoire flanche.',
+        'Que la plaine te soit clémente, mortel.',
+      ],
+    },
     place: 'centre',
   },
 ]

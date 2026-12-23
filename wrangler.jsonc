@@ -1,0 +1,7 @@
+{
+  // la version en ligne : des fichiers statiques, aucun code côté serveur
+  // npm run build && npx wrangler deploy
+  "name": "palladion",
+  "compatibility_date": "2026-12-17",
+  "assets": { "directory": "./dist" }
+}

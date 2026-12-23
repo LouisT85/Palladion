@@ -25,8 +25,8 @@ const ACOUP = 50
 
 /** ce qu'on lit d'une scène 3D, la cité comme l'expédition */
 export interface Source {
-  m: { gpu: number | null; qualite: number; carte: string; traine: { phase: number } | null }
-  echelle: number
+  m: { gpu: number | null; qualite: number; puce: string; traine: { phase: number } | null }
+  dosage: { echelle: number }
   regard: { mode: string; px: number; pz: number; allure: number }
 }
 export interface Contexte {
@@ -179,7 +179,7 @@ export class Fluidite {
   /** une image vient d'être dessinée : son heure, et le temps que le jeu y a passé */
   image(ms: number, cpu: number, src: Source, c: Contexte): void {
     const s = this.ouvrir()
-    s.machine.carte = src.m.carte
+    s.machine.carte = src.m.puce
     this.changements(c, src)
     this.vu = performance.now()
     const d = this.dernier ? ms - this.dernier : 0
@@ -194,7 +194,7 @@ export class Fluidite {
     this.cpus.push(cpu)
     ajouter(this.recentes, d, 60)
     this.cumul += d
-    this.mesure = { gpu: src.m.gpu, cpu, qualite: src.m.qualite, echelle: src.echelle }
+    this.mesure = { gpu: src.m.gpu, cpu, qualite: src.m.qualite, echelle: src.dosage.echelle }
     if (this.cumul >= PERIODE) this.relever(src, c)
     if (this.vu - this.ecrit > ECRITURE) this.ecrire()
   }
@@ -216,7 +216,7 @@ export class Fluidite {
         cpuPire: r1(Math.max(...this.cpus)),
         gpu: src.m.gpu === null ? null : r1(src.m.gpu),
         qualite: src.m.qualite,
-        echelle: src.echelle,
+        echelle: src.dosage.echelle,
         allure: r2(src.regard.allure),
         pas: r2(this.pas),
         cape: r2(this.cape),
@@ -263,7 +263,7 @@ export class Fluidite {
   private changements(c: Contexte, src: Source): void {
     const a = this.avant
     const { qualite } = src.m
-    const { echelle } = src
+    const { echelle } = src.dosage
     this.avant = { c, qualite, echelle }
     if (!a) return
     if (a.c.vue !== c.vue) this.evenement(`vue : ${a.c.vue} vers ${c.vue}`)

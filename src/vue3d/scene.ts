@@ -8,14 +8,20 @@ import { jourDe, murMax, useGame } from '../game/store'
 import type { BuildingId, UnitId } from '../game/types'
 import { phaseJour } from '../components/map/Terrain'
 import { ambianceDe } from './ambiance'
-import { animerRivage, arpenter, assise, batir, batirRemparts, echafauder, inachever, ouvriers, palier, PIECES, piqueter, planter, RELAIS, RONDE, TREUIL, type Decor } from './cite'
+import { herbeDeButte } from './cite/metiers'
+import { aFlot, animerRivage, arpenter, assise, batir, batirRemparts, echafauder, enMer, inachever, ouvriers, palier, PIECES, piqueter, planter, RELAIS, RONDE, TREUIL, type Decor } from './cite'
 import { animerAtelier, MODELES_ATELIER } from './cite/metiers'
 import { tracer, type Enceinte } from './cite/murs'
-import { degager, elever, VANTAUX, paysCreuse, percerTerrain, PIECES_DEFENSE, vantauxDe } from './cite/ouvrages'
+import { dansCiterne, degager, elever, VANTAUX, paysCreuse, percerTerrain, PIECES_DEFENSE, vantauxDe } from './cite/ouvrages'
 import { Pans } from './cite/pans'
+import { border } from './abords'
+import { CARREAUX, daller, passages, seuils } from './rues'
+import { FLAMME_FANAL, Haies, type Point } from './voirie'
 import { Defense } from './defense'
+import { mouette, mouton } from './cite/betes'
 import { BETES, Betail, rangDe, souches, vivre, type Vie } from './cite/vie'
 import { Atelier } from './cite/commun'
+import { Finitions } from './cite/finitions'
 import { Maillage } from './maillage'
 import { hex, MAT } from './maillage'
 import { borne, inverse, lisse, projeter, type V3 } from './maths'
@@ -23,11 +29,14 @@ import { Bataille, BLEU } from './bataille'
 import { apparent, Casse } from './casse'
 import { Effroi } from './effroi'
 import { MODELES, selonDistance } from './engins'
+import { Dosage, tailler } from './dosage'
+import { lireManette } from './manette'
 import { Divin } from './divin'
 import { exercer, rangsDExercice } from './exercice'
 import { dansLeCadre, monter, PAS_DE_RONDE, type Logis } from './releve'
 import { Allees, Battant, PIECES_SEUIL, porteCaserne, portesMaisons, taillerSeuil, type Porte } from './seuils'
 import { File12 } from './file'
+import { greve } from './greve'
 import { Moteur, type Ambiance, type Camera, type Particule } from './moteur'
 import type { Cible } from './paroles'
 import { enPaix, OEUVRE, PAR_RADIAN } from './animation'
@@ -38,9 +47,14 @@ import { Cadreur, Relief } from './suivi'
 import * as B from './plantes'
 import * as G from './personnages'
 import * as T from './terrain'
+import * as L from './lointains'
 
 const TAU = Math.PI * 2
 const PARLER = 20 + OEUVRE.PARLER
+/** une lampe à huile dans sa cage : de quoi voir où l'on met le pied, pas plus */
+const ECLAT_FANAL = 1.9
+/** passé cette distance, le chant d'une dalle ne se voit plus */
+const DALLE_LOIN = 24
 
 type Etat = ReturnType<typeof useGame.getState>
 type Decors = Partial<Record<BuildingId, Decor>>
@@ -75,8 +89,6 @@ function repere(): Maillage {
   return m
 }
 
-/** du plus beau au plus sobre : palier du moteur, pixels calculés par pixel affiché */
-const ECHELONS: readonly [palier: number, echelle: number][] = [[3, 1.5], [3, 1.25], [3, 1], [2, 1], [1, 1], [1, 0.85], [0, 0.85], [0, 0.7], [0, 0.55]]
 
 export class Scene3D {
   readonly m: Moteur
@@ -102,14 +114,18 @@ export class Scene3D {
   /** heure imposée par le joueur, ou null pour suivre celle du jeu */
   heure: number | null = null
   /** durée moyenne d'une image, en millisecondes */
-  duree = 16
-  /** la meilleure cadence tenue depuis l'ouverture : celle de l'écran */
-  private rythme = 99
+  readonly dosage: Dosage
+  get duree(): number {
+    return this.dosage.duree
+  }
   private decors: Decors = {}
+  private finitions: Finitions
   /** les voisins, leurs jardins et leurs bêtes : voir cite/vie.ts */
   private vie: Vie | null = null
   private betail: Betail | null = null
   private troncs: Maillage | null = null
+  /** les flammes des lampes du chemin */
+  private fanaux: [number, number, number, number][] = []
   private cles: Record<string, string> = {}
   private files: Record<string, File12> = {}
   private passants: Passant[] = []
@@ -119,11 +135,6 @@ export class Scene3D {
   private t = 0
   private dernier = 0
   private horloge = { tic: 0, a: 0 }
-  /** pixels calculés par pixel du canvas : au-delà de 1, on suréchantillonne */
-  echelle = 1
-  private echelon = -1
-  private plafond = 0
-  private mesures: number[] = []
   private debit: Record<string, number> = {}
   private enBataille = false
   private amb!: Ambiance
@@ -152,6 +163,8 @@ export class Scene3D {
 
   constructor(canvas: HTMLCanvasElement) {
     this.m = new Moteur(canvas)
+    this.dosage = new Dosage(this.m)
+    this.finitions = new Finitions(this.m)
     this.regard.relief = this.relief
     this.regard.prise = () => this.cadreur.lacher()
     this.m.grouper('repere', repere(), false)
@@ -163,22 +176,25 @@ export class Scene3D {
     }
     for (const [k, f, ombre] of MODELES) this.m.grouper(k, f(), ombre)
     for (const [k, f] of MODELES_ATELIER) this.m.grouper(k, f())
-    this.m.grouper('mouton', G.mouton())
+    this.m.grouper('mouton', mouton())
     for (const [k, f, ombre] of BETES) this.m.grouper(k, f(), ombre)
-    this.m.grouper('mouette', G.mouette(), false)
+    this.m.grouper('mouette', mouette(), false)
     for (const [k, f] of PIECES) this.m.grouper(k, f())
     const feu = new Atelier(new Maillage(3))
     feu.flamme(0, 0, 0, 1, 0)
     this.m.grouper('brasier', feu.m, false)
     this.files.brasier = new File12()
     this.m.grouper('rocher', B.rocher())
-    this.m.grouper('touffe', B.touffe(false), false)
-    this.m.grouper('ble', B.touffe(true))
+    this.m.grouper('touffe', B.touffe(), false, undefined, [0, 28])
+    this.m.grouper('touffe~', B.touffe(true), false, undefined, [28, 1e9])
+    border(this.m)
+    greve(this.m)
     for (const o of OUTILS) this.m.grouper(`o-${o}`, G.incarner(modelerOutil(o)))
     for (const k of ['chef', ...OUTILS.map((o) => `o-${o}`), ...G.GENRES.flatMap((g) => [g, `${g}~`]), ...MODELES.map(([k]) => k), ...MODELES_ATELIER.map(([k]) => k), ...BETES.map(([k]) => k), 'mouton', 'mouette', ...PIECES.map(([k]) => k)]) this.files[k] = new File12()
     for (const [k, f, ombre] of PIECES_DEFENSE) this.m.grouper(k, f(), ombre)
     for (const k of [...PIECES_DEFENSE.map(([k]) => k), ...VANTAUX, 'd-poterne', ...PIECES_SEUIL]) this.files[k] = new File12()
     this.m.poserEau('mer', ...T.maillerMer())
+    this.m.poserEau('fleuve', ...L.maillerFleuve())
     this.defense = new Defense({ files: this.files, gerbe: (...a) => this.gerbe(...a), oeil: () => this.cam?.oeil ?? null })
     this.divin = new Divin(this.m)
     this.divin.installer({ rayon: T.R_MUR, hauteur: (x, z) => T.hauteur(x, z, this.regard.douve), versMonde: T.versMonde })
@@ -199,10 +215,15 @@ export class Scene3D {
     // une pose entamée va toujours à son terme : ses clés disent déjà le travail fait.
     // Une fois finie, on repasse : la partie a pu avancer pendant que la carte compilait
     this.chantier ??= this.poser(s, 0.016, s.lastSeen)
-    const fin = performance.now() + 10
+    // dix millisecondes par image laissent la page respirer ; mais quand la carte compile, les images s'espacent,
+    // et l'on travaille alors les deux tiers du temps qu'elles laissent, au lieu d'attendre les bras croisés
+    const t = performance.now()
+    const fin = t + Math.min(70, Math.max(10, (t - this.passage) * 0.66))
+    this.passage = t
     while (this.chantier && performance.now() < fin) if (this.chantier.next().done) this.chantier = undefined
     return !this.chantier
   }
+  private passage = 0
   private plan: T.PlanSol | null = null
   /** relit la ville, puis y dresse l'acropole et la citerne */
   private *lever(n: number, payes: Parameters<typeof elever>[1]): ReturnType<typeof elever> {
@@ -225,13 +246,24 @@ export class Scene3D {
     this.regard.pays = creuse ? (this.creuse ??= paysCreuse(this.regard)) : this.plat
     // on n'ouvre le sol qu'une fois l'escalier bâti dessous
     const perce = creuse && (premier || this.descente)
-    if (change('douve', `${douve}/${perce}`)) {
-      const sol = T.maillerTerrain(douve)
+    const rues = T.voirie(niv)
+    if (change('douve', `${douve}/${perce}/${rues.cle}`)) {
+      const sol = T.maillerTerrain(douve, rues)
       this.m.poser('terrain', perce ? percerTerrain(sol) : sol)
       if (douve) this.m.poserEau('douve', ...T.maillerDouve())
       else this.m.poserEau('douve', null)
     }
     yield
+    // l'horizon et sa campagne ne dépendent de rien : on les dresse une fois
+    if (change('horizon', '')) {
+      let i = 0
+      for (const m of L.maillerHorizon()) {
+        if (m) this.m.poser(`horizon${i++}`, m)
+        if (!m || i % 3 === 0) yield
+      }
+      for (const [k, m] of Object.entries(L.batirCampagne())) this.m.poser(k, m)
+      yield
+    }
     // ce qui habite entre les édifices grandit avec la cité tout entière
     if (change('vie', `${rangDe(niv)}/${s.saison}`)) {
       this.vie = vivre(niv, s.saison)
@@ -245,19 +277,53 @@ export class Scene3D {
       yield
       if (sol !== this.plan) this.m.poserSol((this.plan = sol).px, T.SOL_PX)
       if (change('saison', s.saison)) {
+        this.m.grouper('ble', B.moisson(s.saison), false, undefined, [0, 26])
+        this.m.grouper('ble~', B.moisson(s.saison, true), true, undefined, [26, 1e9])
         for (const e of B.ESSENCES) {
-          yield
-          this.m.grouper(e, B.plante(e, s.saison))
+          for (const [k, m, bande] of B.modeler(e, s.saison)) {
+            this.m.grouper(k, m, true, undefined, bande)
+            yield
+          }
+          // ceux des coteaux ne portent pas d'ombre : la leur est peinte à leur pied
+          const loin = L.LOINTAINS.find((f) => f === e)
+          if (loin) this.m.grouper(L.nomLoin(loin), L.arbreLoin(loin, s.saison), false, undefined, [0, L.PORTEE_ARBRE])
         }
       }
-      this.semis = B.semer(niv, s.saison, sol, this.vie?.plantes)
+      const venus = B.semer(niv, s.saison, sol, this.vie?.plantes)
+      if (niv.carriere > 0) venus.touffe = new Float32Array([...venus.touffe, ...herbeDeButte(niv.carriere)])
+      yield
+      // au-delà de la plaine, on fait place aux champs et l'on plante ce que des mains ont planté
+      const v = L.reboiser(venus)
+      this.semis = v.semis
+      for (const e of L.LOINTAINS) this.m.repartir(L.nomLoin(e), v.loin[e], v.loin[e].length / 12, true)
+      yield
+      this.m.poserPays(L.peindrePays(v.pieds))
     }
     yield
     if (change('semis', `${this.cles.sol}/${creuse}`)) {
       const semis = creuse ? degager(this.semis) : this.semis
-      for (const [k, v] of Object.entries(semis)) this.m.repartir(k, v, v.length / 12, true)
+      for (const [e, l] of Object.entries(semis)) for (const [k, v] of B.partager(e, l)) this.m.repartir(k, v, v.length / 12, true)
       this.troncs = souches(semis)
       this.relief.planter(semis)
+      this.regard.haies = new Haies(semis, this.regard.haies?.chute ?? (s.battle ? 1 : 0))
+      this.barrer()
+      const f = semis.fanal ?? []
+      this.fanaux = []
+      for (let i = 0; i < f.length; i += 12) this.fanaux.push([f[i] + Math.cos(f[i + 3]) * FLAMME_FANAL[0], f[i + 1] + FLAMME_FANAL[1], f[i + 2] - Math.sin(f[i + 3]) * FLAMME_FANAL[0], ECLAT_FANAL])
+    }
+    // les places se dallent pierre à pierre, sauf là où un bassin, un temple, un escalier les remplacent
+    if (change('dalles', `${rues.cle}/${niv.agora >= 4}/${creuse}`)) {
+      const [lt, ct, st] = [T.LIEUX.temple, Math.cos(T.LIEUX.temple.lacet), Math.sin(T.LIEUX.temple.lacet)]
+      const auTemple = ([x, z]: Point) => Math.abs((x - lt.x) * ct - (z - lt.z) * st) < 4.4 && Math.abs((x - lt.x) * st + (z - lt.z) * ct) < 6.2
+      const l = daller(rues, (p) => (niv.agora >= 4 && p.every(([x, z]) => Math.hypot(x + 1, z - 1.6) < 2.1)) || p.every(auTemple) || (creuse && p.some(([x, z]) => dansCiterne(x, z))), passages(rues, T.ROUTES as Point[][]))
+      for (let i = 0; i < CARREAUX; i++) {
+        yield
+        const d = l[i] && new Float32Array([l[i].x, 0, l[i].z, 0, 1, 1, 1, 1, 1, 1, 0, 0])
+        for (const [k, m, bande] of [[`dalles${i}`, l[i]?.pres, [0, DALLE_LOIN]], [`dalles${i}~`, l[i]?.loin, [DALLE_LOIN, 1e9]]] as const) {
+          if (m) this.m.grouper(k, m, false, undefined, [...bande])
+          this.m.repartir(k, d ?? new Float32Array(0), d ? 1 : 0, true)
+        }
+      }
     }
     for (const b of BUILDING_IDS) {
       yield
@@ -315,6 +381,10 @@ export class Scene3D {
         if (f && (neuf || p >= RELAIS)) f.coupe = assise(b, p)
       }
     }
+    if (change('seuils', [rues.cle, ...BUILDING_IDS, 'vie'].map((b) => this.cles[b] ?? b).join())) {
+      const l = seuils(rues, [...(this.vie?.dur.seuils ?? []), ...BUILDING_IDS.flatMap((b) => (niv[b] > 0 && this.decors[b]?.seuils) || [])])
+      l.forEach((d, i) => this.m.repartir(`seuil${i}`, d, d.length / 12, true))
+    }
     const refait = change('obstacles', [...BUILDING_IDS.filter((b) => b !== 'remparts'), 'vie', 'semis'].map((b) => this.cles[b]).join())
     if (refait) {
       const garde = this.ouvrages
@@ -348,6 +418,13 @@ export class Scene3D {
       if (b === 'remparts' || !change(`toit-${b}`, this.cles[b] ?? '')) continue
       yield
       this.relief.poser(b, b === 'vie' ? (this.vie?.dur.m ?? null) : niv[b] > 0 ? (this.decors[b]?.m ?? null) : null)
+    }
+    // le petit mobilier vient après les murs, et s'en va avec eux
+    for (const b of [...BUILDING_IDS, 'vie'] as const) {
+      if (b === 'remparts') continue
+      const entier = b === 'vie' || (niv[b] > 0 && !this.travaux.has(b) && !s.buildings[b].ruine && this.casse.palier(b) === 0 && (this.pousse[b] ?? 1) >= 1)
+      this.finitions.montrer(b, this.cles[b] ?? '', entier, () => (b === 'vie' ? this.vie?.dur : this.decors[b]))
+      if (premier) yield
     }
     const n = niv.remparts
     this.regard.barree = !!s.battle && !this.defense.sort
@@ -790,7 +867,7 @@ export class Scene3D {
       if (d && s.buildings[b].level > 0 && this.casse.palier(b) < 4) animerAtelier(d, t, F, paix && !nuit && !this.casse.deserte(b) && s.villageois.some((v) => v.poste === b))
     }
     // les bêtes
-    if (paix) this.betail?.image(F, t, dt, nuit, r.mode === 'pied' && !r.perche ? r : null, r.obstacles)
+    if (paix) this.betail?.image(F, t, dt, nuit, r.mode === 'pied' && !r.perche ? r : null, r.obstacles, this.cam?.oeil)
     if (s.buildings.ferme.level >= 2)
       for (let i = 0; i < 4 + s.buildings.ferme.level; i++) {
         const w = t * 0.05 + i * 2.4
@@ -803,19 +880,25 @@ export class Scene3D {
         const [x, z, o] = [-42 + Math.cos(a) * r, 52 + Math.sin(a) * r, this.cam?.oeil]
         // elle s'élève à l'approche de l'œil, sans quoi une aile barre toute l'image
         const ecart = o ? Math.max(0, 14 - Math.hypot(x - o[0], z - o[2])) : 0
-        F.mouette.mettre(x, 9 + (i % 4) * 1.7 + Math.sin(t * 0.5 + i) + ecart * 1.2, z, -a, [1, 1, 1], 1, i * 1.3, 1)
+        F.mouette.mettre(x, 9 + (i % 4) * 1.7 + Math.sin(t * 0.5 + i) + ecart * 1.2, z, -a, [1, 1, 1], 1, i * 1.3, 1, 0.5 + 0.5 * Math.sin(t * 0.55 + i * 2))
       }
     const houle = (x: number, z: number) => T.Y_EAU + Math.sin(t * 0.9 + x * 0.3 + z * 0.2) * 0.07
     const debout = (b: BuildingId) => (this.casse.palier(b) < 4 ? s.buildings[b].level : 0)
     animerRivage(debout('port'), debout('ferme'), t, this.grue, (k, ...a) => F[k].mettre(...a))
+    const coques = aFlot(debout('port'))
     // deux voiles au large ; l'hiver ferme la mer
     if (s.saison !== 'hiver')
       for (let i = 0; i < 2; i++) {
         const u = ((t * 0.006 + i * 0.5) % 1) * 2 - 1
         const x = -88 - i * 30 + u * 40
         const z = 66 + i * 26 + u * 62
-        if (T.auLarge(x, z) > 12) F.navire.mettre(x, houle(x, z), z, Math.atan2(40, 62), [1, 1, 1], 1.15)
+        if (T.auLarge(x, z) > 12) {
+          F.navire.mettre(x, houle(x, z), z, Math.atan2(40, 62), [1, 1, 1], 1.15)
+          coques.push(enMer('navire', x, z, Math.atan2(40, 62), 1.15, true))
+        }
       }
+    this.m.coques = coques
+    this.m.quai = debout('port') > 2 ? 1 : 0
     // là où le chef se rend : un anneau de bronze, posé au sol
     const d = r.mode === 'pied' ? r.dest : null
     if (d && Math.hypot(d.x - r.px, d.z - r.pz) > 0.8) {
@@ -857,6 +940,11 @@ export class Scene3D {
     this.divin.foudroyer(x, z)
   }
 
+  /** la clôture telle qu'elle est : debout, à terre, ou en train de tomber */
+  private barrer(): void {
+    for (const [k, d] of this.regard.haies?.poses() ?? []) this.m.repartir(k, d, d.length / 12, true)
+  }
+
   private gerbe(x: number, y: number, z: number, n: number, c: number[], g: number, taille: number, v: number): void {
     for (let i = 0; i < n && this.volants.length < 700; i++) {
       const a = this.R() * 6.28
@@ -888,6 +976,16 @@ export class Scene3D {
         }
       })
     }
+    // les foyers des hameaux : un fil de fumée, droit et lent, qui dit de loin qu'on y vit
+    L.FOYERS.forEach(([x, y, z], i) => {
+      const k = `hameau${i}`
+      this.debit[k] = (this.debit[k] ?? this.R()) + dt * 1.7
+      if (this.debit[k] < 1) return
+      this.debit[k]--
+      if (this.volants.length > 480) return
+      const g = 0.6 + this.R() * 0.16
+      this.volants.push({ x, y, z, taille: 0.4, r: g, v: g * 0.98, b: g * 0.96, a: 0, a0: 0.34, graine: this.R() + 0.01, vx: 0.3 + this.R() * 0.2, vy: 1 + this.R() * 0.35, vz: (this.R() - 0.5) * 0.2, vie: 0, max: 7 + this.R() * 3, grossit: 0.42 })
+    })
     const v = this.amb.vent
     this.volants = this.volants.filter((p) => (p.vie += dt) < p.max)
     for (const p of this.volants) {
@@ -912,8 +1010,9 @@ export class Scene3D {
   /** dessine une image ; rend la caméra pour que l'interface pose ses étiquettes */
   image(ms: number, w: number, h: number): void {
     if (!this.pret) {
-      const ville = this.dresser()
-      if (!this.divin.preparer() || !this.m.pret() || !ville) return
+      // les trois chantiers avancent de front : aucun n'attend l'autre
+      const prets = [this.dresser(), this.divin.preparer(), this.m.pret()]
+      if (prets.includes(false)) return
       this.pret = true
       this.dernier = 0
     }
@@ -921,16 +1020,19 @@ export class Scene3D {
     this.dernier = ms
     const dt = Math.min(0.06, brut / 1000)
     this.t += dt
-    this.doser(brut)
-    const dpr = Math.min(2, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1)
-    // un écran dense n'a pas besoin qu'on suréchantillonne en plus : on borne le nombre de pixels calculés
-    this.m.dimensionner(w * dpr, h * dpr, Math.min(this.echelle, Math.sqrt(4.6e6 / (w * h * dpr * dpr))))
+    this.dosage.doser(brut)
+    this.m.dimensionner(...tailler(w, h, this.dosage.echelle, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1))
     const s = useGame.getState()
     // le store bat à 4 Hz : on prolonge son horloge entre deux battements
     if (this.horloge.tic !== s.lastSeen) this.horloge = { tic: s.lastSeen, a: ms }
     const now = s.lastSeen + Math.min(400, ms - this.horloge.a)
     this.amb = ambianceDe(this.heure ?? phaseJour(now, s.createdAt, DAY_MS), s.saison, s.meteo)
     this.accorder(s, dt, now)
+    const tombees = this.regard.haies?.basculer(dt, !!s.battle) ?? []
+    if (tombees.length) {
+      this.barrer()
+      for (const h of tombees) for (const u of [0.15, 0.55, 0.95]) this.gerbe(h.x + h.ux * h.l * u, h.d[1] + 0.12, h.z + h.uz * h.l * u, 2, [0.6, 0.5, 0.36], 1, 0.34, 0.55)
+    }
     if (!!s.battle !== this.enBataille) {
       this.enBataille = !!s.battle
       if (this.regard.mode === 'survol') {
@@ -959,57 +1061,26 @@ export class Scene3D {
     this.divin.image(dt, this.amb.vent)
     this.amb = this.divin.ciel(this.amb)
     this.regard.itineraire?.avancer(1.2)
+    this.finitions.avancer(2)
     // hors du ciel on ne filme pas, mais on retient ce qui arrive
     const vue = this.cadreur.image(s, dt, (id) => this.bataille.ou(id))
     this.regard.suivi = this.regard.mode === 'survol' ? vue : null
+    lireManette(this.regard, dt, !s.panel && !s.popOuvert)
     this.cam = this.divin.trembler(this.regard.camera(dt, w / h), w / h)
     this.m.sujet = this.regard.sujet
+    this.m.frole = this.regard.visible ? 2 : 0.6
+    this.m.champ = this.regard.mode === 'pied' ? 1 : 0
+    this.m.pied = this.regard.mode === 'pied' ? [this.regard.px, this.regard.py, this.regard.pz] : [0, -99, 0]
     // les vingt-quatre foyers les plus proches éclairent ; les autres se contentent de brûler
     const c = this.cam
     const cx = c.oeil[0] * 0.35 + c.cible[0] * 0.65
     const cz = c.oeil[2] * 0.35 + c.cible[2] * 0.65
-    this.m.feux = [...this.defense.feux, ...this.ouvrages.flatMap((d) => d.feux), ...(this.vie?.dur.feux ?? []), ...BUILDING_IDS.flatMap((b) => (apparent(s.buildings[b]) > 0 && this.decors[b] ? this.casse.lumieres(b, this.decors[b]) : []))]
+    this.m.feux = [...this.defense.feux, ...this.fanaux, ...this.ouvrages.flatMap((d) => d.feux), ...(this.vie?.dur.feux ?? []), ...BUILDING_IDS.flatMap((b) => (apparent(s.buildings[b]) > 0 && this.decors[b] ? this.casse.lumieres(b, this.decors[b]) : []))]
       .filter(([x, y, z]) => this.divin.tient(x, y, z))
       .map(([x, y, z, r]) => ({ x, y, z, r, d: (x - cx) ** 2 + (z - cz) ** 2 }))
       .sort((p, q) => p.d - q.d)
       .slice(0, 24)
     this.m.rendre(c, this.amb, this.t)
-  }
-
-  /**
-   * Le réglage automatique monte et descend une échelle de paliers. Il suit le
-   * temps de la carte graphique quand elle le donne ; sinon la seule cadence,
-   * qui ne dit jamais s'il reste de la marge : on ne fait alors que descendre.
-   */
-  private doser(ms: number): void {
-    if (this.echelon < 0) this.graduer(ECHELONS.findIndex(([q]) => q === this.m.qualite) + (this.m.qualite === 3 ? 2 : 0))
-    if (ms > 250) return
-    this.mesures.push(ms)
-    if (this.mesures.length < 50) return
-    const tri = this.mesures.sort((a, b) => a - b)
-    this.duree = tri[25]
-    this.mesures = []
-    if (this.m.force) return
-    const { gpu } = this.m
-    // une carte au repos baisse sa fréquence, et son chrono compte l'attente de l'écran : tant que la cadence tient, rien ne presse
-    // au-dessus de x1, une image qui déborde du balayage de l'écran coûte la moitié de la cadence : la finesse ne le vaut pas
-    this.rythme = Math.min(this.rythme, this.duree)
-    const saute = this.echelle > 1 && this.duree > Math.max(this.rythme, 6) * 1.5
-    const lent = gpu === null ? this.duree > 23 : gpu > 9 && (this.duree > 19.5 || saute)
-    if (lent && this.echelon < ECHELONS.length - 1) {
-      this.plafond = this.echelon + 1
-      this.graduer(this.echelon + 1)
-    } else if (gpu !== null && this.duree < 19.5 && this.echelon > this.plafond) {
-      const surface = (ECHELONS[this.echelon - 1][1] / ECHELONS[this.echelon][1]) ** 2
-      if (Math.min(gpu, this.duree) * surface < 11) this.graduer(this.echelon - 1)
-    }
-  }
-
-  private graduer(i: number): void {
-    this.echelon = i
-    this.echelle = ECHELONS[i][1]
-    this.m.regler(ECHELONS[i][0])
-    this.m.oublierMesures()
   }
 
   /** où l'on voit un combattant, quel que soit son camp */

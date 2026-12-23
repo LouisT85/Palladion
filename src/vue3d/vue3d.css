@@ -119,10 +119,7 @@
   z-index: 6;
   padding: 4px 10px 10px;
   border-radius: 8px;
-  /* la jauge est un fond : rien à mettre en page à chaque image */
-  background:
-    linear-gradient(var(--ok), var(--ok)) 0 100% / var(--part) 4px no-repeat,
-    #0d1722e0;
+  background: #0d1722e0;
   overflow: hidden;
   color: #f0e8d8;
   font-size: 12.5px;
@@ -130,6 +127,25 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
+}
+/* Les jauges sont des aplats rognés, pas des dégradés : le premier dégradé arrondi coûte au navigateur
+   un programme de 260 ms, et c'est l'assaut qui le payait. Rogner ne redispose rien à chaque image. */
+.v3d-pan::after,
+.v3d-assaut .forces i::after,
+.v3d-assaut .front::after,
+.v3d-jauge i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--ton, var(--ok));
+  clip-path: inset(0 calc(100% - var(--part)) 0 0);
+}
+.v3d-pan::after,
+.v3d-assaut .front::after {
+  top: auto;
+  height: 4px;
+  border-radius: 0 0 5px 5px;
 }
 .v3d-pan.faible {
   --ok: var(--danger);
@@ -304,7 +320,7 @@
   color: #2a1f08;
   font-weight: 700;
 }
-@media (max-width: 760px) {
+@media (max-width: 760px) and (orientation: portrait), (max-width: 600px) {
   .v3d-creation {
     top: auto;
     left: 10px;
@@ -322,7 +338,7 @@
   gap: 6px;
   width: 148px;
 }
-.v3d-plan svg {
+.v3d-plan > svg {
   display: block;
   width: 100%;
   border-radius: 50%;
@@ -418,10 +434,12 @@
   font-variant-numeric: tabular-nums;
 }
 .v3d-assaut .forces i {
+  --ton: #7fc4ff;
+  position: relative;
   width: 90px;
   height: 6px;
   border-radius: 3px;
-  background: linear-gradient(90deg, #7fc4ff var(--part), #e4573a var(--part));
+  background: #e4573a;
 }
 .v3d-assaut button {
   padding: 4px 9px;
@@ -433,8 +451,9 @@
 }
 .v3d-assaut .front {
   --ton: var(--ok);
+  position: relative;
   padding-bottom: 7px;
-  background: linear-gradient(var(--ton), var(--ton)) 0 100% / var(--part) 3px no-repeat, #1d3448;
+  background: #1d3448;
 }
 .v3d-assaut .front small {
   color: #c9d3d8;
@@ -476,11 +495,12 @@
 }
 .v3d-jauge i {
   --ton: var(--ok);
+  position: relative;
   width: 58px;
   height: 5px;
   border: 1px solid #0d1722;
   border-radius: 3px;
-  background: linear-gradient(90deg, var(--ton) var(--part), #0d1722c0 var(--part));
+  background: #0d1722c0;
 }
 .v3d-jauge.moyen i { --ton: #e39a3c; }
 .v3d-jauge.bas i { --ton: #e4573a; }
@@ -931,4 +951,333 @@
 .v3d-rapide:disabled kbd {
   background: #35526d;
   color: #f0e8d8;
+}
+/* ── ce qui se replie derrière « Plus » quand la place manque ── */
+.v3d-plus {
+  display: contents;
+}
+.v3d-suite,
+.v3d-cadence {
+  display: none;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .v3d-barre {
+    flex-wrap: nowrap;
+  }
+  .v3d-suite {
+    display: block;
+  }
+  .v3d-plus {
+    display: none;
+  }
+  .v3d-plus.ouvert {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 8px);
+    z-index: 1;
+    display: grid;
+    gap: 6px;
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    padding: 8px;
+    border: 1px solid #35526d;
+    border-radius: 12px;
+    background: #101f2ef5;
+  }
+  .v3d-cadence {
+    display: block;
+    margin: 0;
+    color: #c9d3d8;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+  .v3d-barre :is(button, select),
+  .v3d-barre.assaut .ouvert :is(select, .v3d-apparence),
+  .exp3d-vues button {
+    display: block;
+    min-height: 42px;
+    padding: 6px 12px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .v3d-lieux button,
+  .v3d-plan > button,
+  .v3d-assaut button,
+  .v3d-echange button,
+  .v3d-creation :is(button, input) {
+    min-height: 42px;
+  }
+  .v3d-creation .teinte {
+    width: 42px;
+  }
+  .scene:has(.v3d-creation) > :is(.toasts, .missions, .bandeau) {
+    display: none;
+  }
+}
+/* ── au doigt : le pouce gauche marche, le droit agit ── */
+.v3d-stick,
+.v3d-saut {
+  position: absolute;
+  z-index: 15;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.v3d {
+  /* ce que les barres du bas occupent : les pouces se posent au-dessus */
+  --bas: 12px;
+}
+.v3d-stick {
+  left: 14px;
+  bottom: var(--bas);
+  display: grid;
+  place-items: center;
+  width: 136px;
+  height: 136px;
+  border: 16px solid transparent;
+  border-radius: 50%;
+  background: #0d17226b padding-box;
+  box-shadow: inset 0 0 0 1.5px #f0e8d866;
+}
+.v3d-stick i {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: #f0e8d8c7;
+  pointer-events: none;
+}
+.v3d-stick.court i {
+  background: var(--gold);
+}
+.v3d-saut {
+  right: 16px;
+  bottom: calc(var(--bas) + 62px);
+  width: 76px;
+  height: 76px;
+  padding: 0;
+  border: 1.5px solid #f0e8d866;
+  border-radius: 50%;
+  background: #0d17229c;
+  color: #f0e8d8;
+  font-size: 14px;
+  font-weight: 600;
+}
+.v3d-saut:active {
+  background: var(--gold);
+  color: #2a1f08;
+}
+@media (pointer: coarse) {
+  /* l'invite ne flotte plus au-dessus des têtes : elle attend le pouce, toujours au même endroit */
+  .v3d-appel {
+    top: auto;
+    right: 16px;
+    bottom: calc(var(--bas) + 150px);
+    left: auto;
+    z-index: 16;
+    max-width: 62vw;
+    min-height: 50px;
+    padding: 8px 18px;
+    overflow: hidden;
+    transform: none !important;
+    border-radius: 25px;
+    background: var(--gold);
+    color: #2a1f08;
+    font-size: 15px;
+    text-overflow: ellipsis;
+  }
+  /* les avis montent : en bas à gauche, il y a un pouce */
+  .scene:has(> .v3d) > .toasts,
+  .scene:has(> .v3d):has(> .bandeau.assaut) > .toasts {
+    top: 62px;
+    bottom: auto;
+    left: 8px;
+    max-width: min(330px, calc(100% - 132px));
+  }
+  .scene:has(> .v3d) > .toasts .toast:nth-last-child(n + 3) {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .v3d-nom:not(.montre) {
+    min-height: 34px;
+    padding: 5px 11px;
+  }
+  /* l'aide des premières secondes : là où aucun doigt ne travaille */
+  .v3d-aide {
+    right: calc(100% + 10px);
+    bottom: 0;
+    max-width: min(260px, 26vw);
+  }
+}
+@media (pointer: coarse) and (max-width: 760px) {
+  .v3d-aide {
+    position: fixed;
+    right: 12px;
+    bottom: calc(var(--bas) + 176px);
+    left: 12px;
+    display: block;
+    width: auto;
+    max-width: none;
+    font-size: 13px;
+    text-align: center;
+  }
+  .v3d-barre.assaut .v3d-aide {
+    display: none;
+  }
+  .v3d {
+    --bas: 66px;
+  }
+  .v3d-saut {
+    bottom: calc(var(--bas) + 14px);
+  }
+  .v3d-appel {
+    bottom: calc(var(--bas) + 106px);
+  }
+  .scene:has(> .bandeau.assaut) .v3d {
+    --bas: 256px;
+  }
+  .scene:has(> .v3d) > .bandeau.assaut {
+    max-height: 194px;
+  }
+  .v3d-barre.assaut {
+    bottom: 200px;
+  }
+  .scene:has(> .v3d):has(> .bandeau.assaut) > .toasts {
+    top: 118px;
+  }
+}
+/* le téléphone couché : tout tient sur la hauteur d'une main */
+@media (max-height: 500px) {
+  .v3d-plan {
+    width: 92px;
+  }
+  .v3d-plan > button {
+    padding: 4px 8px;
+    font-size: 12.5px;
+  }
+  .v3d-lieux {
+    position: absolute;
+    top: 0;
+    right: calc(100% + 8px);
+    width: 200px;
+    max-height: calc(100dvh - 80px);
+  }
+  .v3d-creation {
+    gap: 8px;
+    padding: 12px 16px 0;
+  }
+  .v3d-creation footer {
+    margin: auto -16px 0;
+    padding: 8px 16px;
+  }
+  .v3d-echange {
+    bottom: 62px;
+  }
+  /* l'assaut : les ordres à gauche, le suivi sur deux lignes au milieu, le reste au champ de bataille */
+  .scene:has(> .v3d):has(> .bandeau.assaut) .missions,
+  .v3d-assaut :is(.ambiance, .dit) {
+    display: none;
+  }
+  .scene:has(> .v3d) > .bandeau.assaut {
+    top: 6px;
+    right: auto;
+    left: 6px;
+    width: 300px;
+    max-width: none;
+    max-height: calc(100% - 158px);
+    margin: 0;
+    overflow-y: auto;
+  }
+  .v3d-assaut {
+    top: 6px;
+    right: 118px;
+    left: 314px;
+    width: auto;
+    max-width: none;
+    padding: 5px 8px;
+    transform: none;
+  }
+  .v3d-assaut .vues {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .v3d-assaut .vues button {
+    flex: none;
+  }
+  .v3d-assaut button {
+    min-height: 38px;
+  }
+  .scene:has(> .v3d):has(> .bandeau.assaut) > .toasts {
+    top: 104px;
+    left: 314px;
+    max-width: calc(100% - 440px);
+  }
+}
+@media (pointer: coarse) {
+  .bandeau.assaut .ordres button.ordre,
+  .bandeau.assaut .dieux-rapides button,
+  .exp3d-commandes button {
+    min-height: 36px;
+  }
+}
+@media (max-height: 500px) {
+  .v3d-nom.montre {
+    width: 200px;
+    height: 130px;
+    margin-top: 90px;
+  }
+}
+@media (max-height: 500px) {
+  .v3d-plus.ouvert {
+    grid-template-columns: 1fr 1fr;
+  }
+  .v3d-cadence {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+}
+/* couché avec la barre du navigateur : il reste trois cents pixels de scène */
+@media (max-height: 380px) {
+  .v3d-plan {
+    width: 74px;
+  }
+  .v3d-saut {
+    bottom: calc(var(--bas) + 54px);
+    width: 66px;
+    height: 66px;
+  }
+  .v3d-appel {
+    right: 94px;
+    bottom: calc(var(--bas) + 60px);
+  }
+}
+@media (max-height: 380px) {
+  .v3d-plan > button {
+    white-space: nowrap;
+  }
+}
+@media (pointer: coarse) {
+  .v3d-rapide {
+    bottom: calc(var(--bas) + 206px);
+    border-color: #fbf3e4;
+    background: #fbf3e4;
+    color: #1d2a36;
+  }
+  .v3d-rapide:disabled {
+    border-color: #35526d;
+    background: #0d1722e8;
+  }
+}
+.app.tel .v3d-rapide {
+  bottom: 78px;
+}
+/* une petite fenêtre d'ordinateur : la barre passe sur deux rangs plutôt que de sortir de l'écran */
+@media (max-width: 620px) {
+  .v3d-barre {
+    flex-wrap: wrap;
+  }
 }

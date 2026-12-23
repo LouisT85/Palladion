@@ -210,9 +210,10 @@ export function ModaleEchecActe() {
  * comme lui - mais il ne disparaît jamais tout à fait : en campagne, c'est la
  * seule chose qui dit pourquoi on joue.
  */
-export function SuiviActe() {
+export function SuiviActe({ deplie = false }: { deplie?: boolean }) {
   const s = useGame()
-  const [replie, setReplie] = useRepli(false)
+  const [plie, setReplie] = useRepli(false)
+  const replie = plie && !deplie
   if (!s.campagne || s.campagne.fini) return null
   const acte = ACTES_CAMPAGNE[s.campagne.acte]
   if (!acte) return null

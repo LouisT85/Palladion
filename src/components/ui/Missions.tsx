@@ -102,9 +102,11 @@ export function useRepli(auDepart: boolean = replieAuDepart()): [boolean, (r: bo
   return enAssaut ? [!ouvertEnAssaut, (r) => setOuvertEnAssaut(!r)] : [replie, setReplie]
 }
 
-export function MissionsTracker() {
+/** `deplie` : dans le volet du téléphone, la liste n'a plus à se replier */
+export function MissionsTracker({ deplie = false }: { deplie?: boolean }) {
   const s = useGame()
-  const [replie, setReplie] = useRepli()
+  const [plie, setReplie] = useRepli()
+  const replie = plie && !deplie
   const actives = missionsActives(s.missionsReclamees)
   if (actives.length === 0) return null
 

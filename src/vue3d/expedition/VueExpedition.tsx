@@ -3,6 +3,9 @@ import { VILLAGES_PAR_ID } from '../../game/expeditions'
 import { useGame } from '../../game/store'
 import { Picto } from '../../components/ui/Picto'
 import { hauteurPiece } from './decor'
+import { useTelephone } from '../../components/ui/feuille'
+import { Doigts, regardRetenu, retenirRegard } from '../doigts'
+import { Tactile } from '../Tactile'
 import { contexte, journal } from '../fluidite'
 import { crier } from './crier'
 import { SceneExpedition } from './scene'
@@ -13,6 +16,11 @@ const AIDES = {
   survol: 'Glisser : tourner · clic droit ou Maj : déplacer · molette : approcher',
 }
 
+const AIDES_DOIGT = {
+  pied: 'Pouce gauche : marcher, plus loin pour courir. Glisser ailleurs : regarder',
+  survol: 'Un doigt déplace. Deux doigts tournent et approchent',
+}
+
 /** l'assaut d'une place étrangère en relief ; titre, ordres et résultat se posent par-dessus */
 export default function VueExpedition({ quitter }: { quitter: () => void }) {
   const boite = useRef<HTMLDivElement>(null)
@@ -21,6 +29,8 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
   const scene = useRef<SceneExpedition | null>(null)
   const sortie = useRef(quitter)
   sortie.current = quitter
+  const images = useRef(0)
+  const viser = useRef<(e: PointerEvent) => void>(() => {})
   const [mode, setMode] = useState<'pied' | 'survol'>('pied')
   const [pret, setPret] = useState(false)
   const [dit, setDit] = useState<{ nom: string; texte: string } | null>(null)
@@ -28,6 +38,9 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
   parole.current = dit
   const id = useGame((s) => s.expedition?.villageId)
   const v = id ? VILLAGES_PAR_ID[id] : null
+  const fini = useGame((s) => !!s.expedition?.result)
+  const tel = useTelephone()
+  const auDoigt = window.matchMedia?.('(pointer: coarse)').matches ?? false
   const ouvrages = useGame((s) => s.expedition?.ouvrages)
 
   const clore = () => {
@@ -47,6 +60,10 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
     scene.current?.changer(m)
     setMode(m)
   }
+  // au téléphone, on retrouve la façon de voir choisie dans la cité
+  useEffect(() => {
+    if (pret && tel && regardRetenu() === 'survol') changer('survol')
+  }, [pret]) // eslint-disable-line react-hooks/exhaustive-deps
   // une réplique ne reste pas : la bataille continue
   useEffect(() => {
     if (!dit) return
@@ -123,6 +140,12 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
   function nommer(sc: SceneExpedition, b: HTMLDivElement) {
     const exp = useGame.getState().expedition
     if (!exp) return
+    // debout, les ordres tiennent le bas et changent de taille : le pouce se pose juste au-dessus
+    if (auDoigt && images.current++ % 20 === 0) {
+      const o = b.parentElement?.querySelector('.exp3d-commandes')?.getBoundingClientRect()
+      const bas = b.getBoundingClientRect().bottom
+      b.style.setProperty('--bas', `${o && o.bottom > bas - 40 ? Math.round(bas - o.top + 12) : 12}px`)
+    }
     const poser = (el: HTMLElement | null | undefined, p: [number, number, number] | null, texte = '', part = 1) => {
       if (!el) return
       const [x, y, , w] = p ? sc.projeter(p) : [0, 0, 0, -1]
@@ -149,40 +172,15 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
 
   /** souris, doigts et clavier ; la cité, en pause derrière, n'entend rien de ce qu'on lui prend */
   function brancher(c: HTMLCanvasElement): () => void {
-    const doigts = new Map<number, { x: number; y: number }>()
-    let trajet = 0
-    let ecart = 0
-    const bas = (e: PointerEvent) => {
-      c.setPointerCapture(e.pointerId)
-      doigts.set(e.pointerId, { x: e.clientX, y: e.clientY })
-      if (doigts.size === 1) trajet = 0
-      ecart = 0
-    }
-    const bouge = (e: PointerEvent) => {
-      const r = scene.current?.regard
-      const d = doigts.get(e.pointerId)
-      if (!r || !d) return
-      const dx = e.clientX - d.x
-      const dy = e.clientY - d.y
-      d.x = e.clientX
-      d.y = e.clientY
-      trajet += Math.abs(dx) + Math.abs(dy)
-      if (trajet < 5) return
-      if (doigts.size === 2) {
-        const [a, b] = [...doigts.values()]
-        const n = Math.hypot(a.x - b.x, a.y - b.y)
-        if (ecart) r.zoomer(ecart / n)
-        ecart = n
-        if (r.mode === 'survol') r.glisser(dx / 2, dy / 2)
-      } else if (r.mode === 'survol' && (e.buttons & 6 || e.shiftKey)) r.glisser(dx, dy)
-      else r.tourner(dx, dy)
-    }
+    const mains = new Doigts(c, () => scene.current?.regard)
+    const bas = (e: PointerEvent) => mains.bas(e)
+    const bouge = (e: PointerEvent) => void mains.bouge(e)
     const haut = (e: PointerEvent) => {
-      const seul = doigts.size === 1
-      doigts.delete(e.pointerId)
-      ecart = 0
+      if (mains.haut(e)) viser.current(e)
+    }
+    viser.current = (e) => {
       const sc = scene.current
-      if (e.type !== 'pointerup' || !seul || trajet >= 5 || e.button !== 0 || sc?.regard.mode !== 'pied') return
+      if (sc?.regard.mode !== 'pied') return
       if (parole.current) return clore()
       const r = c.getBoundingClientRect()
       sc.regard.but2 = sc.viserSol(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2)
@@ -246,21 +244,37 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
           <b>{dit.nom}</b> {dit.texte}
         </section>
       )}
+      {auDoigt && pret && mode === 'pied' && !fini && <Tactile regard={() => scene.current?.regard} debut={clore} toucher={(e) => viser.current(e.nativeEvent)} />}
       {!pret && <div className="v3d-attente">La colonne approche…</div>}
-      <div className="exp3d-vues">
-        <p className="v3d-aide">{AIDES[mode]}</p>
-        <div className="v3d-groupe" role="group" aria-label="Caméra">
-          <button aria-pressed={mode === 'pied'} onClick={() => changer('pied')}>
-            Votre chef
+      {tel ? (
+        !fini && (
+          <button
+            className="tel-regard"
+            onClick={() => {
+              const m = mode === 'pied' ? 'survol' : 'pied'
+              retenirRegard(m)
+              changer(m)
+            }}
+          >
+            <Picto id={mode === 'pied' ? 'oeil' : 'personne'} /> {mode === 'pied' ? 'Ciel' : 'Chef'}
           </button>
-          <button aria-pressed={mode === 'survol'} onClick={() => changer('survol')}>
-            Vue du ciel
+        )
+      ) : (
+        <div className="exp3d-vues">
+          <p className="v3d-aide">{auDoigt ? AIDES_DOIGT[mode] : AIDES[mode]}</p>
+          <div className="v3d-groupe" role="group" aria-label="Caméra">
+            <button aria-pressed={mode === 'pied'} onClick={() => changer('pied')}>
+              Votre chef
+            </button>
+            <button aria-pressed={mode === 'survol'} onClick={() => changer('survol')}>
+              Vue du ciel
+            </button>
+          </div>
+          <button onClick={quitter}>
+            <Picto id="carte" /> Carte 2D
           </button>
         </div>
-        <button onClick={quitter}>
-          <Picto id="carte" /> Carte 2D
-        </button>
-      </div>
+      )}
     </div>
   )
 }

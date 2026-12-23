@@ -8,7 +8,7 @@ import { batir, batirRemparts, echafauder } from './cite'
 import { vivre } from './cite/vie'
 import { Maillage, MAT, PAS, USURE } from './maillage'
 import { orienterBois } from './moteur'
-import { ESSENCES, plante } from './plantes'
+import { ESSENCES, modeler, partager } from './plantes'
 import { avecFinesse, GENRES, incarner, personnage } from './personnages'
 import { Obstacles } from './obstacles'
 import { hauteur, LIEUX } from './terrain'
@@ -145,13 +145,70 @@ describe('la ville', () => {
     for (let n = 2; n <= 4; n++) expect(USURE[n]).toBeLessThan(USURE[n - 1])
   })
 
+  it('ne redessine pas ses parures dans la carte des ombres, et n’en perd aucune', () => {
+    for (const n of [1, 2])
+      for (const b of ['agora', 'maisons', 'temple', 'caserne'] as const) {
+        const { m } = batir(b, n)
+        const [, corps, tout, ombre] = m.bornes!
+        expect(tout, `${b} ${n}`).toBe(m.idx.length)
+        // la paille et les pans de bois : de quoi gagner, mais jamais le volume lui-même
+        expect(corps - ombre!, `${b} ${n}`).toBeGreaterThan(1000)
+        expect(ombre!, `${b} ${n}`).toBeGreaterThan(3000)
+      }
+  })
+
   it('garde des plantes légères en toute saison', () => {
     for (const e of ESSENCES)
-      for (const s of ['printemps', 'ete', 'automne', 'hiver'] as const) {
-        const { n } = plante(e, s)
-        expect(n, `${e} ${s}`).toBeGreaterThan(0)
-        expect(n, `${e} ${s}`).toBeLessThan(4000)
+      for (const s of ['printemps', 'ete', 'automne', 'hiver'] as const)
+        for (const [k, { n }, bande] of modeler(e, s)) {
+          expect(n, `${k} ${s}`).toBeGreaterThan(0)
+          // ciselé, l'arbre ne se voit que de près ; celui de l'horizon se compte par centaines, et reste bien plus léger que l'ancien modèle unique (4000)
+          const loin = !!bande && bande[0] > 0
+          expect(n, `${k} ${s}`).toBeLessThan(!bande ? 4000 : loin ? 1700 : 13000)
+          // et l'on ne le garde pas plus loin que ce que l'oeil en distingue
+          if (bande && !loin) expect(bande[1], `${k} ${s}, où il cède la place`).toBeLessThan(40)
+        }
+  })
+
+  // l'échange se fait sous les yeux du promeneur : si l'un déborde de l'autre, l'arbre saute
+  it('donne à l’horizon le même arbre qu’au premier plan', () => {
+    // le bout d'une planche est transparent : c'est le poids du feuillage qu'on compare, planche par planche, pas le coin le plus lointain
+    const mesurer = (m: Maillage) => {
+      const [o, f] = [m.tampon(), new Float32Array(m.tampon().buffer, 0, m.n * (PAS / 4))]
+      const p = (i: number, c: number) => f[i * 8 + c]
+      let [haut, large, ton, aire] = [0, 0, 0, 0]
+      for (let i = 0; i + 3 < m.n; i++) {
+        if (o[i * PAS + 28] !== MAT.FEUILLE) continue
+        const a = Math.hypot(p(i + 1, 0) - p(i, 0), p(i + 1, 1) - p(i, 1), p(i + 1, 2) - p(i, 2)) * Math.hypot(p(i + 3, 0) - p(i, 0), p(i + 3, 1) - p(i, 1), p(i + 3, 2) - p(i, 2))
+        const [x, y, z] = [0, 1, 2].map((c) => (p(i, c) + p(i + 1, c) + p(i + 2, c) + p(i + 3, c)) / 4)
+        haut += a * y
+        large += a * (x * x + z * z)
+        ton += a * o[i * PAS + 17]
+        aire += a
+        i += 3
       }
+      return { haut: haut / aire, large: Math.sqrt(large / aire), ton: ton / aire }
+    }
+    for (const e of ESSENCES)
+      for (const s of ['printemps', 'automne', 'hiver'] as const) {
+        const m = new Map([...modeler(e, s)].map(([k, a]) => [k, mesurer(a)]))
+        for (const [k, pres] of m) {
+          const loin = m.get(`${k}~`)
+          if (!loin) continue
+          expect(Math.abs(loin.haut / pres.haut - 1), `${k} ${s}, hauteur`).toBeLessThan(0.1)
+          expect(Math.abs(loin.large / pres.large - 1), `${k} ${s}, largeur`).toBeLessThan(0.14)
+          expect(Math.abs(loin.ton - pres.ton), `${k} ${s}, teinte`).toBeLessThan(14)
+        }
+      }
+  })
+
+  it('partage chaque essence entre ses silhouettes sans perdre un arbre', () => {
+    const v = Float32Array.from({ length: 12 * 60 }, (_, i) => (i * 7.31) % 90)
+    const noms = new Set([...modeler('olivier', 'ete')].map(([k]) => k))
+    const parts = partager('olivier', v).filter(([k]) => !k.endsWith('~'))
+    expect(partager('olivier', v).every(([k]) => noms.has(k))).toBe(true)
+    expect(parts.reduce((n, [, d]) => n + d.length, 0)).toBe(v.length)
+    for (const [, d] of parts) expect(d.length).toBeGreaterThan(v.length / 5)
   })
 })
 

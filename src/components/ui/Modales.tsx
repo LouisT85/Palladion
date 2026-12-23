@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { EVENTS_BY_ID } from '../../game/events'
 import { bonusHeros, heureDesArmes, peutPayer, useGame } from '../../game/store'
+import { useTelephone } from './feuille'
 import { Icone } from './Icones'
 import { Modale } from './Modale'
 import { Picto } from './Picto'
@@ -152,6 +153,7 @@ export function ModaleRapportBataille() {
 
 export function ModaleAide() {
   const s = useGame()
+  const tel = useTelephone()
   const [confirmeReset, setConfirmeReset] = useState(false)
   return (
     <Modale
@@ -269,8 +271,9 @@ export function ModaleAide() {
             porte pas les armes ; un <b>ancien</b> (plus de 56 ans) rend moins, et l’âge finit par l’emporter - son
             métier s’éteint alors avec lui. Chaque habitant appartient à une <b>maison</b>, et deux adultes libres de
             maisons différentes <b>font foyer</b>. Un enfant né dans un foyer <b>apprend le métier d’un de ses
-            parents</b> : marier son forgeron, c’est se donner des forgerons. Sans foyer, le village ne grandit que par
-            les arrivants de la côte, dont on ne choisit pas le métier. Le recensement montre la pyramide des âges, les
+            parents</b> : marier son forgeron, c’est se donner des forgerons. Sans foyer, ou quand un habitant sur quatre
+            est déjà un enfant, le village grandit par les arrivants de la côte, adultes, dont on ne choisit pas le
+            métier. Si la guerre emporte les adultes, les aînés prennent leur place sans attendre. Le recensement montre la pyramide des âges, les
             foyers et les maisons.
           </p>
         </div>
@@ -293,12 +296,23 @@ export function ModaleAide() {
         <div className="aide-section">
           <h3>La vitesse du temps</h3>
           <p>
-            Comme dans les Sims : les boutons <b>×1 ×2 ×4 ×8</b> (ou les touches 1-4) accélèrent tout - production,
+            Comme dans les Sims : les boutons <b>×1 ×2 ×4 ×8</b>{tel ? '' : ' (ou les touches 1-4)'} accélèrent tout - production,
             chantiers, recrues, cycle du jour… et le compte à rebours des attaques. Le jeu repasse automatiquement en
             ×1 pendant les batailles.
           </p>
         </div>
-        <div className="aide-section">
+        {tel && (
+          <div className="aide-section">
+            <h3>Au doigt</h3>
+            <p>
+              <b>Un doigt</b> déplace la cité, <b>deux doigts</b> l’approchent, la tournent et la penchent. Touchez un
+              lieu pour voir ce qu’on peut y faire. Avec <b>Chef</b>, vous marchez dans vos rues : pouce gauche pour
+              avancer, pouce droit pour regarder. En haut, vos réserves ouvrent l’état du village, et le bandeau du
+              milieu dit toujours ce qui presse.
+            </p>
+          </div>
+        )}
+        <div className="aide-section" hidden={tel}>
           <h3>Regarder de plus près</h3>
           <p>
             <b>Molette</b> pour zoomer là où pointe le curseur, <b>glisser</b> pour déplacer la carte,{' '}
@@ -310,7 +324,7 @@ export function ModaleAide() {
         <div className="aide-section">
           <h3>Les missions</h3>
           <p>
-            Le suivi en haut à gauche affiche les trois missions ouvertes ; le bouton <b>Missions</b> du bandeau
+            {tel ? 'Le bandeau du haut dit la mission en cours' : 'Le suivi en haut à gauche affiche les trois missions ouvertes'} ; le bouton <b>Missions</b> {tel ? 'du menu' : 'du bandeau'}
             déroule le fil entier - <b>cinquante-cinq objectifs en cinq actes</b>, du premier toit à la cité de légende.
             Chacun rapporte une <b>récompense</b> (ressources, faveur, villageois) et laisse une ligne au journal. Si
             vous ne savez pas où agir, le bouton de la mission (« Recensement », « Agora », « Expéditions »…){' '}
@@ -347,7 +361,7 @@ export function ModaleAide() {
         <div className="aide-section">
           <h3>Premiers pas</h3>
           <p>
-            1. Cliquez un emplacement en pointillés pour construire. 2. Ferme, scierie et carrière d’abord. 3. Puis
+            1. {tel ? 'Touchez' : 'Cliquez'} un emplacement en pointillés pour construire. 2. Ferme, scierie et carrière d’abord. 3. Puis
             remparts et caserne - le premier assaut n’attendra pas. 4. L’Agora limite le niveau des autres bâtiments.
           </p>
         </div>

@@ -12,7 +12,10 @@ breach. Then publish your city as a hundred-and-twenty-character code, and let a
 break his teeth on it.
 
 **100% front-end** (React + TypeScript + SVG + WebGL 2), local saves, deployable as a static site.
-Not one image, not one sound downloaded: **everything is drawn and synthesised by the code**.
+Not one image, not one sound downloaded: **everything is drawn and synthesised by the code** (only the
+install icons are PNG files, rendered from a vector drawing).
+
+**Play, on phone or computer: <https://palladion.mtsoutienscolaire.workers.dev>**
 
 | From a hamlet…                                     | …to a city of legend                                          |
 | --------------------------------------------------- | ------------------------------------------------------------- |
@@ -104,6 +107,15 @@ Left to right: the 2D map, the first 3D version, the current one.
 
 </details>
 
+**Then everything reworked at eye level.** Walls, gate, agora, temple, houses, barracks, redoubt, forge,
+quarry, sawmill, harbour and farm were refined at all four levels without changing their layout: thatch
+laid in sheaves, tiles one by one, plaster that lets the brick show, carved pediments, tools next to the
+people who use them. Streets have their cobbles, kerbs, stalls and wash-houses; the approach road its
+lavender and poppies; the horizon its fields, river and hamlets. Expeditions received the same materials.
+Every building was photographed before and after, from the same angle at the same hour, at each level.
+
+![Before and after at eye level: temple, barracks, forge, harbour and gate](docs/3d-peaufinage.jpg)
+
 ![Chief creation, agora, forge, top of a tower](docs/3d-chef.jpg)
 
 **A living town.** It grows denser with the average level, from hamlet to capital, and its plaster
@@ -115,7 +127,7 @@ weather and time of day change the light.
 the gate. The melee forms a crescent around the breach, and the winners cheer before the report
 appears. Expeditions are played in relief too: eight kinds of places, four terrains.
 
-![Melee in the city, assault from the sky, siege of a fortress, storming of a hamlet](docs/3d-batailles.jpg)
+![The breach seen from the streets, assault from the sky, march on a fort, approach to a hamlet](docs/3d-batailles.jpg)
 
 **Gods, damage, defences.** Zeus, Poseidon, Athena and Ares appear above the front and act on the
 stone and the soldiers. A building that is hit cracks, burns, falls into ruin, then rises again
@@ -125,19 +137,33 @@ hero or plain soldier.
 
 ![Before and after: the four gods, a damaged building, a breach](docs/3d-dieux-degats.jpg)
 
+**A living plain, smoother walking.** Grass grows under the chief's feet, bends in the gusts and
+flattens as he passes; it is generated on the GPU, with nothing stored. Clouds are volumes lit
+through by the sun, and their shadows drift across the plain. The cape follows the chief: it
+lifts as he sets off, flies when he sprints and lags behind in turns. He jogs by default, sprints on
+demand, and the camera follows without
+jolts: on the same route, its worst jump is ten times smaller. Gamepads work, with analogue
+walking speed.
+
+![Before and after: the plain, the wheat, the cape at a run, the foot of the gate](docs/3d-herbe-ciel-cape.jpg)
+
 Two rules changed along the way: in peacetime, damaged buildings and walls repair themselves in two
 minutes of game time; a ruin left by a god is cleared away, but the lost level is gone for good.
 
 | Control | Effect |
 | --- | --- |
-| **WASD** (by key position), arrows or click | walk; double-click to run there |
-| **Shift** / **Space** | run / jump |
+| **WASD** (by key position), arrows or click | jog; a double-click or a long trip is sprinted |
+| **Shift** / **Space** | sprint / jump |
 | **E** | talk, climb, interact with a place |
+| **B**, or the “Ordres” button | give an order: build, upgrade, hire; the camera goes to the building site |
+| **R** | build or upgrade the building you are standing at |
 | **Esc** | switch to the sky view |
 | **G**, or the mini-map | go to a place |
 | **Q** / **E** (by key position), **C** (sky view) | rotate / re-centre the city |
 | **V** / **B** / **F** (assault) | follow the action / next viewpoint / most threatened front |
 | **5** to **8** (assault) | Zeus, Poseidon, Athena, Ares |
+| **Gamepad** | sticks: walk and look; right trigger or bumper: run; bottom, left, top buttons: jump, act, go to a place |
+| **I** | measure smoothness and export the session log |
 | **Carte 2D** | back to the original map, also the fallback without WebGL 2 |
 
 **Flaws found by looking at the images, then fixed**: forest losing its leaves from the sky, cape
@@ -145,12 +171,32 @@ pierced by the arm, fighters inside walls, floating passers-by, leather-looking 
 the middle of a street, gate left open during an assault, works finished ahead of time. Then:
 invisible damage on buildings, three gods out of four with no visual, event pop-ups covering a
 fight, a picture frozen for up to 3 s on opening and 0.5 s whenever a building was finished (0.2 s
-at most now).
+at most now). Finally: laurels as white as coral under the snow, wheat turning white against the light,
+sage as tall as a man, a chief posted in front of a house instead of the breach, a picture frozen for
+half a second at the first assault.
 
-**Known limits**: in a fresh browser the view opens in 7.5 to 8 s, including 1.4 s of frozen picture
-at the very start. On an RTX 5060 at 1920 × 1080 a frame takes 7 ms (median), capped by the display,
-with a few frames of 35 to 90 ms during an assault; detail drops by itself when the card struggles,
-but nothing was tried on a modest machine or a real phone. When the follow camera jumps from one
+**On a phone** the game is played in landscape: held upright, it offers to switch to landscape and full
+screen (on iPhone you have to turn the device yourself). The screen belongs to the city: **a single
+bar** at the top (stores, people, what is urgent, time, Menu), **one sheet at a time**, always on the
+right, the same “Ordres” menu as on a computer, and the battle orders in one row under the thumbs. **The camera sticks to the finger**: the spot
+of the plain you touch stays under it while you drag (0 pixels of drift measured), two fingers zoom,
+turn and tilt around what they hold, and the view glides a little when you let go. As the chief, a stick
+appears under the left thumb, with "Jump" and the action of the moment under the right one. Zeus's
+lesson works by touch: his card sits next to what it shows and shrinks to the order to follow when a
+panel opens. The game installs on the home screen and reopens offline. The picture aims for the real
+pixels of the screen: it starts from the chip, then climbs as long as the frame rate holds. The menu
+lets you force a quality and shows the measured frame rate.
+
+![The phone, before and after: walls, assault, breach and end of an expedition](docs/telephone.jpg)
+
+**Known limits**: in a fresh browser the view opens in about 9 s, including 1.5 s of frozen picture at
+the very start; that is about one second more than before the polishing pass. On the development PC (laptop
+RTX 5060) the GPU spends 6.4 to 11.4 ms per frame depending on the view at 1600 × 900. At 1920 × 1080
+the game holds 72 frames per second, assaults included, with a few frames of 35 to 100 ms during the
+battle; detail drops by itself when the card struggles, then climbs back after a calm spell; at the
+lowest tier the grass is gone. Nothing was tried on a modest machine or a physical gamepad
+(only a simulated one). The phone was tested by emulation in desktop Chrome, portrait and landscape:
+neither heat nor frame rate were measured on a real device. When the follow camera jumps from one
 front to another, a roof may cross the picture for a second or two. Soldiers and townsfolk sometimes
 walk through each other near a door, and the rubble of a breach vanishes at once when Poseidon
 closes it. Duels have no battle scene. An idea to explore: letting the chief progress, and
@@ -198,7 +244,8 @@ One game day is worth **two years of life**. Inhabitants age (a child helps with
 anyone and cannot bear arms; an elder gives less and eventually dies), **make households**
 between different houses, and a child born in a household **learns one of its parents' trades**.
 Marrying your smith is giving yourself smiths; letting him die unmarried is losing the forge
-with him.
+with him. But a decimated village no longer ends up in the hands of children: births stop at a
+quarter of the population, and beyond a third the eldest come of age.
 
 The same trade-off applies to the army: **a soldier is one villager fewer** - he leaves the
 workshop, stops producing, and eats double.
@@ -447,7 +494,7 @@ moves it. And every menu closes three ways: its **cross**, the **Esc** key, or a
 | **Content** | **41 dilemmas**, **55 missions** across 5 gated acts, **54 feats**, a campaign in 5 acts |
 | **Modes** | sandbox, **"The Fall" campaign**, **endless siege**, **weekly challenge** on a shared seed, plus **New Game +** |
 | **Time** | 4 seasons × 6 weathers, day/night cycle, ×1→×8 speeds, offline resolution up to 8 h |
-| **Tests** | **1,743** Vitest tests and **7** end-to-end Playwright journeys |
+| **Tests** | **1,840** Vitest tests and **7** end-to-end Playwright journeys |
 | **Saves** | `localStorage`, 3 slots, text export/import - no server, no account |
 
 ## Stack
@@ -471,7 +518,7 @@ npm run dev:test  # test mode: unlimited resources, instant builds and recruits,
                   #    an "Attack" button to trigger an assault on demand
 npm run build     # production into dist/ (shell, art and story in three chunks)
 npm run preview   # test the build
-npm test          # 1,743 Vitest tests on the game rules
+npm test          # 1,840 Vitest tests on the game rules
 ```
 
 The seven end-to-end journeys are in Playwright **Python** - the technology already present in
@@ -480,6 +527,12 @@ the repo rather than one more dependency:
 ```bash
 npm run dev:test -- --port 5199 --strictPort   # in one terminal
 python3 scripts/e2e.py                         # in another
+```
+
+The online version is served by Cloudflare (static files, see `wrangler.jsonc`):
+
+```bash
+npm run build && npx wrangler deploy
 ```
 
 ### Regenerating the README screenshots
@@ -504,7 +557,7 @@ Details live in [`docs/ROADMAP.md`](docs/ROADMAP.md). In short:
   colour-blind palette, text size, `prefers-reduced-motion`, keyboard focus
 - **Overall balance** - some twenty systems have piled up in a short time and their multipliers
   compound: this needs a test bench that plays a thousand minutes without a screen
-- **Touch and mobile** - the map is already suited to it, the HUD and panels are not
+- **Mobile** - to be proven on real devices (heat, frame rate, notches)
 - **English localisation** of the interface itself (the text structure is already centralised)
 
 ---

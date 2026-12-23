@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useRef, useState } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { GEO_EXPEDITION } from '../../game/combat'
 import { BUILDINGS, MODE_TEST, UNITS, UNIT_IDS, WALL_HP, troupes as troupes0 } from '../../game/data'
 import {
@@ -41,6 +41,7 @@ import {
 } from '../../game/store'
 import type { Cost, ResourceId, UnitId } from '../../game/types'
 import type { VillageCible } from '../../game/expeditions'
+import { useTelephone } from './feuille'
 import { Icone, Montant } from './Icones'
 import { Modale } from './Modale'
 import { Picto } from './Picto'
@@ -220,6 +221,7 @@ function Etoiles({ n, taille = 16 }: { n: number; taille?: number }) {
 // ── Panneau : liste des villages + sélection des troupes ─────────────────────
 export function PanneauExpeditions() {
   const s = useGame()
+  const tel = useTelephone()
   const [cibleId, setCibleId] = useState<string | null>(null)
   const [intention, setIntention] = useState<Intention>('pillage')
   const [troupes, setTroupes] = useState<Record<UnitId, number>>(troupes0({}))
@@ -419,7 +421,7 @@ export function PanneauExpeditions() {
           système qu'on ne découvre qu'en déroulant huit places fortes n'est
           découvert par personne.
         */}
-        <BlocDuel />
+        {!tel && <BlocDuel />}
         {VILLAGES_CIBLES.map((v) => {
           const etat = s.expeditions[v.id]
           const resteCd = Math.max(0, (etat?.dernierRaid ?? 0) + cooldown - now)
@@ -554,6 +556,8 @@ export function PanneauExpeditions() {
             </div>
           )
         })}
+        {/* au téléphone, les places fortes d’abord : c’est elles qu’on vient voir */}
+        {tel && <BlocDuel />}
       </>
     </Modale>
   )
@@ -586,18 +590,82 @@ const titreExpedition = (exp: ExpeditionEnCours) => {
 export function ExpeditionScene() {
   const exp = useGame((s) => s.expedition)
   const [relief, setRelief] = useState(reliefVoulu)
+  const tel = useTelephone()
   if (!exp) return null
   if (!relief) return <CarteExpedition reprendre={reliefPossible() ? () => setRelief(true) : undefined} />
   return (
     <div className="exp3d" role="dialog" aria-label={titreExpedition(exp)}>
-      <h2>{titreExpedition(exp)}</h2>
+      {!tel && <h2>{titreExpedition(exp)}</h2>}
       <Suspense fallback={<div className="v3d-attente">La colonne approche…</div>}>
         <VueExpedition quitter={() => setRelief(false)} />
       </Suspense>
-      <div className="exp3d-commandes">
-        <CommandesExpedition exp={exp} />
-      </div>
+      {tel ? (
+        <CommandesTelephone exp={exp} />
+      ) : (
+        <div className="exp3d-commandes">
+          <CommandesExpedition exp={exp} />
+        </div>
+      )}
     </div>
+  )
+}
+
+/** au téléphone, l'assaut se lit sur une ligne en haut et se commande sur une rangée en bas ; le bilan passe en pied d'écran */
+function CommandesTelephone({ exp }: { exp: ExpeditionEnCours }) {
+  const retraite = useGame((s) => s.retraiteExpedition)
+  const fermer = useGame((s) => s.fermerExpedition)
+  // une retraite ne se sonne pas d'un pouce maladroit : le premier toucher demande, le second décide
+  const [sur, setSur] = useState(false)
+  useEffect(() => {
+    if (!sur) return
+    const id = setTimeout(() => setSur(false), 3500)
+    return () => clearTimeout(id)
+  }, [sur])
+  const v = VILLAGES_PAR_ID[exp.villageId]
+  if (exp.result)
+    return (
+      <section className="tel-bilan" aria-label="Bilan">
+        <div className="etoiles-resultat" role="img" aria-label={`${exp.result.etoiles} étoiles sur 3`}>
+          {[0, 1, 2].map((i) => (
+            <span key={i} className={i < exp.result!.etoiles ? 'pleine' : 'vide'}>
+              ★
+            </span>
+          ))}
+        </div>
+        <div className="tel-bilan-texte">
+          {/* la première ligne redit les étoiles : elles sont déjà dessinées à côté */}
+          {exp.result.lignes.map((l, i) => (
+            <p key={i}>{l.replace(/\s*★+$/, '')}</p>
+          ))}
+        </div>
+        <button className="principal" onClick={() => fermer()}>
+          Rentrer
+        </button>
+      </section>
+    )
+  const nous = exp.battle.fighters.filter((f) => f.camp === 'attaque' && f.etat !== 'mort' && f.etat !== 'fuite').length
+  const eux = exp.battle.fighters.filter((f) => f.camp === 'defense' && f.etat !== 'mort').length
+  return (
+    <>
+      <section className="tel-suivi" aria-label="Suivi de l’assaut">
+        <b>{titreExpedition(exp)}</b>
+        <span className="forces" role="img" aria-label={`${nous} des vôtres contre ${eux} défenseurs`}>
+          <span>{nous}</span>
+          <i style={{ ['--part' as string]: `${(nous / Math.max(1, nous + eux)) * 100}%` }} />
+          <span>{eux}</span>
+        </span>
+        {v.mur > 0 && exp.battle.breche && <span className="tel-breche">Brèche ouverte</span>}
+        <button className={sur ? 'danger' : undefined} onClick={() => (sur ? retraite() : setSur(true))}>
+          {sur ? 'Confirmer la retraite' : 'Retraite'}
+        </button>
+      </section>
+      <div className="tel-ordres">
+        <div className="tel-rang">
+          <BarreOrdres />
+          <DieuxRapides />
+        </div>
+      </div>
+    </>
   )
 }
 

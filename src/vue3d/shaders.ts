@@ -255,6 +255,18 @@ void main(){ vec2 g=fwidth(vUv); if(vP.y>uMod.y||vMat==10||(uMod.w<0.&&vP.y<-uMo
     // l'ombre suit la même règle que l'image : le bord des feuilles de près, leur densité de loin
     if(textureLod(uMatA,vec3(herbier(vUv,rang(vUv)),C_RAMEAU),l).a<mix(.5,.36,smoothstep(.6,2.8,l))) discard; } }`
 
+/**
+ * La profondeur des murs, posée avant leur peinture : le pinceau coûte cher, on ne
+ * le passe que sur ce qui se verra. N'y entre que ce qui est plein à coup sûr — ni
+ * feuille, ni étoffe, ni flamme, ni poil, ni rien de ce que FS_SCENE efface entre
+ * l'œil et le sujet : un doute ici ferait un trou dans l'image.
+ */
+export const FS_FOND = /* glsl */ `#version 300 es
+precision highp float; in vec3 vP; in vec2 vUv; flat in int vMat; uniform vec4 uMod, uSujet; uniform vec3 uOeil;
+void main(){ if(vMat==7||vMat==9||vMat==10||vMat==15||vMat==16||vMat==18||vP.y>uMod.y||(uMod.w<0.&&vP.y<-uMod.w-50.)) discard;
+  if(uSujet.w>0.){ vec3 ax=uSujet.xyz-uOeil, d=vP-uOeil; float L=length(ax); ax/=L; float t=dot(d,ax), q=length(d-ax*t)/(uSujet.w*mix(.35,1.,clamp(t/L,0.,1.)));
+    if(length(d)<min(8.,L*.65)||(q<1.&&t<L-uSujet.w*1.1)) discard; } }`
+
 /** le relevé des toits, vu d'aplomb : dessus des volumes, ou niveau du sol */
 export const FS_TOITS = /* glsl */ `#version 300 es
 precision highp float; in vec3 vP; in vec2 vUv; flat in int vMat; out vec4 o;

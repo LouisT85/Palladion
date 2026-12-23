@@ -261,6 +261,8 @@ export class Moteur {
   }
   /** palier de qualité en cours, 0 à 3 */
   qualite = 2
+  /** poser la profondeur des murs avant de les peindre ; les puces de téléphone trient déjà d'elles-mêmes, tuile par tuile */
+  readonly devancer: boolean
   /** les pieds du chef, qui couchent l'herbe */
   pied: V3 = [0, -99, 0]
   /** vrai si le palier est imposé : le réglage automatique n'y touche plus */
@@ -299,6 +301,7 @@ export class Moteur {
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float'))
       throw new Error('rendu HDR indisponible')
     this.gl = gl
+    this.devancer = !/adreno|mali|immortalis|powervr|videocore|tegra|apple|swiftshader|llvmpipe|basic render/i.test(this.puce())
     const P = (nom: string, vs: string, fs: string) => this.lancer(nom, vs, fs)
     P('scene', S.VS_SCENE, S.FS_SCENE)
     P('sol', S.VS_SCENE, S.FS_SOL)
@@ -313,6 +316,7 @@ export class Moteur {
     P('c-pente', S.VS_PLEIN, FS_PENTE)
     P('gens', S.VS_GENS, S.FS_SCENE)
     P('ombre', S.VS_OMBRE, S.FS_OMBRE)
+    if (this.devancer) P('fond', S.VS_OMBRE, S.FS_FOND)
     P('ombreGens', S.VS_OMBRE_GENS, S.FS_OMBRE)
     P('nuages', S.VS_PLEIN, S.FS_NUAGES)
     P('ciel', S.VS_PLEIN, S.FS_CIEL)
@@ -381,11 +385,15 @@ export class Moteur {
     gl.vertexAttrib4f(7, 0, 0, 0, 0)
   }
 
+  /** le nom de la carte graphique, tel que le navigateur le donne */
+  private puce(): string {
+    const e = this.gl.getExtension('WEBGL_debug_renderer_info')
+    return String(this.gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : this.gl.RENDERER))
+  }
+
   /** premier palier, d'après le nom de la puce : la mesure corrigera */
   private pressentir(): number {
-    const gl = this.gl
-    const e = gl.getExtension('WEBGL_debug_renderer_info')
-    const nom = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
+    const nom = this.puce()
     if (/swiftshader|llvmpipe|basic render|software/i.test(nom)) return 0
     // les puces de téléphone récentes valent un portable de bureau : Snapdragon 8 Gen 2 et suivants, Immortalis
     if (/adreno \(tm\) (7[4-9]|8)\d|immortalis/i.test(nom)) return 2
@@ -995,7 +1003,7 @@ export class Moteur {
   }
 
   /** dessine ce qui est d'un genre donné et que `vp` peut voir ; `ombre` : seulement ce qui en porte */
-  private dessiner(p: Prog, a: Ambiance, genre: Genre, vp: M4, ombre: boolean, oeil?: V3, tranche = 0): void {
+  private dessiner(p: Prog, a: Ambiance, genre: Genre, vp: M4, ombre: boolean, oeil?: V3, tranche = 0, fond = false): void {
     const gl = this.gl
     const plans = [0, 1, 2].flatMap((k) => [1, -1].map((s) => [3, 7, 11, 15].map((c) => vp[c] + s * vp[c - 3 + k])))
     const vu = (b: Boite) => plans.every(([x, y, z, w]) => x * b[x > 0 ? 3 : 0] + y * b[y > 0 ? 4 : 1] + z * b[z > 0 ? 5 : 2] + w > 0)
@@ -1010,20 +1018,26 @@ export class Moteur {
     const { yeux } = this
     // au-delà, clous et joints passent sous le pixel ; leur ombre, bien avant ; un téléphone s'en lasse plus tôt
     const detail = [13, 18, 34, 44][this.qualite] * (ombre ? 0.35 : 1)
-    const loinDe = (b: Boite) => Math.hypot(...[0, 1, 2].map((k) => Math.max(b[k] - yeux[k], 0, yeux[k] - b[k + 3]))) > detail
-    for (const [cle, o] of this.objets) {
-      if (o.genre !== genre && !(ombre && genre === 'bati' && o.genre === 'herbe')) continue
-      if (!vu(o.boite)) continue
+    const ecart = (b: Boite) => Math.hypot(...[0, 1, 2].map((k) => Math.max(b[k] - yeux[k], 0, yeux[k] - b[k + 3])))
+    const loinDe = (b: Boite) => ecart(b) > detail
+    const etal = [...this.objets].filter(([, o]) => (o.genre === genre || (ombre && genre === 'bati' && o.genre === 'herbe')) && vu(o.boite))
+    // du plus proche au plus lointain : ce que l'on peint d'abord cache le reste ; à égalité, le plus petit, qui est devant
+    if (!ombre && etal.length > 1) {
+      const rang = new Map(etal.map(([, o]) => [o, ecart(o.boite) + (o.boite[3] - o.boite[0]) * 1e-3]))
+      etal.sort((x, y) => rang.get(x[1])! - rang.get(y[1])!)
+    }
+    for (const [cle, o] of etal) {
       gl.uniform4f(p.u.uMod, o.montee, o.coupe, a.vent, o.chute)
       if (p.u.uSurvol) gl.uniform1f(p.u.uSurvol, o.survol)
       if (p.u.uGraine) gl.uniform1f(p.u.uGraine, (cle.charCodeAt(0) * 7 + cle.length * 13) % 11)
       gl.bindVertexArray(o.vao)
       // ce qui double un volume n'a pas besoin d'ombre à soi
-      const pare = ombre && o.bornes?.[3]
+      const pare = (ombre || fond) && o.bornes?.[3]
       const [de, fin] = !o.bornes ? [0, o.n] : loinDe(o.boite) ? [0, pare || o.bornes[1]] : [o.bornes[0], pare || o.n]
       gl.drawElements(gl.TRIANGLES, fin - de, gl.UNSIGNED_INT, de * 4)
     }
     gl.uniform4f(p.u.uMod, 1, 1e4, a.vent, 0)
+    if (fond) return
     if (p.u.uSurvol) gl.uniform1f(p.u.uSurvol, 0)
     if (p.u.uFondu) gl.uniform3f(p.u.uFondu, 0, 1, 0)
     if (p.u.uCape && this.cape) gl.uniform4fv(p.u.uCape, this.cape)
@@ -1326,6 +1340,21 @@ export class Moteur {
     gl.viewport(0, 0, this.W, this.H)
     gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT)
     let p = this.progs.scene
+    if (this.devancer) {
+      p = this.progs.fond
+      gl.useProgram(p.p)
+      gl.uniform1f(p.u.uT, t)
+      gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
+      gl.uniform3f(p.u.uOeil, ...cam.oeil)
+      gl.uniform4fv(p.u.uSujet, this.sujet)
+      gl.colorMask(false, false, false, false)
+      // un rien en retrait : la peinture, calculée par un autre programme, passe toujours
+      gl.enable(gl.POLYGON_OFFSET_FILL)
+      gl.polygonOffset(1, 1)
+      this.dessiner(p, a, 'bati', this.vp, false, cam.oeil, 0, true)
+      gl.disable(gl.POLYGON_OFFSET_FILL)
+      gl.colorMask(true, true, true, true)
+    }
     for (const [nom, genre] of [['scene', 'bati'], ['gens', 'gens'], ['herbe', 'herbe'], ['fleur', 'fleur'], ['sol', 'sol']] as const) {
       p = this.progs[nom]
       gl.useProgram(p.p)

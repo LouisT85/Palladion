@@ -7,7 +7,7 @@ import { GESTE } from '../travail'
 import { algues, ancre, anneau, auventToile, avirons, ballot, bollard, cedres, claieAFilet, contrefort, dallage, dauphin, disque, EAU, filet, flaque, glene, glyphes, grille, lanterne, lierre, lingots, nappe, nasse, OSIER, pendre, PIN, pithos, ratelier, tasDeFilet, tourne, trident, tube, vagues } from './armement'
 import { drape, meler, nuancer, P, PI, cos, sin, type Atelier, type Baie, type Batir } from './commun'
 import { abreuvoir, aireBattue, billon, brin, fouloir, gerbe, habillerGrange, habillerMoulin, meule, pigeonnier, pithos as jarreDeCave, poulailler, rucher, verger } from './basse-cour'
-import { autel, banc, botte, bucher, chaumer, fagot, faitage, lucarne, panDeBois, peauTendue, pignon, porteHabitee, porteJarres, surface, torchis, tors } from './humble'
+import { autel, banc, botte, bucher, chaumer, fagot, faitage, lucarne, panDeBois, peauTendue, pignon, porteHabitee, porteJarres, rives, surface, torchis, tors } from './humble'
 import { brelage, bribes, CORDE, doux, ECORCE, eclat, fil, flou, FRAIS, madrier, talus, tourner } from './traces'
 import { barque, embarquement, FLOTTE, jarre, MOULIN, paniers, poisson, posee, sac, TOUR_DE_GRUE, triere } from './navires'
 
@@ -78,12 +78,12 @@ export const ferme = (a: Atelier, n: number, saison: Saison3D = 'ete'): void => 
   const y = (x: number, z: number) => sol(a, x, z)
   if (moisson || n >= 2) meule(m, 1.4, -2.4, 1, 1.9, y)
   if (n >= 2) meule(m, 3.3, -0.95, 0.72, null, y)
+  if (n <= 2) grenier(a, 5.95, 1.9, -0.5) // le grain dort au sec tant qu'il n'y a pas de grange de pierre
   if (n === 1) {
     // l'eau se porte à la jarre, le bois se fend devant la porte
     jarreDeCave(m, alea(9311), 0.15, 0, -0.15, 0.92)
     a.amphore(0.2, 0.42, 1.1)
     a.amphore(0.6, 0.12, 0.9)
-    grenier(a, 5.95, 1.9, -0.5)
     airette(a, 2.35, 2.35, moisson)
     parc(a, moisson)
     autel(a, alea(9331), -0.45, 0, 1.95, 0.4)
@@ -170,7 +170,7 @@ function masure(a: Atelier): void {
     const [p, q] = [S(c / 2 / PI, 0.02), S(c / 2 / PI, 0.62)]
     tors(m, R, [p[0] * 1.03, p[1] - 0.05, p[2] * 1.03], [q[0], q[1] - 0.05, q[2]], 0.034, { seg: 5, jeu: 0.02 })
   }
-  chaumer(a, R, S, { ferme: true, ep: 0.2, rang: 0.235, botte: 0.2, perches: [0.26, 0.6], mousse: 0.45 })
+  chaumer(a, R, S, { ferme: true, ep: 0.2, rang: 0.22, botte: 0.19, dents: 10, perches: [0.26, 0.6], mousse: 0.45 })
   // le chapeau, levé sur trois piquets : la fumée sort dessous, la pluie passe dessus
   tourner(m, 0.05, 3.42, -0.03, [[0.3, 0], [0.26, 0.1], [0.2, 0.12], [0.16, 0]], 12, MAT.CHAUME, [92, 74, 52])
   for (let i = 0; i < 3; i++) m.poutre([0.05 + sin(i * 2.1) * 0.2, 3.35, -0.03 + cos(i * 2.1) * 0.2], [0.05 + sin(i * 2.1) * 0.16, 3.74, -0.03 + cos(i * 2.1) * 0.16], 0.022, MAT.BOIS, C.boisSombre, 5)
@@ -181,7 +181,7 @@ function masure(a: Atelier): void {
   // les cordes et leurs pierres, contre le vent de Troade
   for (let i = 0; i < 7; i++) {
     const u = (i + 0.35) / 7
-    const l = Array.from({ length: 6 }, (_, k) => { const [q, d] = [S(u, 0.93 - k * 0.187), 0.285]; return [q[0] + sin(u * 2 * PI) * d * 0.7, q[1] + d * 0.7, q[2] + cos(u * 2 * PI) * d * 0.7, 0.012] })
+    const l = Array.from({ length: 6 }, (_, k) => { const [q, d] = [S(u, 0.93 - k * 0.184), 0.285]; return [q[0] + sin(u * 2 * PI) * d * 0.7, q[1] + d * 0.7, q[2] + cos(u * 2 * PI) * d * 0.7, 0.012] })
     const p = l[5]
     fil(m, [...l, [p[0] + sin(u * 2 * PI) * 0.06, p[1] - 0.3, p[2] + cos(u * 2 * PI) * 0.06, 0.012]], MAT.CHAUME, CORDE, 4)
     eclat(m, R, p[0] + sin(u * 2 * PI) * 0.06, p[1] - 0.4, p[2] + cos(u * 2 * PI) * 0.06, 0.085, MAT.ROCHE, C.pierre, 0.15, 0.6)
@@ -232,7 +232,7 @@ function grenier(a: Atelier, x: number, z: number, lac: number): void {
       for (let i = 0; i < 3; i++) m.quad([-0.15 + i * 0.1, 0.05, 0.03], [-0.055 + i * 0.1, 0.05, 0.03], [-0.055 + i * 0.1, 0.34, 0.01], [-0.15 + i * 0.1, 0.34, 0.01], MAT.BOIS, nuancer(C.boisClair, 0.7 + R() * 0.3))
       fil(m, [[-0.2, 0.2, 0.05, 0.014], [0.2, 0.19, 0.05, 0.016]], MAT.BOIS, C.boisSombre, 5)
     })
-    chaumer(a, R, (u, v) => { const [c, q] = [u * 2 * PI, 1.0 - 0.93 * v + 0.05 * sin(v * PI)]; return [sin(c) * q, h + 0.98 + 0.86 * v ** 0.95 + 0.03 * sin(c * 2), cos(c) * q] }, { ferme: true, ep: 0.14, rang: 0.2, botte: 0.16, perches: [0.4], mousse: 0.4 })
+    chaumer(a, R, (u, v) => { const [c, q] = [u * 2 * PI, 1.0 - 0.93 * v + 0.05 * sin(v * PI)]; return [sin(c) * q, h + 0.98 + 0.86 * v ** 0.95 + 0.03 * sin(c * 2), cos(c) * q] }, { ferme: true, ep: 0.12, rang: 0.17, botte: 0.15, dents: 12, perches: [0.4], mousse: 0.4 })
     tourner(m, 0, h + 1.86, 0, [[0.16, 0], [0.12, 0.08], [0.06, 0.16], [0.1, 0.26], [0.02, 0.36]], 9, MAT.CHAUME, (b) => nuancer(PAILLE, 0.8 + 0.2 * Math.abs(sin(b * 4))), { relief: (b, y) => 0.02 * flou(b * 3, y * 9, 1) })
     brelage(m, [0, h + 2.02, 0], [0, 1, 0], 0.075, 3, 0.024)
     // le tronc entaillé qui sert d'échelle : on le retire le soir
@@ -251,10 +251,16 @@ function airette(a: Atelier, x: number, z: number, moisson: boolean): void {
   const R = alea(9341)
   const y = (u: number, v: number) => sol(a, u, v)
   talus(m, R, x, y, z, 1.2, 0.045, MAT.ENDUIT, [188, 160, 116], { seg: 22, rangs: 4, rug: 0.05 })
-  for (let i = 0; i < 20; i++) {
-    const c = (i / 20) * 2 * PI + R() * 0.1
-    if (c > 0.9 && c < 1.9) continue // on y entre par l'est
-    eclat(m, R, x + sin(c) * 1.24, y(x, z) + 0.02, z + cos(c) * 1.24, 0.13 + R() * 0.06, MAT.ROCHE, nuancer(C.pierre, 0.8 + R() * 0.35), 0.13, 0.7)
+  for (let i = 0; i < 27; i++) {
+    const c = (i / 27) * 2 * PI
+    if (c > 0.95 && c < 1.85) continue // on y entre par l'est
+    const [l, h, p] = [0.115 + R() * 0.04, 0.07 + R() * 0.05, 0.075 + R() * 0.03]
+    const t = nuancer(meler(C.pierre, C.terre, 0.25), 0.78 + R() * 0.32)
+    a.dans(x + sin(c) * 1.25, y(x, z) - 0.02, z + cos(c) * 1.25, c + (R() - 0.5) * 0.16, () => surface(m, 7, 3, (u, k) => {
+      const b = u * 2 * PI
+      const q = Math.max(0, cos((k * PI) / 2)) ** 0.55 * (1 + 0.14 * sin(b * 3 + i * 1.9))
+      return [cos(b) * l * q, sin((k * PI) / 2) ** 0.8 * h + 0.012 * sin(b * 2 + i) * k, sin(b) * p * q]
+    }, MAT.ROCHE, () => t, { envers: true }))
   }
   bribes(m, R, x, (u, v) => y(u, v) + 0.045 * (1 - Math.hypot(u - x, v - z) / 1.2), z, 1.05, 150, [0.13, 0.014], [[222, 186, 112], [198, 160, 88], [236, 206, 140]], { mat: MAT.CHAUME, haut: 0.03 })
   if (moisson) {
@@ -288,7 +294,7 @@ function parc(a: Atelier, moisson: boolean): void {
   })
 }
 /** niveau 2 : la longère à pans de bois, son four et son bûcher */
-function longere(a: Atelier): void {
+function longere(a: Atelier, saison: Saison3D): void {
   const { m } = a
   const [w, d, h] = [4.4, 3, 1.85]
   m.boite(0, -0.1, 0, w + 0.16, 0.5, d + 0.16, MAT.MOELLON, C.pierre)
@@ -306,8 +312,20 @@ function longere(a: Atelier): void {
     porteJarres(a, R, -0.62, 0, 0.22, 0.3, 1.25)
     a.panier(-0.3, 0.12, 1.05)
   })
-  // un épi de faîtage tressé
-  for (const s of [-1, 1]) m.poutre([s * 2.5, 3.75, 0], [s * 2.62, 4.15, 0], 0.07, MAT.CHAUME, C.chaume, 6, 0.01)
+  // les rives se croisent au faîte : on reconnaît la longère à sa découpe sur la mer
+  for (const s of [-1, 1]) rives(m, R, s * (w / 2 + 0.39), h + 1.95, d / 2 + 0.35, 1.75 / (d / 2))
+  tonnelle(a, R, 1.5, 2.45, 1.75, 1.25, 1.95, saison)
+  // la porte haute du fenil, son foin qui déborde et la perche qui le monte
+  a.dans(w / 2 + 0.07, 0, 0, PI / 2, () => {
+    m.quad([-0.3, h + 0.16, 0.012], [0.3, h + 0.16, 0.012], [0.3, h + 0.8, 0.012], [-0.3, h + 0.8, 0.012], MAT.UNI, C.noir)
+    for (const [p, q] of [[[-0.34, h + 0.12], [-0.34, h + 0.86]], [[0.34, h + 0.12], [0.34, h + 0.86]], [[-0.42, h + 0.84], [0.42, h + 0.84]], [[-0.42, h + 0.12], [0.42, h + 0.12]]]) madrier(m, [p[0], p[1], 0.04], [q[0], q[1], 0.04], 0.08, 0.08, C.bois)
+    botte(m, R, -0.02, h + 0.2, 0.06, 0.52, 0.13, 0.03, [196, 168, 98])
+    bribes(m, R, 0, h + 0.17, 0.12, 0.3, 26, [0.2, 0.012], [[214, 184, 112], [186, 156, 88]], { mat: MAT.CHAUME, haut: 0.12, ez: 0.3 })
+    a.dans(0.38, h + 0.18, 0.08, -1.95, () => { for (let i = 0; i < 3; i++) m.boite(-0.1 - i * 0.18, 0, 0, 0.17, 0.62, 0.035, MAT.BOIS, nuancer(P.vert, 0.8 + R() * 0.25)); for (const y of [0.1, 0.48]) m.boite(-0.28, y, 0.025, 0.54, 0.06, 0.02, MAT.BOIS, C.bois) })
+    tors(m, R, [0, h + 1.12, -0.3], [0.02, h + 1.16, 0.95], 0.055, { seg: 6 })
+    fil(m, [[0.02, h + 1.14, 0.86, 0.012], [0.02, h + 0.1, 0.86, 0.012]], MAT.CHAUME, CORDE, 4)
+    botte(m, R, 0, h - 0.18, 0.86, 0.6, 0.16, 0.4, [206, 176, 104])
+  })
   // le four à pain
   a.dans(2.75, 0, 0.55, 0.3, () => {
     m.boite(0, 0, 0, 1.05, 0.5, 1.05, MAT.MOELLON, C.pierre)
@@ -335,6 +353,24 @@ function auvent(a: Atelier, w: number, y0: number, y1: number, z0: number, z1: n
     m.poutre([x, y1 + 0.13, z1 + 0.02], [x, y0 + 0.13, z0], 0.05, MAT.UNI, nuancer(t, 0.8 + m.rnd() * 0.35), 6)
     if (i % 2) m.poutre([x, y1 - 0.03, z1 + 0.05], [x, y0 - 0.03, z0], 0.035, MAT.BOIS, C.boisSombre, 4)
   }
+}
+/** la tonnelle : quatre fourches, des perches en travers, et la vigne qui a tout pris ; dessous, il fait bon */
+function tonnelle(a: Atelier, R: () => number, x: number, z: number, w: number, d: number, h: number, saison: Saison3D): void {
+  const { m } = a
+  a.dans(x, 0, z, 0, () => {
+    for (const u of [-1, 1]) for (const v of [-1, 1]) tors(m, R, [u * w * 0.5, -0.1, v * d * 0.5], [u * w * 0.49, h, v * d * 0.48], 0.055, { r2: 0.045, seg: 7, ecorce: 0.5 })
+    for (const v of [-1, 1]) tors(m, R, [-w / 2 - 0.25, h, v * d * 0.48], [w / 2 + 0.25, h + 0.02, v * d * 0.48], 0.045, { seg: 6 })
+    for (let i = 0; i < 6; i++) tors(m, R, [-w / 2 - 0.05 + (i * (w + 0.1)) / 5, h + 0.05, -d / 2 - 0.2], [-w / 2 - 0.05 + (i * (w + 0.1)) / 5, h + 0.06, d / 2 + 0.22], 0.026, { seg: 5 })
+    for (const u of [-1, 1]) brelage(m, [u * w * 0.49, h - 0.03, d * 0.48], [0, 1, 0], 0.06, 3, 0.024)
+    // le cep, vieux et tordu, et ses bras
+    for (const [u, v, q] of [[-1, 1, 1], [1, -1, 0.8]] as const) {
+      fil(m, Array.from({ length: 9 }, (_, i) => [u * w * 0.5 + 0.09 * cos(i * 1.7) * q, (i / 8) * h, v * d * 0.5 + 0.09 * sin(i * 1.7) * q, 0.048 - i * 0.003]), MAT.BOIS, (k) => nuancer([104, 80, 58], 0.8 + 0.25 * Math.abs(sin(k * 2.3))), 6, { rug: (k, s) => 0.2 * sin(k * 3 + s * 2) })
+      fil(m, Array.from({ length: 7 }, (_, i) => [u * w * 0.5 - u * (i / 6) * w * 0.9, h + 0.09 + 0.03 * sin(i * 2), v * d * 0.45 - v * (i / 6) * d * 0.5, 0.026 - i * 0.002]), MAT.BOIS, [112, 88, 62], 5)
+    }
+    if (saison === 'hiver') return
+    for (const [u, v, l] of [[-0.3, 0.2, 0.62], [0.32, -0.15, 0.6], [0.05, 0.42, 0.5]]) houppier(m, [u * w, h + 0.13, v * d], [l, 0.15, l * 0.62], 110, 0.115, feuilleDeVigne(saison), { bouquets: 9, port: 'palme' })
+    if (saison !== 'printemps') for (let i = 0; i < 7; i++) grappe(m, -w * 0.4 + (i * w * 0.8) / 6, h - 0.08, (i % 3 - 1) * d * 0.3)
+  })
 }
 /** la treille qui grimpe à l'auvent */
 function treille(m: Maillage, x: number, y: number, z: number, l: number, saison: Saison3D): void {
@@ -838,6 +874,37 @@ function sechoir(a: Atelier, x: number, y: number, z: number): void {
   })
 }
 /** une barque tirée au sec, droite entre ses étais ; `y` : le sol sous elle */
+/** une vieille barque mise à l'envers sur deux tins : on lui refait les coutures, et le chat dort dessous */
+function coqueRetournee(a: Atelier, R: () => number): void {
+  const { m } = a
+  const L = 1.42
+  const corps = (u: number, v: number, e = 0): V3 => {
+    // u : de la poupe à la proue ; v : d'un plat-bord à l'autre, la quille en haut
+    const x = (u * 2 - 1) * L
+    const f = Math.max(0, 1 - Math.abs(u * 2 - 1) ** 2.6) ** 0.62
+    const c = Math.min(1, Math.max(0, v)) * PI
+    return [x, 0.34 + (0.46 + 0.05 * f) * sin(c) ** 0.72 * (0.35 + 0.65 * f) + 0.13 * (1 - f) + e, -cos(c) * (0.5 + e) * f]
+  }
+  const virures = 10
+  // la coque pleine, sombre : entre deux clins on ne voit pas le jour
+  surface(m, 16, 10, (u, v) => corps(1 - u, v, -0.012), MAT.UNI, () => [70, 52, 38])
+  for (let j = 0; j < virures; j++) {
+    const [v0, v1] = j < virures / 2 ? [j / virures - 0.012, (j + 1) / virures] : [j / virures, (j + 1) / virures + 0.012]
+    const t: Teinte = j === 0 || j === virures - 1 ? [74, 118, 134] : j === 1 || j === virures - 2 ? [204, 188, 154] : meler([150, 114, 78], [164, 128, 90], R())
+    // chaque virure recouvre celle du dessus : retournée, la coque montre ses clins à l'envers
+    surface(m, 16, 1, (u, v) => corps(1 - u, v0 + (v1 - v0) * v, j < virures / 2 ? 0.026 * (1 - v) : 0.026 * v), MAT.BOIS, (u) => nuancer(t, 0.94 + 0.1 * Math.abs(sin(u * 5 + j * 1.7))), { du: 2.8, dv: 0.16 })
+  }
+  fil(m, Array.from({ length: 13 }, (_, i) => { const p = corps(0.02 + (i / 12) * 0.96, 0.5, 0.02); return [p[0], p[1], p[2], 0.035] }), MAT.BOIS, C.bois, 5, { bouts: true })
+  // la poix fraîche sur deux coutures
+  for (const v of [0.3, 0.41]) fil(m, Array.from({ length: 9 }, (_, i) => { const p = corps(0.3 + i * 0.05, v, 0.03); return [p[0], p[1], p[2], 0.013 + 0.006 * sin(i * 2)] }), MAT.BRONZE, [30, 25, 24], 4)
+  for (const x of [-0.72, 0.72]) {
+    for (const s of [-1, 1]) for (const q of [-1, 1]) tors(m, R, [x + q * 0.13, -0.05, s * 0.4], [x, 0.36, s * 0.32], 0.034, { seg: 5 })
+    tors(m, R, [x, 0.36, -0.62], [x + 0.03, 0.36, 0.62], 0.05, { seg: 6 })
+  }
+  // le pot de poix et son pinceau
+  tourner(m, 1.25, 0, -0.62, [[0.02, 0], [0.12, 0.03], [0.14, 0.14], [0.1, 0.2], [0.12, 0.23]], 12, MAT.BRONZE, () => [66, 52, 44])
+  fil(m, [[1.24, 0.12, -0.62, 0.014], [1.33, 0.42, -0.58, 0.012]], MAT.BOIS, C.boisClair, 5)
+}
 function auSec(a: Atelier, x: number, z: number, b: number, k = 1.05): void {
   const { m } = a
   a.dans(x, sol(a, x, z) + 0.3, z, b, () => {
@@ -880,15 +947,21 @@ function cabane(a: Atelier): void {
   // le noir du dedans, creusé là où s'ouvre la porte de terre
   m.boite(0, 0.16, 0.36, w - 0.06, h - 0.16, d - 0.78, MAT.UNI, C.noir)
   for (const [x, l] of [[-1.03, 0.88], [0.98, 0.98]]) m.boite(x, 0.16, -0.7, l, h - 0.16, 0.76, MAT.UNI, C.noir)
+  // du bordé de vieille barque, cloué à clin : chaque virure recouvre la suivante et garde un
+  // reste de sa peinture ; couché, le bois file d'un poteau à l'autre au lieu de se hacher
   const mur = (x0: number, x1: number, y0: number, y1: number, z: number) => {
-    const nb = Math.max(1, Math.round((x1 - x0) / 0.19))
+    const nb = Math.max(1, Math.round((y1 - y0) / 0.165))
+    const H = (y1 - y0) / nb
     for (let i = 0; i < nb; i++) {
-      // du bordé de vieille barque : chaque planche a sa couleur, sa longueur, son reste de peinture
-      const [p, q] = [x0 + (i * (x1 - x0)) / nb + 0.005, x0 + ((i + 1) * (x1 - x0)) / nb - 0.005]
-      const s = R()
-      const t: Teinte = s < 0.14 ? [96, 122, 130] : s < 0.22 ? [150, 84, 60] : meler(meler(P.boisGris, [204, 184, 150], 0.45), C.boisClair, R() * 0.5)
-      const e = z + R() * 0.022
-      m.quad([p, y0 + R() * 0.05, e], [q, y0 + R() * 0.05, e], [q, y1, e], [p, y1, e], MAT.BOIS, nuancer(t, 0.84 + R() * 0.32), i * 1.7)
+      const coupe = x1 - x0 > 1.3 ? x0 + (x1 - x0) * (0.3 + R() * 0.4) : x1
+      for (const [p, q] of coupe < x1 ? [[x0, coupe], [coupe, x1]] : [[x0, x1]]) {
+        const s = R()
+        const t: Teinte = s < 0.16 ? [104, 126, 130] : s < 0.24 ? [148, 88, 64] : meler(meler(P.boisGris, [204, 184, 150], 0.5), C.boisClair, R() * 0.5)
+        const [e, g, b] = [0.03 + R() * 0.012, 0.86 + R() * 0.28, (R() - 0.5) * 0.02]
+        const [u, v] = [y0 + i * H - 0.012, y0 + (i + 1) * H + 0.004]
+        m.quad([p + 0.004, u + b, z + e], [q - 0.004, u - b, z + e], [q - 0.004, v, z + 0.004], [p + 0.004, v, z + 0.004], MAT.BOIS, nuancer(t, g), i * 1.7 + R())
+        m.quad([p, u + b, z - 0.01], [q, u - b, z - 0.01], [q, u - b, z + e], [p, u + b, z + e], MAT.UNI, nuancer(C.bois, 0.42))
+      }
     }
   }
   for (let i = 0; i < 4; i++) a.dans(0, 0, 0, (i * PI) / 2, () => {
@@ -950,14 +1023,14 @@ function cabane(a: Atelier): void {
     m.boite(0.03, 0, 0.42, 1.3, 0.09, 0.6, MAT.BOIS, P.boisGris, true)
     lucarne(a, R, 1.0, 0.72, 0.05, 0.42, 0.32, 1.0)
     // l'enseigne : un thon taillé dans une planche de bordé, pendu à deux bouts de filin
-    tors(m, R, [-1.72, -0.1, 1.1], [-1.66, 2.35, 1.12], 0.055, { seg: 6 })
-    brelage(m, [-1.67, 2.08, 1.12], [0, 1, 0], 0.062, 4)
-    a.dans(-1.12, 1.79, 1.13, 0.12, () => {
+    tors(m, R, [-1.98, -0.1, 1.1], [-1.92, 2.35, 1.12], 0.055, { seg: 6 })
+    brelage(m, [-1.93, 2.08, 1.12], [0, 1, 0], 0.062, 4)
+    a.dans(-1.38, 1.79, 1.13, 0.12, () => {
       tors(m, R, [-0.72, 0.28, 0], [0.42, 0.31, 0.01], 0.032, { seg: 5 })
       const T: [number, number][] = [[-0.36, 0], [-0.2, 0.09], [0.02, 0.125], [0.2, 0.05], [0.27, 0.03], [0.4, 0.13], [0.35, 0], [0.4, -0.13], [0.27, -0.03], [0.2, -0.05], [0.02, -0.115], [-0.2, -0.085]]
       for (const s of [1, -1]) {
         const c = m.sommet([0, 0, 0.018 * s], [0, 0, s], [120, 146, 152], 0, 0, MAT.BOIS)
-        for (const [x, y] of T) m.sommet([x, y, 0.018 * s], [0, 0, s], y > 0.02 ? [92, 116, 126] : [214, 202, 174], x, y, MAT.BOIS)
+        for (const [x, y] of T) m.sommet([x, y, 0.018 * s], [0, 0, s], y > 0.02 ? [84, 108, 118] : [176, 160, 130], x, y, MAT.BOIS)
         for (let i = 0; i < T.length; i++) { const [p, q] = [c + 1 + i, c + 1 + ((i + 1) % T.length)]; s > 0 ? m.idx.push(c, q, p) : m.idx.push(c, p, q) }
       }
       m.sphere(-0.24, 0.025, 0.02, 0.022, MAT.UNI, C.noir, 6)
@@ -977,7 +1050,7 @@ function cabane(a: Atelier): void {
     paniers(m, 0.72, 0, 0.98, 1.05)
     glene(m, -0.55, 0.02, 0.85, 0.24, 0.2)
   })
-  peauTendue(a, R, 2.45, 0, -0.35, 1.9, 0.85, [198, 176, 146])
+  peauTendue(a, R, 2.45, 0, -0.35, 1.9, 0.85, [172, 138, 98])
   bucher(a, R, -1.86, 0, -0.1, 1.2, 5, -PI / 2, 0.4)
 }
 
@@ -1091,6 +1164,7 @@ function bourg(a: Atelier): void {
   sechoir(a, -2.6, 0.05, -4.55)
   sechoirAPoisson(a, -5.7, sol(a, -5.7, -5.4), -5.4, 1.5)
   auSec(a, -6.1, -3.9, 0.2, 1.1)
+  a.dans(5.45, 0.05, -5.05, -0.14, () => coqueRetournee(a, alea(9557)))
   glene(m, 0.55, Q, 6.8, 0.2)
   glene(m, 3.2, Q, 8.7, 0.22)
   paniers(m, 0.6, Q, 3.9, 1.1)

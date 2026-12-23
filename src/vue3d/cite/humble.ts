@@ -321,16 +321,25 @@ export interface Couverture {
   libre?: boolean
   /** ni dessous ni tranche basse : la couche en recouvre une autre */
   jupe?: boolean
+  /** les pointes qui frangent le bout d'une botte (nombre pair) : plus il y en a, plus la paille est fine */
+  dents?: number
 }
 /**
- * Le chaume, posé botte à botte sur la surface `S(u, v)` : u court le long de l'égout, vers
+ * Le chaume, posé botte à botte sur la surface `lattis(u, v)` : u court le long de l'égout, vers
  * la droite quand on regarde le toit de dehors ; v monte de l'égout au faîte. Chaque rang
  * recouvre le précédent et le laisse dans son ombre : c'est elle qu'on lit de loin.
  */
-export function chaumer(a: Atelier, R: Alea, S: (u: number, v: number) => V3, o: Couverture = {}): void {
+export function chaumer(a: Atelier, R: Alea, lattis: (u: number, v: number) => V3, o: Couverture = {}): void {
   const { m } = a
+  // la paille descend plus bas que le lattis : sous l'égout, on file droit dans la pente (une puissance y serait sans valeur)
+  const S = (u: number, v: number): V3 => {
+    if (v >= 0) return lattis(u, v)
+    const [p, q] = [lattis(u, 0), lattis(u, 0.03)]
+    return plus(p, sub(q, p), v / 0.03)
+  }
   const ep = o.ep ?? 0.2
   const t = o.t ?? PAILLE
+  const DENTS = o.dents ?? 8
   const g = R() * 60
   const N = (u: number, v: number): V3 => {
     const e = 0.012
@@ -347,7 +356,7 @@ export function chaumer(a: Atelier, R: Alea, S: (u: number, v: number) => V3, o:
   const age = (u: number, v: number): Teinte => {
     const [x, y] = [u * L0, v * LV]
     const c = meler(t, VIEILLE, 0.75 * doux(-0.25, 0.45, flou(x * 0.8, y * 0.9, g) + 0.25 * flou(x * 3, y * 2.4, g)))
-    return meler(c, MOUSSE, (o.mousse ?? 0.25) * 1.5 * doux(0.2, 0.55, flou(x * 1.25 + 6, y * 0.8, g + 4) + 0.35 * (0.4 - v)))
+    return meler(c, MOUSSE, (o.mousse ?? 0.25) * 1.15 * doux(0.2, 0.55, flou(x * 1.25 + 6, y * 0.8, g + 4) + 0.35 * (0.4 - v)))
   }
   const [nu, nv] = [Math.max(o.ferme ? 12 : 3, Math.round(L0 / 0.4)), Math.max(2, Math.round(LV / 0.45))]
   const grille = (e: number, c: (u: number, v: number) => Teinte, envers: boolean) => {
@@ -366,13 +375,13 @@ export function chaumer(a: Atelier, R: Alea, S: (u: number, v: number) => V3, o:
   grille(ep, (u, v) => nuancer(age(u, v), 0.62), false)
   if (!o.jupe) grille(0, () => [96, 74, 48], true)
   /** une tranche : la paille coupée net, claire au milieu, noire en dessous */
-  const tranche = (p: (k: number) => [V3, V3], n: (k: number) => V3, nb: number, l: number) => {
+  const tranche = (p: (k: number) => [V3, V3], n: (k: number) => V3, nb: number, l: number, rive = false) => {
     const b = m.n
     for (let k = 0; k <= nb; k++) {
       const [bas, top] = p(k / nb)
       const e = (R() - 0.5) * 0.05
       const q = n(k / nb)
-      for (const [w, c] of [[0, 0.5], [0.5, 0.92], [1, 1.04]]) m.sommet([0, 1, 2].map((i) => bas[i] + (top[i] - bas[i]) * w + q[i] * (e + 0.03 * sin(w * PI))) as unknown as V3, q, nuancer(meler(t, VIEILLE, 0.4), c * (0.88 + R() * 0.24)), (k / nb) * l, w * ep, MAT.CHAUME)
+      for (const [w, c] of [[0, 0.5], [0.5, 0.92], [1, 1.04]]) m.sommet([0, 1, 2].map((i) => bas[i] + (top[i] - bas[i]) * w + q[i] * (e + 0.03 * sin(w * PI))) as unknown as V3, q, nuancer(meler(t, VIEILLE, rive ? 0.75 : 0.4), c * (0.88 + R() * 0.24)), rive ? w * ep : (k / nb) * l, rive ? (k / nb) * l : w * ep, MAT.CHAUME)
     }
     for (let k = 0; k < nb; k++) for (let w = 0; w < 2; w++) {
       const i = b + k * 3 + w
@@ -384,7 +393,7 @@ export function chaumer(a: Atelier, R: Alea, S: (u: number, v: number) => V3, o:
   if (o.libre) tranche((k) => [S(1 - k, 1), P(1 - k, 1, ep + 0.02)], (k) => { const d = pente(1 - k, 0.98); return [-d[0], -d[1], -d[2]] }, Math.round(L0 / 0.16), L0)
   if (!o.ferme) for (const s of [0, 1]) {
     const cote = (k: number): V3 => { const d = norm(sub(S(1, k), S(0, k))); return s ? d : [-d[0], -d[1], -d[2]] }
-    tranche((k) => [S(s, s ? k : 1 - k), P(s, s ? k : 1 - k, ep + 0.02)], (k) => cote(s ? k : 1 - k), Math.round(LV / 0.2), LV)
+    tranche((k) => [S(s, s ? k : 1 - k), P(s, s ? k : 1 - k, ep + 0.02)], (k) => cote(s ? k : 1 - k), Math.round(LV / 0.2), LV, true)
   }
   // les bottes, de l'égout au faîte
   const rang = o.rang ?? 0.21
@@ -397,12 +406,12 @@ export function chaumer(a: Atelier, R: Alea, S: (u: number, v: number) => V3, o:
       const u = (i + dec * 0.9 + (R() - 0.5) * 0.5 + (o.ferme ? 0 : 0.05)) / nb
       const w = (0.62 + R() * 0.3) / nb
       const onde = 0.3 * flou(u * L0 * 1.6, j * 2, g)
-      const vb = v0 + (onde + (R() - 0.5) * 0.62 - (j ? 0.1 : 0.35)) / rangs
+      const vb = v0 + (onde + (R() - 0.5) * 0.4 - (j ? 0.1 : 0.35)) / rangs
       const vh = Math.min(1, v0 + (1.25 + R() * 0.3) / rangs)
       if (vh - vb < 0.02) continue
-      const [c0, k] = [age(u, v0), 0.88 + R() * 0.24]
+      const [c0, k] = [age(u + (R() - 0.5) * (1.1 / L0), v0 + (R() - 0.5) * (0.9 / LV)), 0.93 + R() * 0.14]
       const c = R() < 0.06 ? meler(c0, [222, 188, 122], 0.55) : c0 // une botte neuve parmi les vieilles
-      const [lev, biais, roule] = [0.03 + R() * 0.045, ((R() - 0.5) * 0.4) / rangs, (R() - 0.5) * 0.5]
+      const [lev, biais, roule] = [0.034 + R() * 0.03, ((R() - 0.5) * 0.24) / rangs, (R() - 0.5) * 0.3]
       const n = N(u, Math.max(0.01, vb))
       const dv = pente(u, Math.max(0.02, Math.min(0.98, v0)))
       const e = norm(cross(n, dv))
@@ -410,14 +419,17 @@ export function chaumer(a: Atelier, R: Alea, S: (u: number, v: number) => V3, o:
       const b = m.n
       const lim = (q: number) => (o.ferme ? q : Math.max(-0.012, Math.min(1.012, q)))
       const deb = R() * 3
-      // le bout de la botte n'est pas coupé droit : cinq mèches de longueurs inégales
-      for (let q = 0; q < 5; q++) {
-        const s = q / 2 - 1
-        m.sommet(P(lim(u + s * w * 1.04), vb + s * biais + ((q % 2 ? 0.3 : -0.06) + (R() - 0.5) * 0.3) / rangs, ep + lev * (q % 2 ? 1.15 : 0.8)), nn(0.5), nuancer(c, k * (1 + R() * 0.2)), deb + s * w * L0, vb * LV, MAT.CHAUME)
+      // le bout de la botte n'est pas coupé droit : une frange de mèches fines, sans quoi le
+      // toit se lit comme des écailles ou des feuilles mortes
+      for (let q = 0; q <= DENTS; q++) {
+        const s = (q / DENTS) * 2 - 1
+        m.sommet(P(lim(u + (s + (R() - 0.5) * 0.12) * w * 1.04), vb + s * biais + ((q % 2 ? 0.17 : -0.05) + (R() - 0.5) * 0.2) / rangs, ep + lev * (q % 2 ? 1.1 : 0.85)), nn(0.5), nuancer(c, k * (1.02 + R() * 0.16)), deb + s * w * L0, vb * LV, MAT.CHAUME)
       }
       for (const [q, v, e1, tt, nq] of [[1, vb + (vh - vb) * 0.5, ep + lev * 0.9 + 0.012, 0.94, 0.1], [2, vh, ep - 0.012, 0.56, -0.1]])
         for (const s of [-1, 1]) m.sommet(P(lim(u + s * w * (q === 2 ? 0.8 : 1)), v, e1), nn(nq), nuancer(c, k * tt), deb + s * w * L0, v * LV, MAT.CHAUME)
-      m.idx.push(b, b + 1, b + 5, b + 1, b + 2, b + 5, b + 2, b + 6, b + 5, b + 2, b + 3, b + 6, b + 3, b + 4, b + 6, b + 5, b + 6, b + 8, b + 5, b + 8, b + 7)
+      const h = b + DENTS + 1
+      for (let q = 0; q < DENTS; q++) m.idx.push(b + q, b + q + 1, h + (q < DENTS / 2 ? 0 : 1))
+      m.idx.push(b + DENTS / 2, h + 1, h, h, h + 1, h + 3, h, h + 3, h + 2)
     }
   }
   // ce qui dépasse : à l'égout, aux rives, et quelques brins relevés par le vent
@@ -565,10 +577,56 @@ export function lucarne(a: Atelier, R: Alea, x: number, y: number, z: number, w:
   })
 }
 
+/** le lanterneau : à cheval sur le faîte, un petit toit relevé par où la fumée s'en va ; `y` est le dessus du faîte, qui court en X */
+export function lanterneau(a: Atelier, R: Alea, x: number, y: number, z: number, l: number, p = 0.42): void {
+  const { m } = a
+  a.dans(x, y, z, 0, () => {
+    const b = 0.42 // l'écart des poteaux
+    m.boite(0, -0.5, 0, l - 0.04, 0.86, b * 1.7, MAT.UNI, OMBRE)
+    for (const u of [-l / 2, 0, l / 2]) for (const v of [-b, b]) madrier(m, [u, -0.72, v], [u, 0.38, v * 0.94], 0.085, 0.085, nuancer(C.bois, 0.75 + R() * 0.2))
+    for (const v of [-1, 1]) {
+      // les lames qui laissent sortir la fumée et pas entrer la pluie
+      for (let i = 0; i < 3; i++) {
+        const q = -0.2 + i * 0.17
+        madrier(m, [-l / 2 - 0.03, q, v * (b + 0.02)], [l / 2 + 0.03, q + (R() - 0.5) * 0.02, v * (b + 0.02)], 0.03, 0.1, nuancer(meler(C.bois, SUIE, 0.35), 0.8 + R() * 0.3), { haut: norm([0, 0.8, -v * 0.6]) })
+      }
+      madrier(m, [-l / 2 - 0.16, 0.36, v * b * 0.94], [l / 2 + 0.16, 0.36, v * b * 0.94], 0.09, 0.09, C.bois)
+    }
+    for (const u of [-1, 1]) {
+      const q = u * (l / 2 + 0.01)
+      const c = nuancer(meler(C.boisClair, SUIE, 0.3), 0.8)
+      const [e, f] = [[q, 0.38, b * 0.94], [q, 0.38, -b * 0.94]] as V3[]
+      const [i, j] = [[q, 0.38 + p * 0.86, 0.02], [q, 0.38 + p * 0.86, -0.02]] as V3[]
+      if (u > 0) m.quad(e, f, j, i, MAT.BOIS, c)
+      else m.quad(f, e, i, j, MAT.BOIS, c)
+    }
+    const K = l / 2 + 0.3
+    for (const v of [-1, 1]) chaumer(a, R, (u, k) => [v * (-K + 2 * K * u), 0.24 + (p + 0.16) * k + 0.03 * sin(u * PI) * (1 - k), v * 0.82 * (1 - k)], { ep: 0.11, rang: 0.17, botte: 0.14, mousse: 0.5 })
+    faitage(a, R, [-K, 0.42 + p + 0.07, 0], [K, 0.42 + p + 0.07, 0], 0.1, { bois: 2, pente: 0.7 })
+  })
+}
+
+/** les planches de rive d'un pignon, croisées et liées au faîte ; `x` est leur plan, `p` la pente du toit */
+export function rives(m: Maillage, R: Alea, x: number, y: number, b: number, p: number, t: Teinte = C.bois): void {
+  // `b` : demi-portée jusqu'à l'égout, `y` : hauteur du faîte
+  const d = Math.sign(x)
+  for (const s of [-1, 1]) {
+    const e = x + d * (s > 0 ? 0 : 0.045)
+    const k = nuancer(t, 0.86 + R() * 0.22)
+    madrier(m, [e, y - b * p, s * b], [e, y + 0.02, 0], 0.05, 0.2, k, { ch: 0.012 })
+    const c = Math.hypot(1, p)
+    const [u, v] = [1 / c, p / c]
+    // au-delà du faîte, le bout qu'on n'a pas recoupé : le lien s'y prend
+    madrier(m, [e, y + 0.02 - v * 0.02, s * u * 0.02], [e, y + 0.02 + v * 0.36, -s * u * 0.36], 0.05, 0.15, nuancer(k, 0.94), { ch: 0.02 })
+    for (const q of [0.14, 0.86]) bout(m, [e + d * 0.026, y - b * p * q, s * b * q], [d, 0, 0], 0.022)
+  }
+  brelage(m, [x + d * 0.03, y - 0.02, 0], [d, 0, 0], 0.13, 4, 0.024)
+}
+
 // ── ce qui vit contre les murs ───────────────────────────────────────────────
 
 /** une peau tendue sur son cadre, appuyé en arrière : elle sèche, lacée tout autour */
-export function peauTendue(a: Atelier, R: Alea, x: number, y: number, z: number, lac: number, k = 1, t: Teinte = [206, 178, 138]): void {
+export function peauTendue(a: Atelier, R: Alea, x: number, y: number, z: number, lac: number, k = 1, t: Teinte = [150, 106, 68]): void {
   const { m } = a
   a.dans(x, y, z, lac, () => {
     const [w, h, pe] = [0.62 * k, 1.5 * k, 0.24]
@@ -576,23 +634,27 @@ export function peauTendue(a: Atelier, R: Alea, x: number, y: number, z: number,
     for (const s of [-1, 1]) tors(m, R, q(s * w * 1.06, -0.03), q(s * w * 0.98, 1.09), 0.036 * k, { r2: 0.027 * k, seg: 6 })
     for (const v of [0.12, 0.97]) tors(m, R, q(-w * 1.2, v, 0.04), q(w * 1.2, v + (R() - 0.5) * 0.03, 0.04), 0.029 * k, { seg: 6 })
     tors(m, R, q(0.05, 0.9, -0.05), [0.08, -0.03, -h * pe - 0.5 * k], 0.026 * k, { seg: 5 })
-    // la bête, écartée : quatre pattes, un cou
+    // la bête, écartée : le cou, les pattes de devant, les flancs, les cuisses, la naissance de la queue
     const g = R() * 9
-    const L = 24
-    const bord = (i: number) => {
-      const b = (i / L) * TAU
-      const e = 0.74 + 0.2 * Math.abs(sin(b * 2)) ** 1.6 + 0.09 * flou(cos(b) * 3, sin(b) * 3, g) + (Math.abs(sin(b) - 1) < 0.08 ? 0.12 : 0)
-      return [cos(b) * w * 0.98 * e, 0.545 + sin(b) * 0.4 * e] as const
+    const C0: [number, number][] = [[0.13, 1.0], [0.21, 0.9], [0.44, 0.93], [0.74, 1.0], [0.8, 0.88], [0.56, 0.74], [0.54, 0.55], [0.58, 0.38], [0.8, 0.2], [0.76, 0.07], [0.52, 0.1], [0.28, 0.14], [0.1, 0.03]]
+    const L = 26
+    const bord = (i: number): readonly [number, number] => {
+      const k = i % L
+      const [s, j] = k < 13 ? [1, k] : [-1, 25 - k]
+      const [u, v] = C0[j]
+      return [s * (u + 0.035 * flou(j * 1.7, s, g)) * w * 0.98, 0.15 + v * 0.79 + 0.012 * flou(j * 2.3, s * 2, g + 3)]
     }
     for (const s of [1, -1]) {
-      const c = m.sommet(q(0, 0.54, 0.035 * s + 0.03), [0, 0.22, s], nuancer(t, 1.06), 0, 0, MAT.TISSU)
-      for (const [f, tt] of [[0.55, 1], [0.86, 0.88], [1, 0.6]]) for (let i = 0; i <= L; i++) {
-        const [u, v] = bord(i % L)
-        const n = norm([u * 0.25, 0.22 + (v - 0.5) * 0.2, s])
-        m.sommet(q(u * f, 0.545 + (v - 0.545) * f, 0.03 + 0.02 * s * (1 - f)), n, nuancer(meler(t, [122, 84, 54], 0.5 * doux(0.1, 0.5, flou(u * 5, v * 7, g))), tt), u, v * h, MAT.TISSU)
+      const c = m.sommet(q(0, 0.56, 0.02 * s + 0.03), norm([0, 0.22, s]), nuancer(meler(t, [186, 146, 102], 0.6), 1.05), 0, 0, MAT.UNI)
+      for (const [f, tt] of [[0.5, 1], [0.86, 0.9], [1, 0.58]]) for (let i = 0; i <= L; i++) {
+        const [u, v] = bord(i)
+        // sèche, elle gondole un peu entre deux lacets
+        const e = (f > 0.9 ? 0.016 : 0.006) * (i % 2 ? 1 : -1)
+        m.sommet(q(u * f, 0.56 + (v - 0.56) * f, 0.03 + 0.016 * s * (1 - f) + e), norm([u * 0.12 + e * 6, 0.22 + (v - 0.5) * 0.1, s]), nuancer(meler(meler(t, [186, 146, 102], 0.6 * (1 - f)), [88, 56, 36], 0.75 * doux(0.0, 0.45, flou(u * f * 4, v * 5, g))), tt), u, v * h, MAT.UNI)
       }
       for (let i = 0; i < L; i++) {
-        const o = (p: number, r: number, f: number) => (s > 0 ? m.idx.push(p, r, f) : m.idx.push(p, f, r))
+        // le contour tourne dans le sens des aiguilles : la face se ferme à rebours
+        const o = (p: number, r: number, f: number) => (s < 0 ? m.idx.push(p, r, f) : m.idx.push(p, f, r))
         o(c, c + 1 + i, c + 2 + i)
         for (let r = 0; r < 2; r++) {
           const b = c + 1 + r * (L + 1) + i

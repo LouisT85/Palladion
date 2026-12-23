@@ -5,7 +5,7 @@ import { cross, norm, sub, type V3 } from '../maths'
 import { hauteur } from '../terrain'
 import { braise, GESTE } from '../travail'
 import { fronton, meler, nuancer, P, PI, cos, sin, drape, type Atelier, type Batir, type Decor } from './commun'
-import { autel, banc, botte, bucher, chaumer, clayonnage, comble, fagot, faitage, fourche, PAILLE, panDeBois, peauTendue, pignon, porteJarres, surface, torchis, tors } from './humble'
+import { autel, banc, botte, bucher, chaumer, clayonnage, comble, fagot, faitage, fourche, lanterneau, PAILLE, panDeBois, peauTendue, pignon, porteJarres, rives, surface, torchis, tors } from './humble'
 import {
   affiner, AUBIER, bille, bout, brelage, bribes, cheville, copeau, CORDE, CUIR, cuve, doux, echeveau, eclat, ECORCE, fil, flou, FRAIS, glene, madrier, marque, monceau, nappe, NOIR_METAL, outil,
   patine, patineAuSol, quartier, rayon, SUIE, talus, tourner, type Alea,
@@ -832,6 +832,19 @@ export const scierie: Batir = (a, n) => {
           // les liens en travers, qui empêchent la halle de verser
           madrier(m, [x, h - 0.78, s * (d / 2 - 0.08)], [x, h - 0.1, s * (d / 2 - 0.7)], 0.08, 0.1, C.bois)
         }
+      }
+      if (n === 2) {
+        const Q = alea(5291)
+        for (const s of [-1, 1]) rives(m, Q, s * ((w + 0.2) / 2 + 0.39), h + pente + 0.2, d / 2 + 0.35, pente / (d / 2))
+        // contre le pignon est, l'appentis d'écorce où sèche le débit de l'an passé
+        const [X, Y] = [w / 2 + 1.12, g(w / 2 + 0.8, FZ)]
+        a.dans(X, Y, 0.02, OUEST, () => {
+          remise(a, Q)
+          for (let r = 0; r < 7; r++) {
+            for (const s of [-0.8, 0, 0.8]) m.boite(s, 0.02 + r * 0.125, -0.1, 0.07, 0.05, 1.0, MAT.UNI, C.boisSombre)
+            for (let i = 0; i < 4; i++) { const e = (Q() - 0.5) * 0.12; madrier(m, [-1.02 + e, 0.1 + r * 0.125, -0.46 + i * 0.25], [1.02 + e, 0.1 + r * 0.125, -0.46 + i * 0.25], 0.23, 0.05, nuancer(meler(FRAIS, C.boisClair, Q() * 0.6), 0.84 + Q() * 0.26), { ch: 0.008 }) }
+          }
+        })
       }
       const fond = n === 2 ? h - 0.1 : 1.75 // au-dessus, le jour traverse la halle
       a.dans(0, 0, -d / 2 - 0.02, 0, () => a.planches(-w / 2, w / 2, 0.2, fond, 0, C.boisClair, 0.2))
@@ -2403,6 +2416,17 @@ export const forge: Batir = (a, n) => {
       m.boite(0, h - 0.18, d / 2, w + 0.3, 0.2, 0.24, MAT.BOIS, C.bois, true)
       a.toiture(0, h, 0, w + 0.2, d, 1.75, MAT.CHAUME, C.chaume, P.creme, MAT.ENDUIT, 0.45)
       for (const s of [-1, 1]) a.dans((s * (w + 0.2)) / 2, 0, 0, (s * PI) / 2, () => comble(a, R, d, h + 0.04, 1.71, { t: nuancer(P.creme, 0.94) }))
+      // la fumée du foyer sort au faîte  ; les rives se croisent aux deux pignons
+      lanterneau(a, R, -0.95, h + 1.98, 0, 1.4)
+      a.fumee(-0.95, h + 2.75, 0, 0.45)
+      for (const s of [-1, 1]) rives(m, R, s * ((w + 0.2) / 2 + 0.49), h + 1.93, d / 2 + 0.45, 1.75 / (d / 2))
+      // la vaisselle du bronzier, pendue à la poutre : elle prend le soleil et dit le métier de loin
+      for (const [x, r, l] of [[-1.93, 0.19, 0.42], [-1.47, 0.14, 0.3], [-1.05, 0.17, 0.36], [1.52, 0.15, 0.32], [1.93, 0.2, 0.42]] as const) {
+        const y = h - 0.24 - l - r * 1.5
+        tourner(m, x, y, d / 2 + 0.19, [[0.01, 0], [r * 0.6, 0.02], [r, r * 0.6], [r * 0.96, r * 1.15], [r * 0.8, r * 1.35], [r * 0.95, r * 1.5]], 14, MAT.BRONZE, () => nuancer(C.bronze, 0.86 + r))
+        fil(m, [[x - r * 0.9, y + r * 1.4, d / 2 + 0.19, 0.01], [x, y + r * 1.5 + l * 0.75, d / 2 + 0.19, 0.012], [x + r * 0.9, y + r * 1.4, d / 2 + 0.19, 0.01]], MAT.BRONZE, C.bronze, 5)
+        fil(m, [[x, y + r * 1.5 + l * 0.7, d / 2 + 0.19, 0.009], [x, h - 0.02, d / 2 + 0.15, 0.009]], MAT.CHAUME, CORDE, 4)
+      }
       // la cour : ce qui n'a pas sa place dedans et qu'on ne laisse pas à la pluie longtemps
       peauTendue(a, R, 4.75, 0, 1.75, -0.6, 1)
       banc(a, R, -0.55, 0, 3.55, 1.3, 0.1)

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { EVENTS_BY_ID } from '../../game/events'
+import { HAUTS_FAITS } from '../../game/hautsfaits'
 import { bonusHeros, heureDesArmes, peutPayer, useGame } from '../../game/store'
 import { useTelephone } from './feuille'
 import { Icone } from './Icones'
-import { Modale } from './Modale'
+import { Decision, Modale } from './Modale'
 import { Picto } from './Picto'
 
 export function ModaleEvenement() {
@@ -16,7 +17,7 @@ export function ModaleEvenement() {
   const sagesse = s.gods.athena.relation >= 25 || bonusHeros(s).revelerDilemmes
 
   return (
-    <div className="voile">
+    <Decision cle={ev.defId}>
       <div className="modale parchemin">
         <h2>
           <Picto e={def.emoji} /> {def.titre}
@@ -62,7 +63,7 @@ export function ModaleEvenement() {
           </>
         )}
       </div>
-    </div>
+    </Decision>
   )
 }
 
@@ -176,8 +177,8 @@ export function ModaleAide() {
           <h3>Les assauts</h3>
           <p>
             Des bandes armées attaquent régulièrement - la richesse attire les convoitises (la menace). Vos éclaireurs
-            vous préviennent ~5 minutes avant, avec la <b>récompense</b> promise si vous tenez ; les impatients peuvent
-            <b> lancer l’assaut immédiatement (+25 % de butin)</b>. Les archers tirent depuis les remparts ; si la
+            vous préviennent ~5 minutes avant, avec la <b>récompense</b> promise si vous tenez ; les impatients peuvent{' '}
+            <b>lancer l’assaut immédiatement (+25 % de butin)</b>. Les archers tirent depuis les remparts ; si la
             muraille cède, la mêlée se joue dans le village. Dès les remparts de niveau 2, bâtissez des{' '}
             <b>tours d’archers</b> sur l’enceinte : elles tirent d’elles-mêmes sur tout ennemi à portée - mais leur
             silhouette attire des assauts plus fournis. Le jeu continue même onglet fermé.
@@ -229,7 +230,7 @@ export function ModaleAide() {
             Huit héros de la matière troyenne peuvent entrer à votre service - mais seulement si la cité en est digne :
             Hector veut des remparts de niveau 3, Ulysse un port et la confiance d’Athéna, Achille du sang déjà versé.
             Chacun apporte un <b>passif permanent</b> et une <b>capacité</b> à invoquer, gagne des niveaux en
-            combattant, <b>mange chaque minute</b> - et s’en va si on l’ignore trois fois. Leur <b>arc narratif</b>
+            combattant, <b>mange chaque minute</b> - et s’en va si on l’ignore trois fois. Leur <b>arc narratif</b>{' '}
             pose des choix sans retour : certains y perdent la vie, d’autres n’en sortent plus jamais grandis.
           </p>
         </div>
@@ -246,7 +247,7 @@ export function ModaleAide() {
         <div className="aide-section">
           <h3>Hauts faits et prestige</h3>
           <p>
-            Cinquante et un hauts faits jalonnent le règne - « tenir un assaut sur trois fronts sans perdre un homme »,
+            {HAUTS_FAITS.length} hauts faits jalonnent le règne - « tenir un assaut sur trois fronts sans perdre un homme »,
             « élu des quatre Olympiens », « trois étoiles sur les huit places fortes ». Ils alimentent votre{' '}
             <b>prestige</b>, la seule note finale. Quand vous jugez le règne accompli, <b>abdiquez</b> : le score se
             fige, les aèdes vous donnent un titre - de « Roi de pacotille » à « Égal des dieux ».
@@ -315,16 +316,17 @@ export function ModaleAide() {
         <div className="aide-section" hidden={tel}>
           <h3>Regarder de plus près</h3>
           <p>
-            <b>Molette</b> pour zoomer là où pointe le curseur, <b>glisser</b> pour déplacer la carte,{' '}
-            <b>double-clic</b> pour rendre la main à la caméra. Pendant un assaut, elle se rapproche seule du front le
-            plus menacé - jusqu’à ce que vous y touchiez. Le bouton <Picto id="lyre" /> règle la lyre, les cors et le tambour de siège.
+            <b>Molette</b> pour approcher là où pointe le curseur, <b>glisser</b> pour tourner autour de la cité,{' '}
+            <b>double-clic</b> pour aller à un endroit, <b>C</b> pour revoir la cité entière (sur la carte 2D, glisser la
+            déplace). Pendant un assaut, la vue se rapproche seule du front le plus menacé - jusqu’à ce que vous y
+            touchiez. Le bouton <Picto id="lyre" /> règle la lyre, les cors et le tambour de siège.
             Tout menu se referme par sa <b>croix</b>, par <b>Échap</b>, ou d’un clic à côté.
           </p>
         </div>
         <div className="aide-section">
           <h3>Les missions</h3>
           <p>
-            {tel ? 'Le bandeau du haut dit la mission en cours' : 'Le suivi en haut à gauche affiche les trois missions ouvertes'} ; le bouton <b>Missions</b> {tel ? 'du menu' : 'du bandeau'}
+            {tel ? 'Le bandeau du haut dit la mission en cours' : 'Le suivi en haut à gauche affiche les trois missions ouvertes'} ; le bouton <b>Missions</b> {tel ? 'du menu' : 'du bandeau'}{' '}
             déroule le fil entier - <b>cinquante-cinq objectifs en cinq actes</b>, du premier toit à la cité de légende.
             Chacun rapporte une <b>récompense</b> (ressources, faveur, villageois) et laisse une ligne au journal. Si
             vous ne savez pas où agir, le bouton de la mission (« Recensement », « Agora », « Expéditions »…){' '}
@@ -361,7 +363,7 @@ export function ModaleAide() {
         <div className="aide-section">
           <h3>Premiers pas</h3>
           <p>
-            1. {tel ? 'Touchez' : 'Cliquez'} un emplacement en pointillés pour construire. 2. Ferme, scierie et carrière d’abord. 3. Puis
+            1. {tel ? 'Touchez' : 'Cliquez'} un emplacement en pointillés pour construire. 2. Ferme, camp de bûcherons et carrière d’abord. 3. Puis
             remparts et caserne - le premier assaut n’attendra pas. 4. L’Agora limite le niveau des autres bâtiments.
           </p>
         </div>

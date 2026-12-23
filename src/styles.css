@@ -411,7 +411,7 @@ button.pastille:hover:not(:disabled) {
 }
 .son-note {
   font-size: 10.5px;
-  color: #6f8494;
+  color: #8fa4b3;
   line-height: 1.35;
   font-style: italic;
 }
@@ -953,7 +953,8 @@ button.ordres-pli.actif {
   background: #1d3348;
   border-color: var(--bord);
 }
-.vitesses button.active {
+.vitesses button.active,
+.vitesses button.active:hover:not(:disabled) {
   background: #fbf3e4;
   color: #1d2a36;
   font-weight: 700;
@@ -1385,7 +1386,7 @@ button.ordres-pli.actif {
   display: flex;
   justify-content: space-between;
   font-size: 10px;
-  color: #6f8494;
+  color: #8fa4b3;
   margin-top: 3px;
 }
 .dieu .actions-dieu {
@@ -1470,7 +1471,7 @@ button.ordres-pli.actif {
   border-color: #e8c04a;
 }
 .grace.lointaine {
-  opacity: 0.52;
+  opacity: 0.74;
 }
 .grace .grace-emoji {
   font-size: 17px;
@@ -1761,7 +1762,7 @@ button.ordres-pli.actif {
 }
 .graphe-periode {
   font-size: 10.5px;
-  color: #6f8494;
+  color: #8fa4b3;
   font-variant-numeric: tabular-nums;
 }
 .graphe-svg {
@@ -1798,7 +1799,7 @@ button.ordres-pli.actif {
 .legende-item em {
   font-style: normal;
   font-size: 10.5px;
-  color: #6f8494;
+  color: #8fa4b3;
   font-variant-numeric: tabular-nums;
 }
 .legende-item em.monte {
@@ -2421,6 +2422,7 @@ button.ordres-pli.actif {
   color: var(--gold);
 }
 .compte-missions {
+  white-space: nowrap;
   color: var(--muted);
   font-weight: 400;
   font-size: 12px;
@@ -2460,6 +2462,27 @@ button.ordres-pli.actif {
 }
 :is(.mission, .mission-ligne-tout) .vignette * {
   animation: none;
+}
+/* les objectifs de campagne n'ont pas de dessin : toute la largeur revient au texte */
+.suivi-acte .mission {
+  --teinte: #4a6b86;
+  grid-template-columns: minmax(0, 1fr);
+}
+.suivi-acte .mission.faite {
+  --teinte: #3f7a55;
+}
+.suivi-acte .mission-ligne {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  padding-left: 10px;
+}
+.suivi-acte .mission-emoji {
+  padding-top: 9px;
+  color: var(--gold);
+}
+.suivi-acte .acte-lieu-suivi {
+  color: #c3cdd2;
+  text-shadow: 0 1px 3px #000;
 }
 .mission .vignette {
   height: 0;
@@ -2512,6 +2535,12 @@ button.ordres-pli.actif {
   gap: 2px 8px;
   font-size: 13px;
   font-weight: 600;
+}
+.placer {
+  min-height: 24px;
+  margin-left: 6px;
+  padding: 2px 7px;
+  font-size: 11.5px;
 }
 .mission-aller {
   flex: none;
@@ -2641,7 +2670,7 @@ button.ordres-pli.actif {
   min-height: 84px;
 }
 .mission-ligne-tout:is(.ouverte, .prete) :is(.mlt-desc, .mlt-rang) {
-  color: #fbf3e4d9;
+  color: #fbf3e4f2;
 }
 .mission-ligne-tout:is(.reclamee, .verrouillee) {
   color: var(--muted);
@@ -3025,7 +3054,7 @@ button.ordres-pli.actif {
 .emp-quand {
   margin-left: 8px;
   font-style: italic;
-  color: #6f8494;
+  color: #8fa4b3;
 }
 .emp-actions {
   display: flex;
@@ -3681,7 +3710,12 @@ button.ordres-pli.actif {
   }
   /* les boutons deviennent des pictogrammes - le libellé reste dans l'infobulle */
   .hud-actions button .lbl {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .hud-rang {
     padding: 5px 9px;
@@ -5772,7 +5806,7 @@ button.plan-poser {
 }
 
 /* ── la fluidité en direct (touche I) : une réglette étroite, au-dessus de tout ── */
-.compteur {
+.fluidite {
   position: fixed;
   top: 112px;
   left: 50%;
@@ -5792,42 +5826,42 @@ button.plan-poser {
   color: #fbf3e4;
   font-size: 13px;
 }
-.compteur p {
+.fluidite p {
   margin: 0;
 }
-.compteur dl {
+.fluidite dl {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 16px;
   margin: 0;
 }
-.compteur dt {
+.fluidite dt {
   color: #b9c7d4;
   font-size: 12px;
 }
-.compteur dd {
+.fluidite dd {
   margin: 0;
   min-width: 52px;
   font-size: 15px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.compteur .bon dd {
+.fluidite .bon dd {
   color: #a5d68f;
 }
-.compteur .moyen dd {
+.fluidite .moyen dd {
   color: #f2bd86;
 }
-.compteur .lent dd {
+.fluidite .lent dd {
   color: #ff9c86;
 }
-.compteur-gestes {
+.fluidite-gestes {
   display: flex;
   gap: 8px;
 }
 /* entre les missions et la mini-carte, au-dessus de la barre de caméra : saison et vitesse restent lisibles */
 @media (min-width: 1101px) {
-  .compteur {
+  .fluidite {
     top: auto;
     bottom: 64px;
     left: 332px;

@@ -2,12 +2,13 @@ import { PORT_MINIMUM } from '../../game/colonies'
 import { BlocColonies } from './Colonies'
 import { BlocDuel } from './Duel'
 import { BlocLazaret } from './Lazaret'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { BUILDINGS, DEFENSES_DEFS, DEFENSE_IDS, REDOUTE_CADENCE_MS, REDOUTE_MAX, REDOUTE_PORTEE, redouteDmg, structureMax, LOT_ECHANGE, MARGE_PORT, METIERS, PROD, RENDEMENT_HORS_METIER, RES, TOURS_MAX, TOUR_COUTS, TOUR_PORTEE, UNITS, UNIT_IDS, coutEchange } from '../../game/data'
 import { candidatsPour, enrolables, fmtDuree, metierDe, murMax, oisifs, peutPayer, popCap, postesPourvus, postesTotal, rendement, useGame } from '../../game/store'
 import type { BuildingId, ResourceId } from '../../game/types'
 import { Icone, Montant, type IconeId } from './Icones'
 import { Astuce } from './Infobulle'
+import { dec } from './nombre'
 import { Vignette } from '../map/Vignette'
 import { Picto } from './Picto'
 import { chantiersMenes } from '../../game/store'
@@ -69,7 +70,7 @@ function BlocProduction({ id, level }: { id: BuildingId; level: number }) {
         <>
           <div style={{ fontSize: 15 }}>
             <b className="montant" style={{ color: couleurRendement(r) }}>
-              <Icone id={quoi} taille={17} /> +{net}/min
+              <Icone id={quoi} taille={17} /> +{dec(net)}/min
             </b>
             <span style={{ color: '#93a7b4', fontSize: 12 }}>
               {' '}
@@ -565,8 +566,8 @@ function BlocScorpions() {
       </div>
       {n > 0 ? (
         <div className="desc" style={{ marginTop: 5 }}>
-          {n} trait{n > 1 ? 's' : ''} toutes les {cadence.toFixed(1)} s · <b>{redouteDmg(n)}</b> de dégâts par trait,
-          soit {((redouteDmg(n) * n) / cadence).toFixed(1)} par seconde une fois la brèche ouverte.
+          {n} trait{n > 1 ? 's' : ''} toutes les {dec(cadence)} s · <b>{redouteDmg(n)}</b> de dégâts par trait,
+          soit {dec((redouteDmg(n) * n) / cadence)} par seconde une fois la brèche ouverte.
           {b.hp !== undefined && b.hp < structureMax('redoute', n) && (
             <>
               {' '}
@@ -595,6 +596,15 @@ function BlocScorpions() {
 export function PanneauBatiment() {
   const s = useGame()
   const id = s.selected
+  useEffect(() => {
+    if (!id) return
+    const touche = (e: KeyboardEvent) => {
+      const g = useGame.getState()
+      if (e.key === 'Escape' && !g.panel && !g.popOuvert && !g.activeEvent) g.select(null)
+    }
+    window.addEventListener('keydown', touche)
+    return () => window.removeEventListener('keydown', touche)
+  }, [id])
   if (!id) return null
   const def = BUILDINGS[id]
   const b = s.buildings[id]
@@ -624,7 +634,7 @@ export function PanneauBatiment() {
       <div className="desc panneau-dit">{def.desc}</div>
       {b.level > 0 && (
         <div className="desc panneau-dit" style={{ marginTop: 6, fontStyle: 'italic', color: '#a8bac4' }}>
-          « {def.niveaux[b.level - 1]} »
+          «&nbsp;{def.niveaux[b.level - 1]}&nbsp;»
         </div>
       )}
 
@@ -756,7 +766,7 @@ export function PanneauBatiment() {
             {b.level === 0 ? 'Construire' : `Améliorer → niveau ${cible}`}
           </h3>
           <div className="desc" style={{ fontStyle: 'italic' }}>
-            « {def.niveaux[cible - 1]} »
+            «&nbsp;{def.niveaux[cible - 1]}&nbsp;»
           </div>
           <LigneCout cout={def.costs[cible - 1]} resources={s.resources} />
           <div style={{ fontSize: 12, color: '#93a7b4' }}><Picto id="sablier" titre="durée" /> {fmtDuree(def.times[cible - 1] * 1000)}</div>

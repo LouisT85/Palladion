@@ -3,7 +3,7 @@ import { VILLAGES_PAR_ID } from '../../game/expeditions'
 import { useGame } from '../../game/store'
 import { Picto } from '../../components/ui/Picto'
 import { hauteurPiece } from './decor'
-import { useTelephone } from '../../components/ui/feuille'
+import { useRetour, useTelephone } from '../../components/ui/feuille'
 import { Doigts, regardRetenu, retenirRegard } from '../doigts'
 import { Tactile } from '../Tactile'
 import { contexte, journal } from '../fluidite'
@@ -60,6 +60,7 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
     scene.current?.changer(m)
     setMode(m)
   }
+  useRetour(mode === 'pied', () => changer('survol'))
   // au téléphone, on retrouve la façon de voir choisie dans la cité
   useEffect(() => {
     if (pret && tel && regardRetenu() === 'survol') changer('survol')

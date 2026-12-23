@@ -1,5 +1,6 @@
 import { BUILDING_IDS } from '../game/data'
 import { useGame } from '../game/store'
+import { qualiteChoisie } from './dosage'
 
 /*
  * Le journal de fluidité : ce que le joueur a vraiment vu passer à l'écran.
@@ -270,7 +271,7 @@ export class Fluidite {
     if (a.c.bataille !== c.bataille) this.evenement(c.bataille ? 'la bataille commence' : 'la bataille finit')
     if (a.c.chantiers !== c.chantiers) this.evenement(c.chantiers > a.c.chantiers ? 'un chantier s’ouvre' : 'un chantier s’achève')
     if (a.c.fenetre !== c.fenetre) this.evenement(c.fenetre ? `ouvre : ${c.fenetre}` : `ferme : ${a.c.fenetre}`)
-    if (a.qualite !== qualite || a.echelle !== echelle) this.evenement(`qualité ${a.qualite} (x${a.echelle}) vers ${qualite} (x${echelle})`)
+    if (a.qualite !== qualite || a.echelle !== echelle) this.evenement(`qualité ${a.qualite} (x${a.echelle}) vers ${qualite} (x${echelle}), ${qualiteChoisie() === 'auto' ? 'réglage automatique' : 'choix du joueur'}`)
   }
 
   /** le jeu cesse de dessiner exprès : le trou qui suit n'est pas un à-coup */

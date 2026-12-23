@@ -388,7 +388,7 @@ export function VillageMap() {
     ? `Remparts - niv. ${remparts.targetLevel} en chantier (${Math.round(progMur * 100)} %)`
     : wallLevel === 0
       ? 'Remparts - à construire'
-      : `Remparts - niveau ${wallLevel}/4${tours > 0 ? ` · ${tours} tour${tours > 1 ? 's' : ''}` : ''}`
+      : `Remparts - niveau ${wallLevel}/4${tours > 0 ? ` · ${tours} tour${tours > 1 ? 's' : ''}` : ''}${wallHp <= 0 ? ' · à terre' : wallHp < wallMax * 0.7 ? ` · ${Math.round((100 * wallHp) / wallMax)} %` : ''}`
 
   // ordre du peintre : nord (hors les murs) → mur arrière → intérieur → mur avant → sud
   const dedans = BUILDING_IDS.filter((b) => b !== 'remparts' && BUILDINGS[b].interieur).sort(

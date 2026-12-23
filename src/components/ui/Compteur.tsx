@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { qualiteChoisie } from '../../vue3d/dosage'
 import { ecouter, journal, type Direct } from '../../vue3d/fluidite'
 
 const QUALITES = ['minimale', 'basse', 'haute', 'maximale']
@@ -46,7 +47,7 @@ export function Compteur() {
 
   if (!ouvert) return null
   return (
-    <section className="compteur" aria-label="Fluidité">
+    <section className="fluidite" aria-label="Fluidité">
       {d ? (
         <dl>
           <div className={d.ips < 30 ? 'lent' : d.ips < 50 ? 'moyen' : 'bon'}>
@@ -62,7 +63,7 @@ export function Compteur() {
             <dd>{d.gpu === null ? 'non mesurée' : `${d.gpu.toFixed(1)} ms`}</dd>
           </div>
           <div>
-            <dt>qualité</dt>
+            <dt>qualité {qualiteChoisie() === 'auto' ? '(auto)' : '(choisie)'}</dt>
             <dd>{QUALITES[d.qualite]}</dd>
           </div>
           <div>
@@ -73,7 +74,7 @@ export function Compteur() {
       ) : (
         <p>Rien ne se dessine en 3D pour l’instant.</p>
       )}
-      <div className="compteur-gestes">
+      <div className="fluidite-gestes">
         <button className="principal" onClick={(e) => { e.currentTarget.blur(); exporter() }}>
           Exporter le journal
         </button>

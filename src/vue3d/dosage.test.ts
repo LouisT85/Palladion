@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { Dosage, ECHELONS, tailler } from './dosage'
 
 /** une carte d'une puissance donnée : son temps suit le palier et le nombre de pixels */
@@ -22,6 +22,7 @@ function carte(force: number, chrono = true) {
 }
 
 describe('le réglage automatique', () => {
+  beforeEach(() => localStorage.clear())
   it('une carte puissante monte au plus beau et n’en bouge plus', () => {
     const c = carte(3)
     c.jouer(60)
@@ -100,6 +101,40 @@ describe('le réglage automatique', () => {
     expect([w, k]).toEqual([1600, 1.5])
     const [a, b, q] = tailler(1600, 900, 1.5, 2)
     expect(a * b * q * q).toBeLessThan(4.7e6)
+  })
+  it('chaque vue garde son échelon : le ciel ne dicte pas sa finesse au chef', () => {
+    const c = carte(0.16, false)
+    c.jouer(60)
+    const ciel = c.d.echelon
+    expect(ciel).toBeGreaterThan(5)
+    // derrière le chef, la même carte a de la marge
+    c.d.regarder('pied')
+    c.poser(3)
+    expect(c.d.echelon).toBeLessThan(3)
+    c.jouer(60)
+    const chef = c.d.echelon
+    c.d.regarder('ciel')
+    c.poser(0.16)
+    expect(c.d.echelon).toBe(ciel)
+    c.d.regarder('pied')
+    expect(c.d.echelon).toBe(chef)
+  })
+  it('à la visite suivante, on repart de l’échelon qui tenait', () => {
+    const c = carte(0.16, false)
+    c.jouer(90)
+    const d = carte(0.16, false)
+    d.jouer(0.1)
+    expect(d.d.echelon).toBe(c.d.echelon)
+    localStorage.setItem('palladion-finesse', '{"ciel":99}')
+    const e = carte(3)
+    e.jouer(0.1)
+    expect(e.d.echelon).toBe(2)
+  })
+  it('une image qui rame vraiment descend deux fois plus vite', () => {
+    const c = carte(3, false)
+    c.d.doser(16)
+    for (let i = 0; i < 50; i++) c.d.doser(90)
+    expect(c.d.echelon).toBe(4)
   })
   it('un palier imposé ne bouge pas', () => {
     const c = carte(0.2)

@@ -47,8 +47,8 @@ export function mmss(ms: number): string {
 
 /**
  * Le bandeau du HUD. Pendant le répit il montre l'échéance et ce qui vient ;
- * pendant l'assaut il se contente du numéro de vague - la barre de bataille dit
- * déjà tout le reste.
+ * pendant l'assaut il s'efface à l'ordinateur, où la barre de bataille porte le
+ * numéro de vague, et s'en contente dans le volet du téléphone.
  */
 export function BandeauSiege() {
   const siege = useSiege()

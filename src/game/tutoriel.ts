@@ -203,13 +203,21 @@ export const ETAPES: EtapeTuto[] = [
     titre: 'Nous autres, sur l’Olympe',
     texte: [
       'Nous sommes quatre à regarder ce que tu fais : moi, Poséidon, Athéna, Arès. Chacun tient un compte.',
-      'La **faveur** paie nos bénédictions. La **relation** en fixe la force : de la moitié pour qui nous offense au double pour notre élu. Et un dieu offensé le montre - sa foudre n’atteint même plus le sol.',
+      'La **faveur** paie nos bénédictions. La **relation** en fixe la force : moins de la moitié pour qui nous maudit, une moitié de plus pour notre élu. Et un dieu offensé le montre - sa foudre n’atteint même plus le sol.',
       'Ouvre le panthéon. Regarde à quoi ressemble ma main quand elle est contente de toi.',
     ],
     cibles: ['bouton-pantheon', 'modale-pantheon'],
     place: 'bas',
     ordre: 'Ouvrez le Panthéon, puis refermez-le par sa croix (ou Échap)',
-    tel: { ordre: 'Ouvrez le Panthéon, puis refermez-le par sa croix', dedans: 'Regardez, puis refermez par la croix' },
+    tel: {
+      texte: [
+        'Nous sommes quatre à te regarder : Poséidon, Athéna, Arès et moi.',
+        'La **faveur** paie nos bénédictions, la **relation** en fixe la force.',
+        'Ouvre le panthéon. Vois à quoi ressemble ma main quand elle est contente de toi.',
+      ],
+      ordre: 'Ouvrez le Panthéon, puis refermez-le par sa croix',
+      dedans: 'Regardez, puis refermez par la croix',
+    },
     voir: 'pantheon',
   },
   {
@@ -223,7 +231,13 @@ export const ETAPES: EtapeTuto[] = [
     cibles: ['bouton-expeditions', 'modale-expeditions'],
     place: 'bas',
     ordre: 'Ouvrez la carte des expéditions, puis refermez-la par sa croix',
-    tel: { dedans: 'Regardez, puis refermez par la croix' },
+    tel: {
+      texte: [
+        'Huit places fortes autour de toi. Tu peux les **piller** - riche, rapide, et je te le ferai payer.',
+        'Ou les **secourir** quand elles appellent. Rien à rafler - mais un allié qui enverra ses lances mourir sur tes murs à ta place.',
+      ],
+      dedans: 'Regardez, puis refermez par la croix',
+    },
     voir: 'expeditions',
   },
   {
@@ -264,7 +278,7 @@ export const ETAPES: EtapeTuto[] = [
     texte: [
       'Les saisons tournent : l’hiver ferme la mer et vide les greniers. Le ciel change aussi - sous la pluie, un arc porte mal.',
       'Tu peux presser le temps avec ×2, ×4, ×8, ou les touches 1 à 4. Il repassera seul à ×1 dès qu’on t’attaquera.',
-      'Et la carte se manipule : molette pour approcher, glisser pour te déplacer, double-clic pour reprendre la vue d’ensemble.',
+      'Et la vue se manipule : molette pour approcher, glisser pour tourner, double-clic pour aller quelque part, et la touche **C** pour revoir ta cité entière.',
     ],
     tel: {
       texte: [

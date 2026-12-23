@@ -62,6 +62,19 @@ beforeEach(() => {
 })
 
 describe('un édifice abattu se relève seul', () => {
+  it('rend leur poste à ceux qui y travaillaient', () => {
+    poserVillage({ agora: 2, ferme: 1 })
+    useGame.setState({ villageois: [{ id: 'v1', nom: 'Kleitos', metier: 'ferme', poste: 'ferme' }] as never, pop: 1 })
+    abattre('ferme')
+    useGame.setState({ lastSeen: Date.now() - 250 })
+    useGame.getState().tick()
+    // la ferme est à terre : personne n'y produit, mais personne n'est renvoyé
+    expect(useGame.getState().villageois[0].poste).toBe('ferme')
+    laisserRelever('ferme')
+    expect(useGame.getState().buildings.ferme.level).toBe(1)
+    expect(useGame.getState().villageois.find((v) => v.id === 'v1')?.poste).toBe('ferme')
+  })
+
   it('retrouve le niveau qu’il avait AVANT l’attaque, pas celui d’après', () => {
     poserVillage({ agora: 3, caserne: 3 })
     abattre('caserne')

@@ -9,6 +9,7 @@ export interface GameSnap {
   threat: number
   buildings: Record<BuildingId, { level: number }>
   gods: Record<GodId, { relation: number }>
+  saison?: string
 }
 
 export function armee(s: GameSnap): number {
@@ -1844,6 +1845,8 @@ export const EVENTS: EventDef[] = [
   },
   {
     id: 'fete-dionysos',
+    // on ne vendange pas au printemps
+    condition: (s) => s.saison !== 'printemps' && s.saison !== 'hiver',
     emoji: '🍇',
     titre: 'Les vendanges de Dionysos',
     texte:

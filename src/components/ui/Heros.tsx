@@ -13,7 +13,8 @@ import { conditionsHeros, entretienHeros, fmtDuree, herosDisponible, heureDesArm
 import type { Cost, ResourceId } from '../../game/types'
 import { Icone, Montant } from './Icones'
 import { Astuce, Infobulle } from './Infobulle'
-import { Modale } from './Modale'
+import { dec } from './nombre'
+import { Decision, Modale } from './Modale'
 import { Picto } from './Picto'
 
 /*
@@ -134,7 +135,7 @@ export function HerosRapides() {
             resume={def.capacite.desc}
             lignes={[
               { label: 'Coût', valeur: <Montant n={def.capacite.cout} id="faveur" taille={12} />, fort: faveur >= def.capacite.cout },
-              { label: 'Niveau', valeur: `${e.niveau} · puissance ×${forceNiveau(e.niveau).toFixed(1)}` },
+              { label: 'Niveau', valeur: `${e.niveau} · puissance ×${dec(forceNiveau(e.niveau))}` },
               ...(cd > 0 ? [{ label: 'Prêt dans', valeur: `${Math.ceil(cd / 1000)} s` }] : []),
             ]}
             note={boude ? `${def.nom} boude sous sa tente : sa capacité est indisponible.` : undefined}
@@ -203,7 +204,7 @@ export function PanneauHeros() {
               <div className="heros-ligne">
                 <b>{def.capacite.nom}</b>{' '}
                 - {def.capacite.desc}
-                <span className="heros-force"> (puissance ×{forceNiveau(e.niveau).toFixed(1)})</span>
+                <span className="heros-force"> (puissance ×{dec(forceNiveau(e.niveau))})</span>
               </div>
               {progresse ? (
                 <Astuce
@@ -333,7 +334,7 @@ export function PanneauHeros() {
             Entretien de la maisonnée :{' '}
             {ent.grain > 0 && (
               <>
-                {ent.grain.toFixed(1)} <Icone id="grain" taille={13} />
+                {dec(ent.grain)} <Icone id="grain" taille={13} />
                 /min
               </>
             )}
@@ -368,7 +369,7 @@ export function ModaleArcHeros() {
   if (!noeud) return null
 
   return (
-    <div className="voile">
+    <Decision cle={`${s.arcHeros.heros}-${s.arcHeros.noeud}`}>
       <div className="modale parchemin">
         <h2>
           {noeud.titre}
@@ -412,6 +413,6 @@ export function ModaleArcHeros() {
           </>
         )}
       </div>
-    </div>
+    </Decision>
   )
 }

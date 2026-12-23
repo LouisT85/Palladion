@@ -101,6 +101,7 @@ export class SceneExpedition {
     const t = v.terrain
     const m = (this.m = new Moteur(canvas))
     this.dosage = new Dosage(m)
+    this.dosage.regarder('expedition')
     for (const [k, f, ombre] of MODELES) m.grouper(k, f(), ombre)
     // ceux qui poussent les béliers
     m.grouper('civil', G.incarner(G.personnage('civil')))

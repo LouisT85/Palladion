@@ -28,6 +28,7 @@ import {
   type SnapEpidemie,
 } from '../../game/epidemies'
 import { peutPayer, snapEpidemie, useGame } from '../../game/store'
+import { dec } from './nombre'
 import type { ResourceId } from '../../game/types'
 import { Icone, Montant } from './Icones'
 import { Modale } from './Modale'
@@ -85,7 +86,7 @@ function JaugeSanitaire({ snap }: { snap: SnapEpidemie }) {
       <div className="laz-sanitaire-tete">
         <span>État sanitaire — {etat.mot}</span>
         <span className="laz-sanitaire-chiffre">
-          {etat.risque <= 0.0005 ? 'aucun foyer possible' : `${(etat.risque * 100).toFixed(1)} % par journée`}
+          {etat.risque <= 0.0005 ? 'aucun foyer possible' : `${dec(etat.risque * 100)} % par journée`}
         </span>
       </div>
       <div className="laz-jauge">

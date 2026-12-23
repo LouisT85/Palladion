@@ -326,7 +326,7 @@ import {
 } from './siege'
 import { ACTES_CAMPAGNE, NB_ACTES, acteAccompli, type EtatActe } from './campagne'
 import { cleEmplacement, emplacementActif, poserEmplacementActif } from './sauvegardes'
-import { NB_ETAPES, type SnapTuto } from './tutoriel'
+import { ETAPES, NB_ETAPES, type SnapTuto } from './tutoriel'
 import {
   COUT_FAVEUR_HECATOMBE,
   COUT_HECATOMBE,
@@ -1209,9 +1209,10 @@ function syncVillageois(s: GameState): void {
     const n = aines.length
     pushToast(s, '👥', n === 1 ? `Le village manque de bras : ${aines[0].nom} prend sa place d’adulte.` : `Le village manque de bras : ${n} jeunes prennent leur place d’adultes.`)
   }
-  // un poste supprimé par une rétrogradation libère son occupant
+  // un poste supprimé par une rétrogradation libère son occupant ; un édifice que l'on relève
+  // garde les siens, qui attendent sur les décombres (voir `encaisserBatiments`)
   for (const v of s.villageois) {
-    if (v.poste && postesPourvus(s, v.poste) > postesTotal(s, v.poste)) {
+    if (v.poste && s.buildings[v.poste].niveauAvant === undefined && postesPourvus(s, v.poste) > postesTotal(s, v.poste)) {
       const trop = postesPourvus(s, v.poste) - postesTotal(s, v.poste)
       if (trop > 0) v.poste = null
     }
@@ -1974,8 +1975,24 @@ function calcThreat(s: GameState, now: number): number {
   return assauts < ASSAUTS_DE_GRACE ? Math.min(brute, MENACE_PREMIERS_ASSAUTS) : brute
 }
 
-function clampRes(s: GameState, _res: ResourceId, val: number): number {
-  return Math.max(0, Math.min(stockageMax(s), val))
+/**
+ * Rien n'entre au-delà de l'entrepôt - mais ce qui le dépasse déjà y reste. Une récompense de
+ * mission peut déborder : la rogner au battement suivant reviendrait à la reprendre.
+ */
+function clampRes(s: GameState, res: ResourceId, val: number): number {
+  return Math.max(0, Math.min(Math.max(stockageMax(s), s.resources[res]), val))
+}
+
+/** Range un butin à l'entrepôt ; rend ce qui n'y a pas trouvé place, écrit pour le compte rendu. */
+function engranger(s: GameState, butin: Partial<Record<ResourceId, number>>): string | null {
+  const dehors: string[] = []
+  for (const [r, n] of Object.entries(butin) as [ResourceId, number][]) {
+    const avant = s.resources[r]
+    s.resources[r] = clampRes(s, r, avant + n)
+    const perdu = Math.round(avant + n - s.resources[r])
+    if (perdu > 0) dehors.push(`${perdu} ${RES[r].nom.toLowerCase()}`)
+  }
+  return dehors.length ? `Entrepôt plein : ${dehors.join(', ')} n’ont pas trouvé de place. L’Agora l’agrandit.` : null
 }
 
 function payer(s: GameState, cout: Partial<Record<ResourceId, number>>): boolean {
@@ -3157,7 +3174,7 @@ function encaisserOuvrages(
     if (o.coeur) {
       pushToast(s, '🏴', `${o.nom} de ${nomPlace} s’effondre : la place est prise.`)
     } else {
-      pushToast(s, '🔥', `${o.nom} livré aux flammes.`)
+      pushToast(s, '🔥', `${o.nom} : la proie des flammes.`)
     }
     // la poussière du dessin suit la démolition, même sans plus personne à frapper
     s.expedition?.battle.effects.push({
@@ -3647,7 +3664,11 @@ function finirBataille(s: GameState, victoire: boolean, fuite: boolean, now: num
     s.moraleMods.push({ id: uid('m'), label: 'Village pillé', delta: -14, expiresAt: now + 10 * 60_000 })
     const r = pushReport(s, '💀', 'Le village a été pillé', [
       `Les assaillants (${descVague(b.wave)}) ont enfoncé vos défenses.`,
-      lignes.length ? `Vos pertes : ${lignes.join(', ')}.` : 'Vos défenseurs ont été balayés.',
+      lignes.length
+        ? `Vos pertes : ${lignes.join(', ')}.`
+        : b.fighters.some((f) => f.camp === 'defense')
+          ? 'Vos défenseurs ont été balayés.'
+          : 'Pas un soldat ne gardait les murs.',
       `Pillé : ${vol}. Ambiance −14.`,
       'Repus de butin, ils vous laisseront tranquilles… un temps.',
     ])
@@ -3671,7 +3692,7 @@ function finirBataille(s: GameState, victoire: boolean, fuite: boolean, now: num
 
   // les pans tombés restent à terre : le village vit avec ses brèches jusqu'à
   // ce qu'on paie la pierre pour les relever
-  s.brechesMur = b.secteurs.filter((sec) => sec.breche).map((sec) => sec.angle)
+  s.brechesMur = s.buildings.remparts.level > 0 ? b.secteurs.filter((sec) => sec.breche).map((sec) => sec.angle) : []
   if (s.brechesMur.length > 0) {
     pushToast(s, '🧱', `${s.brechesMur.length} pan${s.brechesMur.length > 1 ? 's' : ''} de mur à terre - réparez avant le prochain assaut.`)
   }
@@ -3814,12 +3835,11 @@ function finirExpedition(s: GameState, v: VillageCible, victoire: boolean, now: 
         // elles la moitié du sac reste sur la grève
         nefsPortees * BUTIN_PAR_NEF +
         rase * 0.25)
-    const butinTxt: string[] = []
-    for (const [r, n] of Object.entries(v.butin) as [ResourceId, number][]) {
-      const gain = Math.round(n * mult)
-      s.resources[r] = clampRes(s, r, s.resources[r] + gain)
-      butinTxt.push(`+${gain} ${RES[r].nom.toLowerCase()}`)
-    }
+    const pris = Object.fromEntries(
+      (Object.entries(v.butin) as [ResourceId, number][]).map(([r, n]) => [r, Math.round(n * mult)]),
+    ) as Partial<Record<ResourceId, number>>
+    const butinTxt = (Object.entries(pris) as [ResourceId, number][]).map(([r, n]) => `+${n} ${RES[r].nom.toLowerCase()}`)
+    const resteDehors = engranger(s, pris)
     gagnerXp(s, XP_EXPEDITION + etoiles * XP_PAR_ETOILE)
     s.gods.ares.relation = Math.min(100, s.gods.ares.relation + 4)
     // Zeus protège l'hôte et le suppliant : piller se paie auprès de lui
@@ -3869,6 +3889,7 @@ function finirExpedition(s: GameState, v: VillageCible, victoire: boolean, now: 
     lignes.push(
       `${v.nom} est tombé ! ${'★'.repeat(etoiles)}${'☆'.repeat(3 - etoiles)}`,
       `Butin : ${butinTxt.join(', ')}${deja > 0 ? ' (village déjà pillé : butin réduit)' : ''}.`,
+      ...(resteDehors ? [resteDehors] : []),
       ...(rase > 0
         ? [
             `${Math.round(rase * 100)} % des ouvrages de la place ont été abattus : +${Math.round(rase * 25)} % de butin.`,
@@ -4491,6 +4512,8 @@ if (s.blocus) {
             s.heros = Object.fromEntries(
               HERO_IDS.map((h) => [h, { ...etatHeroInitial(), ...(s.heros?.[h] ?? {}) }]),
             ) as Record<HeroId, HeroState>
+            // la leçon retient l'ennemi, page fermée comme page ouverte
+            if (s.tutoriel !== null) s.nextAttackAt += Math.max(0, now - s.lastSeen)
             simulerHorsLigne(s, now)
             s.lastSeen = now
             // ne jamais reprendre avec une attaque « dans le passé »
@@ -4517,7 +4540,8 @@ if (s.blocus) {
     tick: () => {
       const now = Date.now()
       set((s) => {
-        const dtMs = Math.min(2000, Math.max(0, now - s.lastSeen))
+        const ecoule = Math.max(0, now - s.lastSeen)
+        const dtMs = Math.min(2000, ecoule)
         const dt = dtMs / 1000
         s.lastSeen = now
 
@@ -4528,10 +4552,13 @@ if (s.blocus) {
         const dtJeu = dt * vitesse
         // on rapproche toutes les échéances du présent : le temps « avance » plus vite
         const avance = dtMs * (vitesse - 1)
+        // Zeus parle : l'ennemi attend, à toutes les vitesses
+        if (s.tutoriel !== null && !s.battle) s.nextAttackAt += ecoule + Math.max(0, avance)
         if (avance > 0) {
           s.createdAt -= avance // cycle jour/nuit et menace accélérés
           s.nextPopAt -= avance
           s.nextAttackAt -= avance
+          if (s.siege) s.siege.prochaineAt -= avance
           s.lastEventAt -= avance
           if (s.nextDesertAt > 0) s.nextDesertAt -= avance
           if (s.droughtUntil > now) s.droughtUntil -= avance
@@ -6853,11 +6880,8 @@ if (s.blocus) {
           .join(', ')
         const now = Date.now()
         if (out.issue.victoire) {
-          const butinTxt: string[] = []
-          for (const [r, n] of Object.entries(c.butin) as [ResourceId, number][]) {
-            s.resources[r] = clampRes(s, r, s.resources[r] + n)
-            butinTxt.push(`+${n} ${RES[r].nom.toLowerCase()}`)
-          }
+          const butinTxt = (Object.entries(c.butin) as [ResourceId, number][]).map(([r, n]) => `+${n} ${RES[r].nom.toLowerCase()}`)
+          const resteDehors = engranger(s, c.butin)
           const gain = honneurAttaque(out.issue)
           s.duel.honneur += gain
           noter(s, 'duelsGagnes')
@@ -6866,6 +6890,7 @@ if (s.blocus) {
           pushReport(s, '🏆', `Raid d’honneur - ${c.cite}`, [
             `${c.cite} est tombée ! ${'★'.repeat(out.issue.etoiles)}${'☆'.repeat(3 - out.issue.etoiles)}`,
             `Butin : ${butinTxt.join(', ')}.`,
+            ...(resteDehors ? [resteDehors] : []),
             perdus ? `Vos pertes : ${perdus}.` : 'Aucune perte - un triomphe digne d’Achille.',
             `Honneur +${gain} - vous êtes ${rangDe(s.duel.honneur).nom}.`,
             'Renvoyez-lui le rapport : il ne perdra ce butin qu’en le portant à son conseil, et il y trouvera votre carte pour se venger.',
@@ -7501,9 +7526,10 @@ if (s.blocus) {
 
     /*
      * La leçon de Zeus. Elle se déroule dans le jeu réel - aucune simulation à
-     * part : ce que le joueur bâtit pendant le tutoriel, il le garde. On se
-     * contente de repousser le premier assaut le temps de la leçon, pour ne pas
-     * mêler la théorie et la panique.
+     * part : ce que le joueur bâtit pendant le tutoriel, il le garde. Le compte à
+     * rebours de l'assaut, lui, s'arrête (voir `tick`) : à ×8, quatre minutes de
+     * répit n'en duraient qu'une demie, et la bataille éclatait sous la carte de
+     * Zeus, dont la fenêtre d'après-pillage bloquait ensuite la leçon.
      */
     demarrerTutoriel: () => {
       set((s) => {
@@ -7523,6 +7549,8 @@ if (s.blocus) {
           pushToast(s, '⚡', 'Zeus remonte à l’Olympe. La plaine est à vous.')
           return
         }
+        // le chantier fini, on relit la suite à son rythme : ×8 viderait le grenier pendant ce temps
+        if (ETAPES[s.tutoriel].id === 'chantier') s.vitesse = 1
         s.tutoriel = suivant
         /*
          * On referme TOUT ce qui pourrait couvrir la cible suivante : modale,
@@ -7611,15 +7639,12 @@ if (s.blocus) {
         const p = def.progres(s)
         if (p.cur < p.max) return
         const rec = def.recompense
-        // on annonce ce qui est réellement entré : des réserves pleines en laissent dehors
+        // une récompense se touche entière, même entrepôt plein : la toute première dépassait
+        // déjà celui du départ, et le joueur perdait son bois en croyant le recevoir
         const gains: string[] = []
-        const perdus: string[] = []
         for (const [r, n] of Object.entries(rec.res ?? {}) as [ResourceId, number][]) {
-          const avant = s.resources[r]
-          s.resources[r] = clampRes(s, r, avant + n)
-          const recu = Math.round(s.resources[r] - avant)
-          if (recu > 0) gains.push(`+${recu} ${RES[r].nom.toLowerCase()}`)
-          if (recu < n) perdus.push(`${n - recu} ${RES[r].nom.toLowerCase()}`)
+          s.resources[r] += n
+          gains.push(`+${n} ${RES[r].nom.toLowerCase()}`)
         }
         if (rec.faveur) {
           const avant = s.faveur
@@ -7632,10 +7657,9 @@ if (s.blocus) {
         if (rec.pop) gains.push(`+${rec.pop} habitant${rec.pop > 1 ? 's' : ''}`)
         pushReport(s, def.emoji, `Mission ${rangMission(id)} - ${def.titre}`, [
           def.desc,
-          `Reçu : ${gains.join(' · ') || 'rien, les réserves sont pleines'}`,
-          ...(perdus.length ? [`Perdu, faute de place : ${perdus.join(' · ')}`] : []),
+          ...(gains.length ? [`Reçu : ${gains.join(' · ')}`] : []),
         ])
-        pushToast(s, def.emoji, `${def.titre} : ${gains.join(', ') || 'réserves pleines'}${gains.length && perdus.length ? ` (perdu faute de place : ${perdus.join(', ')})` : ''}`)
+        pushToast(s, def.emoji, `${def.titre}${gains.length ? ` : ${gains.join(', ')}` : ''}`)
       })
       get().save()
     },

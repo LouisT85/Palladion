@@ -71,6 +71,22 @@ describe('vitesse du temps', () => {
     expect(useGame.getState().vitesse).toBe(4)
   })
 
+  it('ne rapproche pas l’assaut tant que Zeus fait sa leçon, à aucune vitesse', () => {
+    for (const vitesse of [1, 8]) {
+      const now = Date.now()
+      useGame.setState({ vitesse, battle: null, expedition: null, tutoriel: 4, nextAttackAt: now + 60_000, lastSeen: now - 1000 })
+      const reste = 61_000
+      useGame.getState().tick()
+      expect(Math.abs(useGame.getState().nextAttackAt - useGame.getState().lastSeen - reste)).toBeLessThan(50)
+    }
+    // la leçon finie, l'horloge repart
+    const now = Date.now()
+    useGame.setState({ vitesse: 8, tutoriel: null, nextAttackAt: now + 60_000, lastSeen: now - 1000 })
+    useGame.getState().tick()
+    expect(useGame.getState().nextAttackAt - now).toBeLessThan(54_000)
+    useGame.setState({ vitesse: 1 })
+  })
+
   it('repose ×1 dans l’état au départ d’un assaut, pour que rien ne bondisse après', () => {
     /*
      * C'était tout le défaut : une vitesse de ×8 laissée dans l'état ne se voyait

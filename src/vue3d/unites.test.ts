@@ -8,6 +8,7 @@ const UNITES = new Map<string, number>([
   ['uMatN', 3],
   ['uBruit', 7],
   ['uOmbre', 0],
+  ['uFoyers', 10],
   ...[...moteur.matchAll(/if \(u\.(\w+)\) this\.lier\((\d+), .*, u\.\1\)/g)].map((m) => [m[1], +m[2]] as [string, number]),
 ])
 

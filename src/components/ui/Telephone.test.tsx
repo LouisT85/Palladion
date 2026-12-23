@@ -1,5 +1,5 @@
 import { act } from 'react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useGame } from '../../game/store'
 import { ETAPES } from '../../game/tutoriel'
 import { monter, reinitialiser, type Montage } from '../test-utils'
@@ -35,6 +35,52 @@ afterEach(() => {
   m?.demonter()
   m = null
   reinitialiser()
+})
+
+/*
+ * LE GESTE « RETOUR » D'ANDROID sortait du jeu, menu ouvert ou non. Le navigateur
+ * tient la pile des choses à fermer : on lui en remet une par panneau ouvert, et rien
+ * quand rien n'est ouvert - là, « retour » doit bien quitter le jeu.
+ */
+describe('le geste « retour »', () => {
+  const pile: { onclose: (() => void) | null; destroy: () => void }[] = []
+  const retour = () => act(() => pile.pop()?.onclose?.())
+  beforeEach(() => {
+    pile.length = 0
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+    vi.stubGlobal(
+      'CloseWatcher',
+      class {
+        onclose: (() => void) | null = null
+        constructor() {
+          pile.push(this)
+        }
+        destroy() {
+          const i = pile.indexOf(this)
+          if (i >= 0) pile.splice(i, 1)
+        }
+      },
+    )
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('referme le volet, puis n’a plus rien à refermer', () => {
+    jouer()
+    expect(pile).toHaveLength(0)
+    toucher(/^Menu$/)
+    expect(pile).toHaveLength(1)
+    retour()
+    expect(volet()).toBeNull()
+    expect(pile).toHaveLength(0)
+  })
+  it('referme la fiche du bâtiment', () => {
+    jouer()
+    act(() => useGame.getState().select('temple'))
+    expect(pile).toHaveLength(1)
+    retour()
+    expect(useGame.getState().selected).toBeNull()
+    expect(pile).toHaveLength(0)
+  })
 })
 
 describe('la barre et ses volets', () => {

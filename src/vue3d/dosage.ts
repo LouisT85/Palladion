@@ -12,6 +12,11 @@ const PATIENCE = 20
 const PREUVE = 4
 /** le temps pendant lequel on n'écoute plus une lenteur qui ne vient pas de l'image, en secondes ; il double aussi */
 const SURDITE = 90
+/** une image plus longue que cela, en ms, ne se rattrape pas d'un seul échelon : on en descend deux */
+const RAME = 42
+/** ce qu'il faut tenir, en secondes, pour qu'un échelon serve de point de départ à la visite suivante */
+const TENUE = 8
+const CLE_TENU = 'palladion-finesse'
 
 /** ce que le joueur peut imposer, faute de quoi le jeu règle lui-même */
 export const QUALITES = { auto: null, sobre: 6, fine: 3, maximale: 0 } as const
@@ -23,6 +28,16 @@ export function qualiteChoisie(): Qualite {
     return q && q in QUALITES ? (q as Qualite) : 'auto'
   } catch {
     return 'auto'
+  }
+}
+
+/** l'échelon que chaque vue tenait la dernière fois : sans lui, un téléphone rejouait sa descente à chaque visite, à dix images par seconde */
+function lireTenus(): Record<string, number> {
+  try {
+    const l = JSON.parse(localStorage.getItem(CLE_TENU) ?? '{}') as Record<string, unknown>
+    return Object.fromEntries(Object.entries(l ?? {}).filter((e): e is [string, number] => Number.isInteger(e[1]) && (e[1] as number) >= 0 && (e[1] as number) < ECHELONS.length))
+  } catch {
+    return {}
   }
 }
 
@@ -49,6 +64,9 @@ type Reglable = Pick<Moteur, 'qualite' | 'force' | 'gpu' | 'regler' | 'oublierMe
  * d'énergie ou la chaleur, retirer des pixels ne rend rien : le jeu finissait en gros
  * carrés sur un téléphone puissant, sans une image de plus. Une descente doit donc
  * faire ses preuves, faute de quoi on remonte d'où l'on vient.
+ *
+ * Du ciel, on voit toute la cité ; derrière le chef, une rue. Chaque vue garde donc son
+ * échelon : la première ne dicte plus sa finesse à la seconde.
  */
 export class Dosage {
   echelle = 1
@@ -65,6 +83,13 @@ export class Dosage {
   private sourd = 0
   private surdite = SURDITE
   private mesures: number[] = []
+  private vue = 'ciel'
+  private vues = new Map<string, { echelon: number; plafond: number; attente: number }>()
+  /** d'où part une vue qu'on n'a encore jamais mesurée */
+  private premier = 0
+  private tenus = lireTenus()
+  /** depuis combien de secondes on tient cet échelon */
+  private tenu = 0
   constructor(private m: Reglable) {}
 
   /** le choix du joueur, gardé d'une visite à l'autre */
@@ -84,13 +109,30 @@ export class Dosage {
     this.attente = PATIENCE
     this.depart = null
     this.sourd = 0
+    this.vues.clear()
     if (i !== null) this.graduer(i)
+  }
+
+  /** on change de façon de regarder : chacune retrouve l'échelon qu'elle tenait */
+  regarder(vue: string): void {
+    if (vue === this.vue) return
+    if (this.echelon >= 0) this.vues.set(this.vue, { echelon: this.echelon, plafond: this.plafond, attente: this.attente })
+    this.vue = vue
+    if (this.echelon < 0 || this.m.force) return
+    const q = this.vues.get(vue) ?? { echelon: this.tenus[vue] ?? this.premier, plafond: 0, attente: PATIENCE }
+    this.mesures = []
+    this.calme = 0
+    this.depart = null
+    this.plafond = q.plafond
+    this.attente = q.attente
+    if (q.echelon !== this.echelon) this.graduer(q.echelon)
   }
 
   doser(ms: number): void {
     const { m } = this
     if (this.echelon < 0) {
-      this.graduer(ECHELONS.findIndex(([q]) => q === m.qualite) + (m.qualite === 3 ? 2 : 0))
+      this.premier = ECHELONS.findIndex(([q]) => q === m.qualite) + (m.qualite === 3 ? 2 : 0)
+      this.graduer(this.tenus[this.vue] ?? this.premier)
       if (qualiteChoisie() !== 'auto') this.imposer(qualiteChoisie())
     }
     if (ms > 250) return
@@ -124,10 +166,13 @@ export class Dosage {
       if (this.echelon === ECHELONS.length - 1) return
       // retomber juste après avoir retenté : la prochaine fois, on attendra davantage
       if (this.echelon < this.plafond) this.attente = Math.min(this.attente * 2, 600)
-      this.plafond = this.echelon + 1
-      this.graduer(this.echelon + 1)
+      const bas = Math.min(ECHELONS.length - 1, this.echelon + (moyenne > RAME ? 2 : 1))
+      this.plafond = bas
+      this.graduer(bas)
     } else {
       this.depart = null
+      this.tenu += passe
+      if (this.tenu > TENUE && this.tenus[this.vue] !== this.echelon) this.retenir()
       if (this.duree >= 19.5 || this.echelon === 0) return
       this.calme += passe
       // une autre application a pu voler la carte un moment : l'échec d'hier ne condamne pas toute la partie
@@ -142,8 +187,18 @@ export class Dosage {
     }
   }
 
+  private retenir(): void {
+    this.tenus[this.vue] = this.echelon
+    try {
+      localStorage.setItem(CLE_TENU, JSON.stringify(this.tenus))
+    } catch {
+      // stockage refusé : la prochaine visite repartira de l'estimation
+    }
+  }
+
   private graduer(i: number): void {
     this.echelon = i
+    this.tenu = 0
     this.echelle = ECHELONS[i][1]
     this.m.regler(ECHELONS[i][0])
     this.m.oublierMesures()

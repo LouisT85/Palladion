@@ -1,4 +1,5 @@
 import { DEPLACEMENT } from './animation'
+import { CASES } from './lueurs'
 import { ETENDUE, GLSL_COUCHES } from './matieres'
 import { MAT } from './maillage'
 import { OCTETS } from './octets'
@@ -109,6 +110,7 @@ float ombre(vec3 P, vec3 N){
     }
     s-=reste*w*(1.-net); reste*=1.-w;
   }
+  if(uNues.z<=0.) return s;
   vec2 nu=(P.xz+uSoleil.xz/max(uSoleil.y,.25)*80.)*.0181+vec2(uNues.x,0.);
   return s*(1.-uNues.z*smoothstep(uNues.y-.02,uNues.y+.13,masse(nu)));
 }
@@ -139,12 +141,13 @@ uniform sampler2D uToits;   // r dessus des volumes, b sol
 uniform sampler2D uVoute;   // r part de ciel visible du sol
 const float TOITS_U=170.;
 vec2 enToits(vec2 w){ return w/TOITS_U+.5; }
+vec2 couvert(float h){ return vec2(smoothstep(.15,.9,h)*(1.-smoothstep(2.5,7.,h)*.35),smoothstep(.3,.8,h)); }
 // ce qui couvre ce point, pesé sur neuf cases : une seule dessinerait son escalier en dents de scie sur les murs en pente
 vec2 couvre(vec2 w, float y){
   vec2 q=enToits(w)*vec2(textureSize(uToits,0)); ivec2 c=ivec2(floor(q)); vec2 f=fract(q), s=vec2(0.);
   vec2 k0=.5*(1.-f)*(1.-f), k2=.5*f*f, k1=1.-k0-k2;
   for(int j=0;j<9;j++){ int a=j%3, b=j/3; float h=texelFetch(uToits,c+ivec2(a-1,b-1),0).r-y;
-    s+=(a==0?k0.x:a==1?k1.x:k2.x)*(b==0?k0.y:b==1?k1.y:k2.y)*vec2(smoothstep(.15,.9,h)*(1.-smoothstep(2.5,7.,h)*.35),smoothstep(.3,.8,h)); }
+    s+=(a==0?k0.x:a==1?k1.x:k2.x)*(b==0?k0.y:b==1?k1.y:k2.y)*couvert(h); }
   return s; }
 `
 
@@ -152,10 +155,12 @@ export const FEUX = /* glsl */ `
 uniform int uNbFeux;
 uniform vec4 uFeux[24];
 uniform float uT;
+uniform highp usampler2D uFoyers; // par case, les feux qui l'atteignent, cinq bits chacun : voir lueurs.ts
+uniform vec4 uAire;
 vec3 lueurs(vec3 P, vec3 N){
-  vec3 s=vec3(0);
-  for(int i=0;i<uNbFeux;i++){
-    vec3 d=uFeux[i].xyz-P; float q=dot(d,d); float r=uFeux[i].w;
+  vec3 s=vec3(0); ivec2 ou=ivec2(floor((P.xz-uAire.xy)*uAire.zw)); if(min(ou.x,ou.y)<0||max(ou.x,ou.y)>=${CASES}) return s;
+  for(uint k=texelFetch(uFoyers,ou,0).r;k!=0u;k>>=5){
+    int i=int(k&31u)-1; vec3 d=uFeux[i].xyz-P; float q=dot(d,d); float r=uFeux[i].w;
     if(q<r*r*90.){
       float va=.82+.18*sin(uT*9.+float(i)*2.3)*sin(uT*5.3+float(i));
       float at=r*r/(q+.6)*smoothstep(r*r*90.,0.,q);
@@ -443,7 +448,7 @@ void main(){
   bool dedans=max(abs(W.x),abs(W.y))<TOITS_U*.49;
   float pied=dedans?max(vP.y-toit.b,0.):9.;           // hauteur au-dessus du sol
   float abri=dedans?toit.r-vP.y:-1.;                  // positif : quelque chose nous couvre
-  vec2 couv=dedans?couvre(W+Ng.xz*.16,vP.y):vec2(0.); // l'ombre qu'il fait, et la pluie qu'il arrête
+  vec2 couv=!dedans?vec2(0.):max(dot(dPx,dPx),dot(dPy,dPy))>.0064?couvert(toit.r-vP.y):couvre(W+Ng.xz*.16,vP.y); // l'ombre qu'il fait, et la pluie qu'il arrête
   float mur=1.-smoothstep(.25,.6,abs(Ng.y));
 
   float lo=vLot==0||vLot==15?0.:fract(float(vLot)*.382)-.5; // pas deux blocs du même banc, pas deux planches du même arbre

@@ -906,27 +906,24 @@ describe('le fil rouge branché sur le store', () => {
     ])
   })
 
-  it('écrête la première récompense au petit entrepôt du départ : du bois part en fumée', () => {
+  it('verse la première récompense entière, même au-delà du petit entrepôt du départ', () => {
     const avant = { ...useGame.getState().resources }
-    // l'Agora d'une partie neuve tient 350 : c'est ce plafond qui écrête
+    // l'Agora d'une partie neuve tient 350, et l'on part avec 330 de bois
     expect(useGame.getState().buildings.agora.level).toBe(1)
     useGame.getState().reclamerMission('nouveau-depart')
     const apres = useGame.getState().resources
     const promis = MISSIONS_PAR_ID['nouveau-depart'].recompense.res ?? {}
     expect(useGame.getState().missionsReclamees).toEqual(['nouveau-depart'])
-    // le grain et la pierre passent entiers…
     expect(apres.grain).toBe(avant.grain + (promis.grain ?? 0))
     expect(apres.pierre).toBe(avant.pierre + (promis.pierre ?? 0))
-    // …mais le bois promis dépasse la capacité de l'Agora de départ : le surplus
-    // est perdu, et le message le dit
+    // le bois promis déborde l'Agora de départ : une récompense gagnée ne se perd pas
     expect(avant.bois + (promis.bois ?? 0)).toBeGreaterThan(STOCKAGE[1])
-    expect(apres.bois).toBe(STOCKAGE[1])
+    expect(apres.bois).toBe(avant.bois + (promis.bois ?? 0))
     // la récompense laisse une trace : sans elle, le joueur voit ses stocks bouger
     // sans savoir pourquoi
     const s = useGame.getState()
     expect(s.reports[0].titre).toBe('Mission 1 - Un nouveau départ')
-    const recu = STOCKAGE[1] - avant.bois
-    expect(s.toasts.map((t) => t.msg)).toContain(`Un nouveau départ : +${recu} bois, +100 pierre, +120 grain (perdu faute de place : ${150 - recu} bois)`)
+    expect(s.toasts.map((t) => t.msg)).toContain('Un nouveau départ : +150 bois, +100 pierre, +120 grain')
   })
 
   it('ne paie ni deux fois, ni une mission verrouillée, ni une mission inachevée', () => {

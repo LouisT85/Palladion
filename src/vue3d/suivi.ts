@@ -719,7 +719,9 @@ export class Cadreur {
 
 /** ce que l'on dit d'un pan : jamais la couleur seule */
 export function etatPan(q: BattleState['secteurs'][number]): { part: number; mot: string; alerte: 0 | 1 | 2 } {
-  const part = q.max > 0 ? borne(q.hp / q.max, 0, 1) : 0
+  // rien n'a encore été bâti : une brèche dans un mur absent se lirait comme un désastre
+  if (q.max <= 0) return { part: 0, mot: 'aucun mur', alerte: 0 }
+  const part = borne(q.hp / q.max, 0, 1)
   if (q.breche) return { part: 0, mot: 'brèche', alerte: 2 }
   return { part, mot: part < 0.35 ? `va céder, ${Math.ceil(part * 100)} %` : `${Math.ceil(part * 100)} %`, alerte: part < 0.35 ? 1 : 0 }
 }

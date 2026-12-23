@@ -24,6 +24,7 @@ import { nomPhase, phaseJour } from '../map/Terrain'
 import { HerosRapides } from './Heros'
 import { Icone, Montant } from './Icones'
 import { Astuce, Infobulle } from './Infobulle'
+import { dec } from './nombre'
 import { BarreOrdres } from './Ordres'
 import { coucher } from './Paysage'
 import { Picto } from './Picto'
@@ -52,7 +53,7 @@ export function ControleVitesse() {
       lignes={[
         { label: 'Vitesse actuelle', valeur: `×${enBataille ? 1 : vitesse}`, fort: true },
         { label: 'Au clavier', valeur: '1 · 2 · 3 · 4' },
-        { label: 'Une journée', valeur: `${(8 / (enBataille ? 1 : vitesse)).toFixed(1)} min réelles` },
+        { label: 'Une journée', valeur: `${dec(8 / (enBataille ? 1 : vitesse))} min réelles` },
         {
           label: 'En bataille',
           valeur: enBataille ? 'verrouillé ×1' : 'retour forcé en ×1',
@@ -203,12 +204,12 @@ export function BarreRessources() {
                 { label: 'En réserve', valeur: `${Math.floor(s.resources[r])} / ${stock}`, fort: true },
                 {
                   label: 'Par minute',
-                  valeur: MODE_TEST ? 'illimité' : `${t >= 0 ? '+' : ''}${t.toFixed(1)}`,
+                  valeur: MODE_TEST ? 'illimité' : `${t >= 0 ? '+' : ''}${dec(t)}`,
                   couleur: t < 0 ? '#d05a41' : '#7fc79b',
                 },
-                { label: 'Saison', valeur: `${SAISONS[s.saison].nom} ×${(SAISONS[s.saison].prod[r] ?? 1).toFixed(2)}` },
-                { label: 'Ciel', valeur: `${METEOS[s.meteo].nom} ×${METEOS[s.meteo].prod.toFixed(2)}` },
-                { label: 'Ambiance', valeur: `×${(0.5 + (s.morale / 100) * 0.75).toFixed(2)}` },
+                { label: 'Saison', valeur: `${SAISONS[s.saison].nom} ×${dec(SAISONS[s.saison].prod[r] ?? 1, 2)}` },
+                { label: 'Ciel', valeur: `${METEOS[s.meteo].nom} ×${dec(METEOS[s.meteo].prod, 2)}` },
+                { label: 'Ambiance', valeur: `×${dec(0.5 + (s.morale / 100) * 0.75, 2)}` },
               ]}
               note={
                 part > 0.97
@@ -230,7 +231,7 @@ export function BarreRessources() {
                       <>
                         {' '}
                         {t >= 0 ? '+' : ''}
-                        {t.toFixed(1)}
+                        {dec(t)}
                         <span className="par-min">/min</span>
                       </>
                     )}
@@ -321,7 +322,7 @@ export function BarreRessources() {
             { label: 'Lanciers', valeur: s.army.lancier },
             { label: 'Archers', valeur: s.army.archer },
             { label: 'Hoplites', valeur: s.army.hoplite },
-            { label: 'Consommation', valeur: `${(armeeTotale(s.army) * 0.5).toFixed(1)} grain/min`, couleur: '#d98a4e' },
+            { label: 'Consommation', valeur: `${dec(armeeTotale(s.army) * 0.5)} grain/min`, couleur: '#d98a4e' },
           ]}
           note="Les archers ne tirent depuis un pan de mur que tant qu’il tient debout."
         >
@@ -350,7 +351,7 @@ export function JetonsEtat() {
           resume={morale.quoi}
           lignes={[
             { label: 'Moral', valeur: `${Math.round(s.morale)} / 100`, fort: true, couleur: morale.c },
-            { label: 'Production', valeur: `×${(0.5 + (s.morale / 100) * 0.75).toFixed(2)}` },
+            { label: 'Production', valeur: `×${dec(0.5 + (s.morale / 100) * 0.75, 2)}` },
             ...s.moraleMods
               .slice(-4)
               .map((m) => ({
@@ -412,10 +413,10 @@ export function JetonsEtat() {
               .filter((r) => Math.abs((SAISONS[s.saison].prod[r] ?? 1) - 1) > 0.02)
               .map((r) => ({
                 label: RES[r].nom,
-                valeur: `×${(SAISONS[s.saison].prod[r] ?? 1).toFixed(2)}`,
+                valeur: `×${dec(SAISONS[s.saison].prod[r] ?? 1, 2)}`,
                 couleur: (SAISONS[s.saison].prod[r] ?? 1) > 1 ? '#7fc79b' : '#d98a4e',
               })),
-            { label: 'Toute récolte', valeur: `×${METEOS[s.meteo].prod.toFixed(2)}` },
+            { label: 'Toute récolte', valeur: `×${dec(METEOS[s.meteo].prod, 2)}` },
             { label: 'Portée des tours', valeur: `×${METEOS[s.meteo].portee.toFixed(2)}` },
             { label: 'Allure en bataille', valeur: `×${METEOS[s.meteo].vitesse.toFixed(2)}` },
             { label: 'Force des tirs', valeur: `×${METEOS[s.meteo].tir.toFixed(2)}` },
@@ -448,6 +449,8 @@ export function DieuxRapides() {
   const graces = useGame((s) => s.graces)
   const benir = useGame((s) => s.benir)
   const now = useGame((s) => s.lastSeen)
+  // Poséidon ne relève que les murs de la cité : en expédition, on le paierait sans rien voir
+  const auLoin = useGame((s) => s.expedition !== null && s.battle === null)
 
   return (
     <>
@@ -457,6 +460,7 @@ export function DieuxRapides() {
           if (templeLevel < dieu.temple) return null
           const cout = coutBenediction({ buildings, graces }, g)
           const cd = Math.max(0, gods[g].cooldownUntil - now)
+          const vain = auLoin && g === 'poseidon'
           return (
             <Astuce
               key={g}
@@ -468,14 +472,16 @@ export function DieuxRapides() {
                 ...(cd > 0 ? [{ label: 'Prêt dans', valeur: `${Math.ceil(cd / 1000)} s` }] : []),
               ]}
               note={
-                faveur < cout
+                vain
+                  ? 'Il ne relève que les remparts de votre cité : rien à faire ici.'
+                  : faveur < cout
                   ? `Il vous manque ${Math.ceil(cout - faveur)} de faveur.`
                   : dieu.benediction.batailleUniquement
                     ? 'Ne s’invoque qu’en bataille.'
                     : undefined
               }
             >
-              <button aria-label={`${dieu.nom}, ${dieu.benediction.nom} : ${cd > 0 ? `prêt dans ${Math.ceil(cd / 1000)} s` : `${cout} de faveur`}`} disabled={faveur < cout || cd > 0} onClick={() => benir(g)}>
+              <button aria-label={`${dieu.nom}, ${dieu.benediction.nom} : ${cd > 0 ? `prêt dans ${Math.ceil(cd / 1000)} s` : `${cout} de faveur`}`} disabled={vain || faveur < cout || cd > 0} onClick={() => benir(g)}>
                 <Icone id={g} taille={16} /> <span className="qui">{dieu.nom}</span>
                 {cd > 0 ? `${Math.ceil(cd / 1000)}s` : <Montant n={cout} id="faveur" taille={13} />}
               </button>
@@ -563,15 +569,18 @@ export function EtatAssaut() {
   const heroTient = battle.fighters.some((f) => f.heros && f.camp === 'defense' && f.etat !== 'mort' && f.etat !== 'fuite')
   const seuil = heroTient ? SEUIL_PANIQUE_HEROS : SEUIL_PANIQUE
   const rompt = moral < seuil
+  const debout = battle.fighters.some((f) => f.camp === 'defense' && f.etat !== 'mort' && f.etat !== 'fuite')
   return (
     <>
       <div className="detail moral-ligne">
         <span className={`moral-jauge${rompt ? ' rompt' : ''}`}>
-          <div style={{ width: `${Math.round(moral * 100)}%` }} />
+          <div style={{ width: `${debout ? Math.round(moral * 100) : 0}%` }} />
           {/* le seuil de rupture, tracé sur la jauge : on voit venir */}
           <span className="moral-seuil" style={{ left: `${Math.round(seuil * 100)}%` }} />
         </span>
-        {rompt ? (
+        {!debout ? (
+          <b style={{ color: '#e0715a' }}>Plus personne ne défend la cité</b>
+        ) : rompt ? (
           <b style={{ color: '#e0715a' }}>La ligne rompt - vos hommes lâchent</b>
         ) : (
           <span>Ligne tenue · rupture sous {Math.round(seuil * 100)} %</span>
@@ -652,6 +661,8 @@ export function BandeauAlerte() {
   const oeilDuCiel = useGame((s) => bonusFaveurs(s).revelerFronts)
   const frontsIds = useGame((s) => s.incomingFronts)
   const championId = useGame((s) => s.incomingChampion)
+  const sansMur = useGame((s) => s.buildings.remparts.level === 0)
+  const vague = useGame((s) => (s.siege && !s.siege.fini ? s.siege.vague : 0))
   const champAnnonce = championId ? CHAMPION_PAR_ID[championId] : null
   const fronts =
     (revele || oeilDuCiel) && frontsIds ? frontsIds.map((id) => SECTEURS.find((x) => x.id === id)?.nom ?? id) : null
@@ -666,13 +677,15 @@ export function BandeauAlerte() {
        * Nord dès qu'une vague ouvrait trois fronts (45 % de son arc masqué, mesuré).
        */
       <div className="bandeau assaut">
-        <div className="gros">ASSAUT EN COURS - {restants} assaillants</div>
+        <div className="gros">{vague > 0 ? `VAGUE ${vague}` : 'ASSAUT EN COURS'} - {restants} assaillant{restants > 1 ? 's' : ''}</div>
         {/*
           « Vos remparts encaissent le choc » ne disait rien que les jauges de
           secteur ne disent mieux, et coûtait 14 px des 316 que le panneau a le
           droit d'occuper sans mordre sur elles. La brèche, elle, se crie.
         */}
-        {battle.breche && <div className="detail">Les remparts sont percés : mêlée dans le village !</div>}
+        {battle.breche && (
+          <div className="detail">{sansMur ? 'Aucun rempart ne les arrête' : 'Les remparts sont percés'} : mêlée dans le village !</div>
+        )}
         <EtatAssaut />
         {/*
           CE QUE LE JOUEUR PEUT FAIRE de la bataille, et pas seulement regarder.
@@ -700,7 +713,7 @@ export function BandeauAlerte() {
           </span>
         </div>
         <div className="detail">
-          {tailleVague(incomingWave)} assaillants par la route de l’est : {descVague(incomingWave)}.
+          {tailleVague(incomingWave)} assaillant{tailleVague(incomingWave) > 1 ? 's' : ''} par la route de l’est : {descVague(incomingWave)}.
         </div>
         {/* Ulysse lit dans la poussière quels pans seront visés - ou Zeus les dit */}
         {fronts && (

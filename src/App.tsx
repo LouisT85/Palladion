@@ -9,6 +9,7 @@ import { useTelephone } from './components/ui/feuille'
 import { Paysage } from './components/ui/Paysage'
 import { BarreTelephone, OrdresTelephone, VoletTelephone } from './components/ui/Telephone'
 import { BandeauAlerte, BarreRessources, BoutonPleinEcran, JetonsEtat, Toasts } from './components/ui/Hud'
+import { charger } from './charger'
 import { HAUTS_FAITS } from './game/hautsfaits'
 import { BandeauSiege, ModaleFinSiege } from './components/ui/Siege'
 import { AlerteColere, PanneauOracles, PanneauReliques } from './components/ui/Divin'
@@ -67,7 +68,7 @@ function vueInitiale(): boolean {
     return true
   }
 }
-const Vue3D = lazy(() => import('./vue3d/Vue3D'))
+const Vue3D = lazy(() => charger(() => import('./vue3d/Vue3D')))
 
 export default function App() {
   const [en3D, retenirVue] = useState(vueInitiale)

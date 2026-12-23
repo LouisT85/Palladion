@@ -1,3 +1,4 @@
+import { charger } from '../../charger'
 import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { GEO_EXPEDITION } from '../../game/combat'
 import { BUILDINGS, MODE_TEST, UNITS, UNIT_IDS, WALL_HP, troupes as troupes0 } from '../../game/data'
@@ -570,7 +571,7 @@ export function PanneauExpeditions() {
 const VUE_EXPEDITION: VueScene = { w: 900, h: 560, zMin: 1.6, zMax: 2.05 }
 const lireBatailleExpedition = () => useGame.getState().expedition?.battle ?? null
 
-const VueExpedition = lazy(() => import('../../vue3d/expedition/VueExpedition'))
+const VueExpedition = lazy(() => charger(() => import('../../vue3d/expedition/VueExpedition')))
 
 /** le relief se joue si la machine le permet, et si le joueur n'a pas choisi la carte */
 const reliefPossible = () => typeof WebGL2RenderingContext !== 'undefined' && import.meta.env.MODE !== 'test'

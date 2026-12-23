@@ -12,6 +12,24 @@
     <meta name="description" content="PALLADION - jeu de gestion de village à l'époque de la guerre de Troie. Bâtis, défends, honore les dieux : tant que le talisman tient, la cité tient." />
     <link rel="icon" type="image/svg+xml" href="./icone.svg" />
     <title>PALLADION - Chroniques de la guerre de Troie</title>
+    <script>
+      // une mise en ligne met quelques secondes à se répandre : un fichier peut manquer un instant.
+      // On recharge la page, une fois par minute au plus ; la partie est enregistrée en partant.
+      window.recharger = function () {
+        try {
+          var cle = 'palladion-recharge'
+          if (Date.now() - (Number(sessionStorage.getItem(cle)) || 0) < 60000) return false
+          sessionStorage.setItem(cle, String(Date.now()))
+        } catch (e) {
+          return false
+        }
+        setTimeout(function () { location.reload() }, 2500)
+        return true
+      }
+      addEventListener('error', function (e) {
+        if (e.target && /^(SCRIPT|LINK)$/.test(e.target.tagName)) window.recharger()
+      }, true)
+    </script>
   </head>
   <body>
     <div id="root"></div>

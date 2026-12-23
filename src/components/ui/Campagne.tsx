@@ -4,7 +4,7 @@ import { etatActe, useGame } from '../../game/store'
 import type { ResourceId } from '../../game/types'
 import { HEROS } from '../../game/heros'
 import { Montant } from './Icones'
-import { Modale } from './Modale'
+import { Decision, Modale } from './Modale'
 import { useRepli } from './Missions'
 import { PortraitZeus } from './Zeus'
 import { Picto } from './Picto'
@@ -56,7 +56,7 @@ export function ModaleChoixMode() {
   const choisir = useGame((s) => s.choisirMode)
   if (mode !== null) return null
   return (
-    <div className="voile">
+    <Decision cle="mode">
       <div className="modale choix-mode">
         <div className="choix-zeus">
           <PortraitZeus taille={104} humeur="calme" />
@@ -93,7 +93,7 @@ export function ModaleChoixMode() {
           </button>
         </div>
       </div>
-    </div>
+    </Decision>
   )
 }
 
@@ -237,7 +237,7 @@ export function SuiviActe({ deplie = false }: { deplie?: boolean }) {
         <span className="compte-missions">
           {faits}/{total}
         </span>
-        <span className="chevron">{replie ? '▸' : '▾'}</span>
+        <span className="chevron" aria-hidden="true" />
       </button>
       {!replie && (
         <div className="missions-liste">

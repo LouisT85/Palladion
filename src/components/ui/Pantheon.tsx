@@ -8,12 +8,13 @@ import { Astuce } from './Infobulle'
 import { Modale } from './Modale'
 import { Picto } from './Picto'
 
-/** ×1.60 → « 1.6 », ×1.00 → « 1 » : on ne montre que les décimales qui portent du sens */
+/** ×1.60 → « 1,6 », ×1.00 → « 1 » : on ne montre que les décimales qui portent du sens */
 function fmtMult(f: number): string {
   return f
     .toFixed(2)
     .replace(/0$/, '')
     .replace(/\.$/, '')
+    .replace('.', ',')
 }
 
 /**
@@ -76,7 +77,7 @@ function JaugeRelation({ relation }: { relation: number }) {
   return (
     <Astuce
       titre={`${nomFerveur(borne)} · ${Math.round(relation) > 0 ? '+' : ''}${Math.round(relation)}`}
-      resume="La relation ne paie rien : elle multiplie. De ×0.4 pour un dieu maudit à ×1.6 pour son élu - la puissance de la bénédiction ET sa durée."
+      resume="La relation ne paie rien : elle multiplie. De ×0,4 pour un dieu maudit à ×1,6 pour son élu - la puissance de la bénédiction ET sa durée."
       lignes={[
         { label: 'Puissance des bénédictions', valeur: `×${fmtMult(multRelation(borne))}`, fort: true },
       ]}
@@ -201,8 +202,8 @@ export function Pantheon() {
     >
       <>
         <div style={{ fontSize: 12.5, color: '#cfc4a8', marginTop: 7, lineHeight: 1.45 }}>
-          Chaque dieu frappe à la mesure de votre ferveur : de <b style={{ color: '#b93a2c' }}>×0.4</b> pour un dieu
-          maudit à <b style={{ color: '#e8c04a' }}>×1.6</b> pour son élu - la puissance <i>et</i> la durée. Un sacrifice
+          Chaque dieu frappe à la mesure de votre ferveur : de <b style={{ color: '#b93a2c' }}>×0,4</b> pour un dieu
+          maudit à <b style={{ color: '#e8c04a' }}>×1,6</b> pour son élu - la puissance <i>et</i> la durée. Un sacrifice
           vaut +8 de relation ; un dieu bafoué (≤ −40) frappe mou, puis finit par se venger.
           <div style={{ marginTop: 5 }}>
             La relation se <b style={{ color: '#e8dcc0' }}>dépense</b> aussi : chaque Olympien accorde trois{' '}

@@ -57,6 +57,7 @@ import { DieuxRapides } from './Hud'
 import { verdictTraversee } from '../../game/flotte'
 import { BlocTraversee, flotteDe } from './Flotte'
 import { Astuce } from './Infobulle'
+import { dec } from './nombre'
 import { BlocDuel } from './Duel'
 import { BarreOrdres } from './Ordres'
 import '../../vue3d/expedition/expedition.css'
@@ -517,11 +518,11 @@ export function PanneauExpeditions() {
                         ? 'L’alliance est rompue sur-le-champ, la relation tombe au plus bas, et TOUTE la côte l’apprend. Le butin est là, le prix aussi.'
                         : 'Le butin est immédiat - mais Zeus Xenios n’aime pas cela, la menace monte, la côte s’en souvient et la garnison sera plus fournie à votre prochaine visite.'
                     }
-                    note={`Puissance de la place : ≈ ${puissanceEffective(v, pillages)}.`}
+                    note={s.mode === 'siege' ? 'Le village est assiégé : personne ne sort.' : `Puissance de la place : ≈ ${puissanceEffective(v, pillages)}.`}
                   >
                     <button
                       className="principal"
-                      disabled={s.battle !== null || s.expedition !== null}
+                      disabled={s.battle !== null || s.expedition !== null || s.mode === 'siege'}
                       onClick={() => ouvrir(v.id, 'pillage')}
                     >
                       {allie ? 'Trahir' : 'Piller'}
@@ -546,7 +547,7 @@ export function PanneauExpeditions() {
                   note="Un blocus à la fois, et jamais pendant qu’une colonne est dehors."
                 >
                   <button
-                    disabled={s.battle !== null || s.expedition !== null || s.blocus !== null}
+                    disabled={s.battle !== null || s.expedition !== null || s.blocus !== null || s.mode === 'siege'}
                     onClick={() => s.openPanel('blocus')}
                   >
                     Assiéger
@@ -782,7 +783,7 @@ function CarteExpedition({ reprendre }: { reprendre?: () => void }) {
         </svg>
         {camera.manuel && (
           <button className="exp-recentrer" onClick={camera.recentrer}>
-            ⤢ recentrer la vue (×{camera.zoom.toFixed(1)})
+            ⤢ recentrer la vue (×{dec(camera.zoom)})
           </button>
         )}
 

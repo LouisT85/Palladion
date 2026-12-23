@@ -54,16 +54,16 @@ describe('ferveur d’un dieu', () => {
   it('chiffre la puissance de la bénédiction à la ferveur courante', () => {
     poser({ buildings: temple(1), gods: dieux({ zeus: 100 }) })
     m = monter(<Pantheon />)
-    // l'élu de Zeus frappe à ×1.6 : 120 dégâts de base en font 192
-    expect(carte(m, 'Zeus')?.textContent).toContain('bénédiction ×1.6')
+    // l'élu de Zeus frappe à ×1,6 : 120 dégâts de base en font 192
+    expect(carte(m, 'Zeus')?.textContent).toContain('bénédiction ×1,6')
     expect(carte(m, 'Zeus')?.textContent).toContain('≈192 dégâts')
     m.demonter()
 
     reinitialiser()
     poser({ buildings: temple(1), gods: dieux({ zeus: -100 }) })
     m = monter(<Pantheon />)
-    // un dieu maudit se contente de ×0.4, soit 48 dégâts
-    expect(carte(m, 'Zeus')?.textContent).toContain('bénédiction ×0.4')
+    // un dieu maudit se contente de ×0,4, soit 48 dégâts
+    expect(carte(m, 'Zeus')?.textContent).toContain('bénédiction ×0,4')
     expect(carte(m, 'Zeus')?.textContent).toContain('≈48 dégâts')
   })
 

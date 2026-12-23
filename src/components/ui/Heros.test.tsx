@@ -69,7 +69,7 @@ describe('panneau des héros', () => {
     // et ce qu'il prélève chaque minute sur les réserves
     expect(m.texte()).toContain('Entretien de la maisonnée')
     // le grain est un pictogramme peint : il se lit par son titre, « Grain »
-    expect(m.texte()).toContain('0.6 Grain/min')
+    expect(m.texte()).toContain('0,6 Grain/min')
     expect(m.qq('svg[aria-label="Grain"]').length).toBeGreaterThan(0)
   })
 

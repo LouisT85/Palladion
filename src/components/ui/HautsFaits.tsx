@@ -47,7 +47,7 @@ export function PanneauHautsFaits() {
               .filter((d) => d.points !== 0)
               .map((d) => (
                 <span key={d.label}>
-                  {d.label} <b>{d.points}</b>
+                  {d.label} <b>+{d.points}</b>
                 </span>
               ))}
           </div>

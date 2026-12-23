@@ -47,7 +47,7 @@ export function Compteur() {
 
   if (!ouvert) return null
   return (
-    <section className="compteur" aria-label="Fluidité">
+    <section className="fluidite" aria-label="Fluidité">
       {d ? (
         <dl>
           <div className={d.ips < 30 ? 'lent' : d.ips < 50 ? 'moyen' : 'bon'}>
@@ -74,7 +74,7 @@ export function Compteur() {
       ) : (
         <p>Rien ne se dessine en 3D pour l’instant.</p>
       )}
-      <div className="compteur-gestes">
+      <div className="fluidite-gestes">
         <button className="principal" onClick={(e) => { e.currentTarget.blur(); exporter() }}>
           Exporter le journal
         </button>

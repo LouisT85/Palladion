@@ -99,21 +99,39 @@ describe('bandeau d’assaut', () => {
     m.demonter()
 
     reinitialiser()
-    poser({ battle: bataille({ breche: true }) })
+    poser({ battle: bataille({ breche: true }), buildings: batiments({ remparts: 1 }) })
     m = monter(<BandeauAlerte />)
     expect(m.texte()).toContain('Les remparts sont percés')
     expect(m.texte()).toContain('mêlée dans le village')
+    m.demonter()
+
+    // et l'on ne perce pas un mur qui n'existe pas
+    reinitialiser()
+    poser({ battle: bataille({ breche: true }) })
+    m = monter(<BandeauAlerte />)
+    expect(m.texte()).toContain('Aucun rempart ne les arrête')
+    expect(m.texte()).not.toContain('percés')
   })
 
   it('annonce la rupture de la ligne quand le moral passe sous le seuil', () => {
-    poser({ battle: bataille({ moral: { attaque: 1, defense: 1 } }) })
+    const garde: Fighter = { ...assaillant(9), id: 'd9', camp: 'defense', type: 'lancier' }
+    const fighters = [assaillant(1), assaillant(2), assaillant(3), garde]
+    poser({ battle: bataille({ fighters, moral: { attaque: 1, defense: 1 } }) })
     m = monter(<BandeauAlerte />)
     expect(m.texte()).toContain('Ligne tenue')
     expect(m.q('.moral-jauge.rompt')).toBeNull()
     m.demonter()
 
     reinitialiser()
-    poser({ battle: bataille({ moral: { attaque: 1, defense: 0.05 } }) })
+    // sans personne pour la tenir, une ligne au moral intact n'est pas « tenue »
+    poser({ battle: bataille({ moral: { attaque: 1, defense: 1 } }) })
+    m = monter(<BandeauAlerte />)
+    expect(m.texte()).toContain('Plus personne ne défend la cité')
+    expect(m.texte()).not.toContain('Ligne tenue')
+    m.demonter()
+
+    reinitialiser()
+    poser({ battle: bataille({ fighters, moral: { attaque: 1, defense: 0.05 } }) })
     m = monter(<BandeauAlerte />)
     expect(m.texte()).toContain('La ligne rompt')
     expect(m.q('.moral-jauge.rompt')).not.toBeNull()

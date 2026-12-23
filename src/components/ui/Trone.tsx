@@ -33,7 +33,7 @@ function TraitsDuChef({ traits }: { traits: string[] }) {
   if (traits.length === 0) {
     return (
       <div className="trone-fondateur">
-        Fondateur : il n’a hérité de personne, et son règne est la mesure de tous les autres. Le tempérament entrera
+        Au commencement de la lignée : un sceptre reçu de personne, et un règne qui est la mesure de tous les autres. Le tempérament entrera
         dans la dynastie à la première succession.
       </div>
     )

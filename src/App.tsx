@@ -9,6 +9,7 @@ import { useTelephone } from './components/ui/feuille'
 import { Paysage } from './components/ui/Paysage'
 import { BarreTelephone, OrdresTelephone, VoletTelephone } from './components/ui/Telephone'
 import { BandeauAlerte, BarreRessources, BoutonPleinEcran, JetonsEtat, Toasts } from './components/ui/Hud'
+import { HAUTS_FAITS } from './game/hautsfaits'
 import { BandeauSiege, ModaleFinSiege } from './components/ui/Siege'
 import { AlerteColere, PanneauOracles, PanneauReliques } from './components/ui/Divin'
 import { PanneauCommerce } from './components/ui/Commerce'
@@ -111,6 +112,8 @@ export default function App() {
     // vitesses façon Sims : touches 1 à 4
     const onTouche = (e: KeyboardEvent) => {
       const vitesses: Record<string, number> = { '1': 1, '2': 2, '3': 4, '4': 8 }
+      // on nomme son chef : ce chiffre est une lettre
+      if (e.target instanceof HTMLElement && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return
       if (e.key in vitesses) useGame.getState().setVitesse(vitesses[e.key])
     }
     window.addEventListener('visibilitychange', onCache)
@@ -220,7 +223,7 @@ export default function App() {
             </Astuce>
             <Astuce
               titre="Hauts faits et prestige"
-              resume="Cinquante et un hauts faits, du premier mur à la légende. C’est aussi d’ici qu’on abdique pour voir le bilan de son règne."
+              resume={`${HAUTS_FAITS.length} hauts faits, du premier mur à la légende. C’est aussi d’ici qu’on abdique pour voir le bilan de son règne.`}
             >
               <button onClick={() => openPanel('hauts-faits')}>
                 <span className="jeton t-bronze"><Picto id="etoile" /></span><span className="lbl">Hauts faits</span>
@@ -286,7 +289,7 @@ export default function App() {
           <>
             <BandeauAlerte />
             {/* le siège tient son propre compte à rebours : il rend null hors du mode */}
-            <BandeauSiege />
+            {!enAssaut && <BandeauSiege />}
             {/* un dieu courroucé s'annonce avant de frapper : la colère doit se voir */}
             <AlerteColere />
             {/* le défi de la semaine annonce sa graine et son objectif */}

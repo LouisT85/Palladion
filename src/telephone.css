@@ -708,7 +708,8 @@
   background: #e4573a;
 }
 /* des aplats rognés, comme sur l'ordinateur : le premier dégradé arrondi fige l'image une fois */
-.tel-suivi :is(.forces i, .front)::after {
+.tel-suivi .forces i::after,
+.tel-suivi .front::after {
   content: '';
   position: absolute;
   inset: 0;

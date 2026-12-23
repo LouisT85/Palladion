@@ -4,6 +4,7 @@ import { norm, type V3 } from '../maths'
 import { bloc } from '../plantes'
 import { type Atelier, meler, nuancer, P, PI, cos, sin } from './commun'
 import { botte, bucrane, guirlande, rosace } from './ornements'
+import { ecu } from './statuaire'
 import { AUBIER, brelage, bribes, cheville, CORDE, doux, eclat, ECORCE, fil, flou, FRAIS, madrier, nappe, SUIE, talus, tourner } from './traces'
 
 /*
@@ -235,14 +236,14 @@ export function hutte(a: Atelier, r: number, h = 1.55, t: Teinte = P.terre, o: C
     // les pieux de l'armature affleurent la terre qui les a recouverts
     const nb = Math.round((2 * PI * r) / 0.66)
     const pieux: number[] = []
-    for (let i = 0; i < nb; i++) {
+    m.parure(() => { for (let i = 0; i < nb; i++) {
       const b = bw + 0.2 / r + ((i + 0.5 * R()) / (nb - 0.5)) * (2 * PI - 2 * bw - 0.4 / r)
       if (b > 2 * PI - bw - 0.1) continue
       pieux.push(b)
       const e = (R() - 0.5) * 0.09
       const at = (y: number, k: number): V3 => [sin(b + e * k) * (mur.r(b, y) + 0.012), y, cos(b + e * k) * (mur.r(b, y) + 0.012)]
       tors(m, at(-0.12, -1), at(h + 0.1, 1), 0.052 + R() * 0.02, meler(C.bois, P.boisGris, R() * 0.8), { jeu: 0.02, g: g + i * 3.3, seg: 6 })
-    }
+    } })
     // la sablière et la lisse : des gaules ployées, liées à chaque pieu
     const cercle = (y: number, k: number, ep: number, b0: number, b1: number, c: Teinte) =>
       fil(m, Array.from({ length: Math.round((b1 - b0) / 0.3) + 1 }, (_, i, l = Math.round((b1 - b0) / 0.3)) => {
@@ -250,14 +251,16 @@ export function hutte(a: Atelier, r: number, h = 1.55, t: Teinte = P.terre, o: C
         const q = mur.r(b, y) + k + 0.012 * flou(b * 3, y, g)
         return [sin(b) * q, y + 0.03 * flou(b * 1.7, y * 3, g + 7), cos(b) * q, ep]
       }), MAT.BOIS, (k2) => nuancer(c, 0.86 + hasard(k2, g) * 0.28), 5)
-    cercle(h - 0.09, 0.055, 0.042, bw, 2 * PI - bw, C.boisSombre)
-    cercle(0.76, 0.045, 0.024, bw + 0.05, 2 * PI - bw - 0.05, C.bois)
+    m.parure(() => {
+      cercle(h - 0.09, 0.055, 0.042, bw, 2 * PI - bw, C.boisSombre)
+      cercle(0.76, 0.045, 0.024, bw + 0.05, 2 * PI - bw - 0.05, C.bois)
+    })
     a.fin(({ m }) => { for (const b of pieux) for (const [y, e] of [[h - 0.09, 0.105], [0.76, 0.085]]) lien(m, [sin(b) * (mur.r(b, y) + 0.03), y, cos(b) * (mur.r(b, y) + 0.03)], [cos(b) * 0.4, 1, -sin(b) * 0.4], e) })
     // le rang de pierres qui garde le pied du mur de la pluie
-    for (let b = bw + 0.18; b < 2 * PI - bw - 0.1; b += (0.24 + R() * 0.12) / r) {
+    m.parure(() => { for (let b = bw + 0.18; b < 2 * PI - bw - 0.1; b += (0.24 + R() * 0.12) / r) {
       const [q, k] = [mur.r(b, 0) + 0.07 + R() * 0.05, 0.12 + R() * 0.075]
       eclat(m, R, sin(b) * q, 0.0, cos(b) * q, k, MAT.ROCHE, nuancer(meler(C.pierre, C.pierreClaire, R()), 0.8 + R() * 0.3), k * 0.8, 0.62)
-    }
+    } })
 
     // l'huisserie : deux forts montants, un linteau entaillé au couteau et frotté d'ocre
     const zp = r + 0.05
@@ -313,7 +316,7 @@ export function hutte(a: Atelier, r: number, h = 1.55, t: Teinte = P.terre, o: C
     }
     // ce qui tient la paille contre le vent change d'une case à l'autre
     const sur = (b: number, v: number, e: number): [number, number, number] => s(((b % (2 * PI)) + 2 * PI) % (2 * PI) / (2 * PI), v, e) as [number, number, number]
-    if (genre === 0) {
+    const serrer = () => { if (genre === 0) {
       // un filet de cordes lesté de pierres
       const M = 9
       for (let i = 0; i < M; i++) {
@@ -334,7 +337,8 @@ export function hutte(a: Atelier, r: number, h = 1.55, t: Teinte = P.terre, o: C
         fil(m, L.map((p, k) => [...p, 0.03 - k * 0.002]), MAT.BOIS, (k) => nuancer(meler(C.bois, P.boisGris, hasard(i, g)), 0.8 + hasard(i + k, g) * 0.3), 5, { bouts: true })
       }
       for (const v of genre === 1 ? [0.34, 0.62] : [0.48]) fil(m, Array.from({ length: 26 }, (_, i) => [...sur((i / 25) * 2 * PI, v + 0.012 * flou(i, v, g), 0.14), 0.019]), MAT.BOIS, (k) => nuancer(OSIER, 0.72 + (k % 3) * 0.16), 5)
-    }
+    } }
+    m.parure(serrer)
     // le trou à fumée : les maîtres chevrons s'y croisent, liés, noirs de suie
     const yt = y0 + (y1 - y0) * haut
     const nc = 7
@@ -599,6 +603,8 @@ export function tentePeaux(a: Atelier, x: number, z: number, ang: number, w: num
     }
     for (const e of [-1, 1]) brelage(m, [0, h + 0.05, e * (l / 2 + 0.06)], [0, 1, 0], 0.09, 4, 0.036)
     tors(m, [0, h + 0.02, -l / 2 - 0.3], [0, h + 0.04, l / 2 + 0.34], 0.042, C.bois, { jeu: 0.02, g })
+    // l'écu de qui dort là, pendu à la fourche : on sait chez qui l'on entre
+    m.dans(0, h * 0.87, l / 2 + 0.19, 0, () => ecu(m, 0.25, motif === P.bleu ? 'trident' : 'taureau', motif === P.bleu ? P.bleu : P.creme, 22))
     // la couche : une brassée de fougère, une fourrure
     talus(m, R, 0, 0, -l * 0.08, w * 0.44, 0.13, MAT.CHAUME, P.chaume, { seg: 12, rangs: 3, ez: 1.5 })
     peau(m, [[-w * 0.3, 0.13, l * 0.34], [w * 0.3, 0.13, l * 0.32], [w * 0.28, 0.17, -l * 0.34], [-w * 0.3, 0.17, -l * 0.34]], [120, 96, 74], { g: g + 8, pli: 0.025 })
@@ -615,17 +621,18 @@ export function tentePeaux(a: Atelier, x: number, z: number, ang: number, w: num
           const [A, B] = [p(s, (i + 0.2) / 26, 0.485, 0.012), p(s, (i + 0.7) / 26, 0.515, 0.012)]
           m.poutre(A, B, 0.0075, MAT.UNI, [74, 50, 34], 3)
         }
-        const nf = 13
+        // assez grande pour qu'on reconnaisse sa tente en revenant du rempart
+        const nf = 9
         for (let i = 0; i < nf; i++) {
-          const [A, B, D] = [p(s, (i + 0.1) / nf, 0.2, 0.012), p(s, (i + 0.9) / nf, 0.2, 0.012), p(s, (i + 0.5) / nf, 0.29, 0.012)]
+          const [A, B, D] = [p(s, (i + 0.08) / nf, 0.2, 0.012), p(s, (i + 0.92) / nf, 0.2, 0.012), p(s, (i + 0.5) / nf, 0.36, 0.012)]
           const n: V3 = norm([s * h, w * 0.7, 0])
           const k = m.sommet(s > 0 ? B : A, n, nuancer(motif, 0.85 + hasard(i, g) * 0.3), 0, 0, MAT.UNI)
           m.sommet(s > 0 ? A : B, n, nuancer(motif, 0.85 + hasard(i, g) * 0.3), 0.1, 0, MAT.UNI)
           m.sommet(D, n, nuancer(motif, 0.9), 0.05, 0.1, MAT.UNI)
           m.idx.push(k, k + 1, k + 2)
         }
-        for (const v of [0.17, 0.325]) for (let i = 0; i < 12; i++) {
-          const [A, B, D, E] = [p(s, i / 12, v, 0.011), p(s, (i + 1) / 12, v, 0.011), p(s, (i + 1) / 12, v + 0.022, 0.011), p(s, i / 12, v + 0.022, 0.011)]
+        for (const v of [0.155, 0.385]) for (let i = 0; i < 12; i++) {
+          const [A, B, D, E] = [p(s, i / 12, v, 0.011), p(s, (i + 1) / 12, v, 0.011), p(s, (i + 1) / 12, v + 0.032, 0.011), p(s, i / 12, v + 0.032, 0.011)]
           if (s < 0) m.quad(A, B, D, E, MAT.UNI, nuancer(motif, 0.8))
           else m.quad(B, A, E, D, MAT.UNI, nuancer(motif, 0.8))
         }
@@ -859,6 +866,18 @@ export function palis(a: Atelier, x0: number, z0: number, x1: number, z1: number
       a.fin(({ m }) => { for (let i = 0; i <= n; i += 2) lien(m, [-l / 2 + (i / n) * l, y + 0.01, 0.08], [1, 0.4, 0], 0.12) })
     }
     talus(m, R, 0, 0, 0.02, l * 0.56, 0.17, MAT.UNI, [118, 94, 64], { seg: 16, rangs: 3, ez: 0.24, rug: 0.12 })
+    // côté camp, la garde y pend ses écus et y appuie ses lances
+    a.dans(0, 0, 0, PI, () => {
+      tors(m, [-l / 2 - 0.12, h * 0.68, 0.17], [l / 2 + 0.12, h * 0.69, 0.17], 0.04, C.boisSombre, { jeu: 0.012, g: 7 })
+      const B = [['soleil', P.rouge], ['chouette', P.bleu], ['taureau', P.creme], ['lambda', P.rouge]] as const
+      for (const [i, [b, t]] of B.entries()) m.dans(-l / 2 + ((i + 0.5) / 4) * l, h * 0.52 + (i % 2) * 0.05, 0.26, 0, () => ecu(m, 0.29, b, t, 22))
+      for (let i = 0; i < 6; i++) {
+        const x = -l / 2 + 0.08 + i * 0.12 + (i > 2 ? l - 0.78 : 0)
+        const c = h + 0.5 + R() * 0.25
+        m.poutre([x, 0, 0.62 - (i % 3) * 0.06], [x + 0.04, c, 0.16], 0.019, MAT.BOIS, nuancer(C.boisClair, 0.85 + R() * 0.2), 5)
+        m.poutre([x + 0.04, c, 0.16], [x + 0.046, c + 0.25, 0.1], 0.038, MAT.BRONZE, C.bronze, 5, 0.004)
+      }
+    })
   }))
 }
 

@@ -262,6 +262,7 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
   const a = new Atelier(new Maillage(97))
   const { m } = a
   m.usure = USURE[n]
+  m.soigne = true
   const v = new Maillage(98)
   const plantes: EnVille[] = []
   const betes: Bete[] = []
@@ -382,6 +383,7 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
     ['cypres', -8.6, -25.9, 1.05], ['cypres', 15.4, -2.9, 0.75], ['cypres', 21, -2.4, 0.75], ['laurier', 20.8, 3.7, 0.95],
     ['laurier', -3.2, -9.8, 0.9], ['laurier', 11.2, 6.4, 0.8], ['lavande', 13.4, 3.4, 1], ['lavande', 10.4, 3.7, 1], ['olivier', -26.2, 1.8, 0.8],
   ])
+  m.ranger()
   return { dur: a, tendre: v, plantes, betes }
 }
 

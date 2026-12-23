@@ -123,9 +123,12 @@ export class Maillage {
   appret?: { boite: [number, number, number, number, number, number]; idx: Uint32Array }
   /** le fil du bois est déjà écrit dans les sommets */
   oriente = false
-  /** la liste va de ce qui ne sert que de loin à ce qui ne sert que de près : [début du commun, sa fin, longueur totale] */
-  bornes?: [number, number, number]
+  /** la liste va de ce qui ne sert que de loin à ce qui ne sert que de près : [début du commun, sa fin, longueur totale, fin de ce qui porte ombre] */
+  bornes?: [number, number, number, number?]
+  /** l'ouvrage finira par `ranger` : `parure` peut mettre à part ce qui n'a pas besoin d'ombre */
+  soigne = false
   private menus: number[] = []
+  private parures: number[] = []
   private esquisses: number[] = []
   private px = 0
   private py = 0
@@ -608,13 +611,28 @@ export class Maillage {
     f()
     this.idx = g
   }
-  /** l'ouvrage est fini : l'esquisse d'abord, le corps, puis le menu détail */
+  /**
+   * Ce que pose `f` double un volume qui porte déjà son ombre : la paille sur son lattis, la
+   * poutre à demi noyée dans le mur. On le peint partout, mais la carte des ombres s'en passe,
+   * elle qui redessine tout plusieurs fois. Si l'ouvrage n'est pas `soigne`, rien n'est mis à part.
+   */
+  parure(f: () => void): void {
+    if (!this.soigne || this.idx === this.menus || this.idx === this.esquisses) return f()
+    const g = this.idx
+    this.idx = this.parures
+    f()
+    this.idx = g
+  }
+  /** l'ouvrage est fini : l'esquisse d'abord, le corps, sa parure, puis le menu détail */
   ranger(): void {
-    const [a, b] = [this.esquisses.length, this.idx.length]
-    this.idx = this.esquisses.concat(this.idx, this.menus)
+    const [a, b, c] = [this.esquisses.length, this.idx.length, this.parures.length]
+    this.idx = this.esquisses.concat(this.idx, this.parures, this.menus)
     this.esquisses = []
     this.menus = []
-    this.bornes = [a, a + b, this.idx.length]
+    this.parures = []
+    this.bornes = [a, a + b + c, this.idx.length]
+    if (this.soigne) this.bornes.push(a + b)
+    this.soigne = false
   }
 
   tampon(): Uint8Array {

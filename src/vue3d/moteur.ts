@@ -70,7 +70,7 @@ export interface Objet {
   chute: number
   survol: number
   /** où commence et finit ce qu'on en lit de loin comme de près : voir `Maillage.ranger` */
-  bornes?: [number, number, number]
+  bornes?: [number, number, number, number?]
 }
 export type Bande = [number, number, number?]
 interface Groupe {
@@ -1016,7 +1016,9 @@ export class Moteur {
       if (p.u.uSurvol) gl.uniform1f(p.u.uSurvol, o.survol)
       if (p.u.uGraine) gl.uniform1f(p.u.uGraine, (cle.charCodeAt(0) * 7 + cle.length * 13) % 11)
       gl.bindVertexArray(o.vao)
-      const [de, fin] = !o.bornes ? [0, o.n] : loinDe(o.boite) ? [0, o.bornes[1]] : [o.bornes[0], o.n]
+      // ce qui double un volume n'a pas besoin d'ombre à soi
+      const pare = ombre && o.bornes?.[3]
+      const [de, fin] = !o.bornes ? [0, o.n] : loinDe(o.boite) ? [0, pare || o.bornes[1]] : [o.bornes[0], pare || o.n]
       gl.drawElements(gl.TRIANGLES, fin - de, gl.UNSIGNED_INT, de * 4)
     }
     gl.uniform4f(p.u.uMod, 1, 1e4, a.vent, 0)

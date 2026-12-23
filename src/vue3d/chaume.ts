@@ -81,9 +81,11 @@ export function boyau(m: Maillage, p: readonly (readonly [number, number, number
 /**
  * Les rangs de bottes sur un versant, de l'égout au faîte. Chaque rang est une bande à lui :
  * sa lèvre se relève, puis il plonge sous le suivant. On pose par-dessus le lattis, sans
- * y toucher : la casse et le chantier lisent toujours les grands pans d'origine.
+ * y toucher : la casse et le chantier lisent toujours les grands pans d'origine, et ce sont
+ * eux qui portent l'ombre.
  */
-export function lits(m: Maillage, s: Versant, o: Pose): void {
+export const lits = (m: Maillage, s: Versant, o: Pose): void => m.parure(() => rangs(m, s, o))
+function rangs(m: Maillage, s: Versant, o: Pose): void {
   const k = o.k ?? 1
   const g = o.graine ?? 0
   const haut = o.haut ?? 1
@@ -197,7 +199,8 @@ export function cloche(x: number, z: number, r: number, r1: number, y0: number, 
  * Le faîtage : une selle de paille à cheval sur les deux versants, deux perches de chaque
  * côté, et les jougs de bois croisés qui la pincent. `p` est la pente, `sel` la retombée.
  */
-export function selle(m: Maillage, a: V3, b: V3, pente: number, t: Teinte, o: { k?: number; graine?: number; sel?: number } = {}): void {
+export const selle = (m: Maillage, a: V3, b: V3, pente: number, t: Teinte, o: { k?: number; graine?: number; sel?: number } = {}): void => m.parure(() => faitage(m, a, b, pente, t, o))
+function faitage(m: Maillage, a: V3, b: V3, pente: number, t: Teinte, o: { k?: number; graine?: number; sel?: number }): void {
   const k = o.k ?? 1
   const g = o.graine ?? 0
   const sel = (o.sel ?? 0.46) * k
@@ -301,7 +304,7 @@ export function rampant(a: V3, b: V3, c: V3, d: V3): Versant {
   return (u, v, e) => [0, 1, 2].map((i) => (a[i] * (1 - u) + b[i] * u) * (1 - v) + (d[i] * (1 - u) + c[i] * u) * v + n[i] * e) as unknown as V3
 }
 
-/** un toit à une seule pente : ses rangs, et la botte repliée qui ferme le haut */
+/** un toit à une seule pente, à poser sur son lattis (l'ombre, c'est lui) : ses rangs, et la botte repliée qui ferme le haut */
 export function auvent(m: Maillage, a: V3, b: V3, c: V3, d: V3, t: Teinte, o: { graine?: number; k?: number; dessous?: number } = {}): void {
   const lg = Math.hypot(...sub(b, a))
   const la = Math.hypot(...sub(d, a))

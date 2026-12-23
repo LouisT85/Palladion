@@ -75,6 +75,7 @@ function panneau(m: Maillage, x0: number, x1: number, y0: number, y1: number, z:
     let c = meler(c0, TERRE, doux(0.2, 0.42, flou(u * w * 2.1, v * h * 2.1, g)) * 0.34)
     c = meler(c, BOUE, doux(0.95 + 0.14 * flou(u * w * 5, 1, g), 0.45, y) * 0.62)
     c = nuancer(c, (1 - 0.24 * doux(1.6, 1.92, y)) * (0.88 + 0.12 * doux(0, 0.12, Math.min(u, 1 - u) * w)))
+    c = nuancer(c, 1.12)
     return trou ? meler(c, [66, 48, 34], creux(u, v)) : c
   }, { u0: x0, v0: y0, relief: (u, v) => {
     const b = Math.min(1, Math.min(u, 1 - u) * w * 7) * Math.min(1, Math.min(v, 1 - v) * h * 7)
@@ -111,11 +112,20 @@ export interface PansDeBois {
  */
 export function pansDeBois(a: Atelier, w: number, d: number, h: number, o: PansDeBois): void {
   const { m } = a
+  // tout est plaqué sur des murs pleins : leur ombre suffit
+  m.parure(() => ossature(a, w, d, h, o))
+  // la fumée sort par une jarre sans fond, fichée dans la paille
+  const [fx, fy] = [w * 0.2, h + o.pente]
+  m.galbe(fx, fy - 0.12, 0, [[0.21, 0], [0.23, 0.12], [0.2, 0.3], [0.13, 0.42], [0.16, 0.5]], 11, MAT.UNI, nuancer(C.argile, 0.86), 1, 2)
+  m.tour(fx, fy + 0.3, 0, [[0.15, 0.08], [0.11, 0.06], [0, 0.03]], 11, MAT.UNI, [38, 30, 26])
+}
+function ossature(a: Atelier, w: number, d: number, h: number, o: PansDeBois): void {
+  const { m } = a
   const G = o.graine
   const H = (i: number, k = 0) => hasard(i, G + k)
   const BZ: V3 = [0, 0, 1]
   // du chêne fendu : brun où il est à l'abri, gris où il prend la pluie
-  const bois = (i: number) => nuancer(meler(meler(C.boisSombre, C.bois, 0.55), GRIS, H(i, 5) * 0.55), 0.92 + H(i, 2) * 0.3)
+  const bois = (i: number) => nuancer(meler(meler(C.boisSombre, C.bois, 0.7), GRIS, H(i, 5) * 0.55), 0.98 + H(i, 2) * 0.3)
   const lp = (o.lp ?? 0.8) / 2
   const yf = h * 0.42
   // le mur où la croûte est tombée : jamais la façade, on a sa fierté
@@ -203,10 +213,6 @@ export function pansDeBois(a: Atelier, w: number, d: number, h: number, o: PansD
     m.sommet([x, yl + 0.12, z + 0.152], BZ, i % 2 ? P.creme : o.vif, 0, 0, MAT.UNI)
     m.idx.push(q, q + 1, q + 2)
   }
-  // la fumée sort par une jarre sans fond, fichée dans la paille
-  const [fx, fy] = [w * 0.2, h + o.pente]
-  m.galbe(fx, fy - 0.12, 0, [[0.21, 0], [0.23, 0.12], [0.2, 0.3], [0.13, 0.42], [0.16, 0.5]], 11, MAT.UNI, nuancer(C.argile, 0.86), 1, 2)
-  m.tour(fx, fy + 0.3, 0, [[0.15, 0.08], [0.11, 0.06], [0, 0.03]], 11, MAT.UNI, [38, 30, 26])
 }
 
 /** les deux pignons : l'un bardé de planches grises, l'autre de torchis entre poinçon et contrefiches */
@@ -224,7 +230,7 @@ function pignons(a: Atelier, w: number, d: number, h: number, o: PansDeBois): vo
         const [x0, x1] = [-d / 2 + i * l + 0.012, -d / 2 + (i + 1) * l - 0.012]
         const b = h - 0.02 - hasard(i, G + 3) * 0.07
         const e = z + 0.05 + hasard(i, G + 4) * 0.022
-        const c = nuancer(meler(P.boisGris, C.bois, 0.25 + hasard(i, G + 5) * 0.5), 0.72 + hasard(i, G + 6) * 0.42)
+        const c = nuancer(meler(meler(P.boisGris, C.boisClair, 0.35), C.bois, hasard(i, G + 5) * 0.6), 0.92 + hasard(i, G + 6) * 0.42)
         const [q0, q1] = [Math.max(b + 0.02, toit(x0)), Math.max(b + 0.02, toit(x1))]
         m.quad([x1, b, e], [x1, q1, e], [x0, q0, e], [x0, b, e], MAT.BOIS, c, i * 1.3, 0)
         for (const [x, u, q] of [[x0, -1, q0], [x1, 1, q1]] as const) u < 0 ? m.quad([x, b, z], [x, b, e], [x, q, e], [x, q, z], MAT.BOIS, nuancer(c, 0.45)) : m.quad([x, b, e], [x, b, z], [x, q, z], [x, q, e], MAT.BOIS, nuancer(c, 0.45))
@@ -240,14 +246,14 @@ function pignons(a: Atelier, w: number, d: number, h: number, o: PansDeBois): vo
         const x = (-d / 2 + 0.05) + (i / n) * (d - 0.1)
         const y = h + (toit(x) - h) * (j / 3)
         const e = 0.02 + 0.03 * sin((j / 3) * PI) * Math.min(1, (toit(x) - h) * 2) + 0.018 * flou(x * 3, y * 3, G)
-        m.sommet([x, y, z + e], norm([0.25 * flou(x * 4, y * 4, G + 1), 0.25 * flou(x * 4, y * 4, G + 2), 1]), nuancer(meler(o.t, TERRE, 0.12 + 0.3 * doux(0, 0.5, flou(x * 2, y * 2, G))), 0.94 - 0.22 * (j / 3)), x, y, MAT.ENDUIT)
+        m.sommet([x, y, z + e], norm([0.25 * flou(x * 4, y * 4, G + 1), 0.25 * flou(x * 4, y * 4, G + 2), 1]), nuancer(meler(o.t, TERRE, 0.12 + 0.3 * doux(0, 0.5, flou(x * 2, y * 2, G))), 1.05 - 0.22 * (j / 3)), x, y, MAT.ENDUIT)
       }
       for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) {
         const k = base + i * 4 + j
         m.idx.push(k, k + 4, k + 5, k, k + 5, k + 1)
       }
       m.fil = f0
-      const c = (i: number) => nuancer(meler(C.boisSombre, C.bois, 0.55), 0.92 + hasard(i, G + 8) * 0.3)
+      const c = (i: number) => nuancer(meler(C.boisSombre, C.bois, 0.7), 0.98 + hasard(i, G + 8) * 0.3)
       equarri(m, [0, h, z], [0.02, h + o.pente - 0.1, z], 0.13, 0.075, c(1), BZ)
       for (const u of [-1, 1]) equarri(m, [u * 0.07, h + 0.08, z], [u * d * 0.27, h + o.pente * 0.42, z], 0.11, 0.085, c(2 + u), BZ, { courbe: u * 0.05 })
     }
@@ -358,7 +364,8 @@ export function barreDAttache(a: Atelier, x: number, z: number, l: number): void
 // ── La stoa de bois ──────────────────────────────────────────────────────────
 
 /** ce que le bourg ajoute à son portique : des bras sous la poutre, une frise peinte, des écus, de quoi s'asseoir */
-export function parerLaStoa(a: Atelier, w: number, d: number, h: number, nb: number, passage: number): void {
+export const parerLaStoa = (a: Atelier, w: number, d: number, h: number, nb: number, passage: number): void => a.m.parure(() => stoa(a, w, d, h, nb, passage))
+function stoa(a: Atelier, w: number, d: number, h: number, nb: number, passage: number): void {
   const { m } = a
   const z = d / 2 - 0.15
   for (let i = 0; i < nb; i++) {
@@ -423,10 +430,12 @@ export function colonneRouge(a: Atelier, x: number, z: number, y: number, h: num
   const f = h * 0.86
   tourner(m, x, y, z, [[r * 0.8, 0.07], [r * 0.84, f * 0.3], [r * 0.97, f * 0.86], [r, f]], 14, MAT.BOIS, (b, v) => nuancer(P.rouge, (0.84 + 0.2 * doux(0, 0.6, v)) * (0.94 + 0.12 * flou(b * 3, v * 3, x))))
   // trois bagues, le coussin et sa ceinture d'or, le tailloir
-  tourner(m, x, y + f, z, [[r * 1.02, -0.1], [r * 1.1, -0.085], [r * 1.1, -0.05], [r * 1.02, -0.035]], 14, MAT.UNI, P.creme)
-  tourner(m, x, y + f, z, [[r * 1.02, -0.035], [r * 1.12, -0.02], [r * 1.12, 0.01], [r * 1.02, 0.02]], 14, MAT.UNI, P.bleu)
+  m.parure(() => {
+    tourner(m, x, y + f, z, [[r * 1.02, -0.1], [r * 1.1, -0.085], [r * 1.1, -0.05], [r * 1.02, -0.035]], 14, MAT.UNI, P.creme)
+    tourner(m, x, y + f, z, [[r * 1.02, -0.035], [r * 1.12, -0.02], [r * 1.12, 0.01], [r * 1.02, 0.02]], 14, MAT.UNI, P.bleu)
+    tourner(m, x, y + f, z, [[r * 1.72, h * 0.043], [r * 1.79, h * 0.05], [r * 1.72, h * 0.057]], 16, MAT.BRONZE, C.or)
+  })
   tourner(m, x, y + f, z, [[r * 1.04, 0.02], [r * 1.5, 0.06], [r * 1.72, h * 0.05], [r * 1.62, h * 0.08], [r * 1.2, h * 0.095]], 16, MAT.UNI, [52, 42, 44], { fin: 2 })
-  tourner(m, x, y + f, z, [[r * 1.72, h * 0.043], [r * 1.79, h * 0.05], [r * 1.72, h * 0.057]], 16, MAT.BRONZE, C.or)
   m.boite(x, y + f + h * 0.09, z, r * 3.9, h * 0.05, r * 3.5, MAT.BOIS, P.rouge, true)
 }
 /** les cornes de consécration : deux par bout, taillées dans la pierre de la table */
@@ -437,7 +446,8 @@ export function cornes(m: Maillage, x: number, y: number, z: number, k: number, 
  * La parure du premier temple : `W` × `L` au sol, `y0` le haut des degrés, `H` les murs ;
  * la cella fait `cw` × `cl`, centrée en `cz`.
  */
-export function parerLeTemple(a: Atelier, W: number, L: number, y0: number, H: number, cw: number, cl: number, cz: number, pw: number): void {
+export const parerLeTemple = (a: Atelier, W: number, L: number, y0: number, H: number, cw: number, cl: number, cz: number, pw: number): void => a.m.parure(() => peindreLeTemple(a, W, L, y0, H, cw, cl, cz, pw))
+function peindreLeTemple(a: Atelier, W: number, L: number, y0: number, H: number, cw: number, cl: number, cz: number, pw: number): void {
   const { m } = a
   const BZ: V3 = [0, 0, 1]
   const bois = (i: number) => nuancer(C.boisSombre, 0.95 + hasard(i, 71) * 0.4)
@@ -565,7 +575,8 @@ export function rubans(m: Maillage, x: number, y: number, z: number, r: number, 
 // ── La caserne ───────────────────────────────────────────────────────────────
 
 /** la parure de la halle des hommes d'armes : longueur `w`, profondeur `d`, murs `h`, faîte à `h + pente` */
-export function parerLaHalle(a: Atelier, w: number, d: number, h: number, pente: number): void {
+export const parerLaHalle = (a: Atelier, w: number, d: number, h: number, pente: number): void => a.m.parure(() => halle(a, w, d, h, pente))
+function halle(a: Atelier, w: number, d: number, h: number, pente: number): void {
   const { m } = a
   const z = d / 2
   for (const s of [-1, 1]) {
@@ -605,7 +616,8 @@ export function rondinsDeVigie(a: Atelier, w: number, h: number): void {
   const { m } = a
   const r = 0.115
   const n = Math.round(h / (r * 1.86))
-  for (let c = 0; c < 4; c++) a.dans(0, 0, 0, (c * PI) / 2, () => {
+  // derrière eux, la tour pleine porte l'ombre
+  for (let c = 0; c < 4; c++) a.dans(0, 0, 0, (c * PI) / 2, () => m.parure(() => {
     for (let j = 0; j < n; j++) {
       const y = r + j * r * 1.86 + (c % 2) * r * 0.93 - 0.04
       if (y + r > h + 0.06) continue
@@ -618,7 +630,7 @@ export function rondinsDeVigie(a: Atelier, w: number, h: number): void {
       for (const [q, k] of fente ? [[-l, -0.17], [0.17, l]] : [[-l, l]])
         fil(m, (fente ? [0, 1] : [0, 0.5, 1]).map((u) => [q + (k - q) * u, y + flou(u * 2, j, c) * 0.008, ez, r * (0.94 + hasard(j * 3 + u, c) * 0.12)]), MAT.BOIS, (p, s) => nuancer(t, 0.84 + hasard(p * 9 + s, j + c * 20) * 0.28), 8, { bouts: true })
     }
-  })
+  }))
   // les jambes de force, la poutre où l'on hisse, l'échelle
   for (const s of [-1, 1]) for (const u of [-1, 1]) {
     tors(m, [s * (w / 2 + 0.12), h - 0.5, u * (w / 2 - 0.15)], [s * (w / 2 + 0.27), h + 0.02, u * (w / 2 - 0.15)], 0.045, C.boisSombre, { seg: 6, jeu: 0.008 })

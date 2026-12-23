@@ -385,7 +385,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     if (!sc || !s.battle) return
     if (sc.regard.mode !== 'pied') changer('pied')
     clore()
-    sc.regard.aller(posteDe(s.battle, i, s.buildings.remparts.level > 0), true, true)
+    sc.regard.aller(sc.regard.enVue(posteDe(s.battle, i, s.buildings.remparts.level > 0)), true, true)
   }
   const menace = () => {
     const l = useGame.getState().battle?.secteurs

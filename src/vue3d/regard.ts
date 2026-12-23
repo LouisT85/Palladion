@@ -579,6 +579,31 @@ export class Regard {
     }
     return d
   }
+  /**
+   * D'où l'on voit ce vers quoi l'on se tourne : la ville s'est serrée, et une maison peut se
+   * dresser devant la brèche. On prend, tout près du poste prévu, la première place dégagée.
+   */
+  enVue<D extends But>(d: D): D {
+    const o = this.obstacles
+    if (!o || !d.vers || d.ronde) return d
+    const [vx, vz] = d.vers
+    const a = Math.atan2(d.z - vz, d.x - vx)
+    const loin = Math.hypot(d.x - vx, d.z - vz)
+    let choix = d
+    let prix = Infinity
+    for (let r = loin; r > 5.4; r -= 0.75)
+      for (let i = -6; i <= 6; i++) {
+        const p = loin - r + Math.abs(i) * 0.9
+        const [c, s] = [Math.cos(a + i * 0.15), Math.sin(a + i * 0.15)]
+        const [x, z] = [vx + c * r, vz + s * r]
+        if (p >= prix || !this.pied(x, z, 0)?.large) continue
+        // de la caméra, dans son dos, jusqu'au bord des gravats
+        let libre = true
+        for (let q = 3.6; q < r + 2.6 && libre; q += 0.3) libre = [-0.4, 0, 0.4].every((w) => !o.bute(vx + c * q - s * w, vz + s * q + c * w, 1.2, 2))
+        if (libre) [choix, prix] = [{ ...d, x, z }, p]
+      }
+    return choix
+  }
   /** s'y trouver d'un coup : ce qui se passe derrière le fondu */
   deposer(ou: But): void {
     const d = this.horsTour(ou)

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { BUILDING_IDS } from '../game/data'
+import { BUILDING_IDS, SECTEURS } from '../game/data'
 import type { useGame } from '../game/store'
 import { batir } from './cite'
 import { tracer } from './cite/murs'
 import { vivre } from './cite/vie'
 import { Obstacles } from './obstacles'
 import { Regard } from './regard'
-import { Cadreur, destinations, Relief } from './suivi'
+import { Cadreur, destinations, posteDe, Relief } from './suivi'
 import { R_MUR } from './terrain'
 
 type Etat = ReturnType<typeof useGame.getState>
@@ -68,6 +68,24 @@ describe('se rendre à pied', () => {
     expect(voyager(r)).toBeGreaterThan(10)
     expect(Math.atan2(r.pz, r.px)).toBeCloseTo(1.95, 1)
   })
+  it.each([1, 2, 3, 4])('niveau %i : au poste d’une brèche, rien ne cache la brèche', (n) => {
+    const r = chef(n, SECTEURS.map((s) => s.angle))
+    const o = r.obstacles!
+    const b = { secteurs: SECTEURS.map((s) => ({ ...s, breche: true, hp: 0, max: 100 })) } as never
+    const caches: string[] = []
+    for (const i of SECTEURS.keys()) {
+      const d = r.enVue(posteDe(b, i, true))
+      r.aller(d, true)
+      if (voyager(r) < 0) caches.push(`${d.nom} : pas arrivé`)
+      const [vx, vz] = d.vers!
+      const l = Math.hypot(vx - r.px, vz - r.pz)
+      for (let q = 0; q < l - 3.8; q += 0.2) if (o.bute(r.px + ((vx - r.px) * q) / l, r.pz + ((vz - r.pz) * q) / l, 1.2, 2)) {
+        caches.push(`${d.nom} : masqué à ${q.toFixed(1)} u de ${r.px.toFixed(1)}, ${r.pz.toFixed(1)}`)
+        break
+      }
+    }
+    expect(caches).toEqual([])
+  }, 30000)
   it('le relevé et la recherche se font par tranches courtes', () => {
     const r = chef(4)
     let pire = 0

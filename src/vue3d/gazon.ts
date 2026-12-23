@@ -23,7 +23,7 @@ export interface Tapis {
 /** du palier le plus sobre au plus beau : au premier, rien ; au dernier, un tapis fin sous les pieds et un autre jusqu'à l'horizon proche */
 export const TAPIS: readonly (readonly Tapis[])[] = [
   [],
-  [{ n: 190, pas: 0.17, large: 0.017, seg: 2, pied: 3 }],
+  [{ n: 200, pas: 0.16, large: 0.021, seg: 2, pied: 3.4 }],
   [{ n: 190, pas: 0.066, large: 0.0066, seg: 3, pied: 4.4 }, { n: 256, pas: 0.165, large: 0.0165, seg: 2, pied: 3 }],
   [{ n: 260, pas: 0.058, large: 0.006, seg: 3, pied: 4.8 }, { n: 340, pas: 0.15, large: 0.015, seg: 2, pied: 3.2 }],
 ]
@@ -92,7 +92,7 @@ void main(){
   float a=h.x*6.2832; vec2 face=vec2(cos(a),sin(a)), bord=vec2(-face.y,face.x), vue=normalize(W-uOeil.xz+1e-4), trav=vec2(-vue.y,vue.x);
   // un brin vu par la tranche s'ouvre un peu vers l'œil, et ne maigrit jamais sous le pixel
   bord=normalize(mix(bord,trav*(dot(bord,trav)<0.?-1.:1.),.5));
-  float lg=mix(min(uBrin.y,.0068),uBrin.y,smoothstep(3.,13.,d))*(.72+.6*h.w)*mix(1.,1.3,talus), pro=.62+1.25*u-1.87*u*u*u;
+  float lg=mix(min(uBrin.y,max(.0068,uBrin.y*.52)),uBrin.y,smoothstep(3.,13.,d))*(.72+.6*h.w)*mix(1.,1.3,talus), pro=.62+1.25*u-1.87*u*u*u;
   if(gr){ lg*=.62; pro=u<.5?.8:u<.99?(fine>.5?2.1:1.7):0.; }
   float large=max(lg,d*.00062)*pro;
   // les rafales passent en nappes sur la prairie

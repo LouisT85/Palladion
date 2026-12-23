@@ -892,6 +892,7 @@ export class Scene3D {
         }
       }
     this.m.coques = coques
+    this.m.quai = debout('port') > 2 ? 1 : 0
     // là où le chef se rend : un anneau de bronze, posé au sol
     const d = r.mode === 'pied' ? r.dest : null
     if (d && Math.hypot(d.x - r.px, d.z - r.pz) > 0.8) {

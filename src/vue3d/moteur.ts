@@ -271,6 +271,8 @@ export class Moteur {
   feux: Feu[] = []
   /** les coques à flot, où l'eau se brise et se mire : x, z, lacet, demi-longueur, demi-largeur, hauteur du bord, 1 si elle fait route (voir FS_EAU) */
   coques: readonly (readonly number[])[] = []
+  /** 1 si un quai de pierre plonge dans l'eau, 0 si ce n'est qu'un ponton sur ses pieux : la houle passe dessous */
+  quai = 0
   particules: Particule[] = []
   /** rubans d'éclair : segments [a, b, largeur, intensité] */
   eclairs: [V3, V3, number, number][] = []
@@ -911,7 +913,8 @@ export class Moteur {
     if (u.uRebond) this.lier(8, this.rebond[0].tex, u.uRebond)
     if (u.uSol) this.lier(1, this.sol, u.uSol)
     if (u.uGuide) this.lier(6, this.guide!, u.uGuide)
-    if (u.uPays) this.lier(8, this.pays, u.uPays)
+    // le sol lit à la fois le rebond (8) et la carte du pays : chacun son unité
+    if (u.uPays) this.lier(9, this.pays, u.uPays)
     f1('uPortee', PALIERS[this.qualite].portee)
     if (u.uNbFeux) {
       const n = Math.min(FEUX_MAX, this.feux.length)
@@ -1003,8 +1006,8 @@ export class Moteur {
     const { herbe, portee } = PALIERS[this.qualite]
     const net = [0.5, 0.75, 1, 1.3][this.qualite]
     const { yeux } = this
-    // au-delà, clous et joints passent sous le pixel ; leur ombre, bien avant
-    const detail = 38 * net * (ombre ? 0.55 : 1)
+    // au-delà, clous et joints passent sous le pixel ; leur ombre, bien avant ; un téléphone s'en lasse plus tôt
+    const detail = [13, 18, 34, 44][this.qualite] * (ombre ? 0.35 : 1)
     const loinDe = (b: Boite) => Math.hypot(...[0, 1, 2].map((k) => Math.max(b[k] - yeux[k], 0, yeux[k] - b[k + 3]))) > detail
     for (const [cle, o] of this.objets) {
       if (o.genre !== genre && !(ombre && genre === 'bati' && o.genre === 'herbe')) continue
@@ -1354,6 +1357,7 @@ export class Moteur {
     this.communs(p, a, cam, t)
     const coques = this.coques.slice(0, S.COQUES_MAX)
     gl.uniform1i(p.u.uNbCoques, coques.length)
+    gl.uniform1f(p.u.uQuai, this.quai)
     if (coques.length) {
       gl.uniform4fv(p.u.uCoques, coques.flatMap((c) => c.slice(0, 4)))
       gl.uniform3fv(p.u.uBaux, coques.flatMap((c) => c.slice(4, 7)))

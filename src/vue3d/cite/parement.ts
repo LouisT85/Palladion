@@ -12,11 +12,17 @@
  */
 
 import { C, hex, MAT, type Maillage, type Teinte } from '../maillage'
-import { cross, dot, norm, sub, type V3 } from '../maths'
+import { cross, dot, sub, type V3 } from '../maths'
 import { cos, meler, nuancer, PI, sin } from './commun'
 import { de } from './macon'
 
 export type Nappe = (u: number, y: number, e: number) => V3
+
+/** comme `norm`, sans son `hypot` : on y passe vingt fois par bloc */
+const norm = ([x, y, z]: V3): V3 => {
+  const k = 1 / (Math.sqrt(x * x + y * y + z * z) || 1)
+  return [x * k, y * k, z * k]
+}
 
 /** le repère de la nappe en un point : le long, vers le haut, vers le regard */
 function repere(f: Nappe, u: number, y: number): [V3, V3, V3, boolean] {
@@ -42,6 +48,7 @@ export function bloc(m: Maillage, f: Nappe, u0: number, u1: number, y0: number, 
   // un bloc de carrière ne s'écaille pas comme un enduit
   m.usure = 0
   const base = m.n
+  const joint = nuancer(t, fond)
   // un coin sauté, une fois sur six
   const saute = de(g, 3) < 0.17 ? Math.floor(de(g, 4) * 4) : -1
   for (let j = 0; j < 4; j++)
@@ -57,7 +64,7 @@ export function bloc(m: Maillage, f: Nappe, u0: number, u1: number, y0: number, 
       }
       const [pu, pv] = [U[i] === 0.5 ? 0 : ga ? -1 : 1, ha ? -1 : 1]
       const p = bord ? 0.75 : 0.2
-      const c = bord ? nuancer(t, fond) : nuancer(t, 0.95 + de(g, 50 + i + j * 5) * 0.11)
+      const c = bord ? joint : nuancer(t, 0.95 + de(g, 50 + i + j * 5) * 0.11)
       m.sommet(f(u, y, e), pencher(r, pu * p, pv * p), c, u + g * 1.37, y + g * 0.71, mat)
     }
   for (let j = 0; j < 3; j++)

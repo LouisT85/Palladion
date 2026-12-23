@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest'
+import moteur from './moteur.ts?raw'
+import * as SHADERS from './shaders'
+
+/** les cartes que le moteur branche d'office à chaque programme du monde : « if (u.uSol) this.lier(1, …) » */
+const UNITES = new Map<string, number>([
+  ['uMatA', 2],
+  ['uMatN', 3],
+  ['uBruit', 7],
+  ['uOmbre', 0],
+  ...[...moteur.matchAll(/if \(u\.(\w+)\) this\.lier\((\d+), .*, u\.\1\)/g)].map((m) => [m[1], +m[2]] as [string, number]),
+])
+
+describe('les cartes du monde', () => {
+  const cartes = (src: string): string[] => [...new Set([...src.matchAll(/uniform (?:\w+ )?u?sampler\w+ (\w+)/g)].map((m) => m[1]))]
+
+  it('le moteur branche bien celles que l’on croit', () => {
+    for (const k of ['uSol', 'uToits', 'uVoute', 'uRebond', 'uGuide', 'uPays']) expect(UNITES.has(k), k).toBe(true)
+  })
+
+  // deux ateliers qui prennent la même unité ne se voient pas l'un l'autre : le dernier branché gagne, et
+  // l'autre lit une image qui n'est pas la sienne, sans une erreur. C'est arrivé au sol, à la réunion des branches.
+  it.each(['FS_SCENE', 'FS_SOL', 'FS_EAU', 'FS_VERDURE', 'VS_HERBE', 'VS_FLEUR'] as const)('%s ne branche jamais deux cartes sur la même unité', (nom) => {
+    const prises = new Map<number, string>()
+    for (const c of cartes(SHADERS[nom])) {
+      const u = UNITES.get(c)
+      if (u === undefined) continue
+      expect(prises.get(u), `${c} et ${prises.get(u)} sur l’unité ${u}`).toBeUndefined()
+      prises.set(u, c)
+    }
+  })
+})

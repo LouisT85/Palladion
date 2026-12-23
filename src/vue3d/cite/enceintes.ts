@@ -18,7 +18,7 @@ import type { V3 } from '../maths'
 import { Atelier, cos, fronton, meler, nuancer, P, PI, sin, type Decor } from './commun'
 import { de, Macon, type Point, type Usure } from './macon'
 import { bastionsDe, COULOIR, DEDANS, DEMI_PORTE, ecart, EPAIS, LEVRE, PAN, PASU, POTERNE, presDe, RONDE, tracer, type Guet, type Payes } from './murs'
-import { assises, bloc, boulin, ecaille, lits, marque, plan as face2, veine, volets, type Nappe } from './parement'
+import { type Nappe, assises, bloc, boulin, ecaille, lits, marque, plan as face2, taille, veine, volets } from './parement'
 import { pont } from './pont'
 import { bas, bossage, brin, chevalDeBronze, feuilleFiguier, inscrire, palmette, rosace, STELE } from './sculpture'
 import { libre, ombrelle, revers, sousRonde, travee, vague } from './travees'
@@ -378,7 +378,7 @@ function menus(k: Macon, i: number, x: number): void {
   const f: Nappe = (u, y, v) => k.point(x + u / R, R + e - 0.1 + v, y)
   m.dePres(() => {
     // la brique crue, sous l'enduit des années ; les poutres couchées dans le mur ressortent
-    if (de(i, 151) < 0.22) ecaille(m, f, (de(i, 152) - 0.5) * 0.4, 3.62 + de(i, 153) * 0.1, 0.26 + de(i, 154) * 0.24, 0.2 + de(i, 155) * 0.07, i * 7 + 3, OCRE)
+    if (i % 6 !== 2 && de(i, 151) < 0.26) ecaille(m, f, (de(i, 152) - 0.5) * 0.4, 3.62 + de(i, 153) * 0.1, 0.26 + de(i, 154) * 0.24, 0.2 + de(i, 155) * 0.07, i * 7 + 3, OCRE)
     else if (i % 3 === 0) boulin(m, f, 0.1, 3.56)
   })
   if (i % 2 === 0) k.auMur(x, 0, () => {
@@ -1163,7 +1163,10 @@ function parerTour(k: Macon, g: Guet, plafond: number): void {
           const d = gr + i * 11 + j
           const cote = j % 2 ? 1 : -1
           // l'enduit tient mieux au centre qu'aux arêtes
-          if (de(d, 4) < 0.42) ecaille(m, f, cote * (q - 0.62 - de(d, 5) * 0.35), 3.85 + j * 1.35 + de(d, 6) * 0.6 > plafond - 1.2 ? 4.1 : 3.85 + j * 1.35 + de(d, 6) * 0.6, 0.3 + de(d, 7) * 0.26, 0.22 + de(d, 8) * 0.22, d, OCRE)
+          const haut = 3.85 + j * 1.35 + de(d, 6) * 0.6
+          const y = haut > plafond - 1.2 ? 4.1 : haut
+          // le front a ses archères : on n'écaille pas la pierre
+          if (de(d, 4) < 0.5 && (i > 0 || y < h - 0.42 || y > h + 1.5)) ecaille(m, f, cote * (q - 0.62 - de(d, 5) * 0.35), y, 0.3 + de(d, 7) * 0.26, 0.22 + de(d, 8) * 0.22, d, OCRE)
         }
         for (const y of [4.4, 6.2]) for (const x of [-q + 0.3, q - 0.3]) if (y < plafond - 1) boulin(m, f, x, y)
       })
@@ -1202,6 +1205,7 @@ function breteche(k: Macon, x: number, y: number, z: number, g: number): void {
 
 // ── la douve maçonnée ───────────────────────────────────────────────────────
 
+const HALAGE = hex('#8f8159')
 /** l'escarpe et la contrescarpe : deux murs qui tiennent les berges, coiffés d'une margelle */
 function* douve(k: Macon): Generator<void> {
   const { m, n } = k
@@ -1216,6 +1220,8 @@ function* douve(k: Macon): Generator<void> {
     const c = nuancer(clair, 0.86 + de(i, 95) * 0.14)
     k.pan(t0, t1, [[A + 0.12, -2.3, MAT.MOELLON, vase], [A + 0.05, -0.72, n >= 4 ? MAT.PIERRE : MAT.MOELLON, t], [A, -0.16, MAT.ENDUIT, c], [A + 0.07, -0.13, MAT.ENDUIT, c], [A + 0.07, 0.03, MAT.ENDUIT, c], [A - 0.42, 0.03, MAT.ENDUIT, c], [A - 0.42, -0.2]])
     k.pan(t0, t1, [[B + 0.44, -0.3, MAT.ENDUIT, c], [B + 0.44, 0.04, MAT.ENDUIT, c], [B - 0.07, 0.04, MAT.ENDUIT, c], [B - 0.07, -0.12, MAT.ENDUIT, c], [B, -0.15, n >= 4 ? MAT.PIERRE : MAT.MOELLON, t], [B - 0.05, -0.72, MAT.MOELLON, vase], [B - 0.12, -2.3]])
+    // le chemin de halage : sans lui on verrait l'eau entre l'herbe et la margelle
+    k.pan(t0, t1, [[B + 1.12, -0.06, MAT.ROCHE, HALAGE], [B + 0.98, 0.012, MAT.ROCHE, nuancer(HALAGE, 0.94 + de(i, 102) * 0.1)], [B + 0.42, 0.004]])
     k.auMur((t0 + t1) / 2, 0, () => {
       // joints de margelle, herbes du bord, roseaux au ras de l'eau
       if (de(i, 96) < 0.5) k.touffe((de(i, 97) - 0.5) * 0.9, 0.02, A - 0.42, 0.2, i + 40)
@@ -1223,8 +1229,10 @@ function* douve(k: Macon): Generator<void> {
       if (de(i, 101) < 0.3) k.touffe(0, -0.88, B - 0.2, 0.5, i + 170, hex('#6b7440'))
       berge(k, i, A, B)
       if (n >= 4 && i % 6 === 3) {
-        m.boite(0, 0.04, B + 0.2, 0.3, 0.42, 0.3, MAT.ENDUIT, clair)
-        m.pavillon(0, 0.46, B + 0.2, 0.3, 0.3, 0.14, MAT.ENDUIT, clair, 0.03)
+        // une borne : on y attache la barque et l'âne
+        taille(m, 0, 0.03, B + 0.2, 0.3, 0.4, 0.3, MAT.ENDUIT, nuancer(clair, 0.96), i, 0.03, [0, 1, 2, 3])
+        taille(m, 0, 0.41, B + 0.2, 0.38, 0.08, 0.38, MAT.ENDUIT, clair, i + 1, 0.022, [0, 1, 2, 3])
+        for (let q = 0; q < 4; q++) k.a.dans(0, 0, B + 0.2, (q * PI) / 2, () => m.quad([-0.18, 0.48, 0.18], [0.18, 0.48, 0.18], [0, 0.6, 0], [0, 0.6, 0], MAT.ENDUIT, clair))
       }
       // un déversoir de la ville
       if (i % 30 === 11) {

@@ -28,7 +28,7 @@ function parer(a: Atelier, demi: number, large: number, y0: number, y1: number, 
       const p = fruit ? pente(y) : 0
       return [u * (1 + p / l), y, q + p + e]
     }
-    a.dans(0, 0, 0, (i * PI) / 2, () =>
+    a.dans(0, 0, 0, (i * PI) / 2, () => m.dePres(() =>
       assises(m, f, -l, l, ys, {
         mat: creux > 2 ? MAT.ROCHE : MAT.ENDUIT,
         t: (_, y, b) => nuancer(veine(t, b), 0.86 + Math.min(1, Math.max(0, y) / 1.2) * 0.14),
@@ -36,7 +36,7 @@ function parer(a: Atelier, demi: number, large: number, y0: number, y1: number, 
         large: creux > 2 ? [0.3, 0.72] : [0.42, 1.05],
         g: g + i * 211,
         double: 0.14,
-      }))
+      })))
   }
 }
 
@@ -72,6 +72,11 @@ export function habillerRedoute(a: Atelier, n: number, w: number, h: number, t: 
     k.pierres(0.35, 0, 0.55, 0.9)
     return
   }
+  // de loin, deux ressauts suffisent à dire le fruit
+  m.deLoin(() => {
+    m.boite(0, 0, 0, w + 0.4, 0.22, 4.4, MAT.MOELLON, nuancer(pierre, 0.7))
+    m.boite(0, 0.22, 0, w + 0.2, 0.5, 4.2, n >= 3 ? MAT.PIERRE : MAT.MOELLON, nuancer(pierre, 0.85))
+  })
   if (n === 2) {
     // le moellon garde sa face ; le pied et les angles sont de gros blocs roulés
     parer(a, 2, l, -0.05, 0.82, 0.42, pierre, 41, true, [0, 1, 2, 3], 3)
@@ -86,6 +91,7 @@ export function habillerRedoute(a: Atelier, n: number, w: number, h: number, t: 
         }
       })
     for (let i = 0; i < 4; i++) k.touffe(-l + 0.8 + i * 1.9, 0.02, 2.3, 0.22 + de(i, 5) * 0.12, 31 + i)
+    m.ranger()
     return
   }
   // le bandeau peint et le cordon restent nus : les pierres s'arrêtent dessous
@@ -137,7 +143,7 @@ export function habillerRedoute(a: Atelier, n: number, w: number, h: number, t: 
     let u = 0.14
     for (let q = 0; u < fin - 0.1; q++) {
       const b = Math.min(fin, u + 0.44 + de(j * 9 + q, 3) * 0.5)
-      bloc(m, plan(1.5), l + u, l + (fin - b < 0.24 ? fin : b), ys[j], ys[j + 1], 0.045, MAT.ENDUIT, veine(pierre, j * 9 + q), j * 31 + q + 400)
+      m.dePres(() => bloc(m, plan(1.5), l + u, l + (fin - b < 0.24 ? fin : b), ys[j], ys[j + 1], 0.045, MAT.ENDUIT, veine(pierre, j * 9 + q), j * 31 + q + 400))
       u = fin - b < 0.24 ? fin : b
     }
   }
@@ -148,6 +154,7 @@ export function habillerRedoute(a: Atelier, n: number, w: number, h: number, t: 
   k.touffe(l - 0.9, 0.02, 2.3, 0.2, 9)
   // le lierre a pris le nord, où personne ne tire
   k.lierre(-l + 0.75, 0.1, h * 0.62, (y) => 2.05 + pente(y), 23 + n)
+  m.ranger()
 }
 
 /** une tour d'angle : la pierre jusqu'à la chambre, puis l'enduit entre deux chaînes */

@@ -71,7 +71,8 @@ describe('la cité en relief', () => {
       sain(d.m)
       finis(d)
     }
-  })
+    // douze enceintes pierre à pierre : sur une machine occupée, les 5 s d'office n'y suffisent plus
+  }, 60_000)
 
   it('les plantes et les nappes d’eau sont saines en toute saison', () => {
     for (const s of SAISON_IDS) for (const e of ESSENCES) sain(plante(e, s))

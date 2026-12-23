@@ -512,8 +512,8 @@ function modelerHeros(): Glaise {
   g.fuseau([0.12, 0.74, 0.01], [0.205, 0.64, 0.03], 0.036, 0.028, 0.02)
   g.fuseau([0.205, 0.64, 0.03], [0.23, 0.75, 0.05], 0.028, 0.02, 0.015)
   g.oeuf([0.234, 0.765, 0.055], [0.026, 0.028, 0.03], 0.012)
-  g.fuseau([0.236, 0.01, 0.05], [0.236, 1.02, 0.05], 0.011, 0.011, 0.004)
-  g.fuseau([0.236, 1.0, 0.05], [0.236, 1.1, 0.05], 0.022, 0.004, 0.004)
+  g.fuseau([0.236, 0.01, 0.05], [0.236, 1.02, 0.05], 0.0145, 0.0145, 0.004)
+  g.fuseau([0.236, 1.0, 0.05], [0.236, 1.1, 0.05], 0.024, 0.008, 0.004)
   // le grand bouclier rond, vu de trois quarts
   g.oeuf([-0.135, 0.6, 0.075], [0.155, 0.165, 0.045], 0.006)
   g.oeuf([-0.135, 0.6, 0.135], [0.13, 0.14, 0.035], -0.01)
@@ -523,7 +523,7 @@ function modelerHeros(): Glaise {
 let heros: Moulage | undefined
 /** `sx` : -1 le tourne vers la gauche */
 export function bas(m: Maillage, sx: 1 | -1, t: Teinte, fond: Teinte): void {
-  heros ??= mouler(modelerHeros(), [-0.34, -0.04, -0.1, 0.3, 1.14, 0.18], 0.0195)
+  heros ??= mouler(modelerHeros(), [-0.34, -0.04, -0.1, 0.3, 1.14, 0.18], 0.019)
   couler(m, heros, MAT.MARBRE, (_, n, ao) => meler(fond, nuancer(t, 0.98 + n[1] * 0.08), Math.min(1, 0.25 + ao * 0.85)), [sx, 0.55])
 }
 

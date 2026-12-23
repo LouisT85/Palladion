@@ -315,8 +315,8 @@ function cabosse(m: Maillage, c: V3, n: V3, r: number): void {
       const h = bombe(x, y)
       const p = [0, 1, 2].map((k) => c[k] + (T[k] * x + B[k] * y + n[k] * (h - 0.18)) * r) as V3
       const rai = q > 0.2 && q < 0.7 ? Math.max(0, cos(b * 8)) : 0
-      const gris = doux(0.1, 0.9, flou(x * 3, y * 3, 6) + 0.25) * 0.75
-      m.sommet(p, norm([0, 1, 2].map((k) => n[k] - T[k] * dx - B[k] * dy) as V3), nuancer(meler(meler([170, 118, 60], [104, 116, 84], gris), [206, 158, 82], rai * 0.7), (q > 0.86 ? 0.86 : 1) * (0.96 + flou(x * 9, y * 9, 2) * 0.1)), x, y, MAT.UNI) // mat : poli, il ne montrerait que le ciel
+      const gris = doux(0.1, 0.9, flou(x * 3, y * 3, 6) + 0.1) * 0.55
+      m.sommet(p, norm([0, 1, 2].map((k) => n[k] - T[k] * dx - B[k] * dy) as V3), nuancer(meler(meler([216, 156, 82], [128, 134, 94], gris), [244, 198, 112], rai * 0.75), (q > 0.86 ? 0.86 : 1) * (0.96 + flou(x * 9, y * 9, 2) * 0.1)), x, y, MAT.UNI) // mat : poli, il ne montrerait que le ciel
     }
   for (let j = 0; j < R.length - 1; j++)
     for (let i = 0; i < seg; i++) {
@@ -2283,7 +2283,7 @@ export const forge: Batir = (a, n) => {
         fil(m, [[u, 0.24, v, 0.013], [u + sin(b) * 0.09, 0.36 + R() * 0.08, v + cos(b) * 0.09, 0.014], [u + sin(b + 0.9) * 0.2, 0.34 + R() * 0.12, v + cos(b + 0.9) * 0.2, 0.009]], MAT.BRONZE, i % 3 ? C.bronze : [138, 134, 88], 4)
       }
       // un bouclier enfoncé d'un coup de masse, un casque sans cimier
-      cabosse(m, [cx + 0.23, 0.263, cz + 0.36], norm([0.5, 0.36, 0.78]), 0.27)
+      cabosse(m, [cx + 0.42, 0.25, cz + 0.12], norm([0.72, 0.36, 0.6]), 0.26)
       a.dans(cx - 0.36, 0.02, cz + 0.12, -0.7, () => m.galbe(0, 0, 0, [[0.1, 0], [0.105, 0.05], [0.115, 0.13], [0.095, 0.2], [0, 0.235]], 12, MAT.BRONZE, nuancer(C.bronze, 0.92), 1.15, 2))
     }
     if (n >= 4) {

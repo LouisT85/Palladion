@@ -692,8 +692,8 @@ function grenadier(m: Maillage, R: Alea, saison: Saison3D): void {
       // la fleur : un calice de cire et ses pétales froissés ; le fruit : la couronne en bas
       if (saison !== 'automne') brin(m, [q[0], q[1] - 0.05, q[2]], [q[0] + 0.012, q[1] + 0.02, q[2] + 0.01], 0.013, nuancer([218, 66, 36], 0.85 + R() * 0.3), 0.048)
       else {
-        m.sphere(q[0], q[1] - 0.12, q[2], 0.062, MAT.UNI, nuancer([176, 56, 40], 0.8 + R() * 0.4), 7)
-        fil(m, [[q[0], q[1] - 0.17, q[2], 0.012], [q[0], q[1] - 0.205, q[2], 0.024]], MAT.UNI, [140, 50, 34], 5)
+        m.sphere(q[0], q[1] - 0.12, q[2], 0.05, MAT.UNI, nuancer(meler([142, 58, 40], [170, 120, 58], R() * 0.45), 0.85 + R() * 0.25), 7)
+        fil(m, [[q[0], q[1] - 0.16, q[2], 0.01], [q[0], q[1] - 0.19, q[2], 0.02]], MAT.UNI, [118, 58, 36], 5)
       }
     }
   }
@@ -713,7 +713,7 @@ function olivier(m: Maillage, R: Alea, saison: Saison3D): void {
 /** le verger : ce qui pousse ici depuis toujours, un arbre de chaque, avec ce qu'il faut pour le cueillir */
 export function verger(a: Atelier, z: number, saison: Saison3D, sol: (x: number, z: number) => number): void {
   const { m } = a
-  const E: [Essence, number, number][] = [['figuier', 0.1, 1.0], ['grenadier', 2.2, 0.92], ['olivier', 4.3, 0.8]]
+  const E: [Essence, number, number][] = [['figuier', 0.1, 0.86], ['grenadier', 2.2, 0.92], ['olivier', 4.3, 0.8]]
   E.forEach(([e, x, k], i) => {
     const R = alea(7780 + i)
     a.dans(x, 0, z, 0.6 + i * 1.7, () => avec(m, R, () => (e === 'grenadier' ? grenadier(m, R, saison) : e === 'olivier' ? olivier(m, R, saison) : dresser(m, e, saison))), k)
@@ -727,14 +727,14 @@ export function verger(a: Atelier, z: number, saison: Saison3D, sol: (x: number,
   const R = alea(7790)
   // l'échelle contre le figuier, et le panier au pied, doublé de feuilles
   echelle(m, [-0.52, 0, z + 0.72], [-0.12, 1.55, z + 0.1], 0.34, 6)
-  const panier = (x: number, zz: number, t: Teinte, k: number) => {
+  const panier = (x: number, zz: number, t: V3, t2: V3, nb: number, r: number, k: number) => {
     const y = sol(x, zz)
     tourner(m, x, y, zz, [[0.12 * k, 0], [0.18 * k, 0.1 * k], [0.2 * k, 0.21 * k], [0.215 * k, 0.225 * k], [0.18 * k, 0.21 * k], [0.15 * k, 0.12 * k], [0, 0.12 * k]], 13, MAT.CHAUME, (b, h) => nuancer(OSIER, 0.86 + (Math.round(b * 4 + h * 40) % 2) * 0.2), { relief: (b, h) => sin(b * 13 + h * 90) * 0.004 })
     fil(m, Array.from({ length: 7 }, (_, i) => [x + cos((i / 6) * PI) * 0.2 * k, y + (0.2 + sin((i / 6) * PI) * 0.2) * k, zz, 0.011]), MAT.BOIS, C.boisSombre, 4)
-    if (cueille) for (let i = 0; i < 6; i++) m.sphere(x + cos(i * 2.4) * 0.06 * Math.sqrt(i) * k, y + (0.2 - i * 0.003) * k, zz + sin(i * 2.4) * 0.06 * Math.sqrt(i) * k, 0.052 * k, MAT.UNI, nuancer(t, 0.78 + R() * 0.4), 5)
+    if (cueille) for (let i = 0; i < nb; i++) m.sphere(x + cos(i * 2.4) * (0.15 - r) * Math.sqrt(i / nb) * 1.2 * k, y + (0.2 - i * 0.003) * k, zz + sin(i * 2.4) * (0.15 - r) * Math.sqrt(i / nb) * 1.2 * k, r * k, MAT.UNI, nuancer(meler(t, t2, R() * 0.7), 0.8 + R() * 0.35), 5)
   }
-  panier(0.42, z + 0.78, [96, 62, 84], 1)
-  panier(2.95, z + 0.45, [176, 54, 40], 1.05)
+  panier(0.42, z + 0.78, [62, 40, 56], [104, 112, 62], 12, 0.036, 1)
+  panier(2.95, z + 0.45, [146, 56, 40], [168, 122, 62], 7, 0.05, 1.05)
   if (saison === 'automne') {
     // la récolte des olives : le drap sous l'arbre, la gaule, les fruits déjà tombés
     nappe(m, [[3.35, sol(3.35, z + 0.95) + 0.03, z + 0.95], [5.3, sol(5.3, z + 0.95) + 0.03, z + 0.95], [5.2, sol(5.2, z - 0.8) + 0.03, z - 0.8], [3.4, sol(3.4, z - 0.8) + 0.03, z - 0.8]], 12, 10, MAT.TISSU, (u, v) => nuancer([206, 188, 150], 0.92 + flou(u * 7, v * 6, 3) * 0.1), { relief: (u, v) => 0.025 + flou(u * 6, v * 6, 2) * 0.03 })

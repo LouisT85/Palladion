@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { creerBataille, GEO_EXPEDITION, tickBataille } from '../../game/combat'
 import { VILLAGES_CIBLES, VILLAGES_PAR_ID } from '../../game/expeditions'
 import { ouvragesDe } from '../../game/ouvrages'
@@ -109,6 +109,9 @@ const passages = new Map<number, [number, number][]>()
 function passage(mur: number): [number, number][] {
   const deja = passages.get(mur)
   if (deja) return deja
+  // la bataille tire au sort : à graine fixe, le même verdict à chaque passage
+  let g = mur * 7919 + 17
+  const hasard = vi.spyOn(Math, 'random').mockImplementation(() => ((g = (g * 16807) % 2147483647) - 1) / 2147483646)
   const files = Object.fromEntries(FILES.map((k) => [k, new File12()]))
   const v = VILLAGES_CIBLES.find((q) => q.mur === mur)!
   const b = creerBataille({ attaquants: [{ enemy: 'hoplite', count: 28 }, { enemy: 'lancier', count: 12 }, { enemy: 'archer', count: 12 }, { enemy: 'belier', count: 2 }, { enemy: 'char', count: 2 }], defenseurs: v.garnison, wallLevel: mur, now: 0, geo: GEO_EXPEDITION, campJoueur: 'attaque' })
@@ -126,6 +129,7 @@ function passage(mur: number): [number, number][] {
     bat.image({ lastSeen: Math.floor(i / 5) * 250 } as never, 0.05, i * 50, { b, n: mur, tours: 0 })
     if (i % 4 === 0) for (const { p: [x, , z] } of bat.gens.values()) if (Math.hypot(x, z) > 35) l.set(`${Math.round(x * 3)}/${Math.round(z * 3)}`, [x, z])
   }
+  hasard.mockRestore()
   const q = [...l.values()]
   passages.set(mur, q)
   return q
@@ -140,8 +144,8 @@ describe('le passage de la colonne', () => {
       const sol = { px: new Uint8Array(0), herbe: () => true }
       const l = passage(v.mur)
       expect(l.length).toBeGreaterThan(400)
-      // ils tiennent dans le passage que voie.ts dégage
-      for (const [x, z] of l) expect(horsPassage(x, z), `${x.toFixed(1)}, ${z.toFixed(1)}`).toBeLessThan(0.4)
+      // ils tiennent dans le passage que voie.ts dégage : les premiers obstacles sont à 1,3 de son bord
+      for (const [x, z] of l) expect(horsPassage(x, z), `${x.toFixed(1)}, ${z.toFixed(1)}`).toBeLessThan(0.7)
       const { semis, solides } = orner(v, 'printemps', sol, bati, semer(v.terrain, v.id.length * 13 + v.id.charCodeAt(0), v.mur >= 3, 'printemps', sol, b.arbres, bati))
       expect(solides.length).toBeGreaterThan(20)
       const pres = (x: number, z: number, r: number) => l.find(([u, w]) => Math.hypot(u - x, w - z) < r)

@@ -1,10 +1,13 @@
 import { alea } from '../../components/map/art'
 import { GEO_EXPEDITION } from '../../game/combat'
 import type { VillageCible } from '../../game/expeditions'
+import { foret, lointain } from '../horizon'
 import { MAT, Maillage } from '../maillage'
-import { bruit, fbm, lisse, mix, norm } from '../maths'
+import { borne, bruit, fbm, lisse, mix, norm } from '../maths'
 import type { Saison3D, Semis } from '../plantes'
+import { SEUIL_PORTE } from '../rues'
 import { DOUVE, PONT, R_MUR, SOL_PX, SOL_U, surPont, Y_EAU } from '../terrain'
+import type { Plan } from './voie'
 
 /*
  * ═══════════════════════════ LE PAYS DES AUTRES ═══════════════════════════
@@ -72,6 +75,22 @@ function crete(x: number, z: number): number {
   return cr
 }
 
+/**
+ * L'horizon de chez nous, vu d'ailleurs : la même Ida, les mêmes contreforts, tournés
+ * pour qu'on les ait devant soi en montant à la porte. L'angle dit de quel côté se
+ * lève la chaîne ; il est choisi pour que la mer de lointains.ts tombe sur la nôtre.
+ */
+const IDA: Record<Terrain, number> = { plaine: -2.7, colline: -2.15, cote: -2.3, ile: 0.1 }
+/** la chaîne vue de plus ou moins près : du comptoir, au bord de l'eau, elle n'est qu'une ligne */
+const HAUT: Record<Terrain, number> = { plaine: 1, colline: 1.12, cote: 0.62, ile: 0.9 }
+const tourner = (t: Terrain): ((x: number, z: number) => [number, number]) => {
+  const d = -Math.PI / 2 - IDA[t]
+  const [c, s] = [Math.cos(d), Math.sin(d)]
+  return (x, z) => [x * c - z * s, x * s + z * c]
+}
+const TOURS = Object.fromEntries((Object.keys(IDA) as Terrain[]).map((t) => [t, tourner(t)])) as Record<Terrain, ReturnType<typeof tourner>>
+const auFond = (t: Terrain, x: number, z: number, r: number): number => lointain(...TOURS[t](x, z), r) * HAUT[t]
+
 /** le sol tel qu'il est creusé, fond de fossé compris ; plat sous la place */
 export function lit(t: Terrain, x: number, z: number, douve = false): number {
   const r = Math.hypot(x, z)
@@ -90,16 +109,16 @@ export function lit(t: Terrain, x: number, z: number, douve = false): number {
       // des bancs de roche affleurent dans la pente
       const banc = bruit(x * 0.06 + 2, z * 0.06) * (1 - doux)
       h += lisse(0.55, 0.8, banc) * 3.4 * lisse(44, 56, r) * route
-      if (r > 110) h += lisse(120, 330, r) * crete(x, z) * 62
+      if (r > 100) h += auFond(t, x, z, r)
     } else {
       h = Math.max(-0.05, hors * (bosse * 1.4 - 0.35 + grain) * (0.12 + 0.88 * route))
-      if (r > 95 && t !== 'ile') h += lisse(105, 320, r) * crete(x, z) * (z < 0 ? 36 : 20)
+      if (r > 90 && t !== 'ile') h += auFond(t, x, z, r)
       if (t === 'ile') {
         const m = auLarge(t, x, z)
         // des falaises à l'ouest et au nord, coiffées de garrigue
         const a = Math.atan2(z, x)
         const abrupt = lisse(0.75, 1.5, Math.abs(Math.atan2(Math.sin(a - 0.25), Math.cos(a - 0.25))))
-        h += r < 130 ? abrupt * lisse(42, 56, r) * (2.6 + 4.6 * bruit(x * 0.05 + 1, z * 0.05 + 6)) * lisse(1, -5, m) : crete(x, z) * 52 * lisse(6, -60, m)
+        h += r < 130 ? abrupt * lisse(42, 56, r) * (2.6 + 4.6 * bruit(x * 0.05 + 1, z * 0.05 + 6)) * lisse(1, -5, m) : (x > 230 ? auFond(t, x, z, r) + 3 : crete(x, z) * 52) * lisse(6, -60, m)
         const fond = -5.5 - Math.min(9, Math.max(0, m) * 0.05)
         h = mix(mix(h * lisse(2, -26, m), h, abrupt), fond, mix(lisse(-6, 15, m), lisse(-1.2, 5, m), abrupt * (r < 130 ? 1 : 0)))
       }
@@ -118,27 +137,71 @@ export function lit(t: Terrain, x: number, z: number, douve = false): number {
 export const hauteur = (t: Terrain, x: number, z: number, douve = false): number => (douve && surPont(x, z) ? PONT.y : lit(t, x, z, douve))
 
 const ANG = 384
-export function maillerTerrain(t: Terrain, douve: boolean): Maillage {
+/** au-delà, le sol n'est plus qu'un paysage : il dit au shader ses crêtes, ses bois et ses neiges, comme lointains.ts */
+const PAYS = 92
+/** `plan` : la voirie, dont le lit se creuse d'un pouce ; le pied, lui, se pose sur le dessus des pierres */
+export function maillerTerrain(t: Terrain, douve: boolean, plan?: Plan): Maillage {
   const m = new Maillage(1)
-  const R: number[] = [0.01]
-  for (let r = 3; r < 34; r += 3) R.push(r)
-  for (let r = 34; r < 40.2; r += douve ? 0.28 : 1) R.push(r)
+  const R: number[] = [0.01, 1.5, 3]
+  for (let r = 3.5; r < 33.6; r += 0.5) R.push(r)
+  for (let r = 34; r < 40.2; r += douve ? 0.28 : 0.6) R.push(r)
   for (let r = 41; r < 88; r += 0.9) R.push(r)
-  for (let r = 88, p = 1; r < 760; r += p, p *= 1.04) R.push(r)
-  for (const r of R)
+  // les coteaux et la face de la chaîne méritent un maillage serré, le fond s'en passe
+  for (let r = 88; r < 900; r += r < 245 ? 2 + (r - 88) * 0.013 : r < 430 ? 4.4 : r < 600 ? 10 : 26) R.push(r)
+  const N = ANG + 1
+  const [C, S] = [Math.cos, Math.sin].map((f) => Array.from({ length: N }, (_, i) => f((i / ANG) * Math.PI * 2)))
+  const de = R.findIndex((r) => r >= 41)
+  // passé le fossé, chaque sommet lit ses voisins au lieu de redemander quatre fois le relief
+  const H = new Float32Array(R.length * N)
+  for (let j = de; j < R.length; j++) for (let i = 0; i < N; i++) H[j * N + i] = i === ANG ? H[j * N] : lit(t, C[i] * R[j], S[i] * R[j], douve)
+  const h = (j: number, i: number) => H[borne(j, de, R.length - 1) * N + ((i % ANG) + ANG) % ANG]
+  /** jusqu'où monte l'horizon dans cette direction : matin et soir, la montagne met ses ravines à l'ombre */
+  const horizon = (x: number, y: number, z: number, dx: number, dz: number): number => {
+    let q = 0
+    for (let d = 11; d < 150; d *= 2.3) {
+      const [px, pz] = [x + dx * d, z + dz * d]
+      const r = Math.hypot(px, pz)
+      if (r < PAYS || r > 640) continue
+      let [a, b] = [de, R.length - 1]
+      while (b - a > 1) R[(a + b) >> 1] <= r ? (a = (a + b) >> 1) : (b = (a + b) >> 1)
+      q = Math.max(q, (h(a, Math.round((Math.atan2(pz, px) / (Math.PI * 2)) * ANG)) - y) / d)
+    }
+    return q
+  }
+  const haut = t === 'colline' ? 20 : 0
+  for (const [j, r] of R.entries())
     for (let i = 0; i <= ANG; i++) {
-      const a = (i / ANG) * Math.PI * 2
-      const x = Math.cos(a) * r
-      const z = Math.sin(a) * r
+      const [x, z] = [C[i] * r, S[i] * r]
+      const creux = plan && r < 88 && !(douve && surPont(x, z, 0.4)) ? 0.07 * plan.lit(x, z) : 0
+      if (j > de) {
+        const y = h(j, i)
+        const j1 = Math.min(R.length - 1, j + 1)
+        const [pr, pt] = [(h(j1, i) - h(j - 1, i)) / (R[j1] - R[j - 1]), (h(j, i + 1) - h(j, i - 1)) / ((2 * r * Math.PI * 2) / ANG)]
+        const n = norm([-(pr * C[i] - pt * S[i]), 1, -(pr * S[i] + pt * C[i])])
+        if (r <= PAYS) {
+          m.sommet([x, y - creux, z], n, [255, 255, 255], x, z, MAT.SOL)
+          continue
+        }
+        const v = (a: number, b: number) => (h(j + a, i) + h(j - a, i) + h(j, i + b) + h(j, i - b)) / 4
+        const cr = borne(0.5 + (y - v(2, 3)) * 0.11 + (y - v(5, 7)) * 0.03, 0, 1)
+        const pente = Math.hypot(pr, pt)
+        const f = r < 560 && y + haut > 1.5 ? foret(...TOURS[t](x, z), y + haut, pente) * lisse(PAYS, PAYS + 16, r) : 0
+        const nv = y + haut < 26 ? 0 : lisse(54, 96, y + haut * 0.6 + (cr - 0.5) * -34 - Math.max(0, pente - 0.7) * 30 - n[2] * 9 + (bruit(x * 0.031, z * 0.031) - 0.5) * 22)
+        const e = y > 9 && r > 160 && r < 560 ? [horizon(x, y, z, 0.94, 0.34), horizon(x, y, z, -0.99, 0.14)] : [0, 0]
+        m.sommet([x, y, z], n, [cr * 255, f * 255, nv * 255], e[0], e[1], MAT.SOL, borne((r - PAYS) / 16, 0, 1) * 255)
+        continue
+      }
+      const plat = r < 33.7
       const d = 0.35 + r * 0.004
-      const plat = r < 33.5
       const n = plat ? ([0, 1, 0] as [number, number, number]) : norm([lit(t, x - d, z, douve) - lit(t, x + d, z, douve), 2 * d, lit(t, x, z - d, douve) - lit(t, x, z + d, douve)])
-      m.sommet([x, plat ? 0 : lit(t, x, z, douve), z], n, [255, 255, 255], x, z, MAT.SOL)
+      m.sommet([x, (plat ? 0 : lit(t, x, z, douve)) - creux, z], n, [255, 255, 255], x, z, MAT.SOL)
     }
   for (let j = 0; j < R.length - 1; j++)
     for (let i = 0; i < ANG; i++) {
-      const k = j * (ANG + 1) + i
-      m.idx.push(k, k + 1, k + ANG + 2, k, k + ANG + 2, k + ANG + 1)
+      const k = j * N + i
+      // au loin, la diagonale suit la pente la plus douce : une arête reste une arête
+      if (R[j] > PAYS && Math.abs(h(j, i) - h(j + 1, i + 1)) > Math.abs(h(j, i + 1) - h(j + 1, i))) m.idx.push(k, k + 1, k + N, k + 1, k + N + 1, k + N)
+      else m.idx.push(k, k + 1, k + N + 1, k, k + N + 1, k + N)
     }
   return m
 }
@@ -150,7 +213,8 @@ export function maillerMer(t: Terrain): [Float32Array, Uint32Array] | null {
   const id: number[] = []
   const N = 300
   const R: number[] = []
-  for (let r = 42, p = 0.8; r < 760; r += p, p *= 1.03) R.push(r)
+  // jusqu'à toucher le ciel, un peu plus loin que la terre
+  for (let r = 42, p = 0.8; r < 1150; r += p, p *= 1.03) R.push(r)
   for (const r of R)
     for (let i = 0; i <= N; i++) {
       const a = (i / N) * Math.PI * 2
@@ -193,8 +257,11 @@ export interface PlanSol {
   px: Uint8Array
   herbe: (x: number, z: number) => boolean
 }
+/** le lit de pose des vraies pierres, que FS_SOL reconnaît à sa valeur : voir terrain.ts */
+const LIT = '#333333'
 /** même code que la cité : r terre battue, g dallage, b ornières, a labours */
-export function dessinerSol(t: Terrain, mur: number, dalle: Emprise | null, lieux: Emprise[]): PlanSol {
+export function dessinerSol(t: Terrain, mur: number, plan: Plan, lieux: readonly Emprise[]): PlanSol {
+  const V = plan.voie
   const calque = (f: (g: CanvasRenderingContext2D) => void): Uint8ClampedArray => {
     const c = document.createElement('canvas')
     c.width = c.height = SOL_PX
@@ -219,19 +286,44 @@ export function dessinerSol(t: Terrain, mur: number, dalle: Emprise | null, lieu
     p.forEach((q, i) => (i ? g.lineTo(...q) : g.moveTo(...q)))
     g.stroke()
   }
+  /** la même courbe que `courbe` dans voirie.ts : la terre suit les pierres */
+  const suivre = (g: CanvasRenderingContext2D, r: readonly [number, number][], l: number, de = -90, a = 90) => {
+    g.save()
+    g.beginPath()
+    g.rect(de, -90, a - de, 180)
+    g.clip()
+    g.lineWidth = l
+    g.beginPath()
+    g.moveTo(...r[0])
+    for (let i = 1; i < r.length - 1; i++) g.quadraticCurveTo(...r[i], (r[i][0] + r[i + 1][0]) / 2, (r[i][1] + r[i + 1][1]) / 2)
+    g.lineTo(...r[r.length - 1])
+    g.stroke()
+    g.restore()
+  }
+  const rect = (g: CanvasRenderingContext2D, p: { x: number; z: number; w: number; d: number; a: number }, m: number) => {
+    g.save()
+    g.translate(p.x, p.z)
+    g.rotate(-p.a)
+    g.fillRect(-p.w / 2 - m, -p.d / 2 - m, p.w + 2 * m, p.d + 2 * m)
+    g.restore()
+  }
+  const [route, rue] = [V.dehors > 0.75, V.dedans > 0.75]
   const terre = calque((g) => {
     g.filter = 'blur(4px)'
-    trait(g, CHEMIN, 4.2)
+    suivre(g, CHEMIN, route ? V.demi * 2 + 0.7 : 4, 30)
+    suivre(g, CHEMIN, rue ? V.rue * 2 + 1 : 3.8, -90, 30.5)
+    for (const r of plan.allees) suivre(g, r, V.belle ? 1.9 : 1.2)
     for (const l of lieux) {
-      trait(g, [[14, 1], [l.x, l.z]], 1.7)
-      rond(g, l, 1.25)
+      if (l.r < 2.2 && Math.hypot(l.x, l.z) < 30) trait(g, [[Math.max(8, Math.min(28, l.x)), 0.5], [l.x, l.z]], 1.1)
+      rond(g, l, l.r < 2.2 ? 1.1 : 1)
     }
     g.filter = 'blur(10px)'
     // la troupe a couché l'herbe devant la porte et sur la place
-    g.fillStyle = '#a4a4a4'
+    g.fillStyle = '#8e8e8e'
     rond(g, { x: 9, z: 2, r: 11 })
+    g.fillStyle = '#7a7a7a'
     g.beginPath()
-    g.ellipse(45, 3, 10, 13, 0, 0, 7)
+    g.ellipse(43, 3, 9, 12, 0, 0, 7)
     g.fill()
     // l'herbe tient encore par îlots, à l'écart des pas
     const R = alea(77)
@@ -246,11 +338,29 @@ export function dessinerSol(t: Terrain, mur: number, dalle: Emprise | null, lieu
       g.ellipse(x, z, 0.6 + R() * 2.1, 0.4 + R() * 1.2, R() * 3, 0, 7)
       g.fill()
     }
+    // devant la porte aussi, l'herbe revient entre deux sièges
+    const Q = alea(1978)
+    for (let i = 0; i < 260; i++) {
+      const [x, z] = [36.5 + Q() * 22, (Q() - 0.5) * 32 + 2]
+      if (versChemin(x, z) < 2.6) continue
+      g.fillStyle = `rgba(0,0,0,${0.4 + Q() * 0.5})`
+      g.beginPath()
+      g.ellipse(x, z, 0.5 + Q() * 1.9, 0.4 + Q() * 1.1, Q() * 3, 0, 7)
+      g.fill()
+    }
     // et entre les roues, là où nul sabot ne passe
-    g.strokeStyle = 'rgba(0,0,0,.75)'
-    g.setLineDash([2.6, 1.1, 4.2, 1.9])
-    trait(g, CHEMIN, 0.5)
-    g.setLineDash([])
+    if (!route) {
+      g.strokeStyle = 'rgba(0,0,0,.75)'
+      g.setLineDash([2.6, 1.1, 4.2, 1.9])
+      suivre(g, CHEMIN, 0.5)
+      g.setLineDash([])
+    }
+    // sous les pierres, rien ne pousse
+    g.filter = 'blur(1px)'
+    g.fillStyle = g.strokeStyle = '#fff'
+    if (route) suivre(g, CHEMIN, V.demi * 2 - 0.3, SEUIL_PORTE[1], 82)
+    if (rue) suivre(g, CHEMIN, V.rue * 2 - 0.2, -90, SEUIL_PORTE[0])
+    for (const p of plan.places) rect(g, p, V.belle ? 0.25 : -0.4)
     g.filter = 'blur(10px)'
     if (mur > 0) {
       g.strokeStyle = '#888'
@@ -261,17 +371,22 @@ export function dessinerSol(t: Terrain, mur: number, dalle: Emprise | null, lieu
     }
   })
   const dalles = calque((g) => {
-    if (!dalle) return
-    g.filter = 'blur(1.5px)'
-    rond(g, dalle)
-    trait(g, CHEMIN.slice(5), 3)
+    g.filter = 'blur(0.6px)'
+    g.fillStyle = g.strokeStyle = LIT
+    if (V.belle) {
+      for (const p of plan.places) rect(g, p, 0.1)
+      for (const r of plan.allees) suivre(g, r, 1.6)
+    }
+    if (route) suivre(g, CHEMIN, (V.demi - 0.28) * 2, plan.voute ? SEUIL_PORTE[1] : SEUIL_PORTE[0], 79)
+    if (rue) suivre(g, CHEMIN, (V.rue - (V.belle ? 0 : 0.28)) * 2, -90, SEUIL_PORTE[0])
   })
-  // les roues ont creusé deux sillons jusqu'à la place, puis vers chaque bâtisse
+  // les roues ont creusé deux sillons jusqu'à la place, puis vers chaque bâtisse : là où il y a des pierres, elles n'ont rien creusé
   const ornieres = calque((g) => {
     g.filter = 'blur(1px)'
     for (const s of [-0.75, 0.75]) {
-      trait(g, CHEMIN.map(([x, z]) => [x, z + s]), 0.46)
-      lieux.forEach((l, i) => l.r < 1.9 || i % 2 || trait(g, [[13, 1 + s], [l.x * 0.6 + 6, l.z * 0.45 + s], [l.x, l.z + s]], 0.36))
+      if (!route) suivre(g, CHEMIN.map(([x, z]) => [x, z + s]), 0.46, 30)
+      if (!rue) suivre(g, CHEMIN.map(([x, z]) => [x, z + s]), 0.46, -90, 30)
+      if (V.dedans < 0.3) lieux.forEach((l, i) => l.r < 1.9 || i % 2 || trait(g, [[13, 1 + s], [l.x * 0.6 + 6, l.z * 0.45 + s], [l.x, l.z + s]], 0.36))
     }
   })
   const labours = calque((g) => {

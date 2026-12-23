@@ -107,6 +107,15 @@ Left to right: the 2D map, the first 3D version, the current one.
 
 </details>
 
+**Then everything reworked at eye level.** Walls, gate, agora, temple, houses, barracks, redoubt, forge,
+quarry, sawmill, harbour and farm were refined at all four levels without changing their layout: thatch
+laid in sheaves, tiles one by one, plaster that lets the brick show, carved pediments, tools next to the
+people who use them. Streets have their cobbles, kerbs, stalls and wash-houses; the approach road its
+lavender and poppies; the horizon its fields, river and hamlets. Expeditions received the same materials.
+Every building was photographed before and after, from the same angle at the same hour, at each level.
+
+![Before and after at eye level: temple, barracks, forge, harbour and gate](docs/3d-peaufinage.jpg)
+
 ![Chief creation, agora, forge, top of a tower](docs/3d-chef.jpg)
 
 **A living town.** It grows denser with the average level, from hamlet to capital, and its plaster
@@ -118,7 +127,7 @@ weather and time of day change the light.
 the gate. The melee forms a crescent around the breach, and the winners cheer before the report
 appears. Expeditions are played in relief too: eight kinds of places, four terrains.
 
-![Melee in the city, assault from the sky, siege of a fortress, storming of a hamlet](docs/3d-batailles.jpg)
+![The breach seen from the streets, assault from the sky, march on a fort, approach to a hamlet](docs/3d-batailles.jpg)
 
 **Gods, damage, defences.** Zeus, Poseidon, Athena and Ares appear above the front and act on the
 stone and the soldiers. A building that is hit cracks, burns, falls into ruin, then rises again
@@ -158,7 +167,9 @@ pierced by the arm, fighters inside walls, floating passers-by, leather-looking 
 the middle of a street, gate left open during an assault, works finished ahead of time. Then:
 invisible damage on buildings, three gods out of four with no visual, event pop-ups covering a
 fight, a picture frozen for up to 3 s on opening and 0.5 s whenever a building was finished (0.2 s
-at most now).
+at most now). Finally: laurels as white as coral under the snow, wheat turning white against the light,
+sage as tall as a man, a chief posted in front of a house instead of the breach, a picture frozen for
+half a second at the first assault.
 
 **On a phone** the game is played in landscape: held upright, it offers to switch to landscape and full
 screen (on iPhone you have to turn the device yourself). The screen belongs to the city: **a single
@@ -174,10 +185,11 @@ lets you force a quality and shows the measured frame rate.
 
 ![The phone, before and after: walls, assault, breach and end of an expedition](docs/telephone.jpg)
 
-**Known limits**: in a fresh browser the view opens in 7.5 to 8 s, including 1.4 s of frozen picture
-at the very start. On an RTX 5060 at 1920 × 1080 the GPU spends 6.5 to 9.2 ms per frame depending on
-the view, 0 to 1.1 ms of it on grass, clouds and cape, with a few frames of 35 to 90 ms during an
-assault; detail drops by itself when the card struggles, then climbs back after a calm spell; at the
+**Known limits**: in a fresh browser the view opens in about 9 s, including 1.5 s of frozen picture at
+the very start; that is about one second more than before the polishing pass. On the development PC (laptop
+RTX 5060) the GPU spends 6.4 to 11.4 ms per frame depending on the view at 1600 × 900. At 1920 × 1080
+the game holds 72 frames per second, assaults included, with a few frames of 35 to 100 ms during the
+battle; detail drops by itself when the card struggles, then climbs back after a calm spell; at the
 lowest tier the grass is gone. Nothing was tried on a modest machine or a physical gamepad
 (only a simulated one). The phone was tested by emulation in desktop Chrome, portrait and landscape:
 neither heat nor frame rate were measured on a real device. When the follow camera jumps from one
@@ -478,7 +490,7 @@ moves it. And every menu closes three ways: its **cross**, the **Esc** key, or a
 | **Content** | **41 dilemmas**, **55 missions** across 5 gated acts, **54 feats**, a campaign in 5 acts |
 | **Modes** | sandbox, **"The Fall" campaign**, **endless siege**, **weekly challenge** on a shared seed, plus **New Game +** |
 | **Time** | 4 seasons × 6 weathers, day/night cycle, ×1→×8 speeds, offline resolution up to 8 h |
-| **Tests** | **1,796** Vitest tests and **7** end-to-end Playwright journeys |
+| **Tests** | **1,832** Vitest tests and **7** end-to-end Playwright journeys |
 | **Saves** | `localStorage`, 3 slots, text export/import - no server, no account |
 
 ## Stack
@@ -502,7 +514,7 @@ npm run dev:test  # test mode: unlimited resources, instant builds and recruits,
                   #    an "Attack" button to trigger an assault on demand
 npm run build     # production into dist/ (shell, art and story in three chunks)
 npm run preview   # test the build
-npm test          # 1,796 Vitest tests on the game rules
+npm test          # 1,832 Vitest tests on the game rules
 ```
 
 The seven end-to-end journeys are in Playwright **Python** - the technology already present in

@@ -111,6 +111,16 @@ De gauche à droite : la carte 2D, la première 3D, la version actuelle.
 
 </details>
 
+**Puis tout repassé, à hauteur d'homme.** Murailles, porte, agora, temple, maisons, caserne, redoute,
+forge, carrière, scierie, port et ferme ont été repris aux quatre niveaux, sans changer leur plan : du
+chaume en gerbes, des tuiles une à une, des enduits qui laissent voir la brique, des frontons sculptés,
+des outils près de ceux qui s'en servent. Les rues ont leurs pavés, leurs bordures, leurs étals et leurs
+lavoirs ; la voie d'approche, ses lavandes et ses coquelicots ; l'horizon, ses champs, sa rivière et ses
+hameaux. Les expéditions ont reçu les mêmes matières. Chaque bâtiment a été photographié avant et après,
+sous le même angle et à la même heure, à chacun de ses niveaux.
+
+![Avant et après, à hauteur d'homme : temple, caserne, forge, port et porte](docs/3d-peaufinage.jpg)
+
 ![Création du chef, agora, forge, sommet d'une tour](docs/3d-chef.jpg)
 
 **Une ville qui vit.** Elle se densifie avec la moyenne des niveaux, du hameau à la capitale, et
@@ -123,7 +133,7 @@ brèche ou la porte. La mêlée se forme en croissant autour de la brèche, et l
 acclament avant que le rapport ne s'affiche. Les expéditions se jouent aussi en relief : huit
 types de places, quatre terrains.
 
-![Mêlée dans la cité, assaut vu du ciel, siège d'une forteresse, prise d'un hameau](docs/3d-batailles.jpg)
+![La brèche vue du quartier, assaut vu du ciel, marche sur un fort, approche d'un hameau](docs/3d-batailles.jpg)
 
 **Les dieux, la casse, les défenses.** Zeus, Poséidon, Athéna et Arès apparaissent au-dessus du
 front et agissent sur la pierre et les soldats. Un bâtiment touché se fissure, brûle, tombe en
@@ -164,7 +174,9 @@ percée par le bras, combattants dans les murs, passants qui flottaient, herbe �
 arbre au milieu d'une rue, porte ouverte en plein assaut, ouvrages terminés avant l'heure. Puis :
 dégâts invisibles sur les bâtiments, trois dieux sur quatre sans image, message d'événement posé
 sur un combat, image figée jusqu'à 3 s à l'ouverture et 0,5 s à chaque chantier fini (0,2 s au
-plus désormais).
+plus désormais). Enfin : lauriers blancs comme du corail sous la neige, blé qui blanchissait à
+contre-jour, sauge haute comme un homme, chef posté face à une maison au lieu de la brèche, image
+figée une demi-seconde au premier assaut.
 
 **Au téléphone**, le jeu se joue couché : tenu debout, il propose de basculer en paysage et en plein
 écran (sur iPhone, il faut tourner l'appareil soi-même). L'écran appartient à la cité : **une seule
@@ -180,9 +192,11 @@ cadence tient. Le menu permet d'imposer une qualité et affiche la cadence mesur
 
 ![Le téléphone, avant et après : remparts, assaut, brèche et fin d'expédition](docs/telephone.jpg)
 
-**Limites connues** : dans un navigateur vierge, la vue s'ouvre en 7,5 à 8 s, dont 1,4 s d'image
-figée au tout début. Sur une RTX 5060 en 1920 × 1080, la carte graphique calcule une image en 6,5 à
-9,2 ms selon la vue, dont 0 à 1,1 ms pour l'herbe, les nuages et la cape, avec quelques images de 35 à 90 ms pendant un assaut ; la finesse baisse d'elle-même
+**Limites connues** : dans un navigateur vierge, la vue s'ouvre en 9 s environ, dont 1,5 s d'image figée
+au tout début ; c'est environ une seconde de plus qu'avant le peaufinage. Sur le PC de développement (RTX 5060
+portable), la carte graphique calcule une image en 6,4 à 11,4 ms selon la vue en 1600 × 900. En
+1920 × 1080, le jeu tient 72 images par seconde, assaut compris, avec quelques images de 35 à 100 ms
+pendant la bataille ; la finesse baisse d'elle-même
 si la carte peine, puis remonte après un temps de calme ; au palier le plus sobre, l'herbe disparaît. Rien n'a été
 essayé sur un poste modeste ni avec une manette réelle (seulement simulée). Le téléphone a été testé
 en émulation dans Chrome sur PC, debout et couché : ni la chauffe, ni la cadence d'un vrai appareil n'ont été mesurées. Quand le
@@ -490,7 +504,7 @@ et ce qui le fait bouger. Et tout menu se referme de trois façons : sa **croix*
 | **Contenu** | **41 dilemmes**, **55 missions** en 5 actes verrouillés, **54 hauts faits**, campagne en 5 actes |
 | **Modes** | bac à sable, **campagne « La Chute »**, **siège sans fin**, **défi hebdomadaire** à graine partagée, plus **Nouvelle Partie +** |
 | **Temps** | saisons × 6 météos, cycle jour/nuit, vitesses ×1→×8, résolution hors-ligne jusqu'à 8 h |
-| **Tests** | **1 796 tests** Vitest et **7 parcours** Playwright de bout en bout |
+| **Tests** | **1 832 tests** Vitest et **7 parcours** Playwright de bout en bout |
 | **Sauvegarde** | `localStorage`, 3 emplacements, export/import en texte - aucun serveur, aucun compte |
 
 ## Stack
@@ -514,7 +528,7 @@ npm run dev:test  # mode test : ressources illimitées, chantiers/recrues instan
                   #    bouton « Attaque » pour déclencher un assaut à la demande
 npm run build     # production dans dist/ (châssis, art et récit en trois morceaux)
 npm run preview   # tester le build
-npm test          # 1 796 tests Vitest sur les règles du jeu
+npm test          # 1 832 tests Vitest sur les règles du jeu
 ```
 
 Les sept parcours de bout en bout sont en Playwright **Python** - la technologie déjà présente au

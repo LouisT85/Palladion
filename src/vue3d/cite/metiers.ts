@@ -2,7 +2,8 @@ import { alea } from '../../components/map/art'
 import type { File12 } from '../file'
 import { C, MAT, Maillage, type Teinte } from '../maillage'
 import { cross, norm, sub, type V3 } from '../maths'
-import { hauteur } from '../terrain'
+import { houppier } from '../plantes'
+import { hauteur, LIEUX } from '../terrain'
 import { braise, GESTE } from '../travail'
 import { fronton, meler, nuancer, P, PI, cos, sin, drape, type Atelier, type Batir, type Decor } from './commun'
 import { autel, banc, botte, bucher, chaumer, clayonnage, comble, fagot, faitage, fourche, lanterneau, PAILLE, panDeBois, peauTendue, pignon, porteJarres, rives, surface, torchis, tors } from './humble'
@@ -1061,6 +1062,7 @@ export const scierie: Batir = (a, n) => {
 
 /* ───────────────────────────── LA CARRIÈRE ───────────────────────────── */
 
+const TAU = 2 * PI
 const GRADIN = 1.15 // hauteur d'un gradin
 const RECUL = 1.55 // profondeur d'un gradin
 const BAIE = 1.4 // on extrait par baies : chacune a son avancement
@@ -1080,21 +1082,9 @@ const grain = (i: number, j: number) => {
 /** un buisson de garrigue : des rameaux en boule, dressés, pas une sphère */
 function buisson(a: Atelier, x: number, y: number, z: number, r: number): void {
   const { m } = a
-  const c = m.rnd() < 0.5 ? C.olivier : C.vert
-  m.sphere(x, y + r * 0.28, z, r * 0.4, MAT.UNI, nuancer(c, 0.42), 7, r * 0.36)
-  for (let i = 0; i < 64; i++) {
-    const [q, e] = [m.rnd() * 6.28, m.rnd() * 1.5]
-    const d: V3 = [sin(q) * cos(e), sin(e), cos(q) * cos(e)]
-    // chaque rameau file vers le dehors, à plat ou de chant
-    const w = m.rnd() * PI
-    const u: V3 = [cos(q) * cos(w) - d[1] * sin(q) * sin(w), cos(e) * sin(w), -sin(q) * cos(w) - d[1] * cos(q) * sin(w)]
-    const [l, o] = [r * (0.13 + m.rnd() * 0.08), r * (0.25 + m.rnd() * 0.12)]
-    const p = (s: number, t: number): V3 => [x + d[0] * t + u[0] * s * l, y + 0.04 + d[1] * t * 0.95 + u[1] * s * l, z + d[2] * t + u[2] * s * l]
-    const f = o + r * (0.45 + m.rnd() * 0.35)
-    const g = nuancer(c, 0.55 + d[1] * 0.4 + m.rnd() * 0.35)
-    m.quad(p(-0.5, o), p(0.5, o), p(0.9, (o + f) / 2), p(-0.9, (o + f) / 2), MAT.UNI, nuancer(g, 0.8))
-    m.quad(p(-0.9, (o + f) / 2), p(0.9, (o + f) / 2), p(0.1, f), p(-0.1, f), MAT.UNI, g)
-  }
+  const c: V3 = m.rnd() < 0.5 ? [140, 148, 112] : [104, 126, 66]
+  // une touffe du maquis : une boule de vrais rameaux, assise dans la pente
+  houppier(m, [x, y + r * 0.42, z], [r * 0.8, r * 0.62, r * 0.8], 26, r * 0.42, c, { bouquets: 5, large: 0.6, long: 1.2, monte: 0.2 })
 }
 /** les places où l'on pioche, au pied du front : rien n'y déborde */
 const PIOCHES = [-3.5, -2.1, 0.7, 3.5, 4.9]
@@ -1253,15 +1243,51 @@ function blocTire(a: Atelier, R: Alea, x: number): void {
     fil(m, [[-0.3, 0.66, 0.36, 0.02], [-0.32, 0.67, -0.2, 0.02]], MAT.CHAUME, CORDE, 5)
   })
 }
-/** la butte naturelle, et la taille en gradins qu'on y a ouverte : une seule nappe */
-function frontDeTaille(a: Atelier, gradins: number): void {
-  const { m } = a
+/** la forme de la butte : sa hauteur nue, le haut du front, et où se pose ce qui y pousse (rien là où la taille est passée) */
+function relief(gradins: number): { butte: (x: number, z: number) => number; zh: (x: number) => number; assise: (x: number, z: number) => number | null } {
   const H = gradins * GRADIN + 0.7
   const butte = (x: number, z: number) => {
     const d = Math.hypot(x / 9.5, (z + 6.2) / 6.9)
     const u = Math.max(0, Math.min(1, (1 - d) / 0.5))
     return u * u * (3 - 2 * u) * (H + sin(x * 0.9 + z * 0.4) * 0.35 + sin(z * 1.3 - x * 0.5) * 0.25) - 0.25 * (1 - u)
   }
+  const zh = (x: number) => paroi(gradins - 1, x) - 0.08
+  const taille = (x: number, z: number) => {
+    let e = 0
+    while (e < gradins && z < paroi(e, x) + 0.25) e++
+    return e === gradins ? 99 : e * GRADIN
+  }
+  const assise = (x: number, z: number): number | null => {
+    const b = butte(x, z)
+    if (b < 0.25 || b > taille(x, z) + (z < zh(x) - 0.3 ? 0 : -0.25)) return null
+    // au ras du front, la roche monte moins vite que la butte : ce qui pousse descend s'y poser
+    const [z0, pas] = [zh(x), (-13.2 - zh(x)) / 8]
+    const u = (z - z0) / pas
+    const arete = Math.min(gradins * GRADIN, butte(x, z0))
+    return (u >= 0 && u < 1 ? Math.min(b, arete + (butte(x, z0 + pas) - arete) * u) : u < 0 && b > arete ? arete : b) - 0.05
+  }
+  return { butte, zh, assise }
+}
+
+/** l'herbe du dos de la butte : les mêmes touffes que la plaine, au même format que `semer` */
+export function herbeDeButte(n: number): number[] {
+  const R = alea(6900 + n)
+  const { assise } = relief(n + 1)
+  const { x: lx, z: lz, lacet } = LIEUX.carriere
+  const [c, s, y0] = [cos(lacet), sin(lacet), hauteur(lx, lz)]
+  const l: number[] = []
+  for (let i = 0; i < 9000; i++) {
+    const [u, v] = [(R() - 0.5) * 18.4, -13.2 + R() * 12.6]
+    const y = assise(u, v)
+    if (y !== null && y > 0.4) l.push(lx + u * c + v * s, y0 + y, lz - u * s + v * c, R() * TAU, 1, 1, 1, 1.1 + R() * 0.9, R() * TAU, 0, 0, 0)
+  }
+  return l
+}
+
+/** la butte naturelle, et la taille en gradins qu'on y a ouverte : une seule nappe */
+function frontDeTaille(a: Atelier, gradins: number): void {
+  const { m } = a
+  const { butte, zh, assise } = relief(gradins)
   const xs: number[] = [-9.7, -9]
   for (let b = 0; b < 12; b++) for (const u of [0.015, 0.36, 0.7, 1.04, 1.385]) xs.push(-8.4 + b * BAIE + u)
   xs.push(9, 9.7)
@@ -1271,7 +1297,6 @@ function frontDeTaille(a: Atelier, gradins: number): void {
     for (let k = 0; k <= 4; k++) rangs.push({ z: (x) => paroi(e, x) - k * 0.02, y: e * GRADIN + (e || k ? (k / 4) * GRADIN : -0.4), mur: true })
     if (e < gradins - 1) for (const u of [0.35, 0.7]) rangs.push({ z: (x) => (paroi(e, x) - 0.08) * (1 - u) + paroi(e + 1, x) * u, y: (e + 1) * GRADIN, mur: false })
   }
-  const zh = (x: number) => paroi(gradins - 1, x) - 0.08
   for (let k = 1; k <= 8; k++) rangs.push({ z: (x) => zh(x) + ((-13.2 - zh(x)) * k) / 8, y: 99, mur: false })
 
   // chaque point garde l'écart entre la butte et la taille : là où il change de
@@ -1325,29 +1350,13 @@ function frontDeTaille(a: Atelier, gradins: number): void {
       if (terre.length > 2) eventail(terre, (p) => m.sommet(p, pente(p), verdure(p), p[0], p[2], MAT.SOL))
     }
   // ce qui pousse et ce qui affleure, partout où la taille n'est pas passée
-  const taille = (x: number, z: number) => {
-    let e = 0
-    while (e < gradins && z < paroi(e, x) + 0.25) e++
-    return e === gradins ? 99 : e * GRADIN
-  }
   const rocher = (x: number, y: number, z: number, r: number) => a.dans(x, y, z, m.rnd() * 3, () => m.sphere(0, r * 0.1, 0, r, MAT.ROCHE, nuancer([214, 198, 164], 0.8 + m.rnd() * 0.3), 6, r * 0.62))
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < 150; i++) {
     const [x, z] = [(m.rnd() - 0.5) * 18, -13 + m.rnd() * 12.5]
-    const b = butte(x, z)
-    if (b < 0.25 || b > taille(x, z) + (z < zh(x) - 0.3 ? 0 : -0.25)) continue
-    // au ras du front, la roche monte moins vite que la butte : ce qui pousse descend s'y poser
-    const [z0, pas] = [zh(x), (-13.2 - zh(x)) / 8]
-    const u = (z - z0) / pas
-    const arete = Math.min(gradins * GRADIN, butte(x, z0))
-    const y = (u >= 0 && u < 1 ? Math.min(b, arete + (butte(x, z0 + pas) - arete) * u) : u < 0 && b > arete ? arete : b) - 0.05
-    if (i % 9 === 0) buisson(a, x, y, z, 0.28 + m.rnd() * 0.35)
-    else if (i % 4 === 0) rocher(x, y, z, 0.1 + m.rnd() * 0.28)
-    else
-      for (let k = 0; k < 7; k++) {
-        const [q, l] = [m.rnd() * 6.28, 0.16 + m.rnd() * 0.2]
-        const [u, v] = [x + sin(q) * 0.09, z + cos(q) * 0.09]
-        m.quad([u - cos(q) * 0.02, y - 0.03, v + sin(q) * 0.02], [u + cos(q) * 0.02, y - 0.03, v - sin(q) * 0.02], [u + sin(q) * l * 0.5, y + l, v + cos(q) * l * 0.5], [u + sin(q) * l * 0.5, y + l, v + cos(q) * l * 0.5], MAT.UNI, nuancer(m.rnd() < 0.6 ? [150, 150, 78] : [186, 164, 96], 0.8 + m.rnd() * 0.3))
-      }
+    const y = assise(x, z)
+    if (y === null) continue
+    if (i % 5 === 0) buisson(a, x, y, z, 0.28 + m.rnd() * 0.35)
+    else if (i % 2 === 0) rocher(x, y, z, 0.1 + m.rnd() * 0.28)
   }
   // des blocs détachés masquent la couture entre la roche et la terre
   for (let e = 0; e < gradins; e++)

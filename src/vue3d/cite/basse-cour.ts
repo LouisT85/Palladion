@@ -14,6 +14,7 @@ import { C, MAT, type Maillage, type Teinte } from '../maillage'
 import { norm, type V3 } from '../maths'
 import { dresser, houppier, tronc, type Essence, type Saison3D } from '../plantes'
 import { meler, nuancer, P, PI, cos, sin, type Atelier } from './commun'
+import { rameau } from '../vergers'
 import { appentis } from './metiers'
 import { affiner, AUBIER, bribes, brelage, cheville, CORDE, cuve, doux, echeveau, eclat, fil, flou, glene, madrier, nappe, patine, rayon, talus, tourner, type Alea, type Assise } from './traces'
 
@@ -710,7 +711,7 @@ function grenadier(m: Maillage, R: Alea, saison: Saison3D): void {
       const [e, g] = [R() * TAU, R() - 0.4]
       const q: V3 = [s * l * 0.95 + sin(e) * 0.44, h + g * 0.4, c * l * 0.95 + cos(e) * 0.44]
       // la fleur : un calice de cire et ses pétales froissés ; le fruit : la couronne en bas
-      if (saison !== 'automne') brin(m, [q[0], q[1] - 0.05, q[2]], [q[0] + 0.012, q[1] + 0.02, q[2] + 0.01], 0.013, nuancer([218, 66, 36], 0.85 + R() * 0.3), 0.048)
+      if (saison !== 'automne') for (const u of [0, 1.57]) rameau(m, [q[0], q[1] - 0.05, q[2]], [sin(e) * 0.5, 0.86, cos(e) * 0.5], [cos(u + e), 0.2, sin(u + e)], 0.1, 0.1, 'boutons', nuancer([196, 58, 36], 0.85 + R() * 0.3), () => [0, 1, 0], 0)
       else {
         m.sphere(q[0], q[1] - 0.12, q[2], 0.05, MAT.UNI, nuancer(meler([142, 58, 40], [170, 120, 58], R() * 0.45), 0.85 + R() * 0.25), 7)
         fil(m, [[q[0], q[1] - 0.16, q[2], 0.01], [q[0], q[1] - 0.19, q[2], 0.02]], MAT.UNI, [118, 58, 36], 5)

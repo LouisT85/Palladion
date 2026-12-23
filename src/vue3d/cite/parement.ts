@@ -47,6 +47,9 @@ export function bloc(m: Maillage, f: Nappe, u0: number, u1: number, y0: number, 
   const usure = m.usure
   // un bloc de carrière ne s'écaille pas comme un enduit
   m.usure = 0
+  // une pierre seule n'a pas de joints dans son grain : voir `calibrer`
+  const fil = m.fil
+  if (mat === MAT.PIERRE) m.fil = 5
   const base = m.n
   const joint = nuancer(t, fond)
   // un coin sauté, une fois sur six
@@ -74,6 +77,7 @@ export function bloc(m: Maillage, f: Nappe, u0: number, u1: number, y0: number, 
       else m.idx.push(q, q + nx + 1, q + 1, q, q + nx, q + nx + 1)
     }
   m.usure = usure
+  m.fil = fil
 }
 
 /**
@@ -145,6 +149,21 @@ export const lits = (y0: number, y1: number, haut: number, g: number): number[] 
   const s = l.reduce((a, b) => a + b, 0)
   let y = y0
   return [y0, ...l.map((v) => (y += (v / s) * (y1 - y0)))]
+}
+/**
+ * La pierre sèche : on déforme la nappe, et les blocs avec elle. Les joints
+ * penchent, les lits ondulent, nul bloc n'est d'équerre, mais tous se touchent
+ * encore. `o` : où commence `u` le long du mur, pour que deux tronçons se suivent.
+ */
+export const caillasse = (f: Nappe, o = 0, k = 1): Nappe => (u, y, e) => {
+  const a = u + o
+  return f(u + k * (0.05 * sin(y * 7.3 + a * 2.1) + 0.034 * sin(y * 15.1 - a * 4.3)), y + k * (0.042 * sin(a * 2.7 + y * 1.3) + 0.034 * sin(a * 6.3 - y * 3.1) + 0.017 * sin(a * 13.7 + y * 5)), e)
+}
+/** le caillou ramassé au champ : gris, blond ou brun d'un voisin à l'autre ; la mousse prend ceux du pied */
+export const champ = (t: Teinte, g: number, y = 1): Teinte => {
+  const q = de(g, 73)
+  const c = veine(q < 0.26 ? meler(t, hex('#8f8776'), 0.7) : q < 0.4 ? meler(t, hex('#8a6f4c'), 0.6) : t, g)
+  return de(g, 74) < 0.34 - y * 0.34 ? meler(c, hex('#7b7a54'), 0.22) : c
 }
 /** la pierre d'une même carrière : grise, dorée, rosée, plus ou moins brûlée de soleil */
 export const veine = (t: Teinte, g: number): Teinte => {

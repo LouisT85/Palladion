@@ -648,7 +648,7 @@ void main(){
   A=mix(A,cD,pave); pente=mix(pente,nDALLE.xy*2.-1.,mix(loin,posee,pres)); creux=mix(creux,nDALLE.w,mix(loin,posee,pres)); rug=mix(rug,nDALLE.z,pave);
   creux*=1.-.4*smoothstep(.12,.0,abs(pc-.34-(gu.z-.5)*.5))*(1.-posee)*pres;
 
-  // ── lit de pose : une terre noire et tassée, où la mousse tient à l'écart des pas
+  // ── lit de pose : la terre tassée dont on a garni les joints ; la mousse y tient à l'écart des pas
   A=mix(A,cT*mix(vec3(.5,.43,.34),vec3(.34,.4,.17),smoothstep(.48,.66,fbm(W*.8+17.))*.75)*(.75+.5*n3),pose*.97); creux*=1.-.45*pose; pente*=1.-.5*pose; // au fond d'un joint, le soleil n'entre qu'à demi
 
   // ── la campagne : blés verts, puis d'or, puis chaumes ; guérets, pistes, et l'ombre au pied des arbres

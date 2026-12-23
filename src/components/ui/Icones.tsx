@@ -320,7 +320,7 @@ const Poseidon: Dessin = ({ p }) => (
       <linearGradient id={`${p}t`} x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#f3d488" /><stop offset=".5" stopColor="#c98f3a" /><stop offset="1" stopColor="#7a4f18" /></linearGradient>
       </defs>
       <ellipse cx="13" cy="22.4" rx="8" ry=".9" fill="#241a08" opacity=".16" />
-      <path d="M11.3,10 H12.7 V22.4 H11.3 Z" fill={`url(#${p}t)`}/>
+      <path d="M12,10 V22.4" stroke="#d0983f" strokeWidth="1.4" />
       <path d="M11.3,13.6 h1.4 M11.3,14.3 h1.4" stroke="#6e4614" strokeWidth=".35" />
       <path d="M6.6,3.4 Q6.2,8.4 8.4,9.8 Q12,11.6 15.6,9.8 Q17.8,8.4 17.4,3.4" stroke="#a8702a" strokeWidth="1.35" fill="none" strokeLinecap="round" />
       <path d="M6.2,3.6 Q5.8,8.4 8,10" stroke="#fbe2a0" strokeWidth=".45" fill="none" />
@@ -337,7 +337,8 @@ const Poseidon: Dessin = ({ p }) => (
 const Athena: Dessin = ({ p }) => (
   <g>
       <defs>
-      <linearGradient id={`${p}c`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#d8c49a" /><stop offset=".55" stopColor="#9c8660" /><stop offset="1" stopColor="#5f4c32" /></linearGradient>
+      {/* rond, comme tous les ovales d’icônes : un dégradé droit ici figeait l’image au début du premier assaut */}
+      <radialGradient id={`${p}c`} cx=".3" cy=".24" r=".86"><stop offset="0" stopColor="#d8c49a" /><stop offset=".55" stopColor="#9c8660" /><stop offset="1" stopColor="#5f4c32" /></radialGradient>
       </defs>
       <ellipse cx="13" cy="22" rx="8" ry="1" fill="#241a08" opacity=".2" />
       <path d="M3,20.8 Q12,19.6 21.6,21" stroke="#5f462d" strokeWidth="1.1" fill="none" strokeLinecap="round" />

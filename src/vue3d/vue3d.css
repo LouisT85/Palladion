@@ -119,10 +119,7 @@
   z-index: 6;
   padding: 4px 10px 10px;
   border-radius: 8px;
-  /* la jauge est un fond : rien à mettre en page à chaque image */
-  background:
-    linear-gradient(var(--ok), var(--ok)) 0 100% / var(--part) 4px no-repeat,
-    #0d1722e0;
+  background: #0d1722e0;
   overflow: hidden;
   color: #f0e8d8;
   font-size: 12.5px;
@@ -130,6 +127,25 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
+}
+/* Les jauges sont des aplats rognés, pas des dégradés : le premier dégradé arrondi coûte au navigateur
+   un programme de 260 ms, et c'est l'assaut qui le payait. Rogner ne redispose rien à chaque image. */
+.v3d-pan::after,
+.v3d-assaut .forces i::after,
+.v3d-assaut .front::after,
+.v3d-jauge i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--ton, var(--ok));
+  clip-path: inset(0 calc(100% - var(--part)) 0 0);
+}
+.v3d-pan::after,
+.v3d-assaut .front::after {
+  top: auto;
+  height: 4px;
+  border-radius: 0 0 5px 5px;
 }
 .v3d-pan.faible {
   --ok: var(--danger);
@@ -418,10 +434,12 @@
   font-variant-numeric: tabular-nums;
 }
 .v3d-assaut .forces i {
+  --ton: #7fc4ff;
+  position: relative;
   width: 90px;
   height: 6px;
   border-radius: 3px;
-  background: linear-gradient(90deg, #7fc4ff var(--part), #e4573a var(--part));
+  background: #e4573a;
 }
 .v3d-assaut button {
   padding: 4px 9px;
@@ -433,8 +451,9 @@
 }
 .v3d-assaut .front {
   --ton: var(--ok);
+  position: relative;
   padding-bottom: 7px;
-  background: linear-gradient(var(--ton), var(--ton)) 0 100% / var(--part) 3px no-repeat, #1d3448;
+  background: #1d3448;
 }
 .v3d-assaut .front small {
   color: #c9d3d8;
@@ -476,11 +495,12 @@
 }
 .v3d-jauge i {
   --ton: var(--ok);
+  position: relative;
   width: 58px;
   height: 5px;
   border: 1px solid #0d1722;
   border-radius: 3px;
-  background: linear-gradient(90deg, var(--ton) var(--part), #0d1722c0 var(--part));
+  background: #0d1722c0;
 }
 .v3d-jauge.moyen i { --ton: #e39a3c; }
 .v3d-jauge.bas i { --ton: #e4573a; }

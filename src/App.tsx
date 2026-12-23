@@ -4,6 +4,7 @@ import { HERO_IDS } from './game/heros'
 import { missionsActives } from './game/missions'
 import { herosDisponible, totalEtoiles, useGame } from './game/store'
 import { VillageMap } from './components/map/VillageMap'
+import { Encres } from './components/map/Vignette'
 import { BandeauAlerte, BarreRessources, BoutonPleinEcran, JetonsEtat, Toasts } from './components/ui/Hud'
 import { BandeauSiege, ModaleFinSiege } from './components/ui/Siege'
 import { AlerteColere, PanneauOracles, PanneauReliques } from './components/ui/Divin'
@@ -25,6 +26,7 @@ import {
 } from './components/ui/Campagne'
 import { Astuce } from './components/ui/Infobulle'
 import { Picto } from './components/ui/Picto'
+import { Compteur } from './components/ui/Compteur'
 import { ControleSon, useSons } from './components/ui/Son'
 import { Tutoriel } from './components/ui/Tutoriel'
 import { AnimationVictoire } from './components/ui/Victoire'
@@ -118,6 +120,8 @@ export default function App() {
 
   return (
     <div className="app">
+      {vue3D && <Encres />}
+      <Compteur />
       {/*
         Deux rangs, deux idées : en haut ce que le village POSSÈDE, en bas ce qui
         lui ARRIVE - avec les boutons qui ouvrent les grands panneaux. Tout tenait
@@ -144,7 +148,7 @@ export default function App() {
               onClick={() => openPanel('expeditions')}
               className={appel ? 'appelle' : undefined}
             >
-              <Picto id="carte" /><span className="lbl"> Expéditions</span>
+              <span className="jeton t-port"><Picto id="carte" /></span><span className="lbl">Expéditions</span>
               {/* un émoji seul ne disait rien à qui ne le remarquait pas : on écrit le mot */}
               {appel ? <span className="badge-secours">SECOURS</span> : etoiles > 0 ? ` ★${etoiles}` : ''}
             </button>
@@ -154,7 +158,7 @@ export default function App() {
             resume="Quatre Olympiens, leurs bénédictions, et l’arbre de faveur : la relation à un dieu se dépense en grâces permanentes."
           >
             <button data-tuto="bouton-pantheon" onClick={() => openPanel('pantheon')}>
-              <Picto id="foudre" /><span className="lbl"> Panthéon</span>
+              <span className="jeton t-temple"><Picto id="foudre" /></span><span className="lbl">Panthéon</span>
             </button>
           </Astuce>
           <Astuce
@@ -167,7 +171,7 @@ export default function App() {
               onClick={() => openPanel('heros')}
               className={herosARecruter > 0 ? 'appelle' : undefined}
             >
-              <Picto id="casque" /><span className="lbl"> Héros</span>
+              <span className="jeton t-forge"><Picto id="casque" /></span><span className="lbl">Héros</span>
               {herosARecruter > 0 ? ` ${herosARecruter}` : ''}
             </button>
           </Astuce>
@@ -182,7 +186,7 @@ export default function App() {
                 onClick={() => openPanel('missions')}
                 className={missionsPretes > 0 ? 'appelle' : undefined}
               >
-                <Picto id="laurier" /><span className="lbl"> Missions</span>
+                <span className="jeton t-maisons"><Picto id="laurier" /></span><span className="lbl">Missions</span>
                 {missionsPretes > 0 && <span className="pastille-nb">{missionsPretes}</span>}
               </button>
             </Astuce>
@@ -203,7 +207,7 @@ export default function App() {
             note={campagne ? undefined : 'Vous jouez en bac à sable : entrer dans la campagne remplacera votre cité.'}
           >
             <button onClick={() => openPanel('campagne')} className={campagne ? undefined : 'campagne-decouverte'}>
-              <Picto id="cheval" /><span className="lbl"> La Chute</span>
+              <span className="jeton t-remparts"><Picto id="cheval" /></span><span className="lbl">La Chute</span>
             </button>
           </Astuce>
           <Astuce
@@ -211,7 +215,7 @@ export default function App() {
             resume="Cinquante et un hauts faits, du premier mur à la légende. C’est aussi d’ici qu’on abdique pour voir le bilan de son règne."
           >
             <button onClick={() => openPanel('hauts-faits')}>
-              <Picto id="etoile" /><span className="lbl"> Hauts faits</span>
+              <span className="jeton t-bronze"><Picto id="etoile" /></span><span className="lbl">Hauts faits</span>
             </button>
           </Astuce>
           <Astuce
@@ -219,7 +223,7 @@ export default function App() {
             resume="Rapports de bataille, dilemmes tranchés, arrivées et départs : tout ce qui s’est passé, dans l’ordre où c’est arrivé."
           >
             <button onClick={() => openPanel('journal')}>
-              <Picto id="parchemin" /><span className="lbl"> Journal</span>
+              <span className="jeton t-carriere"><Picto id="parchemin" /></span><span className="lbl">Journal</span>
             </button>
           </Astuce>
           <Astuce
@@ -227,7 +231,7 @@ export default function App() {
             resume="Les courbes du règne : greniers, menace, garnison, ambiance, prestige. Un relevé toutes les trente secondes - de quoi voir venir une pente avant qu’elle ne coûte cher."
           >
             <button onClick={() => openPanel('annales')}>
-              <Picto id="tablette" /><span className="lbl"> Annales</span>
+              <span className="jeton t-redoute"><Picto id="tablette" /></span><span className="lbl">Annales</span>
             </button>
           </Astuce>
           <Astuce titre="Comment jouer" resume="Toutes les règles, dans l’ordre où elles servent - et de quoi refaire la leçon de Zeus.">

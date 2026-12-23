@@ -402,18 +402,24 @@ export interface Destination {
 }
 const SEUIL: Partial<Record<BuildingId, string>> = { agora: 'L’agora', temple: 'Le temple', forge: 'La forge', caserne: 'La caserne', maisons: 'Les habitations', redoute: 'La redoute', ferme: 'La ferme', scierie: 'Les bûcherons', carriere: 'La carrière', port: 'Le port' }
 
+/** devant un domaine, bâti ou non, tourné vers lui ; `recul` laisse voir l'ouvrage entier */
+export function devant(b: BuildingId, recul = 0): Destination {
+  const q = LIEUX[b]
+  if (b === 'remparts') return { id: 'porte', nom: 'La porte', x: R_MUR - 5 - recul, z: 0, vers: [R_MUR, 0] }
+  const r = (b === 'agora' ? 7 : q.r * 0.9 + 1) + recul
+  // la ferme et le port se prennent par la route, pas à travers champs ni par la mer
+  const [x, z] = b === 'ferme' ? [-15.5, 42] : b === 'port' ? [-29, 43] : [q.x + Math.sin(q.lacet) * r, q.z + Math.cos(q.lacet) * r]
+  return { id: b, nom: SEUIL[b]!, x, z, vers: [q.x, q.z] }
+}
+
 export function destinations(s: Etat): Destination[] {
   const l: Destination[] = []
-  for (const [b, nom] of Object.entries(SEUIL) as [BuildingId, string][]) {
+  for (const b of Object.keys(SEUIL) as BuildingId[]) {
     if (s.buildings[b].level === 0) continue
-    const q = LIEUX[b]
-    const r = b === 'agora' ? 7 : q.r * 0.9 + 1
-    // la ferme et le port se prennent par la route, pas à travers champs ni par la mer
-    const [x, z] = b === 'ferme' ? [-15.5, 42] : b === 'port' ? [-29, 43] : [q.x + Math.sin(q.lacet) * r, q.z + Math.cos(q.lacet) * r]
-    l.push({ id: b, nom, x, z, vers: [q.x, q.z] })
+    l.push(devant(b))
   }
   if (s.buildings.remparts.level > 0) {
-    l.push({ id: 'porte', nom: 'La porte', x: R_MUR - 5, z: 0, vers: [R_MUR, 0] })
+    l.push(devant('remparts'))
     l.push({ id: 'ronde', nom: 'Le rempart', x: Math.cos(0.42) * R_MUR, z: Math.sin(0.42) * R_MUR, ronde: true, vers: [Math.cos(0.42) * 60, Math.sin(0.42) * 60] })
   }
   return l

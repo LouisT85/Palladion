@@ -918,14 +918,15 @@ describe('le fil rouge branché sur le store', () => {
     expect(apres.grain).toBe(avant.grain + (promis.grain ?? 0))
     expect(apres.pierre).toBe(avant.pierre + (promis.pierre ?? 0))
     // …mais le bois promis dépasse la capacité de l'Agora de départ : le surplus
-    // est perdu sans le moindre avertissement (comportement constaté, cf. rapport)
+    // est perdu, et le message le dit
     expect(avant.bois + (promis.bois ?? 0)).toBeGreaterThan(STOCKAGE[1])
     expect(apres.bois).toBe(STOCKAGE[1])
     // la récompense laisse une trace : sans elle, le joueur voit ses stocks bouger
     // sans savoir pourquoi
     const s = useGame.getState()
     expect(s.reports[0].titre).toBe('Mission 1 - Un nouveau départ')
-    expect(s.toasts.map((t) => t.msg)).toContain('Un nouveau départ : récompense reçue !')
+    const recu = STOCKAGE[1] - avant.bois
+    expect(s.toasts.map((t) => t.msg)).toContain(`Un nouveau départ : +${recu} bois, +100 pierre, +120 grain (perdu faute de place : ${150 - recu} bois)`)
   })
 
   it('ne paie ni deux fois, ni une mission verrouillée, ni une mission inachevée', () => {

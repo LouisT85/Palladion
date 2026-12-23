@@ -62,18 +62,33 @@ button:disabled {
   cursor: not-allowed;
 }
 button.principal {
-  background: linear-gradient(180deg, #caa63d, #a37f22);
-  border-color: #7a5f1a;
-  color: #241c08;
-  font-weight: 700;
+  border-color: transparent;
+  background: #fbf3e4;
+  color: #1d2a36;
+  font-weight: 600;
 }
 button.principal:hover:not(:disabled) {
-  background: linear-gradient(180deg, #dbb748, #b58d28);
+  border-color: transparent;
+  background: #fff;
 }
 button.danger {
   border-color: #7a3527;
   background: #4a221a;
 }
+
+/* une teinte par domaine, la même dans tous les menus : ordres, missions, navigation */
+.t-agora { --teinte: #2b5f93; }
+.t-maisons { --teinte: #417391; }
+.t-ferme { --teinte: #457540; }
+.t-scierie { --teinte: #7b6630; }
+.t-carriere { --teinte: #806a54; }
+.t-forge { --teinte: #9a5a34; }
+.t-remparts { --teinte: #a4513d; }
+.t-caserne { --teinte: #94434f; }
+.t-temple { --teinte: #765083; }
+.t-port { --teinte: #267575; }
+.t-redoute { --teinte: #56558c; }
+.t-bronze { --teinte: #8a6a1c; }
 
 /* ── structure ─────────────────────────────────────────── */
 .app {
@@ -92,10 +107,8 @@ header.hud {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 0;
-  background: linear-gradient(180deg, #182b3e, #12212f);
-  border-bottom: 2px solid var(--gold-sombre);
-  box-shadow: 0 3px 14px #00000066;
+  background: #14273a;
+  box-shadow: 0 2px 12px #00000059;
 }
 .hud-rang {
   display: flex;
@@ -108,8 +121,7 @@ header.hud {
   flex-wrap: wrap;
 }
 .hud-rang + .hud-rang {
-  border-top: 1px solid #24384e;
-  background: #0f1d2a99;
+  background: #0f1d2a;
 }
 /* un groupe = une idée. Le filet vertical dit où l'idée s'arrête. */
 .hud-groupe {
@@ -118,8 +130,6 @@ header.hud {
   gap: 8px;
   flex-wrap: wrap;
   margin-left: auto;
-  padding-left: 12px;
-  border-left: 1px solid #24384e;
 }
 .hud-monde {
   margin-left: auto;
@@ -133,7 +143,6 @@ header.hud {
   letter-spacing: 0.16em;
   margin-right: 2px;
   white-space: nowrap;
-  text-shadow: 0 2px 4px #00000088;
 }
 .logo small {
   display: block;
@@ -152,18 +161,38 @@ header.hud {
   min-width: 0;
 }
 .res {
-  background: #10202e;
-  border: 1px solid var(--bord);
-  border-radius: 8px;
-  padding: 3px 10px;
+  --teinte: #7b6630;
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 7px;
-  min-width: 74px;
+  gap: 8px;
+  min-width: 116px;
+  height: 46px;
+  padding: 0 12px 4px 8px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--teinte) 62%, #14273a);
+  color: #fbf3e4;
   white-space: nowrap;
 }
 /* nom de la ressource au-dessus, valeur et débit dessous : on sait ce qu'on
    regarde sans survoler, et le jeton reste compact */
+.res.r-pierre { --teinte: #64727d; }
+.res.r-grain { --teinte: #96741a; }
+.res.r-bronze { --teinte: #9a5a34; }
+.res.r-faveur { --teinte: #56558c; }
+/* la réserve monte le long du jeton ; pleine, elle passe à l'or : ce qui rentre est perdu */
+.res .stock {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+  background: #fbf3e4a6;
+  transition: width 0.4s;
+}
+.res.plein .stock {
+  background: var(--gold);
+}
 .res .chiffres {
   display: flex;
   flex-direction: column;
@@ -171,29 +200,29 @@ header.hud {
   line-height: 1.15;
 }
 .res .nom-res {
-  font-size: 9px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #7f93a1;
+  color: #fbf3e4c7;
+  font-size: 12px;
 }
 .res .val {
+  font-size: 17px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 .res .taux {
-  font-size: 10.5px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+  color: #c9e6bd;
+  font-size: 12px;
   font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 .res .ico {
   font-size: 15px;
 }
 .res .taux.neg {
-  color: var(--danger);
+  color: #ffc09a;
+  font-weight: 700;
 }
 .res.alerte .val {
-  color: var(--danger);
+  color: #ffc09a;
 }
 /* pictogrammes peints : ils remplacent l'émoji dans tout le châssis.
    `inline-block` et non `block` : posé nu dans une ligne de texte - sur le bouton
@@ -219,18 +248,39 @@ header.hud {
 /* boutons d'ouverture des grands panneaux - à gauche du rang du bas */
 .hud-actions {
   display: flex;
-  gap: 7px;
+  gap: 4px;
   align-items: center;
   flex-wrap: wrap;
 }
 .hud-actions button {
-  padding: 5px 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 4px 10px 4px 4px;
+  border-color: transparent;
+  background: none;
   white-space: nowrap;
 }
 /* le pictogramme du bouton porte l'or ; le libellé garde la couleur du texte */
 .hud-actions button > .picto {
   color: var(--gold);
   margin-right: 1px;
+}
+.hud-actions .jeton {
+  display: grid;
+  place-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: var(--teinte);
+  color: #fbf3e4;
+  font-size: 15px;
+}
+.hud-actions .bouton-icone,
+.hud-actions .bouton-aide {
+  justify-content: center;
+  padding: 4px 9px;
 }
 .hud-actions .bouton-aide {
   font-family: Georgia, 'Times New Roman', serif;
@@ -262,22 +312,22 @@ header.hud {
   flex: 0 0 auto;
 }
 .pastille {
-  background: #10202e;
-  border: 1px solid var(--bord);
-  border-radius: 8px;
-  padding: 4px 10px;
-  font-size: 13px;
-  white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: #ffffff12;
+  font-size: 13.5px;
+  white-space: nowrap;
 }
 .pastille b {
   font-variant-numeric: tabular-nums;
 }
 button.pastille {
   color: var(--texte);
-  font-size: 12.5px;
 }
 button.pastille:hover:not(:disabled) {
   background: #17324a;
@@ -878,11 +928,11 @@ button.ordres-pli.actif {
 .vitesses {
   display: inline-flex;
   align-items: center;
-  gap: 1px;
-  background: #10202e;
-  border: 1px solid var(--bord);
-  border-radius: 8px;
-  padding: 0 5px 0 7px;
+  gap: 2px;
+  min-height: 30px;
+  padding: 0 3px 0 8px;
+  border-radius: 6px;
+  background: #ffffff12;
 }
 .vitesses .ico {
   margin-right: 3px;
@@ -903,9 +953,8 @@ button.ordres-pli.actif {
   border-color: var(--bord);
 }
 .vitesses button.active {
-  background: linear-gradient(180deg, #caa63d, #a37f22);
-  border-color: #7a5f1a;
-  color: #241c08;
+  background: #fbf3e4;
+  color: #1d2a36;
   font-weight: 700;
 }
 .vitesses button:disabled {
@@ -925,6 +974,7 @@ button.ordres-pli.actif {
 /* ── panneau bâtiment ──────────────────────────────────── */
 /* panneau flottant : il se superpose à la carte sans jamais la rétrécir */
 .panneau {
+  --marge-fiche: 14px;
   position: absolute;
   top: 10px;
   right: 10px;
@@ -971,6 +1021,44 @@ button.ordres-pli.actif {
   line-height: 1.45;
   color: #cfc4a8;
 }
+.fiche-tete {
+  position: sticky;
+  /* colle au bord du panneau pendant qu'on fait défiler */
+  top: calc(-1 * var(--marge-fiche));
+  z-index: 1;
+  display: grid;
+  align-content: center;
+  height: 92px;
+  margin: calc(-1 * var(--marge-fiche)) calc(-1 * var(--marge-fiche)) 12px;
+  padding: 0 44px 0 152px;
+  overflow: hidden;
+  border-radius: 11px 11px 0 0;
+  background: var(--teinte);
+  color: #fbf3e4;
+}
+.panneau .fiche-tete :is(h2, .sous) {
+  margin: 0;
+  color: inherit;
+}
+.panneau .fiche-tete .sous {
+  font-size: 13px;
+}
+.fiche-tete .vignette {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 148px;
+  height: 92px;
+  background: color-mix(in srgb, var(--teinte) 45%, #e6efe8);
+  -webkit-mask-image: linear-gradient(90deg, #000 68%, transparent);
+  mask-image: linear-gradient(90deg, #000 68%, transparent);
+}
+.fiche-tete .vignette * {
+  animation: none;
+}
+.panneau > .fermer {
+  z-index: 2;
+  color: #fbf3e4;
+}
 .bloc {
   background: #10202e;
   border: 1px solid var(--bord);
@@ -980,10 +1068,9 @@ button.ordres-pli.actif {
 }
 .bloc h3 {
   margin: 0 0 6px;
-  font-size: 13px;
+  font-size: 15px;
+  letter-spacing: 0;
   color: var(--gold);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
 .cout {
   display: flex;
@@ -1442,7 +1529,6 @@ button.ordres-pli.actif {
 /* en bac à sable, le cheval respire doucement : c'est une invitation, pas une
    alerte - une pulsation lente qu'on remarque sans en être dérangé */
 .hud-actions button.campagne-decouverte {
-  border-color: var(--gold-sombre);
   /*
      TROIS pulsations, pas l'infini. `box-shadow` n'est pas une propriété que
      Chromium sait composer : tant que l'animation tourne, le fil principal refait
@@ -1464,7 +1550,6 @@ button.ordres-pli.actif {
      opacité ne rend rien (Chromium ne compose pas non plus cette animation de
      pseudo-élément), pas plus que `will-change` ou `contain: paint`.
   */
-  box-shadow: 0 0 11px #e8c04a44;
 }
 
 /* ── garde-fou : ce qu'on montre quand le rendu a échoué ───
@@ -1860,12 +1945,8 @@ button.ordres-pli.actif {
 
 /* ── héros ─────────────────────────────────────────────── */
 .hud-actions button.appelle {
-  border-color: var(--gold);
-  color: var(--gold);
-  /* même raison qu'au cheval de la campagne, ci-dessus : `box-shadow` animé sans
-     fin tient tout le document en peinture. Trois appels, puis la bordure d'or
-     suffit à signaler le héros disponible. */
-  box-shadow: 0 0 10px 1px #e8c04a55;
+  background: #e8c04a29;
+  color: #f6dc8c;
 }
 
 .heros-section {
@@ -2263,13 +2344,13 @@ button.ordres-pli.actif {
   top: 10px;
   left: 10px;
   z-index: 18;
-  width: 246px;
+  width: 312px;
   max-width: calc(100% - 20px);
   /* le tracker ne dépasse jamais de la scène : la liste défile à l'intérieur */
   max-height: calc(100% - 20px);
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
 }
 /* rouvert en plein assaut, c'est lui qu'on lit : il passe devant les ordres */
 .scene:has(> .bandeau.assaut) .missions:not(.replie) {
@@ -2303,7 +2384,7 @@ button.ordres-pli.actif {
   gap: 6px;
   flex: 1;
   text-align: left;
-  background: #14273ae0;
+  background: #14273af2;
   /*
      Pas de flou d'arrière-plan sur le suivi de missions. Il est à l'écran EN
      PERMANENCE, et `backdrop-filter` fait rastériser à neuf ce qu'il recouvre à
@@ -2313,35 +2394,26 @@ button.ordres-pli.actif {
      pixels écartés de plus de 1/20, écart maximal 7/255. Personne ne le voyait.
   */
   border: 1px solid #35526d;
-  border-radius: 10px;
-  padding: 6px 11px;
+  border-radius: 8px;
+  padding: 8px 12px;
   font-weight: 700;
-  font-size: 13.5px;
+  font-size: 15px;
   color: var(--gold);
-  box-shadow: 0 6px 18px #0009;
 }
 /* accès au fil rouge complet, à côté du suivi : les cinquante missions,
    acte par acte, au lieu des trois en cours */
 .missions-tout {
   flex: 0 0 auto;
-  background: #14273ae0;
+  background: #14273af2;
   /* idem : pas de flou d’arrière-plan, cf. .missions-titre ci-dessus */
   border: 1px solid #35526d;
-  border-radius: 10px;
-  padding: 4px 9px;
-  color: var(--muted);
-  box-shadow: 0 6px 18px #0009;
+  border-radius: 8px;
+  padding: 4px 10px;
+  color: var(--texte);
+  font-size: 13px;
 }
 .missions-tout:hover {
   color: var(--gold);
-}
-/* « y aller » : le suivi cesse d'être une consigne pour devenir un bouton */
-.mission-aller {
-  width: 100%;
-  margin-top: 7px;
-  padding: 4px 9px;
-  font-size: 11.5px;
-  color: #cbd8e2;
 }
 .compte-missions {
   color: var(--muted);
@@ -2349,71 +2421,126 @@ button.ordres-pli.actif {
   font-size: 12px;
 }
 .missions-titre .chevron {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 11px;
+  width: 8px;
+  height: 8px;
+  margin: -4px 2px 0 auto;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.replie .missions-titre .chevron {
+  margin: 0 2px 0 auto;
+  transform: rotate(-45deg);
 }
 .mission {
-  background: #14273ae0;
-  /* idem : pas de flou d’arrière-plan, cf. .missions-titre ci-dessus */
-  border: 1px solid #33506c;
-  border-left: 3px solid #3a4a5a;
-  border-radius: 10px;
-  padding: 8px 10px;
-  box-shadow: 0 6px 18px #0009;
-}
-.mission.faite {
-  border-left-color: var(--gold);
-  box-shadow: 0 6px 18px #0009, 0 0 12px #e8c04a33;
-}
-.mission-ligne {
-  display: flex;
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
   gap: 8px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--teinte) 58%, #14273a);
+  color: #fbf3e4;
 }
-.mission-emoji {
-  font-size: 19px;
-  line-height: 1.2;
+/* accomplie, la mission reprend toute sa couleur */
+.mission.faite {
+  background: var(--teinte);
+}
+:is(.mission, .mission-ligne-tout) .vignette {
+  width: 100%;
+  height: 100%;
+  background: color-mix(in srgb, var(--teinte) 45%, #e6efe8);
+  -webkit-mask-image: linear-gradient(90deg, #000 68%, transparent);
+  mask-image: linear-gradient(90deg, #000 68%, transparent);
+}
+:is(.mission, .mission-ligne-tout) .vignette * {
+  animation: none;
+}
+.mission .vignette {
+  height: 0;
+  min-height: 100%;
 }
 .mission-corps {
-  flex: 1;
   min-width: 0;
+  padding: 9px 10px 9px 0;
 }
 .mission-nom {
-  font-weight: 700;
-  font-size: 12.5px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
 }
 .mission-compteur {
   color: var(--gold);
   font-variant-numeric: tabular-nums;
 }
+.mission-nom .mission-compteur {
+  color: inherit;
+}
 .mission-desc {
-  font-size: 11px;
-  color: var(--muted);
+  margin: 3px 0 6px;
+  color: #fbf3e4d9;
+  font-size: 12.5px;
   line-height: 1.35;
-  margin: 1px 0 3px;
 }
 .mission-progres {
-  height: 5px;
-  border-radius: 3px;
-  background: #0a141d;
+  height: 6px;
+  margin: 0 0 8px;
   overflow: hidden;
-  margin: 3px 0;
+  border-radius: 3px;
+  background: #0d172280;
 }
 .mission-progres > div {
   height: 100%;
-  background: var(--gold);
   border-radius: 3px;
+  background: #fbf3e4;
   transition: width 0.4s;
 }
-.mission-rec {
-  font-size: 11px;
-  color: #cfc4a8;
+.mission-pied {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
-.mission-reclamer {
-  width: 100%;
-  margin-top: 7px;
+.mission-rec {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.mission-aller {
+  flex: none;
   padding: 5px 10px;
+  border-color: transparent;
+  background: #0d172266;
+  color: #fbf3e4;
+  font-size: 13px;
+}
+.mission-aller:hover:not(:disabled) {
+  border-color: transparent;
+  background: #0d1722a6;
+}
+/* le même bouton clair que dans le menu des ordres : ici, il y a quelque chose à prendre */
+.mission-reclamer {
+  border-color: transparent;
+  background: #fbf3e4;
+  color: #1d2a36;
+  font-weight: 600;
+}
+.mission-reclamer:hover:not(:disabled) {
+  border-color: transparent;
+  background: #fff;
+}
+.mission .mission-reclamer {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  width: 100%;
+  padding: 5px 8px;
+}
+.mission-reclamer .mission-rec {
   font-size: 12.5px;
+  font-weight: 400;
 }
 
 /* ── le fil rouge en entier ────────────────────────────── */
@@ -2421,25 +2548,17 @@ button.ordres-pli.actif {
 .acte-tete {
   display: flex;
   align-items: center;
-  gap: 9px;
-  margin: 16px 0 4px;
-  padding: 6px 10px;
-  border-radius: 9px;
-  border: 1px solid var(--bord);
-  background: #0c1826;
-  font-size: 12.5px;
+  gap: 10px;
+  margin: 20px 0 6px;
+  color: var(--muted);
+  font-size: 13px;
 }
 .acte-nom {
-  font-weight: 700;
-  color: #8fa3b2;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  font-size: 12px;
+  font-size: 16px;
+  font-weight: 600;
 }
 .acte-tete.courant {
-  border-color: var(--gold-sombre);
-  background: linear-gradient(90deg, #241c08, #0c1826 62%);
-  box-shadow: 0 0 14px #e8c04a26;
+  color: var(--texte);
 }
 .acte-tete.courant .acte-nom {
   color: var(--gold);
@@ -2448,12 +2567,10 @@ button.ordres-pli.actif {
   color: #6f9a7d;
 }
 .acte-marque {
-  font-size: 11px;
-  color: var(--muted);
   white-space: nowrap;
 }
 .acte-tete.courant .acte-marque {
-  color: #f0d9a0;
+  color: inherit;
 }
 .acte-compte {
   margin-left: auto;
@@ -2489,36 +2606,43 @@ button.ordres-pli.actif {
 }
 .mission-jauge-tout > div {
   height: 100%;
-  background: linear-gradient(90deg, #8b6f28, var(--gold));
+  background: var(--gold);
   transition: width 0.4s;
 }
 .mission-ligne-tout {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 8px 10px;
-  border-radius: 9px;
-  border: 1px solid var(--bord);
-  border-left: 3px solid #3a4a5a;
-  background: #10202e;
-  margin-top: 6px;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 5px 10px;
+  border-radius: 8px;
 }
-.mission-ligne-tout.reclamee {
-  opacity: 0.62;
-  border-left-color: #4d7a58;
-}
-.mission-ligne-tout.ouverte {
-  border-left-color: var(--gold-sombre);
+.mission-ligne-tout:is(.ouverte, .prete) {
+  min-height: 84px;
+  margin: 8px 0;
+  padding: 0 12px 0 0;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--teinte) 58%, #14273a);
+  color: #fbf3e4;
 }
 .mission-ligne-tout.prete {
-  border-left-color: var(--gold);
-  box-shadow: 0 0 12px #e8c04a2e;
+  background: var(--teinte);
 }
-.mission-ligne-tout.verrouillee {
-  opacity: 0.55;
+.mission-ligne-tout .vignette {
+  flex: 0 0 116px;
+  align-self: stretch;
+  width: 116px;
+  height: auto;
+  min-height: 84px;
+}
+.mission-ligne-tout:is(.ouverte, .prete) :is(.mlt-desc, .mlt-rang) {
+  color: #fbf3e4d9;
+}
+.mission-ligne-tout:is(.reclamee, .verrouillee) {
+  color: var(--muted);
 }
 .mlt-rang {
-  flex: 0 0 26px;
+  flex: 0 0 18px;
   text-align: right;
   font-size: 11.5px;
   color: var(--muted);
@@ -2538,22 +2662,19 @@ button.ordres-pli.actif {
   min-width: 0;
 }
 .mlt-nom {
-  font-weight: 700;
-  font-size: 13px;
-}
-.mission-ligne-tout.reclamee .mlt-nom {
-  text-decoration: line-through;
-  text-decoration-color: #4d7a5899;
+  font-weight: 600;
+  font-size: 14.5px;
 }
 .mlt-desc {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--muted);
   line-height: 1.35;
   margin: 1px 0 3px;
 }
 .mlt-rec {
-  font-size: 11.5px;
-  color: #cfc4a8;
+  display: flex;
+  gap: 8px;
+  font-size: 13px;
 }
 /* pleine largeur, la jauge se lisait comme un soulignement de la consigne */
 .mlt-corps .mission-progres {
@@ -2569,14 +2690,13 @@ button.ordres-pli.actif {
   justify-content: flex-end;
 }
 .mlt-actions button {
-  font-size: 11.5px;
-  padding: 4px 9px;
+  font-size: 13px;
+  padding: 7px 12px;
 }
 .mlt-fait,
 .mlt-attente {
-  font-size: 11px;
+  font-size: 12.5px;
   color: var(--muted);
-  font-style: italic;
 }
 
 .toasts {
@@ -2593,8 +2713,7 @@ button.ordres-pli.actif {
 }
 .toast {
   background: #14273ae8;
-  border: 1px solid var(--bord);
-  border-left: 3px solid var(--gold);
+  border: 1px solid #35526d;
   border-radius: 8px;
   padding: 8px 12px;
   font-size: 13px;
@@ -3512,14 +3631,13 @@ button.ordres-pli.actif {
     gap: 5px;
   }
   .hud-actions button {
-    padding: 5px 8px;
-    font-size: 12.5px;
+    gap: 6px;
+    padding: 4px 7px 4px 3px;
+    font-size: 13px;
   }
   .hud-monde {
-    gap: 6px;
-    padding-left: 8px;
+    gap: 5px;
   }
-  .hud-monde .opt,
   .hud-monde .opt2 {
     display: none;
   }
@@ -3564,6 +3682,9 @@ button.ordres-pli.actif {
     padding: 5px 9px;
     gap: 8px;
   }
+  .hud-actions button {
+    padding: 4px;
+  }
   .res .par-min {
     display: none;
   }
@@ -3595,6 +3716,7 @@ button.ordres-pli.actif {
     right: 8px;
     bottom: 8px;
     width: min(300px, 64vw);
+    --marge-fiche: 12px;
     padding: 12px;
   }
   .missions {
@@ -3603,6 +3725,14 @@ button.ordres-pli.actif {
     width: 210px;
     /* on laisse le bas de la colonne aux toasts : la liste défile à l'intérieur */
     max-height: calc(100% - 118px);
+  }
+  /* trop étroit pour le dessin : la couleur suffit */
+  .mission {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: 10px;
+  }
+  .mission .vignette {
+    display: none;
   }
   /* le bandeau d'alerte se centre sur la bande de carte laissée libre par les
      deux panneaux flottants - sur écran étroit il ne les recouvre jamais */
@@ -3669,7 +3799,21 @@ button.ordres-pli.actif {
   .hud-actions button,
   .hud-actions .bouton-aide {
     min-width: 28px;
-    padding: 5px 4px;
+    padding: 4px 3px;
+  }
+  .hud-actions .jeton {
+    width: 24px;
+    height: 24px;
+  }
+  /* le compte se pose sur le coin du bouton : il ne pousse plus les autres dehors */
+  .hud-actions button {
+    position: relative;
+  }
+  .hud-actions .pastille-nb {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    margin: 0;
   }
   .hud-groupe {
     flex: 1 1 100%;
@@ -5620,4 +5764,69 @@ button.plan-jeton.hero.vide:disabled {
 .zoom-controles .zoom-recentrer,
 button.plan-poser {
   min-height: 24px;
+}
+
+/* ── la fluidité en direct (touche I) : une réglette étroite, au-dessus de tout ── */
+.compteur {
+  position: fixed;
+  top: 112px;
+  left: 50%;
+  z-index: 60;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px 10px 8px 16px;
+  transform: translateX(-50%);
+  border: 1px solid #35526d;
+  border-radius: 10px;
+  background: #14273af2;
+  color: #fbf3e4;
+  font-size: 13px;
+}
+.compteur p {
+  margin: 0;
+}
+.compteur dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+}
+.compteur dt {
+  color: #b9c7d4;
+  font-size: 12px;
+}
+.compteur dd {
+  margin: 0;
+  min-width: 52px;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.compteur .bon dd {
+  color: #a5d68f;
+}
+.compteur .moyen dd {
+  color: #f2bd86;
+}
+.compteur .lent dd {
+  color: #ff9c86;
+}
+.compteur-gestes {
+  display: flex;
+  gap: 8px;
+}
+/* entre les missions et la mini-carte, au-dessus de la barre de caméra : saison et vitesse restent lisibles */
+@media (min-width: 1101px) {
+  .compteur {
+    top: auto;
+    bottom: 64px;
+    left: 332px;
+    max-width: calc(100% - 344px);
+    transform: none;
+  }
 }

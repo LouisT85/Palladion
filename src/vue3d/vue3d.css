@@ -571,6 +571,9 @@
   color: var(--gold);
   font-weight: 600;
 }
+.v3d-touches > button {
+  margin-top: 12px;
+}
 .v3d-touches dd {
   margin: 0;
 }
@@ -709,4 +712,223 @@
   .v3d-jauge {
     font-size: 11px;
   }
+}
+/* la liste des missions s'arrête au-dessus de la barre du bas */
+@media (min-width: 1101px) {
+  .scene:has(> .v3d) .missions {
+    max-height: calc(100% - 72px);
+  }
+  .scene:has(> .v3d):has(> .panneau):not(:has(> .bandeau.assaut)) .missions {
+    max-height: calc(100% - 116px);
+  }
+}
+/* ── les ordres du chef : une bande de couleur et un dessin par bâtiment ── */
+.v3d-ordres {
+  position: absolute;
+  top: 12px;
+  right: 172px;
+  z-index: 17;
+  display: flex;
+  flex-direction: column;
+  width: min(456px, calc(100% - 24px));
+  max-height: calc(100% - 84px);
+  overflow: hidden;
+  border: 1px solid #35526d;
+  border-radius: 12px;
+  background: #14273af5;
+  color: #fbf3e4;
+}
+.v3d-ordres :is(h3, p) {
+  margin: 0;
+}
+.v3d-ordres header {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0 8px;
+  padding: 10px 10px 10px 16px;
+}
+.v3d-ordres h3 {
+  color: var(--gold);
+  font-size: 19px;
+  letter-spacing: 0;
+}
+.v3d-ordres header p {
+  display: flex;
+  gap: 16px;
+  grid-column: 1 / -1;
+  color: var(--muted);
+}
+.v3d-ordres header button {
+  display: grid;
+  place-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+}
+.v3d-ordres header button:hover {
+  background: #35526d;
+}
+.v3d-ordres ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0 8px 8px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #6d8aa3 transparent;
+  list-style: none;
+}
+.v3d-ordres li {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) auto 146px;
+  align-items: center;
+  gap: 8px;
+  height: 68px;
+  padding-right: 8px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--teinte);
+}
+/* ce qui n'attend pas d'ordre garde sa teinte, éteinte */
+.v3d-ordres li:is(.refus, .fini, .ruine) {
+  background: color-mix(in srgb, var(--teinte) 50%, #14273a);
+}
+.v3d-ordres .vignette {
+  width: 112px;
+  height: 68px;
+  background: color-mix(in srgb, var(--teinte) 45%, #e6efe8);
+  /* le dessin se fond dans la couleur de sa bande */
+  -webkit-mask-image: linear-gradient(90deg, #000 72%, transparent);
+  mask-image: linear-gradient(90deg, #000 72%, transparent);
+}
+.v3d-ordres .vignette * {
+  animation: none;
+}
+.v3d-ordres li:is(.refus, .fini, .ruine) .vignette {
+  filter: brightness(0.72) saturate(0.8);
+}
+.v3d-ordres .qui {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0 8px;
+}
+.v3d-ordres .qui button {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+.v3d-ordres .qui button:hover {
+  text-decoration: underline;
+}
+.v3d-ordres .nom {
+  grid-column: 1 / -1;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+.v3d-ordres .aller {
+  white-space: nowrap;
+  justify-self: start;
+  font-size: 13px;
+  text-decoration: underline 1px #fbf3e480;
+  text-underline-offset: 3px;
+}
+.v3d-ordres .rangs {
+  display: flex;
+  gap: 3px;
+}
+.v3d-ordres .rangs i {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+.v3d-ordres .rangs .fait {
+  background: currentColor;
+}
+.v3d-ordres :is(.ordre, .bras) {
+  height: 48px;
+  padding: 0 6px;
+  border-color: transparent;
+  border-radius: 6px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.v3d-ordres :is(.ordre, .mot) > span {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 400;
+}
+.v3d-ordres .montant {
+  gap: 1px;
+}
+.v3d-ordres .ordre {
+  grid-column: 4;
+  background: #fbf3e4;
+  color: #1d2a36;
+}
+.v3d-ordres .ordre:hover {
+  background: #fff;
+}
+.v3d-ordres .bras {
+  grid-column: 3;
+  min-width: 48px;
+  background: #0d172266;
+  color: inherit;
+}
+.v3d-ordres .bras:hover {
+  background: #0d1722a6;
+}
+/* ce qui bloque : à la place du bouton, sans en avoir l'air */
+.v3d-ordres .mot {
+  grid-column: 4;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: center;
+}
+.v3d-ordres .mot .manque {
+  color: #ffc09a;
+  font-weight: 700;
+}
+.v3d-ordres .chantier .mot {
+  font-weight: 600;
+}
+.scene:has(> .panneau) .v3d-ordres {
+  display: none;
+}
+@media (max-width: 760px) {
+  .v3d-ordres {
+    right: 12px;
+    z-index: 19;
+  }
+  .v3d-ordres li {
+    grid-template-columns: 56px minmax(0, 1fr) auto 124px;
+  }
+  .v3d-ordres .vignette {
+    width: 56px;
+  }
+  .v3d-ordres :is(.ordre, .mot) > span {
+    gap: 4px;
+    font-size: 11.5px;
+  }
+}
+/* l'ordre rapide, sous l'invite : ce que coûte le niveau suivant du lieu où l'on est */
+.v3d-rapide {
+  font-size: 13px;
+}
+.v3d-rapide:disabled {
+  opacity: 1;
+  color: var(--muted);
+}
+.v3d-rapide:disabled kbd {
+  background: #35526d;
+  color: #f0e8d8;
 }

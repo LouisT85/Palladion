@@ -11,7 +11,8 @@ import {
 } from '../../game/missions'
 import { useGame } from '../../game/store'
 import { BUILDINGS } from '../../game/data'
-import type { ResourceId } from '../../game/types'
+import type { BuildingId, ResourceId } from '../../game/types'
+import { Vignette } from '../map/Vignette'
 import { Montant } from './Icones'
 import { Astuce } from './Infobulle'
 import { Modale } from './Modale'
@@ -59,17 +60,25 @@ function libelleCible(c: CibleMission): string {
   return 'Héros'
 }
 
+/** le lieu qui illustre une mission : celui où elle se joue, ou celui qui l'évoque */
+function lieuDe(c?: CibleMission): BuildingId {
+  if (!c) return 'agora'
+  if (c.quoi === 'batiment') return c.id
+  if (c.quoi === 'habitants') return 'maisons'
+  return ({ expeditions: 'port', pantheon: 'temple' } as Record<string, BuildingId>)[c.id] ?? 'caserne'
+}
+
 /** bouton d'accès direct - absent quand la mission ne s'accomplit sur aucun écran */
 function BoutonYAller({ m, classe }: { m: MissionDef; classe?: string }) {
   const aller = useGame((s) => s.allerAMission)
   if (!m.cible) return null
   return (
     <Astuce
-      titre={`→ ${libelleCible(m.cible)}`}
-      resume="Vous y conduit directement : le panneau s’ouvre, le bâtiment se sélectionne. On ne cherche pas où se joue une mission."
+      titre={libelleCible(m.cible)}
+      resume="Ouvre l’écran où accomplir cette mission."
     >
-      <button className={classe} onClick={() => aller(m.id)}>
-        {libelleCible(m.cible)} →
+      <button className={classe} onClick={() => aller(m.id)} aria-label={`Y aller : ${libelleCible(m.cible)}`}>
+        Y aller
       </button>
     </Astuce>
   )
@@ -116,15 +125,15 @@ export function MissionsTracker() {
           </span>
           {/* replié, le tracker signale quand une récompense attend */}
           {replie && aReclamer > 0 && <span className="mission-compteur"><Picto id="coffre" /> {aReclamer}</span>}
-          <span className="chevron">{replie ? '▸' : '▾'}</span>
+          <span className="chevron" aria-hidden="true" />
         </button>
         {!replie && (
           <Astuce
-            titre="⤢ Tout le fil rouge"
+            titre="Tout le fil rouge"
             resume={`Les ${MISSIONS.length} missions du règne, acte par acte, avec ce que chacune rapporte - y compris celles qui ne sont pas encore ouvertes.`}
           >
             <button className="missions-tout" onClick={() => s.openPanel('missions')}>
-              ⤢
+              Tout voir
             </button>
           </Astuce>
         )}
@@ -135,10 +144,9 @@ export function MissionsTracker() {
             const p = m.progres(s)
             const fait = p.cur >= p.max
             return (
-              <div key={m.id} className={`mission${fait ? ' faite' : ''}`}>
-                <div className="mission-ligne">
-                  <span className="mission-emoji"><Picto e={m.emoji} /></span>
-                  <div className="mission-corps">
+              <div key={m.id} className={`mission t-${lieuDe(m.cible)}${fait ? ' faite' : ''}`}>
+                <Vignette b={lieuDe(m.cible)} n={Math.min(4, Math.max(1, s.buildings[lieuDe(m.cible)].level + (fait ? 0 : 1)))} />
+                <div className="mission-corps">
                     <div className="mission-nom">
                       {m.titre}
                       {p.max > 1 && (
@@ -154,18 +162,22 @@ export function MissionsTracker() {
                         <div style={{ width: `${(p.cur / p.max) * 100}%` }} />
                       </div>
                     )}
-                    <div className="mission-rec">
-                      <Recompense m={m} />
+                  {fait ? (
+                    <button className="mission-reclamer" onClick={() => s.reclamerMission(m.id)}>
+                      Prendre la récompense
+                      <span className="mission-rec">
+                        <Recompense m={m} />
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="mission-pied">
+                      <span className="mission-rec">
+                        <Recompense m={m} />
+                      </span>
+                      <BoutonYAller m={m} classe="mission-aller" />
                     </div>
-                  </div>
+                  )}
                 </div>
-                {fait ? (
-                  <button className="principal mission-reclamer" onClick={() => s.reclamerMission(m.id)}>
-                    Réclamer la récompense
-                  </button>
-                ) : (
-                  <BoutonYAller m={m} classe="mission-aller" />
-                )}
               </div>
             )
           })}
@@ -186,8 +198,8 @@ function EnteteActe({ i, courant, reclamees }: { i: number; courant: number; rec
   return (
     <div className={`acte-tete ${etat}`}>
       <span className="acte-nom">{ACTES[i].nom}</span>
-      {etat === 'courant' && <span className="acte-marque">◆ acte en cours</span>}
-      {etat === 'acheve' && <span className="acte-marque">✓ achevé</span>}
+      {etat === 'courant' && <span className="acte-marque">en cours</span>}
+      {etat === 'acheve' && <span className="acte-marque">achevé</span>}
       {etat === 'scelle' && <span className="acte-marque">scellé</span>}
       <span className="acte-compte">
         {faites}/{total}
@@ -250,11 +262,15 @@ export function PanneauMissions() {
             <Fragment key={m.id}>
               {nouvelActe && <EnteteActe i={iSien} courant={iActe} reclamees={s.missionsReclamees} />}
               <div
-                className={`mission-ligne-tout ${etat}`}
+                className={`mission-ligne-tout ${etat} t-${lieuDe(m.cible)}`}
                 ref={ouverte && m.id === actives[0]?.id ? premiereOuverte : undefined}
               >
+                {ouverte ? (
+                  <Vignette b={lieuDe(m.cible)} n={Math.min(4, Math.max(1, s.buildings[lieuDe(m.cible)].level + (fait ? 0 : 1)))} />
+                ) : (
+                  <span className="mlt-emoji"><Picto id={reclamee ? 'coche' : 'cadenas'} /></span>
+                )}
                 <span className="mlt-rang">{rang}</span>
-                <span className="mlt-emoji">{reclamee ? <Picto id="coche" /> : ouverte ? <Picto e={m.emoji} /> : <Picto id="cadenas" />}</span>
                 <div className="mlt-corps">
                   <div className="mlt-nom">{m.titre}</div>
                   {/* une mission verrouillée garde son intitulé mais tait sa consigne :
@@ -279,8 +295,8 @@ export function PanneauMissions() {
                   {reclamee ? (
                     <span className="mlt-fait">reçue</span>
                   ) : fait && ouverte ? (
-                    <button className="principal" onClick={() => s.reclamerMission(m.id)}>
-                      Réclamer
+                    <button className="mission-reclamer" onClick={() => s.reclamerMission(m.id)}>
+                      Prendre
                     </button>
                   ) : ouverte ? (
                     <BoutonYAller m={m} />

@@ -5125,7 +5125,7 @@ if (s.blocus) {
           const p = m.progres(s)
           if (p.cur >= p.max && m.id !== 'nouveau-depart') {
             s.missionsNotifiees.push(m.id)
-            pushToast(s, '🏅', `Mission accomplie : ${m.titre} - réclamez votre récompense !`)
+            pushToast(s, '🏅', `Mission accomplie : ${m.titre}. La récompense vous attend.`)
           }
         }
 
@@ -7596,28 +7596,31 @@ if (s.blocus) {
         const p = def.progres(s)
         if (p.cur < p.max) return
         const rec = def.recompense
-        if (rec.res) {
-          for (const [r, n] of Object.entries(rec.res) as [ResourceId, number][]) {
-            s.resources[r] = clampRes(s, r, s.resources[r] + n)
-          }
+        // on annonce ce qui est réellement entré : des réserves pleines en laissent dehors
+        const gains: string[] = []
+        const perdus: string[] = []
+        for (const [r, n] of Object.entries(rec.res ?? {}) as [ResourceId, number][]) {
+          const avant = s.resources[r]
+          s.resources[r] = clampRes(s, r, avant + n)
+          const recu = Math.round(s.resources[r] - avant)
+          if (recu > 0) gains.push(`+${recu} ${RES[r].nom.toLowerCase()}`)
+          if (recu < n) perdus.push(`${n - recu} ${RES[r].nom.toLowerCase()}`)
         }
-        if (rec.faveur) s.faveur = Math.min(FAVEUR_MAX, s.faveur + rec.faveur)
+        if (rec.faveur) {
+          const avant = s.faveur
+          s.faveur = Math.min(FAVEUR_MAX, s.faveur + rec.faveur)
+          const recu = Math.round(s.faveur - avant)
+          if (recu > 0) gains.push(`+${recu} faveur`)
+        }
         if (rec.pop) s.pop += rec.pop
         s.missionsReclamees.push(id)
-        pushToast(s, def.emoji, `${def.titre} : récompense reçue !`)
-        // le fil rouge laisse une trace dans la chronique, comme les batailles
-        const gains: string[] = []
-        if (rec.res) {
-          for (const [r, n] of Object.entries(rec.res) as [ResourceId, number][]) {
-            gains.push(`+${n} ${RES[r].nom.toLowerCase()}`)
-          }
-        }
-        if (rec.faveur) gains.push(`+${rec.faveur} faveur`)
         if (rec.pop) gains.push(`+${rec.pop} habitant${rec.pop > 1 ? 's' : ''}`)
         pushReport(s, def.emoji, `Mission ${rangMission(id)} - ${def.titre}`, [
           def.desc,
-          `Récompense : ${gains.join(' · ')}`,
+          `Reçu : ${gains.join(' · ') || 'rien, les réserves sont pleines'}`,
+          ...(perdus.length ? [`Perdu, faute de place : ${perdus.join(' · ')}`] : []),
         ])
+        pushToast(s, def.emoji, `${def.titre} : ${gains.join(', ') || 'réserves pleines'}${gains.length && perdus.length ? ` (perdu faute de place : ${perdus.join(', ')})` : ''}`)
       })
       get().save()
     },

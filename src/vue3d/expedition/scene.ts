@@ -1,3 +1,4 @@
+import { Traine } from '../traine'
 import { alea } from '../../components/map/art'
 import { phaseJour } from '../../components/map/Terrain'
 import { assainirAllure } from '../../game/allure'
@@ -75,7 +76,7 @@ export class SceneExpedition {
   private fixe: Atelier
   private camp: Atelier
   private flotte: Quad[]
-  private echelle = 1
+  echelle = 1
   private echelon = -1
   private plafond = 0
   private mesures: number[] = []
@@ -149,6 +150,7 @@ export class SceneExpedition {
   private bati: S.Emprise[]
   private tentes: S.Emprise[]
   private oeil: V3 | null = null
+  private cape = new Traine()
   /** à qui le chef parle */
   parle: string | null = null
 
@@ -341,6 +343,8 @@ export class SceneExpedition {
     this.bataille.image(s, dt, now, { b: exp.battle, n: this.v.mur, tours: 0, gagne: exp.result ? (exp.result.victoire ? 'attaque' : 'defense') : null })
     const { t } = this
     const r = this.regard
+    this.cape.avancer(dt, r.allure, r.corps)
+    this.m.traine = { v: this.cape.v, roulis: this.cape.roulis, phase: this.cape.phase, x: r.px, z: r.pz }
     if (r.mode !== 'pied' || r.visible) F.chef.mettre(r.px, r.py, r.pz, r.corps, this.teinteChef, 1.06, (r.foulee - t * 7.5 * (0.4 + r.allure)) % (Math.PI * 2), r.allure, 0)
     this.proche = this.ecouter()
     for (const [x, z, a, k] of this.flotte) {

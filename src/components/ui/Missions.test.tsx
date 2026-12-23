@@ -59,7 +59,7 @@ describe('suivi des missions', () => {
     const cartes = m.qq('.missions-liste .mission')
     // la première mission est acquittée d'office, les deux autres attendent
     expect(cartes[0].className).toContain('faite')
-    expect(cartes[0].querySelector('.mission-reclamer')?.textContent).toContain('Réclamer la récompense')
+    expect(cartes[0].querySelector('.mission-reclamer')?.textContent).toContain('Prendre la récompense')
     expect(cartes[1].className).not.toContain('faite')
     expect(cartes[1].querySelector('.mission-reclamer')).toBeNull()
     expect(m.qq('.mission-reclamer')).toHaveLength(1)

@@ -79,6 +79,8 @@ layout(location=6) in vec4 iCol;   // teinte rvb, échelle
 layout(location=7) in vec4 iAnim;  // phase, marche, geste, chute (négative : voir enPaix)
 uniform float uT;
 uniform vec4 uMod;                 // étirement vertical, coupe, vent, -
+uniform vec4 uTraine;              // la cape du chef, voir traine.ts : allure ressentie, écart de côté, phase, présence
+uniform vec2 uChef;                // où il se tient : c'est ainsi que sa cape le reconnaît
 /** où en est la foulée, en radians */
 float phase(){ return uT*7.5*(.4+iAnim.y)+iAnim.x; }
 mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,s,-s,c); }
@@ -336,10 +338,16 @@ void cape(inout vec3 p, inout vec3 n){
   float y=p.y, t=clamp((.955-y)/.76,0.,1.); vec3 q=p; tronc(p,n,0.); vec3 a=q; a.y+=bp.y*(1.-.4*t); a.xz+=bp.xz;
   a.z+=(p.z-q.z-bp.z)*(1.-t); a.x+=(p.x-q.x-bp.x)*(1.-t*.6);
   p=mix(p,a,smoothstep(.14,.52,t));
-  float dos=smoothstep(.03,-.05,q.z), v=min(1.5,gM);
+  bool mien=uTraine.w>.5&&distance(iPos.xz,uChef)<.02;
+  float dos=smoothstep(.03,-.05,q.z), v=min(1.5,mien?uTraine.x:gM);
   float jz=min(ecart(jg,y).y,ecart(jd,y).y)*smoothstep(.62,.4,y);
-  p.z+=dos*min(0.,jz-bp.z)*.95-(t*t*(.03+.2*v*v+.05*uMod.z)+.045*min(1.,v)*smoothstep(.02,.16,t))*dos; p.y+=t*t*(.07*v*v);
-  float o=uT*(2.6+v*3.4)+gr;
+  // entre deux pas, l'étoffe reste portée par l'air au lieu de battre les mollets
+  float porte=min(0.,jz-bp.z)*.95; if(mien) porte=smin(porte,-.2*v*smoothstep(.75,.2,y),.05);
+  p.z-=dos*.012*smoothstep(.04,.2,t); // un doigt d'air : les plis de la tunique ne percent plus
+  p.z+=dos*porte-(t*t*(.03+(mien?.09:.2)*v*v+.05*uMod.z)+.045*min(1.,v)*smoothstep(.02,.16,t))*dos; p.y+=t*t*(.07*v*v);
+  if(mien) p.x-=t*t*uTraine.y;
+  // jamais « temps × allure » ici : au moindre écart de vitesse, la phase sauterait
+  float o=mien?uTraine.z:uT*4.2+gr;
   p.z+=dos*t*(.012+.028*v+.018*uMod.z)*sin(o-t*5.5+q.x*7.)*(1.+.8*t*min(1.,v)); p.x+=t*(.008+.018*v+.02*uMod.z)*sin(o*.7-t*3.6+q.x*3.);
   // le bras qui recule soulève l'étoffe au lieu de la percer
   float s=q.x<0.?-1.:1.; Bras b=brasDe(s,s>0.?qp.d:qp.g,s>0.?qp.cd:qp.cg); float leve=0.;

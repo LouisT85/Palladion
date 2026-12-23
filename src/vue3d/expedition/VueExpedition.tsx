@@ -3,12 +3,13 @@ import { VILLAGES_PAR_ID } from '../../game/expeditions'
 import { useGame } from '../../game/store'
 import { Picto } from '../../components/ui/Picto'
 import { hauteurPiece } from './decor'
+import { contexte, journal } from '../fluidite'
 import { crier } from './crier'
 import { SceneExpedition } from './scene'
 import '../vue3d.css'
 
 const AIDES = {
-  pied: 'ZQSD ou clic : marcher · Maj : courir · E : parler · molette : reculer',
+  pied: 'ZQSD ou clic : avancer · Maj : sprinter · E : parler · molette : reculer',
   survol: 'Glisser : tourner · clic droit ou Maj : déplacer · molette : approcher',
 }
 
@@ -63,20 +64,26 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
     c.setAttribute('aria-label', `Assaut sur ${VILLAGES_PAR_ID[exp.villageId].nom}, vu en relief`)
     b.prepend(c)
     let image = 0
+    const debut = performance.now()
     let sc: SceneExpedition | null = null
     const panne = (e: unknown) => {
       console.warn('Expédition en 3D interrompue :', e)
+      journal.erreur('expédition 3D interrompue', e)
       cancelAnimationFrame(image)
       sortie.current()
     }
     const boucle = (ms: number) => {
       image = requestAnimationFrame(boucle)
       if (!sc || !b.clientWidth) return
+      const avant = performance.now()
+      const etaitPret = sc.pret
       try {
         sc.image(ms, b.clientWidth, b.clientHeight)
         if (!sc.pret) return
         setPret(true)
         nommer(sc, b)
+        if (!etaitPret) journal.evenement(`expédition prête en ${Math.round(performance.now() - debut)} ms`)
+        journal.image(ms, performance.now() - avant, sc, contexte(sc.regard.mode === 'pied' ? 'expédition, chef' : 'expédition, ciel'))
       } catch (e) {
         panne(e)
       }
@@ -101,6 +108,7 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
     const debrancher = brancher(c)
     return () => {
       cancelAnimationFrame(image)
+      journal.suspendre()
       debrancher()
       c.removeEventListener('webglcontextlost', perdu)
       sc?.detruire()

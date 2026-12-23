@@ -8,6 +8,7 @@ import { candidatsPour, fmtDuree, metierDe, murMax, oisifs, peutPayer, popCap, p
 import type { BuildingId, ResourceId } from '../../game/types'
 import { Icone, Montant, type IconeId } from './Icones'
 import { Astuce } from './Infobulle'
+import { Vignette } from '../map/Vignette'
 import { Picto } from './Picto'
 import { chantiersMenes } from '../../game/store'
 import { VILLAGES_PAR_ID } from '../../game/expeditions'
@@ -610,12 +611,13 @@ export function PanneauBatiment() {
       <button className="fermer" onClick={() => s.select(null)} aria-label="Fermer">
         ✕
       </button>
-      <h2>
-        <Picto e={def.emoji} /> {def.nom}
-      </h2>
-      <div className="sous">
-        Niveau {b.level}/4 {!def.interieur && '· hors des murs'}
-      </div>
+      <header className={`fiche-tete t-${id}`}>
+        <Vignette b={id} n={Math.max(1, b.level)} />
+        <h2>{def.nom}</h2>
+        <div className="sous">
+          Niveau {b.level}/4 {!def.interieur && '· hors des murs'}
+        </div>
+      </header>
       <div className="desc">{def.desc}</div>
       {b.level > 0 && (
         <div className="desc" style={{ marginTop: 6, fontStyle: 'italic', color: '#a8bac4' }}>

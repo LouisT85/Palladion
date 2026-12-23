@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { UNITS, UNIT_IDS } from '../../game/data'
 import { cleEmplacement, emplacementActif, exporterTexte } from '../../game/sauvegardes'
 import type { ResourceId, UnitId } from '../../game/types'
+import { journal } from '../../vue3d/fluidite'
 import { Belier, Bonhomme, Char, lookUnite } from '../map/BatailleLayer'
 import { Montant } from './Icones'
 import { Picto } from './Picto'
@@ -39,6 +40,7 @@ export class GardeFou extends Component<{ children: ReactNode }, Etat> {
     // la pile des composants dit OÙ, la pile JS dit QUOI : on garde les deux
     this.setState({ pile: `${erreur.stack ?? ''}\n${info.componentStack ?? ''}`.trim() })
     console.error('PALLADION - le rendu a échoué :', erreur, info.componentStack)
+    journal.erreur('le rendu a échoué', erreur)
   }
 
   private exporter = (): void => {

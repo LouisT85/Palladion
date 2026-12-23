@@ -5,6 +5,15 @@ import type { Obstacles } from './obstacles'
 import type { Cible } from './paroles'
 import { Itineraire, percee, type Pied, type Prise, type Relief, type Trace } from './suivi'
 import { DOUVE, hauteur, R_MUR, Y_EAU } from './terrain'
+import { PAR_RADIAN } from './animation'
+import { cadence, foulee } from './travail'
+
+/** le chef va au petit trot ; Maj, un double clic ou un long trajet le font sprinter */
+export const TROT = 4.4
+export const SPRINT = 7.4
+/** au-delà, un simple clic vaut un sprint : on ne traverse pas la ville au pas */
+export const LOIN = 12
+const TAILLE = 1.06
 
 /** le rempart tel qu'on l'arpente ; sans plan détaillé, un simple anneau */
 export type Ronde = Pick<Enceinte, 'h' | 'r0' | 'r1' | 'coupes'> & Partial<Enceinte>
@@ -553,7 +562,7 @@ export class Regard {
     const fz = -Math.cos(this.plac)
     let dx = fx * av - fz * lat
     let dz = fz * av + fx * lat
-    let cible = ici('ShiftLeft', 'ShiftRight') ? 6 : 2.6
+    let cible = ici('ShiftLeft', 'ShiftRight') ? SPRINT : TROT
     this.main += dt
     if (av || lat) this.arreter()
     else if (!this.occupe) {
@@ -568,7 +577,7 @@ export class Regard {
         dz = this.but2[1] - this.pz
         const d = Math.hypot(dx, dz)
         const bout = !this.etapes.length
-        if (this.court) cible = 6
+        if (this.court) cible = SPRINT
         // on ralentit en arrivant, pas à chaque coin de rue
         if (bout) cible = Math.min(cible, 0.9 + d * 2.6)
         if (d < 0.25) {
@@ -606,10 +615,11 @@ export class Regard {
     if (n > 0) this.dir = [dx / n, dz / n]
     if (n > 0 || this.vit > 0.12) {
       const pas = this.vit * dt
-      const [x, z] = this.permis(this.px + this.dir[0] * pas, this.pz + this.dir[1] * pas)
-      v = Math.hypot(x - this.px, z - this.pz) / dt
-      this.px = x
-      this.pz = z
+      const [x0, z0] = [this.px, this.pz]
+      // par petits bouts : lancé, il ne doit pas enjamber une cloison entre deux images
+      const n = Math.ceil(pas / 0.15)
+      for (let i = 0; i < n; i++) [this.px, this.pz] = this.permis(this.px + (this.dir[0] * pas) / n, this.pz + (this.dir[1] * pas) / n)
+      v = Math.hypot(this.px - x0, this.pz - z0) / dt
       const a = Math.atan2(this.dir[0], this.dir[1])
       this.corps += tour(a - this.corps) * (1 - Math.exp(-dt * 12))
       this.coince = this.but2 && v < this.vit * 0.3 ? this.coince + dt : 0
@@ -624,8 +634,9 @@ export class Regard {
         }
       }
     } else this.vit = 0
-    this.allure += ((v > 0.3 ? (v > 4.4 ? 1.25 : 0.85) : 0) - this.allure) * (1 - Math.exp(-dt * 12))
-    this.foulee += dt * Math.min(v, 9) * 2.9
+    // le pas couvre exactement le sol parcouru : le pied posé ne glisse pas
+    this.allure += ((v > 0.3 ? foulee(v / TAILLE) : 0) - this.allure) * (1 - Math.exp(-dt * 12))
+    if (this.allure > 0.02) this.foulee += Math.min((v * dt) / (PAR_RADIAN * this.allure * TAILLE), cadence(this.allure) * dt * 1.6)
     const sol = this.sol()
     if (this.vy !== 0 || this.py > sol + 0.4) {
       this.vy -= dt * 11

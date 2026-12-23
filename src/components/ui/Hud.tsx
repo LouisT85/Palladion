@@ -191,7 +191,7 @@ export function BarreRessources() {
           return (
             <Infobulle
               key={r}
-              className={`res${r === 'grain' && s.resources.grain <= 0 ? ' alerte' : ''}`}
+              className={`res r-${r}${part > 0.97 ? ' plein' : ''}${r === 'grain' && s.resources.grain <= 0 ? ' alerte' : ''}`}
               emoji={<Icone id={r} taille={20} />}
               titre={RES[r].nom}
               resume={DESC_RES[r]}
@@ -214,7 +214,7 @@ export function BarreRessources() {
                     : `Capacité fixée par l’Agora (niveau ${s.buildings.agora.level}).`
               }
             >
-              <Icone id={r} taille={19} />
+              <Icone id={r} taille={30} />
               <span className="chiffres">
                 <span className="nom-res">{RES[r].nom}</span>
                 <span className="val">
@@ -233,11 +233,13 @@ export function BarreRessources() {
                   </span>
                 </span>
               </span>
+              {/* le niveau du grenier : on voit venir l'entrepôt plein sans survoler */}
+              <i className="stock" style={{ width: `${part * 100}%` }} />
             </Infobulle>
           )
         })}
         <Infobulle
-          className="res"
+          className="res r-faveur"
           emoji={<Icone id="faveur" taille={20} />}
           titre="Faveur divine"
           resume="La monnaie des bénédictions : c’est elle qu’on dépense pour appeler un dieu ou un héros."
@@ -252,7 +254,7 @@ export function BarreRessources() {
           ]}
           note="Sans prêtre affecté au temple, les dieux n’entendent rien : la faveur cesse de monter."
         >
-          <Icone id="faveur" taille={19} />
+          <Icone id="faveur" taille={30} />
           <span className="chiffres">
             <span className="nom-res">Faveur</span>
             <span className="val">
@@ -260,6 +262,7 @@ export function BarreRessources() {
               <span className="taux">/100</span>
             </span>
           </span>
+          <i className="stock" style={{ width: `${Math.min(100, s.faveur)}%` }} />
         </Infobulle>
       </div>
       <div className="hud-groupe">

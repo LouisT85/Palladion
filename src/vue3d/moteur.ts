@@ -201,6 +201,8 @@ export class Moteur {
   readonly gl: WebGL2RenderingContext
   private progs: Record<string, Prog> = {}
   private anisoMax = 1
+  /** la cape du chef et l'endroit où il se tient ; sans lui, rien */
+  traine: { v: number; roulis: number; phase: number; x: number; z: number } | null = null
   private enCours: { nom: string; p: WebGLProgram; sh: WebGLShader[] }[] = []
   private objets = new Map<string, Objet>()
   private groupes = new Map<string, Groupe>()
@@ -231,6 +233,8 @@ export class Moteur {
   private H = 0
   /** palier de qualité en cours, 0 à 3 */
   qualite = 2
+  /** le nom de la carte graphique, tel que le navigateur le donne */
+  carte = ''
   /** vrai si le palier est imposé : le réglage automatique n'y touche plus */
   force = false
   /** temps passé par la carte graphique sur une image, en ms ; null tant qu'on n'a pas pu le mesurer */
@@ -331,7 +335,7 @@ export class Moteur {
   private pressentir(): number {
     const gl = this.gl
     const e = gl.getExtension('WEBGL_debug_renderer_info')
-    const nom = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
+    const nom = (this.carte = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)))
     if (/swiftshader|llvmpipe|basic render|software/i.test(nom)) return 0
     if (/intel(?!.*arc)|mali|adreno|powervr|videocore|tegra|vega \d|radeon\(tm\) graphics/i.test(nom)) return 1
     return /rtx|radeon rx|apple m\d|arc/i.test(nom) ? 3 : 2
@@ -807,6 +811,7 @@ export class Moteur {
     f1('uSec', a.sec)
     f1('uPlage', a.plage ?? 0)
     f1('uT', t)
+    this.lierTraine(p)
     f1('uEclair', this.flash)
     if (u.uBeni) gl.uniform2f(u.uBeni, ...(this.divin?.beni ?? [0, 0] as const))
     if (u.uOmbre) {
@@ -1037,6 +1042,11 @@ export class Moteur {
     }
   }
 
+  private lierTraine(p: Prog): void {
+    const c = this.traine
+    if (p.u.uTraine) this.gl.uniform4f(p.u.uTraine, c?.v ?? 0, c?.roulis ?? 0, c?.phase ?? 0, c ? 1 : 0)
+    if (p.u.uChef) this.gl.uniform2f(p.u.uChef, c?.x ?? 0, c?.z ?? 0)
+  }
   private peindreOmbre(i: number, a: Ambiance, t: number): void {
     const gl = this.gl
     const n = this.ombreCote
@@ -1049,6 +1059,7 @@ export class Moteur {
       const p = this.progs[nom]
       gl.useProgram(p.p)
       gl.uniform1f(p.u.uT, t)
+      this.lierTraine(p)
       this.lierMatieres(p)
       gl.uniformMatrix4fv(p.u.uVP, false, this.cascades[i].vp)
       this.dessiner(p, a, genre, this.cascades[i].vp, true)

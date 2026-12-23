@@ -1,3 +1,4 @@
+import { Traine } from './traine'
 import { alea } from '../components/map/art'
 import { BUILDING_IDS, BUILDINGS, DAY_MS } from '../game/data'
 import { assainirAllure, type Allure } from '../game/allure'
@@ -779,6 +780,8 @@ export class Scene3D {
     const sol = this.marcher('chef', r.px, r.pz, 1.06, dt)
     // sur l'échelle il ne parcourt aucun sol : c'est le regard qui compte ses pas
     const va = r.trajet ? { pas: r.foulee, marche: Math.max(0.3, sol.marche) } : sol
+    this.cape.avancer(dt, va.marche, r.corps)
+    this.m.traine = { v: this.cape.v, roulis: this.cape.roulis, phase: this.cape.phase, x: r.px, z: r.pz }
     if (r.mode !== 'pied' || r.visible) F.chef.mettre(r.px, r.py, r.pz, r.corps, this.teinteChef, 1.06, (va.pas - t * cadence(va.marche)) % TAU, va.marche, 0, enPaix(1, this.fixer(r.corps, dt)))
     this.proche = this.guetter(s)
     // treuils, soufflets et charges : ils s'arrêtent avec l'ouvrage
@@ -827,6 +830,7 @@ export class Scene3D {
     for (const [k, f] of Object.entries(F)) this.m.repartir(k, f.d, f.n)
   }
 
+  private cape = new Traine()
   /** le chef tient des yeux celui à qui il parle */
   private fixer(lacet: number, dt: number): number {
     const p = this.parle ? (this.gens.get(this.parle) ?? this.preux.get(this.parle) ?? this.soldats.get(this.parle)?.p) : undefined

@@ -1020,6 +1020,7 @@ export class Scene3D {
     this.dernier = ms
     const dt = Math.min(0.06, brut / 1000)
     this.t += dt
+    this.dosage.regarder(this.regard.mode === 'pied' || this.regard.mode === 'portrait' ? 'pied' : 'ciel')
     this.dosage.doser(brut)
     this.m.dimensionner(...tailler(w, h, this.dosage.echelle, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1))
     const s = useGame.getState()

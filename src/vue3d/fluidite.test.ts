@@ -50,7 +50,7 @@ describe('le journal de fluidité', () => {
     jouer(1)
     j.erreur('essai', new Error('la toile brûle'))
     const [s] = lire()
-    expect(s.evenements[0].quoi).toBe('qualité 3 (x1) vers 2 (x1)')
+    expect(s.evenements[0].quoi).toBe('qualité 3 (x1) vers 2 (x1), réglage automatique')
     expect(s.erreurs[0].quoi).toContain('la toile brûle')
   })
   it('mesure le pas du chef et le saut de sa cape, sans compter un fondu', () => {

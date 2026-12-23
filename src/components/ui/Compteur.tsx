@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { qualiteChoisie } from '../../vue3d/dosage'
 import { ecouter, journal, type Direct } from '../../vue3d/fluidite'
 
 const QUALITES = ['minimale', 'basse', 'haute', 'maximale']
@@ -62,7 +63,7 @@ export function Compteur() {
             <dd>{d.gpu === null ? 'non mesurée' : `${d.gpu.toFixed(1)} ms`}</dd>
           </div>
           <div>
-            <dt>qualité</dt>
+            <dt>qualité {qualiteChoisie() === 'auto' ? '(auto)' : '(choisie)'}</dt>
             <dd>{QUALITES[d.qualite]}</dd>
           </div>
           <div>

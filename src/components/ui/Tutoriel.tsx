@@ -99,12 +99,15 @@ function placerCarte(
   const bord = 12
   const centre = { left: (vw - taille.w) / 2, top: Math.max(bord, (vh - taille.h) / 2) }
   if (cadres.length === 0 || place === 'centre') return centre
-  /** ce que coûte une position : l'aire masquée, les sorties comptant quarante fois */
+  /**
+   * ce que coûte une position : la PART de chaque cible qu'elle masque, les sorties comptant
+   * quarante fois. En pixels, un coin de champ valait plus que la moitié d'un bouton, et
+   * Zeus s'asseyait sur ×2 ×4 ×8 en demandant de les toucher.
+   */
   const cout = (p: { left: number; top: number }): number => {
     const rect: Cadre = { x: p.left, y: p.top, w: taille.w, h: taille.h }
-    const cibles = cadres.reduce((a, t) => a + recouvrement(rect, t), 0)
-    const sorties = sacres.reduce((a, t) => a + recouvrement(rect, t), 0)
-    return cibles + sorties * 40
+    const part = (l: Cadre[]) => l.reduce((a, t) => a + recouvrement(rect, t) / Math.max(1, t.w * t.h), 0)
+    return part(cadres) + part(sacres) * 40
   }
 
   // enveloppe de toutes les cibles : c'est d'elle qu'on s'écarte
@@ -132,6 +135,8 @@ function placerCarte(
     { left: vw - taille.w - bord, top: vh - taille.h - bord },
     { left: bord, top: bord },
     { left: vw - taille.w - bord, top: bord },
+    // puis un semis sur tout l'écran : sur un téléphone, la bonne place est rarement un coin
+    ...Array.from({ length: 35 }, (_, i) => ({ left: ((vw - taille.w) * (i % 7)) / 6, top: ((vh - taille.h) * Math.floor(i / 7)) / 4 })),
   ].map(clamp)
 
   let meilleur = candidats[0]
@@ -161,6 +166,8 @@ export function Tutoriel() {
   const carte = useRef<HTMLDivElement | null>(null)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   const [ecran, setEcran] = useState({ w: 0, h: 0 })
+  /** la largeur laissée à côté d'une fenêtre ouverte : Zeus s'y range au lieu d'en couvrir les noms */
+  const [large, setLarge] = useState<number | null>(null)
 
   const tel = useTelephone()
   const etape: EtapeTuto | null =
@@ -183,6 +190,11 @@ export function Tutoriel() {
       const devant = tel ? cibles.filter((c) => /^(panneau|recensement|modale-)/.test(c) && document.querySelector(`[data-tuto="${c}"]`)) : []
       setOuvert(devant.length > 0)
       const c = cadresDe(devant.length ? devant : cibles)
+      const f = tel ? null : document.querySelector('.modale-chassis')?.getBoundingClientRect()
+      // au téléphone, un bouton du menu : Zeus prend le côté libre, pas davantage
+      const b = tel && !devant.length && cibles[0]?.startsWith('bouton-') ? c[0] : undefined
+      const libre = b ? Math.max(b.x, window.innerWidth - b.x - b.w) - 22 : Infinity
+      setLarge(f ? Math.max(300, Math.min(520, Math.round(f.left - 26))) : libre >= 290 && libre < 410 ? Math.round(libre) : null)
       setCadres((prec) => (memeCadres(prec, c) ? prec : c))
       setEcran((p) =>
         p.w === window.innerWidth && p.h === window.innerHeight ? p : { w: window.innerWidth, h: window.innerHeight },
@@ -200,7 +212,7 @@ export function Tutoriel() {
     const el = carte.current
     if (!el) return
     setPos(placerCarte(cadres, etape.place, { w: el.offsetWidth, h: el.offsetHeight }, zonesSacrees()))
-  }, [etape, cadres])
+  }, [etape, cadres, large])
 
   /*
    * Verrouillage du focus. On avale, en phase de capture, tout événement de
@@ -278,7 +290,7 @@ export function Tutoriel() {
         <div key={i} className="tuto-cible" style={{ left: c.x, top: c.y, width: c.w, height: c.h }} />
       ))}
 
-      <div className={`tuto-carte${ouvert ? ' reduite' : ''}`} ref={carte} style={pos ? { left: pos.left, top: pos.top } : { opacity: 0 }}>
+      <div className={`tuto-carte${ouvert ? ' reduite' : ''}`} ref={carte} style={pos ? { left: pos.left, top: pos.top, width: large ?? undefined } : { opacity: 0 }}>
         <div className="tuto-zeus">
           <PortraitZeus taille={116} humeur={etape.humeur ?? 'calme'} />
         </div>

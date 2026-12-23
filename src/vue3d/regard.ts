@@ -69,6 +69,9 @@ export interface Pose {
   dist: number
 }
 
+/** la caméra est-elle encore là où on l'avait laissée ? */
+export const memePose = (a: Pose, b: Pose) => (['x', 'z', 'lacet', 'site', 'dist'] as const).every((k) => Math.abs(a[k] - b[k]) < 0.01)
+
 /** l'ouverture verticale de la vue du ciel */
 const FOV = 0.68
 /** d'ensemble : du port aux carrières, tout ce qui se bâtit est dans l'image */
@@ -259,6 +262,11 @@ export class Regard {
   /** le corps cache-t-il la vue ? alors on ne le dessine pas */
   get visible(): boolean {
     return this.reculVrai > 0.95
+  }
+  /** rendre une vue d'avant */
+  revoir(p: Pose): void {
+    this.elan = 0
+    this.but = { ...p }
   }
   recentrer(): void {
     this.elan = 0

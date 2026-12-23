@@ -5,15 +5,16 @@ import { paliersColere } from '../../game/colere'
 import { HERO_IDS } from '../../game/heros'
 import { missionsActives } from '../../game/missions'
 import { METEOS, SAISONS } from '../../game/saisons'
-import { armeeTotale, enrolables, etatActe, herosDisponible, popCap, tauxParMinute, totalEtoiles, useGame } from '../../game/store'
+import { armeeTotale, enrolables, etatActe, herosDisponible, popCap, stockageMax, tauxParMinute, totalEtoiles, useGame } from '../../game/store'
 import { ETAPES } from '../../game/tutoriel'
 import type { ResourceId } from '../../game/types'
 import { SuiviActe } from './Campagne'
 import { AlerteColere } from './Divin'
-import { useVolet, type Feuille } from './feuille'
+import { useRetour, useVolet, type Feuille } from './feuille'
 import { BandeauAlerte, BoutonPleinEcran, DieuxRapides, EtatAssaut, JetonsEtat } from './Hud'
 import { Icone } from './Icones'
 import { MissionsTracker } from './Missions'
+import { dec } from './nombre'
 import { BarreOrdres } from './Ordres'
 import { Picto, type PictoId } from './Picto'
 import { PanneauPopulation } from './Population'
@@ -63,7 +64,7 @@ function useMission(): { titre: string; compte: string; pretes: number } | null 
   const l = missionsActives(s.missionsReclamees).map((m) => ({ m, p: m.progres(s) }))
   if (!l.length) return null
   const pretes = l.filter(({ p }) => p.cur >= p.max).length
-  if (pretes) return { titre: pretes > 1 ? `${pretes} récompenses` : 'Récompense', compte: '', pretes }
+  if (pretes) return { titre: pretes > 1 ? `${pretes} à prendre` : 'Récompense', compte: '', pretes }
   const { m, p } = l.reduce((a, b) => (b.p.cur / b.p.max > a.p.cur / a.p.max ? b : a))
   return { titre: m.titre, compte: p.max > 1 ? `${p.cur}/${p.max}` : '', pretes }
 }
@@ -98,6 +99,9 @@ export function BarreTelephone() {
   const presse = usePresse()
   const herosPrets = HERO_IDS.some((h) => herosDisponible(s, h))
   const basculer = (f: Feuille) => ouvrir(ouverte === f ? null : f)
+
+  useRetour(ouverte !== null, () => ouvrir(null))
+  useRetour(s.selected !== null, () => s.select(null))
 
   // choisir un bâtiment, ouvrir un grand panneau ou se battre range le volet
   const occupe = s.selected !== null || s.panel !== null || s.battle !== null || s.expedition !== null
@@ -227,10 +231,12 @@ function Temps() {
             <dt>
               <Icone id={r} taille={18} /> {RES[r].nom}
             </dt>
-            <dd>{Math.floor(s.resources[r])}</dd>
+            <dd className={s.resources[r] >= stockageMax(s) ? 'plein' : undefined}>
+              {Math.floor(s.resources[r])} <small>/ {stockageMax(s)}</small>
+            </dd>
             <dd className={taux[r] < 0 ? 'baisse' : undefined}>
               {taux[r] >= 0 ? '+' : ''}
-              {taux[r].toFixed(1)} par min
+              {dec(taux[r])} par min
             </dd>
           </div>
         ))}
@@ -242,6 +248,9 @@ function Temps() {
           <dd>sur 100</dd>
         </div>
       </dl>
+      {(Object.keys(RES) as ResourceId[]).some((r) => s.resources[r] >= stockageMax(s)) && (
+        <p className="tel-note plein">Entrepôt plein : ce qui rentre est perdu. Agrandissez l’Agora.</p>
+      )}
       <p className="tel-note">
         Ciel : {METEOS[s.meteo].nom.toLowerCase()}. {SAISONS[s.saison].desc}
       </p>

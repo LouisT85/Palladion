@@ -6,7 +6,7 @@ import { tracer } from './cite/murs'
 import { vivre } from './cite/vie'
 import { Obstacles } from './obstacles'
 import { Regard } from './regard'
-import { Cadreur, destinations, posteDe, Relief } from './suivi'
+import { Cadreur, destinations, etatPan, posteDe, Relief } from './suivi'
 import { R_MUR } from './terrain'
 
 type Etat = ReturnType<typeof useGame.getState>
@@ -129,6 +129,12 @@ describe('la caméra', () => {
     for (let i = 0; i < 8; i++) s.zoomer(0.8, [20, -10])
     expect(Math.hypot(s.but.x - 20, s.but.z + 10)).toBeLessThan(6)
   })
+  it('ne crie pas à la brèche devant un mur qui n’existe pas', () => {
+    const pan = { nom: 'Porte de l’est', angle: 0, x: 0, y: 0 }
+    expect(etatPan({ ...pan, hp: 0, max: 0, breche: true })).toEqual({ part: 0, mot: 'aucun mur', alerte: 0 })
+    expect(etatPan({ ...pan, hp: 0, max: 250, breche: true }).mot).toBe('brèche')
+  })
+
   it('le cadreur montre une brèche dès qu’elle s’ouvre, puis lâche au premier geste', () => {
     const c = new Cadreur(relief())
     const secteurs = [0, 1.5].map((angle, i) => ({ nom: ['Porte de l’est', 'Mur du sud'][i], angle, x: 0, y: 0, hp: 100, max: 100, breche: false }))

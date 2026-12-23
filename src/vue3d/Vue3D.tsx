@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { BUILDING_IDS, BUILDINGS, GOD_IDS, RES, SECTEURS } from '../game/data'
-import { postesPourvus, postesTotal, useGame } from '../game/store'
+import { murMax, postesPourvus, postesTotal, useGame } from '../game/store'
 import { ETAPES } from '../game/tutoriel'
 import type { BuildingId } from '../game/types'
 import { OUVRIR_COMPTEUR } from '../components/ui/Compteur'
-import { useTelephone, useVolet } from '../components/ui/feuille'
+import { useRetour, useTelephone, useVolet } from '../components/ui/feuille'
 import { Picto } from '../components/ui/Picto'
 import { CreationChef } from './CreationChef'
 import { Ordres } from './Ordres'
@@ -15,7 +15,7 @@ import { Doigts, regardRetenu, retenirRegard } from './doigts'
 import { contexte, journal } from './fluidite'
 import { Marques } from './marques'
 import { Plan } from './Plan'
-import { LOIN, type But, type Mode } from './regard'
+import { LOIN, memePose, type But, type Mode, type Pose } from './regard'
 import { Scene3D } from './scene'
 import { devant, etatPan, posteDe, vuesDe, type Destination, type Vue } from './suivi'
 import { SuiviBataille, type Filme } from './SuiviBataille'
@@ -275,8 +275,12 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       const loin = Math.hypot(l.x - sc.regard.px, l.z - sc.regard.pz)
       const o = sc.regard.mode === 'pied' && !sc.regard.enVol && !s.battle && !parole.current && loin > 9 && loin < 48 ? ouvrage(s, k) : null
       const attend = !!o && (o.etat === 'chantier' || (o.etat === 'pret' && e.level === 0) || o.embauche > 0)
-      const vu = attend || sc.regard.mode === 'survol' && !s.battle && (s.tutoriel !== null || e.level === 0 || chantier || manque > 0 || sc.survol === k || s.selected === k)
-      const [x, y, , w] = sc.projeter([l.x, hauteur(l.x, l.z) + (e.level === 0 && !chantier ? 1.8 : l.h + 1.2), l.z])
+      // la leçon ne nomme que ce qu'elle montre : deux noms l'un sur l'autre se lisaient mal
+      const montre = s.tutoriel !== null && !!ETAPES[s.tutoriel]?.cibles?.includes(`carte-${k}`)
+      // une enceinte entamée se dit sur la carte : après un pillage, rien n'en parlait
+      const mur = k === 'remparts' && e.level > 0 && !chantier ? s.wallHp / murMax(s) : 1
+      const vu = attend || sc.regard.mode === 'survol' && !s.battle && (s.tutoriel !== null ? montre : e.level === 0 || mur < 0.7 || chantier || manque > 0 || sc.survol === k || s.selected === k)
+      const [x, y, , w] = sc.projeter([l.x, hauteur(l.x, l.z) + (e.level === 0 && !chantier ? 1.8 : montre ? l.h * 0.35 : l.h + 1.2), l.z])
       const [mg, md] = sc.regard.marges
       const px = (x * 0.5 + 0.5) * b.clientWidth
       if (!vu || w <= 0 || px < mg * b.clientWidth - 40 || px > (1 - md) * b.clientWidth + 40 || Math.abs(y) > 1.02) {
@@ -285,10 +289,9 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       }
       const nom = BUILDINGS[k].nom
       // au téléphone, le trait pointillé dit déjà « à bâtir » et l'orangé « il manque du monde »
-      const texte = petit && !chantier && s.tutoriel === null && (e.level === 0 || manque > 0) ? (manque > 0 ? `${nom} · ${manque}` : nom) : chantier ? `${nom} : ${ouvrage(s, k).mot.toLowerCase()}` : e.level === 0 ? `Bâtir : ${nom}` : manque > 0 ? `${nom} : ${manque} poste${manque > 1 ? 's' : ''} libre${manque > 1 ? 's' : ''}` : `${nom}, niveau ${e.level}/4`
+      const texte = mur < 0.7 ? `${nom} : ${mur < 0.02 ? 'à terre' : `${Math.round(mur * 100)} %`}` : petit && !chantier && s.tutoriel === null && (e.level === 0 || manque > 0) ? (manque > 0 ? `${nom} · ${manque}` : nom) : chantier ? `${nom} : ${ouvrage(s, k).mot.toLowerCase()}` : e.level === 0 ? `Bâtir : ${nom}` : manque > 0 ? `${nom} : ${manque} poste${manque > 1 ? 's' : ''} libre${manque > 1 ? 's' : ''}` : `${nom}, niveau ${e.level}/4`
       if (el.textContent !== texte) el.textContent = texte
-      const montre = s.tutoriel !== null && !!ETAPES[s.tutoriel]?.cibles?.includes(`carte-${k}`)
-      el.className = `v3d-nom${montre ? ' montre' : ''}${e.level === 0 ? ' libre' : manque > 0 && !chantier ? ' manque' : ''}`
+      el.className = `v3d-nom${montre ? ' montre' : ''}${e.level === 0 ? ' libre' : (manque > 0 || mur < 0.7) && !chantier ? ' manque' : ''}`
       el.style.display = ''
       el.style.opacity = String(Scene3D.fondu(w))
       // un nom ne sort pas de l'image ni ne glisse sous un panneau : sept pixels par lettre, à peu près
@@ -398,6 +401,8 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
   const toucher = useRef<(e: PointerEvent) => void>(() => {})
   /** la caméra s'est approchée d'elle-même pour une fiche : à elle de reculer quand on la referme */
   const approche = useRef(false)
+  /** à l'ordinateur, c'est le chantier lancé depuis la fiche qui l'approche : d'où, et jusqu'où */
+  const descente = useRef<{ de: Pose; a: Pose } | null>(null)
   /** se rendre quelque part : à pied le chef y va, du ciel la caméra y vole */
   const aller = (d: Destination, plan = false) => {
     const sc = scene.current
@@ -430,7 +435,10 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     }
     if (r.mode === 'visite') changer('survol')
     sc.cadreur.lacher()
+    const d = descente.current
+    const de = d && memePose(d.a, r.but) ? d.de : { ...r.but }
     r.allerVoir(LIEUX[b].x, LIEUX[b].z, 30)
+    descente.current = !tel && useGame.getState().selected ? { de, a: { ...r.but } } : null
   }
   const regarder = (v: Vue) => {
     const sc = scene.current
@@ -444,7 +452,13 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     const r = scene.current?.regard
     const s = useGame.getState()
     const venu = approche.current
-    if (!fiche) approche.current = false
+    if (!fiche) {
+      approche.current = false
+      // la vue rendue est celle d'avant le chantier, sauf si l'on a bougé la caméra depuis
+      const d = descente.current
+      descente.current = null
+      if (d && r && memePose(d.a, r.but) && r.mode === 'survol' && !s.battle) r.revoir(d.de)
+    }
     if (!tel || !r || r.mode !== 'survol' || s.tutoriel !== null) return
     if (!fiche) {
       if (venu && !s.battle) r.recentrer()
@@ -541,11 +555,20 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     if (vise) r.but = { ...r.but, x: LIEUX[vise].x, y: hauteur(LIEUX[vise].x, LIEUX[vise].z) + 1, z: LIEUX[vise].z, site: 0.42, dist: 42 }
     else r.recentrer()
   }, [pret, lecon, vise])
+  /** d'où l'on venait en ouvrant le portrait : on y retourne */
+  const venu = useRef<Mode>('pied')
   const faconner = (oui: boolean) => {
-    changer(oui ? 'portrait' : tel ? regardRetenu() : 'pied')
+    if (oui) venu.current = aFaconner || mode === 'portrait' ? 'pied' : mode
+    changer(oui ? 'portrait' : tel ? regardRetenu() : venu.current)
     setCreation(oui)
     if (scene.current && !oui) scene.current.essai = null
   }
+  // le geste « retour » du téléphone défait le dernier pas : un panneau, puis la promenade
+  useRetour(mode === 'pied' || mode === 'visite', () => (tel ? basculer : changer)('survol'))
+  useRetour(ordres, () => setOrdres(false))
+  useRetour(lieux, () => setLieux(false))
+  useRetour(touches, () => setTouches(false))
+  useRetour(creation && !aFaconner, () => faconner(false))
   useEffect(() => {
     if (pret && aFaconner && !creation) faconner(true)
   }, [pret, aFaconner]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -783,6 +806,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
           essayer={(a) => scene.current && (scene.current.essai = a)}
           cadrer={(d) => scene.current && (scene.current.regard.cadre = d)}
           fermer={() => faconner(false)}
+          renoncer={aFaconner ? undefined : () => faconner(false)}
         />
       )}
       {auDoigt && !enPause && pret && !panne && mode === 'pied' && !creation && !echange && <Tactile regard={() => scene.current?.regard} debut={() => setRappel(false)} toucher={(e) => toucher.current(e.nativeEvent)} />}

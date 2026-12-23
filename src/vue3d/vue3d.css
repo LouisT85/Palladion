@@ -96,6 +96,10 @@
   background: none;
   text-shadow: 0 1px 4px #000, 0 0 10px #000;
 }
+/* survolé, un bouton se remplit de bleu : ici, il cacherait ce qu'on doit bâtir */
+.v3d-nom.montre:hover:not(:disabled) {
+  background: #e0bc5c1f;
+}
 .v3d-nom.manque {
   border-color: #e8a45e;
   color: #f2bd86;
@@ -733,8 +737,24 @@
     font-size: 11px;
   }
 }
-/* la liste des missions s'arrête au-dessus de la barre du bas */
+/* le mode d'emploi du bas passait sous le menu des ordres */
+.v3d:has(> .v3d-ordres) .v3d-aide {
+  display: none;
+}
+/* l'alerte se range à gauche du menu des ordres, ou s'efface le temps d'un choix */
+.scene:has(> .v3d > .v3d-ordres) > .bandeau:not(.assaut) {
+  left: calc(50% - 155px);
+}
+@media (max-width: 1380px) {
+  .scene:has(> .v3d > .v3d-ordres) > .bandeau:not(.assaut) {
+    display: none;
+  }
+}
+/* la liste des missions s'arrête au-dessus de la barre du bas, et les avis aussi */
 @media (min-width: 1101px) {
+  .scene:has(> .v3d) > .toasts {
+    bottom: 64px;
+  }
   .scene:has(> .v3d) .missions {
     max-height: calc(100% - 72px);
   }
@@ -1011,9 +1031,13 @@
   .v3d-creation .teinte {
     width: 42px;
   }
-  .scene:has(.v3d-creation) > :is(.toasts, .missions, .bandeau) {
-    display: none;
+  .v3d-creation fieldset button {
+    min-height: 42px;
   }
+}
+/* on choisit son visage : rien ne se pose devant lui */
+.scene:has(.v3d-creation) > :is(.toasts, .missions, .bandeau) {
+  display: none;
 }
 /* ── au doigt : le pouce gauche marche, le droit agit ── */
 .v3d-stick,

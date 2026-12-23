@@ -1,6 +1,35 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useCadre, useRetour } from './feuille'
 import { Astuce } from './Infobulle'
+
+/**
+ * Le voile d'une décision, sans sortie. Il s'ouvre sans prévenir, parfois sous un pouce qui
+ * marchait : les premiers instants ne valent pas réponse, sinon un glissé dépensait soixante bois.
+ */
+export function Decision({ cle, children }: { cle: string; children: ReactNode }) {
+  const ouvert = useRef(0)
+  const boite = useRef<HTMLDivElement | null>(null)
+  useCadre(boite)
+  useLayoutEffect(() => {
+    ouvert.current = performance.now()
+  }, [cle])
+  return (
+    <div
+      className="voile"
+      data-cadre=""
+      role="dialog"
+      aria-modal="true"
+      tabIndex={-1}
+      ref={boite}
+      onClickCapture={(e) => {
+        if (e.isTrusted && performance.now() - ouvert.current < 600) e.stopPropagation()
+      }}
+    >
+      {children}
+    </div>
+  )
+}
 
 /*
  * LE CHÂSSIS COMMUN DES MENUS.
@@ -42,6 +71,9 @@ export function Modale({
   fermerTexte?: string | null
   children: ReactNode
 }) {
+  useRetour(true, onFermer)
+  const cadre = useRef<HTMLDivElement | null>(null)
+  useCadre(cadre)
   // Échap ferme : c'est le réflexe de tout le monde, et cela ne coûte rien
   useEffect(() => {
     const onTouche = (e: KeyboardEvent) => {
@@ -110,6 +142,11 @@ export function Modale({
       <div
         className={`modale modale-chassis${large ? ' large' : ''}${classe ? ` ${classe}` : ''}`}
         data-tuto={dataTuto}
+        data-cadre=""
+        role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
+        ref={cadre}
         onClick={(e) => e.stopPropagation()}
       >
         {/* le titre ne défile pas : la croix reste sous la main même au bas de

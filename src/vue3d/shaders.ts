@@ -684,7 +684,7 @@ void main(){
   float flaque=0.;
   if(uNeige>0.&&vP.y-uPlage>-.25){
     float nq=fbm(W*.32+5.); float nn=smoothstep(.0,.3,Ng.y-.42+(nq-.55)*.9)*uNeige; nn*=1.-max(pa.g*.55,pa.r*.25)-bois*lo*.45*smoothstep(.35,.6,cime); nn*=1.-.8*smoothstep(.35,.75,s.r+(n3-.5)*.5)*step(abs(W.x),84.); nn*=1.-smoothstep(.3,.9,abri); nn*=smoothstep(.1,.5,nn+(1.-hau)*.3);
-    A=mix(A,vec3(.8,.85,.94)*(.9+.14*nq),nn); creux=mix(creux,1.,nn*.8); N=normalize(mix(N,Ng+vec3(n3-.5,0.,n2-.5)*.12,nn*.8)); rug=mix(rug,.7,nn); pre*=1.-nn;
+    A=mix(A,vec3(.8,.85,.94)*(.9+.14*nq),nn); creux=mix(creux,1.,nn*.8); N=normalize(mix(N,Ng+vec3(n3-.5,0.,n2-.5)*.12,nn*.8)); rug=mix(rug,.7,nn); pre*=1.-nn;
   }
   if(uMouille>0.){
     float mo=uMouille*(1.-smoothstep(.3,.9,abri)); A*=1.-mo*.42; rug=mix(rug,.45,mo*.7);

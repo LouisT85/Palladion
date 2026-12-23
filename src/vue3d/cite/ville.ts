@@ -210,7 +210,8 @@ function volets(a: Atelier, x: number, y: number, z: number, w: number, h: numbe
       m.quad([g, 0, 0.012], [d, 0, 0.012], [d, h, 0.012], [g, h, 0.012], MAT.BOIS, q, k * 1.3)
       m.quad([d, 0, -0.012], [g, 0, -0.012], [g, h, -0.012], [d, h, -0.012], MAT.BOIS, nuancer(q, 0.85), k * 1.3)
     }
-    for (const k of [0.13, 0.78]) for (const e of [-1, 1]) m.boite(l / 2, h * k, e * 0.02, Math.abs(l) * 0.94, 0.055, 0.016, MAT.BOIS, nuancer(t, 0.7), true)
+    // les barres ne se lisent que de près, et pèsent plus que les planches
+    a.fin((a) => { for (const k of [0.13, 0.78]) for (const e of [-1, 1]) a.m.boite(l / 2, h * k, e * 0.02, Math.abs(l) * 0.94, 0.055, 0.016, MAT.BOIS, nuancer(t, 0.7), true) })
   })
 }
 /** les abouts de solives au nu d'un mur, face à +Z */
@@ -270,7 +271,7 @@ function boulins(a: Atelier, y: number, z: number, t: Teinte): void {
   const { m } = a
   for (const [j, l] of [[-0.24, 0, 0.24], [-0.12, 0.12], [0]].entries()) {
     const h = y + j * 0.2
-    m.boite(0, h - 0.035, z + 0.05, l.length * 0.24 + 0.06, 0.03, 0.12, MAT.UNI, C.toitSombre, true)
+    m.boite(0, h - 0.035, z + 0.05, l.length * 0.24 + 0.06, 0.03, 0.12, MAT.PIERRE, C.pierreClaire, true)
     for (const x of l) {
       m.poutre([x, h + 0.065, z], [x, h + 0.065, z + 0.022], 0.082, MAT.UNI, t, 10)
       m.poutre([x, h + 0.065, z + 0.02], [x, h + 0.065, z + 0.026], 0.062, MAT.UNI, C.noir, 10)
@@ -390,7 +391,7 @@ function porteCoupee(a: Atelier, large: number, x: number, y: number, z: number,
   for (const s of [-1, 1]) m.boite(x + s * (w / 2 + 0.06), y, z + 0.03, 0.12, h, 0.09, MAT.BOIS, C.boisSombre)
   m.boite(x, y + h, z + 0.04, w + 0.46, 0.15, 0.13, MAT.BOIS, P.boisGris)
   m.boite(x, y - 0.02, z + 0.12, w + 0.36, 0.09, 0.34, MAT.PIERRE, nuancer(C.pierreClaire, 0.92))
-  const [g, d, f] = [Math.max(-large / 2 + 0.1, x - 1), Math.min(large / 2 - 0.1, x + 1), z - 0.14]
+  const [g, d, f] = [Math.max(-large / 2 + 0.18, x - 1), Math.min(large / 2 - 0.18, x + 1), z - 0.14]
   const [b, haut, fond] = [y + 0.03, y + 2.02, f - 1.35]
   const [mur, bas]: Teinte[] = [[128, 100, 66], [92, 44, 32]]
   m.quad([g, b, fond], [d, b, fond], [d, b + 0.7, fond], [g, b + 0.7, fond], MAT.ENDUIT, bas)
@@ -421,7 +422,7 @@ function porteCoupee(a: Atelier, large: number, x: number, y: number, z: number,
     vase(m, x - 0.05, y + 1.355, fond + 0.13, 0.32, 'lecythe', C.creme, P.rouge)
     vase(m, x + 0.2, y + 1.355, fond + 0.13, 0.34, 'coupe', C.argile, C.noir)
     m.sphere(x + 0.42, y + 1.42, fond + 0.13, 0.07, MAT.CHAUME, P.chaume, 7)
-    m.quad([g + 0.12, y + 0.62, fond + 0.05], [g + 0.42, y + 0.66, fond + 0.06], [g + 0.32, y + 1.5, fond + 0.03], [g + 0.2, y + 1.5, fond + 0.03], MAT.TISSU, P.rouge)
+    drap(m, g + 0.24, y + 1.5, fond + 0.1, 0.3, 0.84, P.rouge, C.or)
     m.boite(x + 0.1, y + 0.55, f - 0.75, 0.72, 0.04, 0.46, MAT.BOIS, C.boisClair, true)
     for (const [u, v] of [[-0.22, -0.55], [0.42, -0.55], [-0.22, -0.95], [0.42, -0.95]]) m.poutre([x + u, y, f + v], [x + u, y + 0.55, f + v], 0.025, MAT.BOIS, C.bois, 5)
     m.tour(x + 0.24, y + 0.59, f - 0.7, [[0.03, 0], [0.012, 0.02], [0.012, 0.16], [0.05, 0.18], [0.045, 0.2], [0, 0.195]], 8, MAT.BRONZE, C.bronze)
@@ -595,13 +596,13 @@ export function logis(a: Atelier, genre: Genre, w: number, d: number, t: Teinte,
       a.toiture(0, 4.05, 0, w, p, p * 0.4, MAT.TUILE, C.toit, t, MAT.ENDUIT, 0.36)
       garnir(2.2, 1.85, w, p)
       combles(4.05, w, p, 2.3)
-      a.fin((a) => a.dans(0, 0, 0, PI / 2, () => boulins(a, 4.18, w / 2, C.argile)))
+      a.fin((a) => a.dans(0, 0, 0, PI / 2, () => boulins(a, 4.18, w / 2, P.terre)))
     })
     a.amphore(-w * 0.4, d / 2 - 0.35, 0.8, 2.2)
     auvent(a, -w * 0.18, 1.98, d / 2, 1.2, null)
     // le plancher de l'étage traverse les murs
-    a.dans(0, 0, 0, PI, () => abouts(a, w, 2.02, d / 2))
-    a.dans(0, 0, 0, -PI / 2, () => abouts(a, d, 2.02, w / 2))
+    a.dans(0, 0, 0, PI, () => a.fin((a) => abouts(a, w, 2.02, d / 2)))
+    a.dans(0, 0, 0, -PI / 2, () => a.fin((a) => abouts(a, d, 2.02, w / 2)))
     terre(2.2, true)
     accueil(-w * 0.18, w * 0.22, 2.2)
     a.fin((a) => {
@@ -637,7 +638,7 @@ export function logis(a: Atelier, genre: Genre, w: number, d: number, t: Teinte,
     garnir(2.27, 1.85)
     if (tour) combles(5.5, w + 0.16, d + 0.16, 4.2)
     combles(4.08, w, d, 2.3)
-    a.fin((a) => a.dans(0, 0, 0, (g * PI) / 2, () => boulins(a, tour ? 5.7 : 4.24, w / 2 + (tour ? 0.08 : 0), C.argile)))
+    a.fin((a) => a.dans(0, 0, 0, (g * PI) / 2, () => boulins(a, tour ? 5.7 : 4.24, w / 2 + (tour ? 0.08 : 0), P.terre)))
     for (const k of [1, 2, 3]) a.dans(0, 0, 0, (k * PI) / 2, () => abouts(a, k === 2 ? w : d, 2.02, (k === 2 ? d : w) / 2))
     terre(2.15, false)
     accueil(-g * w * 0.18, g * w * 0.24, 2.1)
@@ -930,8 +931,10 @@ function conseil(a: Atelier): void {
   const t = nuancer(C.pierreClaire, 1.04)
   const ante = (x: number, z: number) => {
     m.boite(x, y, z, 0.34, h, 0.1, MAT.PIERRE, t)
-    moulure(m, x, y, z, 0.34, 0.1, [[0.05, 0], [0.05, 0.12], [0.02, 0.16], [0, 0.17]], MAT.PIERRE, t, 11)
-    moulure(m, x, y + h - 0.22, z, 0.34, 0.1, [[0, 0], [0.025, 0.02], [0.025, 0.06], [0.06, 0.13], [0.06, 0.22]], MAT.PIERRE, t, 11)
+    a.fin(({ m }) => {
+      moulure(m, x, y, z, 0.34, 0.1, [[0.05, 0], [0.05, 0.12], [0.02, 0.16], [0, 0.17]], MAT.PIERRE, t, 11)
+      moulure(m, x, y + h - 0.22, z, 0.34, 0.1, [[0, 0], [0.025, 0.02], [0.025, 0.06], [0.06, 0.13], [0.06, 0.22]], MAT.PIERRE, t, 11)
+    })
   }
   for (const s of [-1, 1]) a.dans(s * 1.8, 0, -0.63, (s * PI) / 2, () => {
     for (const x of [-1.08, 1.08]) ante(x, 0.05)
@@ -1033,17 +1036,16 @@ export function stele(a: Atelier, belle: boolean): void {
  * un plafond à caissons, des écus aux murs et la table des offrandes.
  */
 function sanctuaire(a: Atelier, n: number, cw: number, cl: number, y0: number, H: number, pw: number, ph: number, mt: number, t: Teinte): void {
-  const { m } = a
-  moulure(m, 0, y0, 0, cw, cl, [[0.09, 0], [0.09, 0.1], [0.03, 0.17], [0, 0.2]], mt, t, 14)
-  for (const s of [-1, 1]) for (const [z, f] of [[cl / 2 + 0.03, 0], [-cl / 2 - 0.03, PI]]) a.dans(s * (cw / 2 - 0.2), 0, z, f, () => {
-    // une ante à chaque angle, son chapiteau et sa base
-    m.boite(0, y0, 0, 0.42, H - 0.1, 0.1, mt, nuancer(t, 1.03))
-    moulure(m, 0, y0, 0, 0.42, 0.1, [[0.06, 0], [0.06, 0.12], [0, 0.2]], mt, t, 11)
-    moulure(m, 0, y0 + H - 0.36, 0, 0.42, 0.1, [[0, 0], [0.03, 0.07], [0.08, 0.16], [0.08, 0.26]], mt, t, 11)
-  })
-  moulure(m, 0, y0 + ph + 0.24, cl / 2 + 0.05, pw + 0.62, 0.2, cimaise(0.13, 0.13), MAT.MARBRE, P.marbre, 11)
   a.fin((a) => {
     const { m } = a
+    moulure(m, 0, y0, 0, cw, cl, [[0.09, 0], [0.09, 0.1], [0.03, 0.17], [0, 0.2]], mt, t, 14)
+    for (const s of [-1, 1]) for (const [z, f] of [[cl / 2 + 0.03, 0], [-cl / 2 - 0.03, PI]]) a.dans(s * (cw / 2 - 0.2), 0, z, f, () => {
+      // une ante à chaque angle, son chapiteau et sa base
+      m.boite(0, y0, 0, 0.42, H - 0.1, 0.1, mt, nuancer(t, 1.03))
+      moulure(m, 0, y0, 0, 0.42, 0.1, [[0.06, 0], [0.06, 0.12], [0, 0.2]], mt, t, 11)
+      moulure(m, 0, y0 + H - 0.36, 0, 0.42, 0.1, [[0, 0], [0.03, 0.07], [0.08, 0.16], [0.08, 0.26]], mt, t, 11)
+    })
+    moulure(m, 0, y0 + ph + 0.24, cl / 2 + 0.05, pw + 0.62, 0.2, cimaise(0.13, 0.13), MAT.MARBRE, P.marbre, 11)
     moulure(m, 0, y0, 0, cw, cl, [[0, 0.68], [0.035, 0.7], [0.035, 0.76], [0, 0.78]], mt, t, 14)
     moulure(m, 0, y0 + H - 0.34, 0, cw, cl, [[0, 0], [0.03, 0.01], [0.03, 0.05], [0.02, 0.06]], mt, t)
     moulure(m, 0, y0 + H - 0.1, 0, cw, cl, [[0.02, 0], [0.05, 0.03], [0.1, 0.1]], mt, t)
@@ -1058,7 +1060,13 @@ function sanctuaire(a: Atelier, n: number, cw: number, cl: number, y0: number, H
     for (const s of [-1, 1]) {
       a.m.dans(s * (pw / 2 + 0.52), y0 + 2.15, cl / 2 + 0.01, 0, () => ecu(m, 0.3, s > 0 ? 'gorgone' : 'chouette', s > 0 ? null : P.bleu, 28))
       guirlande(m, [s * pw * 0.5, y0 + ph + 0.02, cl / 2 + 0.17], [s * 0.02, y0 + ph + 0.02, cl / 2 + 0.17], 0.12, 0.06, P.feuille, C.rouge, 14)
-      // dedans, au long des murs : les dépouilles, et des lampes au bout de leurs chaînes
+      // dedans, au long des murs : les dépouilles dans leurs panneaux peints, et des lampes au bout de leurs chaînes
+      a.dans(s * (cw / 2 - 0.235), y0, 0, (-s * PI) / 2, () => {
+        const l = cl - 0.6
+        grecque(m, -l / 2, l / 2, H - 0.5, 0.012, 0.2, P.bleu)
+        postes(m, -l / 2, l / 2, 1.24, 0.012, 0.13, P.rouge)
+        for (let i = 0; i < 4; i++) for (const [w, h, u, v] of [[0.03, H - 2.14, -1, 0], [0.03, H - 2.14, 1, 0], [cl * 0.2 - 0.14, 0.03, 0, 0], [cl * 0.2 - 0.14, 0.03, 0, H - 2.14]]) m.boite(s * cl * (0.24 - i * 0.2) + (u * (cl * 0.2 - 0.17)) / 2, 1.48 + v, 0.008, w, h, 0.006, MAT.ENDUIT, P.rouge)
+      })
       for (let i = 0; i < 3; i++) a.dans(s * (cw / 2 - 0.24), y0 + 2, cl * (0.24 - i * 0.2), (-s * PI) / 2, () => ecu(m, 0.3, (['soleil', 'lambda', 'taureau'] as Blason[])[i], [P.bleu, P.creme, P.rouge][i], 24))
       suspensionAllumee(a, s * 0.85, y0 + H - 0.14, cl * 0.1, H * 0.34, 1.3)
       // les flancs, sous le péristyle : d'un côté la guerre, de l'autre la procession qui rend grâce
@@ -1079,6 +1087,13 @@ function sanctuaire(a: Atelier, n: number, cw: number, cl: number, y0: number, H
       m.boite(x, y0 + H - 0.135, z, 0.62, 0.02, 0.62, MAT.UNI, (i + j) % 2 ? nuancer(P.bleu, 0.8) : nuancer(P.rouge, 0.8), true)
       m.sphere(x, y0 + H - 0.14, z, 0.06, MAT.BRONZE, C.or, 6, 0.03)
     }
+    // derrière la déesse, le mur se tait : une couronne d'or, un cadre, la grecque qui fait le tour
+    m.dans(0, y0, -cl / 2 + 0.24, 0, () => {
+      grecque(m, -cw / 2 + 0.28, cw / 2 - 0.28, H - 0.5, 0.008, 0.2, P.bleu)
+      postes(m, -cw / 2 + 0.28, cw / 2 - 0.28, 1.24, 0.008, 0.13, P.rouge)
+      for (const [w, h, x, y] of [[0.03, H - 2.14, -cw * 0.4, 1.48], [0.03, H - 2.14, cw * 0.4, 1.48], [cw * 0.8, 0.03, 0, 1.48], [cw * 0.8, 0.03, 0, H - 0.66]]) m.boite(x, y, 0.004, w, h, 0.006, MAT.ENDUIT, P.rouge)
+      laurier(m, 0, H * 0.72, 0.03, 0.42, MAT.BRONZE, C.or)
+    })
     // la table des offrandes, devant la déesse
     const zt = -cl / 2 + 2.35
     m.boite(0, y0 + 0.62, zt, 1.1, 0.07, 0.5, MAT.MARBRE, P.marbre, true)

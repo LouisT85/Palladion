@@ -237,7 +237,7 @@ export const CARREAUX = PARTS * PARTS * 2
 
 /** au-delà, deux germes ne se touchent plus */
 const PORTEE = 2.3
-const DESSUS: Rang[] = [[0, -0.11, 0.14, 0], [0.002, -0.027, 0.38, 0], [0.019, -0.004, 1.02, 0.5], [0.07, 0, 1, 1]]
+const DESSUS: Rang[] = [[0, -0.11, 0.3, 0], [0.002, -0.022, 0.58, 0], [0.014, -0.004, 1.02, 0.5], [0.06, 0, 1, 1]]
 const LOIN: Rang[] = [[0, -0.05, 0.38, 0.1], [0.028, 0, 1, 0.8]]
 /** les calcaires du pays : gris clair, blond, un peu de rose, parfois une pierre brune remployée */
 const TONS: Teinte[] = [[208, 198, 180], [198, 191, 178], [214, 197, 164], [188, 180, 164], [206, 184, 164], [182, 162, 134]]
@@ -287,7 +287,7 @@ export function daller(v: Voirie, vide: (p: readonly Point[]) => boolean, usee: 
     for (const [a, b] of g) {
       const [x, z] = auMonde(p, a, b)
       const usure = usee(x, z)
-      const joint = 0.022 + R() * 0.018 + (1 - usure) * 0.01
+      const joint = 0.016 + R() * 0.014 + (1 - usure) * 0.01
       let c = cadre
       for (const q of g) {
         const dx = q[0] - a

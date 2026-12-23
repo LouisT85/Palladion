@@ -31,10 +31,10 @@ const pencher = ([t, b, n]: [V3, V3, V3, boolean], u: number, v: number): V3 => 
  * avance de `s` : ce sont ses quatre arêtes, jamais deux fois la même, qui font
  * la largeur des joints. `fond` : ce qui reste de lumière au bord.
  */
-export function bloc(m: Maillage, f: Nappe, u0: number, u1: number, y0: number, y1: number, s: number, mat: number, t: Teinte, g: number, mou = 1, fond = 0.5): void {
+export function bloc(m: Maillage, f: Nappe, u0: number, u1: number, y0: number, y1: number, s: number, mat: number, t: Teinte, g: number, mou = 1, fond = 0.7): void {
   const [w, h] = [u1 - u0, y1 - y0]
   const r = repere(f, (u0 + u1) / 2, (y0 + y1) / 2)
-  const [bx, by] = [Math.min(0.085 * mou, w * 0.3), Math.min(0.075 * mou, h * 0.3)]
+  const [bx, by] = [Math.min(0.055 * mou, w * 0.3), Math.min(0.048 * mou, h * 0.3)]
   const b = (k: number, l: number) => l * (0.55 + de(g, k) * 0.8)
   const U = w > 0.75 ? [0, 0, 0.5, 1, 1] : [0, 0, 1, 1]
   const nx = U.length

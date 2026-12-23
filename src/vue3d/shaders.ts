@@ -103,8 +103,9 @@ float ombre(vec3 P, vec3 N){
       vec3 e=(uVPO[i+1]*vec4(P+N*uCasc[i+1].x,1.)).xyz*.5+.5; vec2 q=abs(e.xy-.5); float dans=1.-smoothstep(.42,.48,max(q.x,q.y));
       // HAUT : on ne compte plus que ce qui se dresse à plus de trois mètres
       float mou=dans>0.?carteMolle(vec3(e.xy,e.z-uCasc[i+1].y-HAUT),float(i+1),uCasc[i+1].z):1.;
-      // en pleine ombre haute, rien à départager : on s'épargne la dernière lecture
-      if(mou<.998) net=mix(net,mou<.002?0.:min(mou,1.-clamp(carteMolle(vec3(c.xy,c.z-uCasc[i].y-HAUT),float(i),uCasc[i].z)-net,0.,1.)),dans);
+      // sans seuil sur mou : là où la carte lointaine ne voit plus rien, la fine garderait son ombre dure, en marches d'escalier
+      // au grand jour comme en pleine ombre haute, rien à départager : on s'épargne la dernière lecture
+      if(dans>0.) net=mix(net,min(mou,net>.998||mou<.002?1.:1.-clamp(carteMolle(vec3(c.xy,c.z-uCasc[i].y-HAUT),float(i),uCasc[i].z)-net,0.,1.)),dans);
     }
     s-=reste*w*(1.-net); reste*=1.-w;
   }
@@ -547,9 +548,10 @@ void main(){
   { float q=dot(pente,pente); if(q>.9) pente*=sqrt(.9/q); vec2 e=(step(.5,vRive)*2.-1.)*coin*ech*.85; N=normalize(T*pente.x+B*pente.y+N*sqrt(max(1.-dot(pente,pente),.05))+Rx*e.x+Ry*e.y); }
   if(!gl_FrontFacing&&vMat==18) N=-N;
 
-  // la neige se pose sur ce qui regarde le ciel, et jamais sous un toit
+  // la neige se pose sur ce qui regarde le ciel, et jamais sous un toit ; le hasard du terrain compte peu
+  // pour un feuillage : il tient dans une seule tache, l'arbre entier serait blanc et son voisin nu
   if(uNeige>0.&&vMat!=14&&vP.y-uPlage>-.25){
-    float nq=fbm(W*.32+5.); float nn=smoothstep(.0,.3,N.y-(vMat==7?.24+.4*(1.-mince):vMat==18?.05:.42)+(nq-.55)*.9)*uNeige*(1.-couv.y);
+    float nq=fbm(W*.32+5.); float nn=smoothstep(.0,.3,N.y-(vMat==7?.21+.4*(1.-mince):vMat==18?.05:.42)+(nq-.55)*(vMat==7?.3:.9))*uNeige*(1.-couv.y);
     if(vMat==17) nn*=1.-.85*vC.a*smoothstep(.36,.56,fbm(W*.9+3.)); // là où l'on passe, la neige ne tient pas
     A=mix(A,vec3(.82,.87,.95)*(.92+.1*nq),nn); rug=mix(rug,.75,nn); creux=mix(creux,1.,nn);
   }
@@ -579,7 +581,7 @@ void main(){
   col+=dir*max(nl,0.)*F*reflet(N,V,L,rug);
   vec3 R=reflect(-V,N); vec3 env=cielBase(vec3(R.x,abs(R.y),R.z)); env=mix(uAmbBas,env,smoothstep(-.25,.25,R.y));
   col+=env*F*ao*mix(.35,1.7,metal)*(1.-rug*.5);
-  if(mo>0.&&metal<.5&&trans<=0.) col+=mouillure(vP,N,V,mo*plat*mix(.45,1.,creux)*ao);
+  if(mo>0.&&metal<.5&&trans<=0.) col+=mouillure(vP,N,V,mo*plat*mix(.45,1.,creux)*ao*(vMat==7?.14:1.)); // une feuille mouillée luit, mais trop petite et trop tournée pour rendre tout le ciel : l'olivier y paraîtrait en fleurs
   col+=A*lueurs(vP,N)*mix(1.,creux,.5);
   col+=vec3(1.,.5,.16)*emis*1.9;
   col+=vec3(.95,.72,.25)*uSurvol*(.1+.5*pow(1.-max(dot(N,V),0.),3.));
@@ -683,8 +685,8 @@ void main(){
   A=mix(A,cD,pave); pente=mix(pente,nDALLE.xy*2.-1.,mix(loin,posee,pres)); creux=mix(creux,nDALLE.w,mix(loin,posee,pres)); rug=mix(rug,nDALLE.z,pave);
   creux*=1.-.4*smoothstep(.12,.0,abs(pc-.34-(gu.z-.5)*.5))*(1.-posee)*pres;
 
-  // ── lit de pose : une terre noire et tassée, où la mousse tient à l'écart des pas
-  A=mix(A,cT*mix(vec3(.19,.155,.12),vec3(.17,.2,.085),smoothstep(.48,.66,fbm(W*.8+17.))*.75)*(.75+.5*n3),pose*.97); creux*=1.-.68*pose; pente*=1.-.5*pose; // au fond d'un joint, le soleil n'entre qu'à demi
+  // ── lit de pose : la terre tassée dont on a garni les joints ; la mousse y tient à l'écart des pas
+  A=mix(A,cT*mix(vec3(.5,.43,.34),vec3(.34,.4,.17),smoothstep(.48,.66,fbm(W*.8+17.))*.75)*(.75+.5*n3),pose*.97); creux*=1.-.45*pose; pente*=1.-.5*pose; // au fond d'un joint, le soleil n'entre qu'à demi
 
   // ── la campagne : blés verts, puis d'or, puis chaumes ; guérets, pistes, et l'ombre au pied des arbres
   float lo=vC.a, cav=mix(.5,vC.r,lo);

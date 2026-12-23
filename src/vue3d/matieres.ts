@@ -323,7 +323,7 @@ const CORPS: Record<Couche, string> = {
   h=corps*.024+dos*.011+dot(c0,vec2(id2,id)-.5)*.034+(id-.5)*.014+g*mix(.013,.03,use)*corps+g3*.006+bos*pan*(.008+g*.034+g2*.012)-pit*.01+taille*.0011*(1.-bos)*(1.-use)-lit*.0025*use;
   vec3 to=id2>.72?vec3(1.12,.93,.72):id2<.2?vec3(.84,.9,.96):id3>.45&&id3<.6?vec3(1.06,.9,.8):vec3(1); a=vec3(.68+.46*id)*mix(vec3(1.),to,.85);
   a*=.76+.46*g2; a*=.84+.3*g; a*=.9+.2*g3; a*=mix(1.,.86+.26*lit,.35+.5*use); a*=1.-.2*pit; a*=mix(.8,1.,smoothstep(0.,.07,e)); a*=1.+.2*smoothstep(.05,.016,e)*corps*smoothstep(.3,.7,ec+.2); a*=1.+bos*pan*.05;
-  a=mix(vec3(.5,.42,.32)*(.7+.5*g),a,mix(.2,1.,corps)); r=.9-.1*use; c=mix(.42,1.,smoothstep(-.002,.04,e))*(1.-.2*pit); a*=vec3(1.07,1.07,1.05);`,
+  a=mix(vec3(.74,.64,.5)*(.72+.42*g),a,mix(.15,1.,corps)); r=.9-.1*use; c=mix(.6,1.,smoothstep(-.002,.032,e))*(1.-.2*pit); a*=vec3(1.07,1.07,1.05);`,
 
   MOELLON: /* glsl */ `
   vec2 p=q*vec2(7.,9.); p+=(vec2(fb(q*8.,vec2(8.),1.),fb(q*8.,vec2(8.),2.))-.5)*.34; Pave v=pav(p,vec2(7.,9.),.78,3.);
@@ -333,7 +333,7 @@ const CORPS: Record<Couche, string> = {
   h=m*.028+ro*.05*(.7+.6*id3)+dot(v.v,vec2(id2,id3)-.5)*.045+(v.id-.5)*.02+g*.034*m+g3*.006;
   a=vec3(.66+.52*v.id)*(id2>.72?vec3(1.14,.93,.72):id2<.26?vec3(.88,.94,.99):id3>.7?vec3(1.08,.9,.82):vec3(1)); a*=.62+.7*g; a*=.88+.24*g3; a*=mix(.78,1.08,smoothstep(.0,.11,e));
   // le mortier de terre et de chaux, ses gravillons, une cale glissée ici ou là
-  vec3 sab=galets(q*46.,vec2(46.),.6,6.); vec3 mort=vec3(1.,.87,.66)*(.52+.42*g2)*(.8+.5*sab.y*sab.z)*(.84+.3*g3); a=mix(mort,a,m); h+=(1.-m)*(sab.x*.018+g2*.006); r=.94; c=mix(.46,1.,smoothstep(-.01,.06,e)); a*=vec3(1.14,1.14,1.13);`,
+  vec3 sab=galets(q*46.,vec2(46.),.6,6.); vec3 mort=vec3(1.,.87,.66)*(.52+.42*g2)*(.8+.5*sab.y*sab.z)*(.84+.3*g3); a=mix(mort,a,m); h+=(1.-m)*(sab.x*.018+g2*.006); r=.94; c=mix(.6,1.,smoothstep(-.01,.05,e)); a*=vec3(1.14,1.14,1.13);`,
 
   // la taloche laisse des ondes, le soleil des craquelures
   ENDUIT: /* glsl */ `

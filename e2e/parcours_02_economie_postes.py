@@ -77,7 +77,7 @@ def ouvrir_recensement(sc: Scene) -> int:
     sc.attendre_texte("Les habitants du village", "le recensement ne s’ouvre pas")
 
     entete = sc.texte_de(".modale-sous")
-    exige("7 sans emploi" in entete, f"le recensement ne compte pas sept bras libres : « {entete} »")
+    exige("7 adultes sans emploi" in entete, f"le recensement ne compte pas sept bras libres : « {entete} »")
     exige("1 poste à pourvoir" in entete, f"le recensement ne voit pas le poste vacant : « {entete} »")
 
     ligne = ligne_ferme(sc)
@@ -111,7 +111,7 @@ def affecter_le_paysan(sc: Scene, avant: int) -> int:
     apres = pourcentage(ligne.inner_text())
 
     entete = sc.texte_de(".modale-sous")
-    exige("6 sans emploi" in entete, f"le compte de bras libres n’a pas baissé : « {entete} »")
+    exige("6 adultes sans emploi" in entete, f"le compte de bras libres n’a pas baissé : « {entete} »")
     exige(
         "Tous les postes sont tenus" in sc.texte(),
         "le recensement ne signale pas que plus aucun poste n’est vacant",

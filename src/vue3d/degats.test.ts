@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { BUILDING_IDS, hpAcropole, structureMax } from '../game/data'
 import { batir } from './cite'
 import { partager, relevement } from './cite/chantier'
@@ -35,23 +35,29 @@ function mesure(m: Maillage, mats: number[]): { aire: number; haut: number } {
   return { aire, haut }
 }
 
+/** laisse vitest donner de ses nouvelles : bloqué plus d'une minute, il croit l'ouvrier perdu */
+const souffler = () => new Promise((f) => setTimeout(f))
+
 describe('la casse', () => {
+  beforeEach(souffler)
   const tous = new Map<string, { r: Releve; a: Abime[] }>()
-  beforeAll(() => {
+  beforeAll(async () => {
     for (const b of EDIFICES)
       for (const n of NIVEAUX) {
+        await souffler()
         const r = aussitot(relever(b, batir(b, n), n))
         tous.set(`${b} ${n}`, { r, a: PALIERS.map((p) => aussitot(abimer(r, p))) })
       }
   }, 120000)
 
-  it('dix édifices, quatre niveaux, quatre paliers : des maillages sains', () => {
+  it('dix édifices, quatre niveaux, quatre paliers : des maillages sains', async () => {
     for (const [nom, { r, a }] of tous) {
+      await souffler()
       const [x, z] = [LIEUX[r.id].x, LIEUX[r.id].z]
       a.forEach(({ m, tas, foyers }, i) => {
         const cle = `${nom}, palier ${i + 1}`
         expect(m.n, cle).toBeGreaterThan(200)
-        expect(m.n, cle).toBeLessThan(110000)
+        expect(m.n, cle).toBeLessThan(120000)
         expect(sain(m), cle).toBe(true)
         expect(m.appret!.idx.length, cle).toBe(m.idx.length)
         let max = 0

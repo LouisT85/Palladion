@@ -99,7 +99,7 @@ function ramifier(f: P3[], k: number, versX: number, versZ: number, R: () => num
   return l
 }
 
-/** les arêtes rangées par carré de cent unités : un point n'interroge que celles qui peuvent l'atteindre */
+/** les arêtes rangées par carrés : un point n'interroge que celles qui peuvent l'atteindre */
 const CASE = 90
 let aretes: Map<number, Arete[]> | null = null
 const cle = (i: number, j: number) => i * 1000 + j

@@ -36,7 +36,7 @@ function anneaux(): number[] {
   while (r < FIN) {
     l.push(r)
     // serré sur les coteaux et sur la face de l'Ida, large au fond
-    r += r < 245 ? 3 + (r - 100) * 0.007 : r < 400 ? 4 : r < 600 ? 9 : 24
+    r += r < 245 ? 3.2 + (r - 100) * 0.008 : r < 400 ? 4.4 : r < 600 ? 9 : 24
   }
   return l
 }
@@ -61,8 +61,8 @@ export function* maillerHorizon(): Generator<Maillage | null, void> {
       la[j * N + i] = 1
       H[j * N + i] = lit(x, z)
     }
-    // la page respire : c'est une centaine de millisecondes en tout
-    if (j % 10 === 9) yield null
+    // la page respire, mais à longues goulées : hachée plus fin, la pose perdrait une demi-image à chaque pause
+    if (j % 36 === 35) yield null
   }
   // les deux maillages se touchent : au bord, on suit la corde du plus grossier
   for (let i = 0; i < N; i++) {

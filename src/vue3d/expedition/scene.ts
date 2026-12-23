@@ -398,7 +398,8 @@ export class SceneExpedition {
     const exp = s.expedition
     if (!exp || exp.villageId !== this.v.id) return
     if (!this.pret) {
-      if (!this.divin.preparer() || !this.m.pret()) return
+      const prets = [this.divin.preparer(), this.m.pret()]
+      if (prets.includes(false)) return
       this.pret = true
       this.dernier = 0
     }

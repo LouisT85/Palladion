@@ -263,6 +263,8 @@ export class Moteur {
   qualite = 2
   /** poser la profondeur des murs avant de les peindre ; les puces de téléphone trient déjà d'elles-mêmes, tuile par tuile */
   readonly devancer: boolean
+  /** le nom de la carte graphique, tel que le navigateur le donne */
+  private readonly puce: string
   /** les pieds du chef, qui couchent l'herbe */
   pied: V3 = [0, -99, 0]
   /** vrai si le palier est imposé : le réglage automatique n'y touche plus */
@@ -301,41 +303,10 @@ export class Moteur {
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float'))
       throw new Error('rendu HDR indisponible')
     this.gl = gl
-    this.devancer = !/adreno|mali|immortalis|powervr|videocore|tegra|apple|swiftshader|llvmpipe|basic render/i.test(this.puce())
-    const P = (nom: string, vs: string, fs: string) => this.lancer(nom, vs, fs)
-    P('scene', S.VS_SCENE, S.FS_SCENE)
-    P('sol', S.VS_SCENE, S.FS_SOL)
-    P('herbe', S.VS_HERBE, S.FS_VERDURE)
-    P('gazon', G.VS_GAZON, S.FS_VERDURE)
-    P('fleur', S.VS_FLEUR, S.FS_VERDURE)
-    P('toits', S.VS_OMBRE, S.FS_TOITS)
-    P('voute', S.VS_PLEIN, S.FS_VOUTE)
-    P('rebond', S.VS_PLEIN, S.FS_REBOND)
-    for (const c of COUCHES) P(`c-${c}`, S.VS_PLEIN, FS_CUISSON[c])
-    P('c-guide', S.VS_PLEIN, FS_GUIDE)
-    P('c-pente', S.VS_PLEIN, FS_PENTE)
-    P('gens', S.VS_GENS, S.FS_SCENE)
-    P('ombre', S.VS_OMBRE, S.FS_OMBRE)
-    if (this.devancer) P('fond', S.VS_OMBRE, S.FS_FOND)
-    P('ombreGens', S.VS_OMBRE_GENS, S.FS_OMBRE)
-    P('nuages', S.VS_PLEIN, S.FS_NUAGES)
-    P('ciel', S.VS_PLEIN, S.FS_CIEL)
-    P('eau', S.VS_EAU, S.FS_EAU)
-    P('part', S.VS_PART, S.FS_PART)
-    P('meteo', S.VS_METEO, S.FS_METEO)
-    P('eclair', S.VS_ECLAIR, S.FS_ECLAIR)
-    P('dieu', D.VS_DIEU, D.FS_DIEU)
-    P('poser', S.VS_PLEIN, D.FS_POSER)
-    P('divin', D.VS_DIVIN, D.FS_DIVIN)
-    P('empreinte', S.VS_PLEIN, D.FS_EMPREINTE)
-    P('ssao', S.VS_PLEIN, S.FS_SSAO)
-    P('flou', S.VS_PLEIN, S.FS_FLOU)
-    P('seuil', S.VS_PLEIN, S.FS_SEUIL)
-    P('flouG', S.VS_PLEIN, S.FS_FLOUG)
-    P('champ', S.VS_PLEIN, S.FS_CHAMP)
-    P('rais', S.VS_PLEIN, S.FS_RAIS)
-    P('final', S.VS_PLEIN, S.FS_FINAL)
-
+    // à demander avant toute compilation : voir la fin de ce constructeur
+    const e = gl.getExtension('WEBGL_debug_renderer_info')
+    this.puce = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
+    this.devancer = !/adreno|mali|immortalis|powervr|videocore|tegra|apple|swiftshader|llvmpipe|basic render/i.test(this.puce)
     this.vide = gl.createVertexArray()!
     this.partVao = gl.createVertexArray()!
     this.partBuf = gl.createBuffer()!
@@ -362,7 +333,6 @@ export class Moteur {
     const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2') as { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null
     if (ext) this.chrono = { ext, file: [], ms: [], actif: false }
     this.qualite = this.pressentir()
-    // demandé ici, avant toute compilation : plus tard, la réponse attendrait la fin de la file
     const an = gl.getExtension('EXT_texture_filter_anisotropic')
     if (an) this.anisoMax = gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number
 
@@ -383,17 +353,49 @@ export class Moteur {
     gl.vertexAttrib4f(5, 0, 0, 0, 0)
     gl.vertexAttrib4f(6, 1, 1, 1, 1)
     gl.vertexAttrib4f(7, 0, 0, 0, 0)
-  }
 
-  /** le nom de la carte graphique, tel que le navigateur le donne */
-  private puce(): string {
-    const e = this.gl.getExtension('WEBGL_debug_renderer_info')
-    return String(this.gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : this.gl.RENDERER))
+    // tout ce qui se demande à la carte l'a été : dès qu'une compilation court, la moindre question attend la fin de toutes,
+    // et la page avec elle — cinq secondes sur les douze du lancement. Rien d'autre ne doit suivre.
+    gl.getExtension('KHR_parallel_shader_compile')
+    const P = (nom: string, vs: string, fs: string) => this.lancer(nom, vs, fs)
+    // les plus longs d'abord : c'est eux que l'on attend
+    P('scene', S.VS_SCENE, S.FS_SCENE)
+    P('gens', S.VS_GENS, S.FS_SCENE)
+    P('sol', S.VS_SCENE, S.FS_SOL)
+    P('herbe', S.VS_HERBE, S.FS_VERDURE)
+    P('gazon', G.VS_GAZON, S.FS_VERDURE)
+    P('fleur', S.VS_FLEUR, S.FS_VERDURE)
+    P('toits', S.VS_OMBRE, S.FS_TOITS)
+    P('voute', S.VS_PLEIN, S.FS_VOUTE)
+    P('rebond', S.VS_PLEIN, S.FS_REBOND)
+    for (const c of COUCHES) P(`c-${c}`, S.VS_PLEIN, FS_CUISSON[c])
+    P('c-guide', S.VS_PLEIN, FS_GUIDE)
+    P('c-pente', S.VS_PLEIN, FS_PENTE)
+    P('ombre', S.VS_OMBRE, S.FS_OMBRE)
+    if (this.devancer) P('fond', S.VS_OMBRE, S.FS_FOND)
+    P('ombreGens', S.VS_OMBRE_GENS, S.FS_OMBRE)
+    P('nuages', S.VS_PLEIN, S.FS_NUAGES)
+    P('ciel', S.VS_PLEIN, S.FS_CIEL)
+    P('eau', S.VS_EAU, S.FS_EAU)
+    P('part', S.VS_PART, S.FS_PART)
+    P('meteo', S.VS_METEO, S.FS_METEO)
+    P('eclair', S.VS_ECLAIR, S.FS_ECLAIR)
+    P('dieu', D.VS_DIEU, D.FS_DIEU)
+    P('poser', S.VS_PLEIN, D.FS_POSER)
+    P('divin', D.VS_DIVIN, D.FS_DIVIN)
+    P('empreinte', S.VS_PLEIN, D.FS_EMPREINTE)
+    P('ssao', S.VS_PLEIN, S.FS_SSAO)
+    P('flou', S.VS_PLEIN, S.FS_FLOU)
+    P('seuil', S.VS_PLEIN, S.FS_SEUIL)
+    P('flouG', S.VS_PLEIN, S.FS_FLOUG)
+    P('champ', S.VS_PLEIN, S.FS_CHAMP)
+    P('rais', S.VS_PLEIN, S.FS_RAIS)
+    P('final', S.VS_PLEIN, S.FS_FINAL)
   }
 
   /** premier palier, d'après le nom de la puce : la mesure corrigera */
   private pressentir(): number {
-    const nom = this.puce()
+    const nom = this.puce
     if (/swiftshader|llvmpipe|basic render|software/i.test(nom)) return 0
     // les puces de téléphone récentes valent un portable de bureau : Snapdragon 8 Gen 2 et suivants, Immortalis
     if (/adreno \(tm\) (7[4-9]|8)\d|immortalis/i.test(nom)) return 2
@@ -435,10 +437,21 @@ export class Moteur {
   }
 
   /**
-   * Vrai quand tous les programmes sont liés. Interroger un programme trop tôt
-   * bloquerait la page jusqu'à la fin : on demande d'abord s'il est prêt.
+   * Vrai quand tous les programmes sont liés et les matières cuites. Les matières
+   * n'attendent que leurs propres programmes : elles cuisent pendant que les gros
+   * compilent encore, et le lancement y gagne trois secondes.
    */
   pret(): boolean {
+    const lies = this.relier()
+    if (!this.cuit && !this.enCours.some((e) => e.nom.startsWith('c-'))) {
+      this.cuit = true
+      this.four = this.cuire()
+    }
+    return this.enfourner() && lies && this.cuit
+  }
+
+  /** fait avancer la cuisson d'une matière ; vrai quand le four est vide */
+  private enfourner(): boolean {
     const gl = this.gl
     if (this.four) {
       // la carte rend sa copie avant de recevoir la matière suivante : la file resterait
@@ -453,13 +466,22 @@ export class Moteur {
         this.borne = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
         gl.flush()
       }
-      return !this.four
     }
+    return !this.four
+  }
+
+  /**
+   * Recueille les programmes à mesure qu'ils sont liés ; vrai quand il n'en manque
+   * plus. Interroger un programme trop tôt bloquerait la page jusqu'à la fin de sa
+   * compilation : on demande d'abord s'il est prêt.
+   */
+  private relier(): boolean {
+    const gl = this.gl
     if (!this.enCours.length) return true
     if (gl.isContextLost()) return false
     const par = gl.getExtension('KHR_parallel_shader_compile')
-    if (par && this.enCours.some((e) => !gl.getProgramParameter(e.p, par.COMPLETION_STATUS_KHR))) return false
-    for (const { nom, p, sh } of this.enCours) {
+    const finis = this.enCours.filter((e) => !par || gl.getProgramParameter(e.p, par.COMPLETION_STATUS_KHR))
+    for (const { nom, p, sh } of finis) {
       if (!gl.getProgramParameter(p, gl.LINK_STATUS))
         throw new Error(`programme ${nom} : ${sh.map((s) => gl.getShaderInfoLog(s) ?? '').join('')} ${gl.getProgramInfoLog(p)}`)
       sh.forEach((s) => gl.deleteShader(s))
@@ -475,9 +497,8 @@ export class Moteur {
       }
       this.progs[nom] = { p, u }
     }
-    this.enCours = []
-    this.four = this.cuire()
-    return false
+    this.enCours = this.enCours.filter((e) => !finis.includes(e))
+    return !this.enCours.length
   }
 
   /**
@@ -485,6 +506,7 @@ export class Moteur {
    * servi. Une par image : d'un trait, la page ne répondait plus pendant trois secondes.
    */
   private four?: Generator<void, void>
+  private cuit = false
   private borne: WebGLSync | null = null
   private *cuire(): Generator<void, void> {
     const gl = this.gl

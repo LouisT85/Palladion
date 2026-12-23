@@ -216,10 +216,15 @@ export class Scene3D {
     // une pose entamée va toujours à son terme : ses clés disent déjà le travail fait.
     // Une fois finie, on repasse : la partie a pu avancer pendant que la carte compilait
     this.chantier ??= this.poser(s, 0.016, s.lastSeen)
-    const fin = performance.now() + 10
+    // dix millisecondes par image laissent la page respirer ; mais quand la carte compile, les images s'espacent,
+    // et l'on travaille alors les deux tiers du temps qu'elles laissent, au lieu d'attendre les bras croisés
+    const t = performance.now()
+    const fin = t + Math.min(70, Math.max(10, (t - this.passage) * 0.66))
+    this.passage = t
     while (this.chantier && performance.now() < fin) if (this.chantier.next().done) this.chantier = undefined
     return !this.chantier
   }
+  private passage = 0
   private plan: T.PlanSol | null = null
   /** relit la ville, puis y dresse l'acropole et la citerne */
   private *lever(n: number, payes: Parameters<typeof elever>[1]): ReturnType<typeof elever> {
@@ -1005,8 +1010,9 @@ export class Scene3D {
   /** dessine une image ; rend la caméra pour que l'interface pose ses étiquettes */
   image(ms: number, w: number, h: number): void {
     if (!this.pret) {
-      const ville = this.dresser()
-      if (!this.divin.preparer() || !this.m.pret() || !ville) return
+      // les trois chantiers avancent de front : aucun n'attend l'autre
+      const prets = [this.dresser(), this.divin.preparer(), this.m.pret()]
+      if (prets.includes(false)) return
       this.pret = true
       this.dernier = 0
     }

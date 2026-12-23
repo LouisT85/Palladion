@@ -3,6 +3,7 @@ import { BUILDING_IDS } from '../game/data'
 import { HEROS } from '../game/heros'
 import { useGame } from '../game/store'
 import { Picto } from '../components/ui/Picto'
+import { LEGENDE } from './etiquettes'
 import type { Mode } from './regard'
 import type { Scene3D } from './scene'
 import { destinations, etatPan, type Destination } from './suivi'
@@ -78,7 +79,7 @@ export function Plan({ scene, mode, aller, ouvert, ouvrir, changer, ordonner }: 
         {mur && <circle r={R_MUR} className="mur" />}
         {mur && <path d={arc(0, 0.07)} className="porte" />}
         {BUILDING_IDS.filter((b) => b !== 'remparts' && buildings[b].level > 0).map((b) => (
-          <rect key={b} x={LIEUX[b].x - 3} y={LIEUX[b].z - 3} width={6} height={6} rx={1} className={buildings[b].ruine ? 'ruine' : b === 'agora' ? 'coeur' : 'toit'} />
+          <rect key={b} x={LIEUX[b].x - 3} y={LIEUX[b].z - 3} width={6} height={6} rx={1} className={buildings[b].ruine ? 'ruine' : undefined} fill={LEGENDE[b].couleur} />
         ))}
         {secteurs?.map((q) => <path key={q.nom} d={arc(q.angle, 0.3)} className={`front a${etatPan(q).alerte}`} />)}
         {(secteurs ? secteurs.filter((q) => q.breche).map((q) => q.angle) : breches).map((a) => (

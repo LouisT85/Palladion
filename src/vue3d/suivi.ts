@@ -600,21 +600,22 @@ export class Cadreur {
     this.neuf = true
   }
 
-  private melee(b: BattleState, ou: Ou, mur: V3): V3 | null {
+  /** au cœur de ce qui se passe sur ce front : la mêlée la plus dense, à défaut les assaillants les plus serrés */
+  private melee(b: BattleState, ou: Ou, mur: V3, front: number): V3 | null {
     if (this.tri <= 0 || !ou(this.foyer)) {
       this.tri = 1.2
       const l = b.fighters.flatMap((f) => {
         const p = f.etat === 'mort' || f.etat === 'fuite' ? null : ou(f.id)
-        return p && Math.hypot(p[0] - mur[0], p[2] - mur[2]) < 22 ? [{ f, p }] : []
+        return p && (f.camp === 'attaque' ? f.secteur === front : Math.hypot(p[0] - mur[0], p[2] - mur[2]) < 22) ? [{ f, p }] : []
       })
       let mieux = 0
       let id = ''
       for (const { f, p } of l) {
         let [eux, nous] = [0, 0]
         for (const q of l) if (Math.hypot(q.p[0] - p[0], q.p[2] - p[2]) < 4) q.f.camp === 'attaque' ? eux++ : nous++
-        // des deux camps, et l'on ne quitte pas un corps à corps pour un autre à peine plus gros
-        if (!eux || !nous) continue
-        const n = Math.min(eux, nous) * 2 + (eux + nous) * 0.2 + (f.id === this.foyer ? 1.5 : 0)
+        // l'on ne quitte pas un corps à corps pour un autre à peine plus gros
+        if (!eux) continue
+        const n = Math.min(eux, nous) * 2 + (eux + nous) * 0.2 + (f.id === this.foyer ? 1.5 : 0) + (f.etat === 'siege' || f.etat === 'melee' ? 2 : 0)
         if (n > mieux) [mieux, id] = [n, f.id]
       }
       this.foyer = id
@@ -634,22 +635,17 @@ export class Cadreur {
       const q = b.secteurs[+v.cle!]
       if (!q) return null
       const mur: V3 = [Math.cos(q.angle) * R_MUR, 1.5, Math.sin(q.angle) * R_MUR]
-      // le mur percé, c'est la mêlée qui compte : on se tient à hauteur d'homme, au plus dense
-      const m = q.breche ? this.melee(b, ou, mur) : null
-      if (m) return { c: [m[0], m[1] + 0.9, m[2]], dist: 9.5, site: 0.27, lacet: Math.PI / 2 - q.angle + 0.6, bas: true }
-      // on cadre la foule autant que la pierre
-      let [x, z, n] = [0, 0, 0]
-      for (const f of b.fighters) {
-        if (f.etat === 'mort' || f.etat === 'fuite') continue
-        const p = ou(f.id)
-        if (!p || Math.hypot(p[0] - mur[0], p[2] - mur[2]) > (q.breche ? 13 : 9)) continue
-        x += p[0]
-        z += p[2]
-        n++
+      // au plus près de l'action, à hauteur d'homme : au pied du mur on garde la pierre dans l'image, dans la brèche on y entre
+      const m = this.melee(b, ou, mur, +v.cle!)
+      const dehors = Math.PI / 2 - q.angle
+      if (m && q.breche) {
+        // vu de la cour, par-dessus l'épaule des nôtres : sous la porte ou dans les gravats, la pierre cacherait tout
+        const r = Math.hypot(m[0], m[2])
+        const k = Math.min(1, (R_MUR - 3.4) / (r || 1))
+        return { c: [m[0] * k, m[1] + 1.1, m[2] * k], dist: 10.5, site: 0.36, lacet: dehors + Math.PI + 0.45, bas: true }
       }
-      const k = n ? 0.55 : 0
-      const c: V3 = [mix(mur[0], x / (n || 1), k), q.breche ? 1.2 : 2.4, mix(mur[2], z / (n || 1), k)]
-      return { c, dist: this.moment?.dist ?? (q.breche ? 18 : 31), site: 0.4, lacet: Math.PI / 2 - q.angle + 0.6 }
+      if (m) return { c: [m[0], m[1] + 1.5, m[2]], dist: 11.5, site: 0.3, lacet: dehors + 0.85, bas: true }
+      return { c: [mur[0], 2.4, mur[2]], dist: this.moment?.dist ?? 24, site: 0.4, lacet: dehors + 0.6 }
     }
     let id = v.cle
     if (v.genre === 'belier') id = b.fighters.find((f) => f.id === id && f.etat !== 'mort')?.id ?? b.fighters.find((f) => f.type === 'belier' && f.etat !== 'mort')?.id
@@ -717,6 +713,40 @@ export class Cadreur {
   }
 }
 
+export interface PointFront {
+  /** pas au-delà du mur : négatif dans la cour */
+  d: number
+  /** pas de côté, le long du mur */
+  l: number
+  eux: boolean
+  genre: 'homme' | 'heros' | 'belier'
+  /** il frappe, ou on le frappe */
+  choc: boolean
+}
+/** ceux qui se battent sur ce front, posés par rapport au mur, et combien ils sont de chaque côté */
+export function auFront(b: BattleState, rang: number, ou: Ou): { points: PointFront[]; nous: number; eux: number } {
+  const points: PointFront[] = []
+  let [nous, eux] = [0, 0]
+  const ecart = (x: number, z: number, a: number) => Math.abs(Math.atan2(Math.sin(Math.atan2(z, x) - a), Math.cos(Math.atan2(z, x) - a)))
+  for (const f of b.fighters) {
+    if (f.etat === 'mort' || f.etat === 'fuite') continue
+    const p = ou(f.id)
+    if (!p) continue
+    const attaque = f.camp === 'attaque'
+    // un assaillant a son front ; un défenseur est de celui dont il est le plus près
+    const proche = b.secteurs.reduce((m, q, i) => (ecart(p[0], p[2], q.angle) < ecart(p[0], p[2], b.secteurs[m].angle) ? i : m), 0)
+    if ((attaque ? (f.secteur ?? proche) : proche) !== rang) continue
+    const r = Math.hypot(p[0], p[2])
+    // au cœur de la cité, il attend encore qu'on l'appelle quelque part
+    if (!attaque && r < R_MUR - 16) continue
+    if (attaque) eux++
+    else nous++
+    const a = b.secteurs[rang].angle
+    points.push({ d: Math.cos(a) * p[0] + Math.sin(a) * p[2] - R_MUR, l: Math.cos(a) * p[2] - Math.sin(a) * p[0], eux: attaque, genre: f.type === 'belier' ? 'belier' : f.heros || f.id === b.champion?.fighterId ? 'heros' : 'homme', choc: f.etat === 'melee' || f.etat === 'siege' })
+  }
+  return { points, nous, eux }
+}
+
 /** ce que l'on dit d'un pan : jamais la couleur seule */
 export function etatPan(q: BattleState['secteurs'][number]): { part: number; mot: string; alerte: 0 | 1 | 2 } {
   // rien n'a encore été bâti : une brèche dans un mur absent se lirait comme un désastre
@@ -725,7 +755,6 @@ export function etatPan(q: BattleState['secteurs'][number]): { part: number; mot
   if (q.breche) return { part: 0, mot: 'brèche', alerte: 2 }
   return { part, mot: part < 0.35 ? `va céder, ${Math.ceil(part * 100)} %` : `${Math.ceil(part * 100)} %`, alerte: part < 0.35 ? 1 : 0 }
 }
-export const PHASES: Record<BattleState['phase'], string> = { approche: 'L’ennemi approche', siege: 'Au pied des murs', melee: 'Mêlée', fini: 'L’assaut s’achève' }
 export const NB_FRONTS = SECTEURS.length
 /** le recul au-delà duquel on ne perce plus rien : de loin, une ville entière se regarde */
 export const percee = (dist: number) => lisse(46, 30, dist)

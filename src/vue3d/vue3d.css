@@ -80,6 +80,31 @@
   font-weight: 600;
   white-space: nowrap;
 }
+.v3d-nom .signe {
+  margin-right: 5px;
+}
+.v3d-nom.montre .signe {
+  display: none;
+}
+/* le fil jusqu'au toit, quand un voisin l'a poussé plus haut */
+.v3d-nom::before {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 1px;
+  height: var(--fil, 0);
+  background: #f0e8d880;
+  pointer-events: none;
+}
+/* la légende : le nom d'un lieu qui n'attend rien, en retrait */
+.v3d-nom.calme {
+  z-index: 4;
+  padding: 1px 7px 1px 5px;
+  border-color: transparent;
+  background: #0d1722a6;
+  font-size: 11.5px;
+}
 .v3d-nom.libre {
   border-style: dashed;
   color: var(--gold);
@@ -366,8 +391,6 @@
 .v3d-plan .route { fill: none; stroke: #8b7a55; stroke-width: 1.6; }
 .v3d-plan .mur { fill: #4a5238; stroke: #cbbf9f; stroke-width: 2.4; }
 .v3d-plan .porte { fill: none; stroke: #7a5a2c; stroke-width: 5; }
-.v3d-plan .toit { fill: #b9734c; }
-.v3d-plan .coeur { fill: var(--gold); }
 .v3d-plan .ruine { fill: #5b5147; }
 .v3d-plan .front { fill: none; stroke: var(--ok); stroke-width: 4; }
 .v3d-plan .front.a1 { stroke: #e39a3c; }
@@ -1124,9 +1147,11 @@
   }
 }
 @media (pointer: coarse) {
-  .v3d-nom:not(.montre) {
-    min-height: 34px;
-    padding: 5px 11px;
+  /* petit à l'œil, large au doigt */
+  .v3d-nom:not(.montre)::after {
+    content: '';
+    position: absolute;
+    inset: -8px -4px;
   }
   /* l'aide des premières secondes : là où aucun doigt ne travaille */
   .v3d-aide {

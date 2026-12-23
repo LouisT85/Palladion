@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { GOD_IDS, RES } from '../../game/data'
 import { ACTES_CAMPAGNE } from '../../game/campagne'
+import { EFFETS_LIGNE, ORDRES_NEUTRES, PHASES, SEUIL_PANIQUE, SEUIL_PANIQUE_HEROS } from '../../game/combat'
 import { paliersColere } from '../../game/colere'
 import { HERO_IDS } from '../../game/heros'
 import { missionsActives } from '../../game/missions'
@@ -145,6 +146,8 @@ export function BarreTelephone() {
           <span>{mission.titre}</span>
           {mission.compte && <b>{mission.compte}</b>}
         </button>
+      ) : s.battle ? (
+        <Forces />
       ) : (
         <span className="tel-creux" />
       )}
@@ -294,12 +297,68 @@ export function VoletTelephone() {
   )
 }
 
-/** pendant l'assaut, une seule rangée en bas : les ordres, puis les dieux et les héros */
+/** les deux camps, dans la barre du haut : le champ de bataille n'a plus à les porter */
+function Forces() {
+  const b = useGame((s) => s.battle)
+  if (!b) return null
+  const debout = (camp: string) => b.fighters.filter((f) => f.camp === camp && f.etat !== 'mort' && f.etat !== 'fuite').length
+  const [nous, eux] = [debout('defense'), debout('attaque')]
+  return (
+    <span className="tel-forces" role="img" aria-label={`${PHASES[b.phase]} : ${nous} défenseurs contre ${eux} assaillants`}>
+      <b>{nous}</b>
+      <i style={{ ['--part' as string]: `${(nous / Math.max(1, nous + eux)) * 100}%` }} />
+      <b>{eux}</b>
+      <span>{PHASES[b.phase]}</span>
+    </span>
+  )
+}
+
+const CLE_ORDRES = 'palladion-ordres-deplies'
+
+/** ce qu'il reste des ordres une fois repliés : la posture tenue, le moral, le champion d'en face */
+function OrdresReplies({ deplier }: { deplier: () => void }) {
+  const b = useGame((s) => s.battle ?? s.expedition?.battle ?? null)
+  // loin de chez soi, ce sont les nôtres qui attaquent
+  const camp = useGame((s) => (s.battle ? 'defense' : 'attaque'))
+  if (!b) return null
+  const ligne = EFFETS_LIGNE[(b.ordres ?? ORDRES_NEUTRES).ligne]
+  const nous = b.fighters.filter((f) => f.camp === camp && f.etat !== 'mort' && f.etat !== 'fuite')
+  const moral = nous.length ? (b.moral?.[camp] ?? 1) : 0
+  const rompt = nous.length > 0 && moral < (nous.some((f) => f.heros) ? SEUIL_PANIQUE_HEROS : SEUIL_PANIQUE)
+  const ch = b.champion && !b.champion.abattu ? b.champion : null
+  return (
+    <button className="tel-replie" aria-expanded={false} aria-label={`Ordres : ${ligne.nom}, moral ${Math.round(moral * 100)} %`} onClick={deplier}>
+      <Picto e={ligne.emoji} /> {ligne.nom.split(' ')[0]}
+      <span className={`moral-jauge${rompt ? ' rompt' : ''}`}>
+        <div style={{ width: `${Math.round(moral * 100)}%` }} />
+      </span>
+      {rompt && <b>La ligne rompt</b>}
+      {ch && <b>{ch.nom}</b>}
+      <span className="pli">Ordres ▴</span>
+    </button>
+  )
+}
+
+/** pendant l'assaut, en bas : une pastille, qui se déplie en rangée d'ordres, de dieux et de héros */
 export function OrdresTelephone({ children }: { children?: ReactNode }) {
+  const [deplies, setDeplies] = useState(() => localStorage.getItem(CLE_ORDRES) === '1')
+  const plier = (v: boolean) => {
+    setDeplies(v)
+    localStorage.setItem(CLE_ORDRES, v ? '1' : '0')
+  }
+  if (!deplies)
+    return (
+      <div className="tel-ordres">
+        <OrdresReplies deplier={() => plier(true)} />
+      </div>
+    )
   return (
     <div className="tel-ordres">
       <div className="tel-etat">
         <EtatAssaut />
+        <button className="tel-plier" aria-expanded onClick={() => plier(false)}>
+          Replier ▾
+        </button>
       </div>
       <div className="tel-rang">
         <BarreOrdres />

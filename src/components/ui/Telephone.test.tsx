@@ -125,8 +125,24 @@ describe('la barre et ses volets', () => {
   })
 })
 
-it('les ordres tiennent en une rangée, sans rien quand on ne se bat pas', () => {
+it('les ordres se rangent dans une pastille, se déplient en une rangée, et le choix se retient', () => {
+  const bataille = () => {
+    act(() => {
+      useGame.getState().reset()
+      useGame.setState({ mode: 'bac-a-sable', tutoriel: null, incomingWave: [{ enemy: 'pillard', count: 4 }], nextAttackAt: Date.now() - 1 })
+      useGame.getState().tick()
+    })
+    expect(useGame.getState().battle).toBeTruthy()
+  }
   m = monter(<OrdresTelephone />)
-  expect(m.q('.moral-ligne')).toBeNull()
+  expect(m.q('.tel-ordres')!.textContent).toBe('')
+  bataille()
+  expect(m.qq('.tel-rang')).toHaveLength(0)
+  act(() => (m!.q('.tel-replie') as HTMLElement).click())
   expect(m.qq('.tel-rang')).toHaveLength(1)
+  m.demonter()
+  m = monter(<OrdresTelephone />)
+  expect(m.qq('.tel-rang')).toHaveLength(1)
+  act(() => (m!.q('.tel-plier') as HTMLElement).click())
+  expect(m.qq('.tel-rang')).toHaveLength(0)
 })

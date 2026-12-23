@@ -89,7 +89,7 @@ export function lits(m: Maillage, s: Versant, o: Pose): void {
   const haut = o.haut ?? 1
   const part = o.part ?? (() => 1)
   const nb = Math.max(2, Math.round((o.la * haut) / (0.46 * Math.max(0.7, k))))
-  const pas = o.pas ?? 0.13
+  const pas = o.pas ?? 0.155
   const dessous = o.dessous ?? 0.17
   const paille = mele(o.t, BLONDE, 0.42, 1)
   // aucun rang n'a tout à fait la hauteur du précédent
@@ -159,7 +159,7 @@ export function lits(m: Maillage, s: Versant, o: Pose): void {
         tri(b[0], b[1] + R, b[1])
       }
     // les brins échappés : sans eux la silhouette est taillée au couteau
-    const nbr = Math.round((lg / (r ? 0.22 : 0.07)) * (o.brins ?? 1))
+    const nbr = Math.round((lg / (r ? 0.34 : 0.075)) * (o.brins ?? 1))
     for (let i = 0; i < nbr; i++) {
       const h = i + r * 977
       const u = (i + hasard(h, g + 20) * 1.8) / (nbr + 1)

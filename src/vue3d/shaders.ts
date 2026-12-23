@@ -284,7 +284,7 @@ void main(){ vec2 w=(vQ-.5)*170., d=-normalize(uSoleil.xz+1e-4); vec4 c=textureL
 
 const couches: Record<number, keyof typeof ETENDUE> = {
   [MAT.UNI]: 'LISSE', [MAT.ENDUIT]: 'ENDUIT', [MAT.PIERRE]: 'PIERRE', [MAT.MOELLON]: 'MOELLON', [MAT.TUILE]: 'TUILE', [MAT.BOIS]: 'BOIS', [MAT.CHAUME]: 'CHAUME',
-  [MAT.FEUILLE]: 'RAMEAU', [MAT.MARBRE]: 'MARBRE', [MAT.TISSU]: 'TISSU', [MAT.FEU]: 'LISSE', [MAT.BRONZE]: 'LISSE', [MAT.SOL]: 'LISSE', [MAT.ROCHE]: 'ROCHE',
+  [MAT.FEUILLE]: 'RAMEAU', [MAT.MARBRE]: 'MARBRE', [MAT.TISSU]: 'TISSU', [MAT.FEU]: 'LISSE', [MAT.BRONZE]: 'LISSE', [MAT.SOL]: 'HERBE', [MAT.ROCHE]: 'ROCHE',
   [MAT.FENETRE]: 'LISSE', [MAT.TEINTE]: 'TISSU', [MAT.HERBE]: 'LISSE', [MAT.PAVE]: 'GALET', [MAT.PETALE]: 'LISSE',
 }
 const nbMat = Object.keys(couches).length

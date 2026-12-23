@@ -474,19 +474,21 @@ function monter(a: Atelier, R: Alea, q: Metier, t: Teinte): void {
 /** le brasero : trois pattes de lion, une vasque à godrons, des braises qui couvent sous la flamme */
 export function brasero(a: Atelier, x: number, z: number, y = 0, k = 1): void {
   const { m } = a
+  // sur les remparts, ils vont par neuf et ne se voient que d'en bas
+  const pres = a.meuble
   a.dans(x, y, z, 0, () => {
     for (let i = 0; i < 3; i++) {
       const b = i * 2.094
       const p = (r: number, h: number): V3 => [cos(b) * r, h, sin(b) * r]
-      tube(m, [p(0.235, 0.03), p(0.185, 0.16), p(0.14, 0.4), p(0.155, 0.62), p(0.225, 0.8)], (u) => 0.021 + 0.01 * (1 - u) ** 3 + 0.006 * u, 5, 7, MAT.BRONZE, (_, w) => nuancer(C.bronze, 0.72 + 0.35 * w))
+      tube(m, [p(0.235, 0.03), p(0.185, 0.16), p(0.14, 0.4), p(0.155, 0.62), p(0.225, 0.8)], (u) => 0.021 + 0.01 * (1 - u) ** 3 + 0.006 * u, pres ? 5 : 4, pres ? 7 : 5, MAT.BRONZE, (_, w) => nuancer(C.bronze, 0.72 + 0.35 * w))
       const [q, r] = [p(0.252, 0.026), p(0.23, 0.835)]
       a.fin(({ m: f }) => {
         f.sphere(q[0], q[1], q[2], 0.036, MAT.BRONZE, C.bronze, 7, 0.026)
         f.sphere(r[0], r[1], r[2], 0.03, MAT.BRONZE, C.or, 7)
       }, true)
     }
-    tube(m, Array.from({ length: 10 }, (_, i): V3 => [cos((i / 9) * TAU) * 0.145, 0.42, sin((i / 9) * TAU) * 0.145]), () => 0.0095, 4, 12, MAT.BRONZE, C.bronze)
-    nappe(m, 18, 8, (u, w) => {
+    tube(m, Array.from({ length: 10 }, (_, i): V3 => [cos((i / 9) * TAU) * 0.145, 0.42, sin((i / 9) * TAU) * 0.145]), () => 0.0095, pres ? 4 : 3, pres ? 12 : 9, MAT.BRONZE, C.bronze)
+    nappe(m, pres ? 18 : 12, 8, (u, w) => {
       const b = u * TAU
       const [r, h] = courbe([[0, 0.02, 0.7], [0.2, 0.13, 0.735], [0.45, 0.235, 0.81], [0.7, 0.272, 0.9], [0.8, 0.312, 0.935], [0.88, 0.312, 0.952], [0.94, 0.27, 0.945], [1, 0.2, 0.905]])(w)
       return [cos(-b) * (r + (w > 0.15 && w < 0.7 ? 0.007 * abs(sin(b * 6)) : 0)), h, sin(-b) * (r + (w > 0.15 && w < 0.7 ? 0.007 * abs(sin(b * 6)) : 0))]

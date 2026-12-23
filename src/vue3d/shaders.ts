@@ -618,14 +618,16 @@ void main(){
   // passé le tapis, plus aucun brin : le relief des touffes et la couleur des nappes se peignent, et s'effacent avant de papilloter
   float pas=max(length(dFdx(W)),length(dFdy(W))), net1=1.-smoothstep(.14,.6,pas), net2=1.-smoothstep(.05,.22,pas), brins=uTapis>0.?smoothstep(uTapis*.92,uTapis*.58,dist)*smoothstep(15.,9.,uOeil.y-vP.y):0.;
   float b0=bruit(W*1.55+11.), b1=bruit(W*4.1+5.); vec2 touffu=vec2(bruit(W*1.55+vec2(11.45,11.)),bruit(W*1.55+vec2(11.,11.45)))-b0;
-  float mou=(b0-.5)*net1*.62+(b1-.5)*net2*.6; vec3 cH=teinte*mix(mix(aHERBE.rgb,h2.rgb,.3)*2.,vec3(.98),.42*(1.-pres))*(1.+mou*(1.-brins*.5));
-  float grain=mix(.3,smoothstep(.42,.78,bruit(W*2.3+40.)*.62+b1*.38),net1); cH=mix(cH,corolles(W,.5)*.92,pq.w*floraison()*(.02+.34*grain)*(1.-brins*.8)*(1.-.5*pq.x));
+  float recul=smoothstep(3.,14.,dist)*(1.-.4*smoothstep(9.,24.,uOeil.y-vP.y)), mou=(b0-.5)*net1*mix(.3,.62,recul)+(b1-.5)*net2*.6; // à deux pas, sans brins, une bosse d'un mètre ferait une tache ; vue du ciel, une vérole
+  vec3 cH=teinte*mix(mix(aHERBE.rgb,h2.rgb,.3)*2.,vec3(.98),.42*(1.-pres))*(1.+mou*(1.-brins*.5));
+  // des fleurs, pas du lichen : un semis plus fin que le pas, qui se fond en une teinte dès que l'œil ne le sépare plus
+  float grain=mix(.3,smoothstep(.4,.8,bruit(W*8.7+40.)*.6+b1*.4),net2); cH=mix(cH,corolles(W,.35+.5*b0)*.9,pq.w*floraison()*(.02+.27*grain)*(1.-brins*.8)*(1.-.5*pq.x));
   vec3 cT=mix(aTERRE.rgb,t2.rgb,.4)*1.62*mix(vec3(.84,.82,.8),vec3(1.1,1.03,.94),n2);
   // ── terre : le chemin, les plaques sèches, le pied des murs où rien ne pousse
   float sec=smoothstep(.46,.82,fbm(W*.11+31.)+n3*.16)*uSec*.62; float murs=smoothstep(.86,.55,vou)*.75;
   float tt=max(max(s.r,sec),murs)+(n2-.5)*.42+(n3-.5)*.34+(aTERRE.a-hH)*.22*pres;
   float terre=smoothstep(.3,.72,tt);
-  vec3 A=mix(cH,cT,terre); vec2 pente=mix((nHERBE.xy*2.-1.)*.3+touffu*(1.1*net1)*(1.-brins),mix(nTERRE.xy,t3.xy,.3)*2.-1.,terre); float creux=mix(mix(1.,nHERBE.w,.5),nTERRE.w,terre), rug=.95; /* vue de près, une herbe trop creusée tourne au cuir froissé */ float hau=mix(hH,aTERRE.a,terre);
+  vec3 A=mix(cH,cT,terre); vec2 pente=mix((nHERBE.xy*2.-1.)*.3+touffu*(net1*mix(.25,1.1,recul))*(1.-brins),mix(nTERRE.xy,t3.xy,.3)*2.-1.,terre); float creux=mix(mix(1.,nHERBE.w,.5),nTERRE.w,terre), rug=.95; /* vue de près, une herbe trop creusée tourne au cuir froissé */ float hau=mix(hH,aTERRE.a,terre);
   // un liseré de gravier là où les pas poussent les cailloux, et au bord des murs
   float gr=smoothstep(.55,.75,fbm(W*.42+77.)+smoothstep(.8,.5,vou)*.25-abs(s.r-.62)*.35)*terre*(.35+.65*smoothstep(-.05,.12,aGRAVIER.a-hau+.05));
   A=mix(A,aGRAVIER.rgb*2.,gr*.6); pente=mix(pente,nGRAVIER.xy*2.-1.,gr*.6); creux=mix(creux,nGRAVIER.w,gr*.6);

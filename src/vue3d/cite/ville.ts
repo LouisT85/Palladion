@@ -272,8 +272,11 @@ function bucher(a: Atelier, x: number, z: number, l: number, h: number): void {
   for (let j = 0; j * r * 1.75 < h; j++) for (let i = 0; i < Math.floor(l / r / 2) - 1; i++) {
     const [u, v, k] = [x - l / 2 + 0.09 + (i + (j % 2) * 0.5) * r * 2, r + j * r * 1.75, r * (0.75 + m.rnd() * 0.25)]
     const e = z + 0.32 + m.rnd() * 0.07
-    m.poutre([u, v, z], [u, v, e], k, MAT.BOIS, nuancer(C.bois, 0.7 + m.rnd() * 0.3), 6)
-    m.poutre([u, v, e], [u, v, e + 0.004], k * 0.84, MAT.UNI, nuancer(C.boisClair, 0.85 + m.rnd() * 0.3), 6)
+    m.poutre([u, v, z], [u, v, e], k, MAT.BOIS, nuancer(C.bois, 0.7 + m.rnd() * 0.3), 8)
+    // la coupe fraîche, et son cœur plus sombre : sans lui, le tas fait des alvéoles de ruche
+    const coupe = nuancer(C.boisClair, 0.78 + m.rnd() * 0.34)
+    m.poutre([u, v, e], [u, v, e + 0.004], k * 0.84, MAT.UNI, coupe, 8)
+    m.poutre([u, v, e + 0.004], [u, v, e + 0.006], k * 0.36, MAT.UNI, nuancer(coupe, 0.74), 6)
   }
 }
 /** l'autel du foyer, au mur : un petit temple de bois peint, le dieu dedans, sa lampe devant */

@@ -15,7 +15,8 @@ import { cross, norm, sub, type V3 } from '../maths'
 import { meler, nuancer, PI, cos, sin } from './commun'
 
 export type Alea = () => number
-const TAU = 2 * PI
+// et non `2 * PI` : commun.ts lit ce fichier-ci avant d'avoir posé son PI
+const TAU = 2 * Math.PI
 
 /** la fumée grasse des foyers, le bois frais, la pierre fraîche : les trois couleurs du travail */
 export const SUIE: Teinte = [44, 35, 30]

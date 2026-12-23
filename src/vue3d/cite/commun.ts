@@ -11,6 +11,7 @@ import { C, hasard, hex, LOT_COULURE, MAT, Maillage, RIVE, type Teinte } from '.
 import { cross, norm, sub, type V3 } from '../maths'
 import { GESTE, type Outil, type Tache } from '../travail'
 import { brasero as dresserBrasero, chargement, clouter, corbeille, etal as dresserEtal, type Metier } from './mobilier'
+import { bille } from './traces'
 import { bucrane, croisillon, glyphes, gouttes, graver, ionique, moulure, oves, palmette, rampant, rosace } from './ornements'
 import { ALLIAGES, couler, degrossir, ecu, masque, moulage, type Modele } from './statuaire'
 
@@ -637,15 +638,17 @@ export class Atelier implements Decor {
       m.sphere(x + cos(a) * r, y + (0.2 + (i < 3 ? 0.03 : 0)) * k, z + sin(a) * r, 0.066 * k, MAT.UNI, nuancer(t, 0.8 + m.rnd() * 0.35), 6)
     }
   }
+  /** des troncs ébranchés en pyramide : bosselés, jamais du même diamètre, leurs cernes au bout */
   grumes(x: number, z: number, n: number, l: number, a = 0): void {
     this.dans(x, 0, z, a, () => {
+      const R = alea(Math.round(x * 31 + z * 57 + l * 91 + n))
       let y = 0.2
       for (let r = n; r > 0; r--, y += 0.35)
         for (let i = 0; i < r; i++) {
           const q = (i - (r - 1) / 2) * 0.41
           const e = this.m.rnd() * 0.2
-          this.m.poutre([-l / 2 + e, y, q], [l / 2 + e, y, q], 0.2, MAT.BOIS, C.bois, 9)
-          this.m.poutre([l / 2 + e, y, q], [l / 2 + e + 0.01, y, q], 0.17, MAT.UNI, C.boisClair, 9)
+          const g = 0.185 + R() * 0.02
+          bille(this.m, R, [-l / 2 + e, y, q], [l / 2 + e, y, q + (R() - 0.5) * 0.03], g, 14, nuancer(C.bois, 0.78 + R() * 0.3), { r2: g * (0.92 + R() * 0.07) })
         }
     })
   }

@@ -324,7 +324,15 @@ export function hutte(a: Atelier, r: number, h = 1.55, t: Teinte = P.terre, o: C
         fil(m, [0.8, 0.6, 0.4, 0.2, 0.03, -0.03].map((v, k) => [...sur(b + (k % 2 ? 0.05 : -0.05), v, 0.16), 0.02]), MAT.CHAUME, (k) => nuancer(CORDE, k % 2 ? 0.8 : 1), 4)
         const p = sur(b, -0.03, 0.14)
         fil(m, [[...p, 0.018], [p[0] * 1.01, p[1] - 0.2, p[2] * 1.01, 0.018]], MAT.CHAUME, CORDE, 4)
-        for (const s of [1, -1]) eclat(m, R, p[0] * 1.01, p[1] - 0.25, p[2] * 1.01, 0.062 + R() * 0.012, MAT.ROCHE, nuancer(C.pierreSombre, 0.62 + R() * 0.2), 0.075 * s, 0.5)
+        // un galet de rivière, plus haut que large, pris dans la boucle de la corde : on le frôle en passant sous l'avancée
+        const [q, h] = [0.038 + R() * 0.01, 0.058 + R() * 0.014]
+        const [cx, cy, cz] = [p[0] * 1.01, p[1] - 0.2 - h, p[2] * 1.01]
+        m.sphere(cx, cy, cz, q, MAT.ROCHE, nuancer(meler([128, 126, 122], C.pierreSombre, R()), 0.6 + R() * 0.24), 12, h)
+        // la corde passe dessous et fait un tour par le milieu ; en cerceau de face, on croirait une poêle
+        const de = (l: number, w: number): [number, number, number, number] => [cx + sin(w) * sin(l) * (q + 0.003), cy + cos(w) * (h + 0.003), cz + sin(w) * cos(l) * (q + 0.003), 0.007]
+        const l = Math.atan2(p[0], p[2]) + 0.35
+        fil(m, Array.from({ length: 13 }, (_, k) => de(l, (k / 12) * 2 * PI)), MAT.CHAUME, CORDE, 4)
+        fil(m, Array.from({ length: 13 }, (_, k) => de((k / 12) * 2 * PI, 1.45 + 0.12 * sin((k / 12) * 2 * PI))), MAT.CHAUME, nuancer(CORDE, 0.85), 4)
       }
       for (const v of [0.3, 0.58]) fil(m, Array.from({ length: 28 }, (_, i) => [...sur((i / 27) * 2 * PI, v + (i % 2) * 0.012, 0.17), 0.02]), MAT.CHAUME, (k) => nuancer(CORDE, k % 2 ? 0.8 : 1), 4)
     } else {

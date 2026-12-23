@@ -61,6 +61,7 @@ import { Astuce } from './Infobulle'
 import { dec } from './nombre'
 import { BlocDuel } from './Duel'
 import { BarreOrdres } from './Ordres'
+import { OrdresTelephone } from './Telephone'
 import '../../vue3d/expedition/expedition.css'
 
 /**
@@ -649,24 +650,19 @@ function CommandesTelephone({ exp }: { exp: ExpeditionEnCours }) {
   const eux = exp.battle.fighters.filter((f) => f.camp === 'defense' && f.etat !== 'mort').length
   return (
     <>
-      <section className="tel-suivi" aria-label="Suivi de l’assaut">
+      <section className="tel-raid" aria-label="Suivi de l’assaut">
         <b>{titreExpedition(exp)}</b>
-        <span className="forces" role="img" aria-label={`${nous} des vôtres contre ${eux} défenseurs`}>
-          <span>{nous}</span>
+        <span className="tel-forces" role="img" aria-label={`${nous} des vôtres contre ${eux} défenseurs`}>
+          <b>{nous}</b>
           <i style={{ ['--part' as string]: `${(nous / Math.max(1, nous + eux)) * 100}%` }} />
-          <span>{eux}</span>
+          <b>{eux}</b>
+          {v.mur > 0 && exp.battle.breche && <span>Brèche</span>}
         </span>
-        {v.mur > 0 && exp.battle.breche && <span className="tel-breche">Brèche ouverte</span>}
         <button className={sur ? 'danger' : undefined} onClick={() => (sur ? retraite() : setSur(true))}>
           {sur ? 'Confirmer la retraite' : 'Retraite'}
         </button>
       </section>
-      <div className="tel-ordres">
-        <div className="tel-rang">
-          <BarreOrdres />
-          <DieuxRapides />
-        </div>
-      </div>
+      <OrdresTelephone />
     </>
   )
 }

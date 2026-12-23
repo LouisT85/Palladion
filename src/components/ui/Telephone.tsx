@@ -297,6 +297,9 @@ export function VoletTelephone() {
   )
 }
 
+/** la barre du haut n'a que la place d'un mot ; la phrase entière reste pour qui écoute l'écran */
+const BREF: typeof PHASES = { approche: 'Approche', siege: 'Au mur', melee: 'Mêlée', fini: 'Fin' }
+
 /** les deux camps, dans la barre du haut : le champ de bataille n'a plus à les porter */
 function Forces() {
   const b = useGame((s) => s.battle)
@@ -308,7 +311,7 @@ function Forces() {
       <b>{nous}</b>
       <i style={{ ['--part' as string]: `${(nous / Math.max(1, nous + eux)) * 100}%` }} />
       <b>{eux}</b>
-      <span>{PHASES[b.phase]}</span>
+      <span>{BREF[b.phase]}</span>
     </span>
   )
 }

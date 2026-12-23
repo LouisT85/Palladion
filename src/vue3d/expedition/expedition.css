@@ -55,6 +55,10 @@
   gap: 8px;
   max-width: calc(100% - 430px);
 }
+.exp3d-vues > button[aria-pressed='true'] {
+  border-color: var(--gold-sombre);
+  color: var(--gold);
+}
 .exp3d-parole {
   position: absolute;
   left: 50%;

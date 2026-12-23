@@ -32,6 +32,7 @@ import { Haies, pave, VARIANTES } from '../voirie'
 import { bourgDe, camper, navires, type Bourg, type Piece } from './decor'
 import { peindrePays } from './campagne'
 import { Effets, foyers } from './effets'
+import { Escorte, type Homme } from './escorte'
 import { bornes, laisse, VIVANTS, vivants } from './parures'
 import * as S from './site'
 import { orner, voirieDe, type Plan } from './voie'
@@ -76,6 +77,8 @@ export class SceneExpedition {
   private bataille: Bataille
   private effets: Effets
   readonly divin: Divin
+  /** le chef suit ses hommes de lui-même */
+  readonly escorte: Escorte
   private R = alea(5)
   private t = 0
   private dernier = 0
@@ -174,6 +177,43 @@ export class SceneExpedition {
       { files: this.files, divin: this.divin, foudroyer: (x, z) => this.divin.foudroyer(x, z), gerbe: this.effets.gerbe, temps: () => this.t, chef: () => (r.mode === 'pied' ? r : null), parle: () => this.parle, obstacles: () => r.obstacles, oeil: () => this.oeil },
       lieu,
     )
+    // ce côté-ci du mur, ou l'autre une fois la porte tombée
+    const dedans = (x: number, z: number) => v.mur > 0 && Math.hypot(x, z) < R_MUR
+    const seuil = v.mur >= 3 ? 41 : R_MUR + 3.5
+    this.escorte = new Escorte({
+      tient: (x, z) => r.tient(x, z) && (!r.barree || dedans(x, z) === dedans(r.px, r.pz)),
+      voit: (x0, z0, x1, z1, y) => r.degage(x0, z0, x1, z1, y),
+      chemin: (x0, z0, x1, z1) => {
+        const sort = dedans(x0, z0)
+        const via: [number, number][] = sort === dedans(x1, z1) ? [] : [[seuil, 0], [R_MUR - 4, 0]]
+        if (sort) via.reverse()
+        // déjà engagé sur le pont ou sous la voûte : on ne revient pas sur ses pas pour s'aligner
+        if (via.length && Math.abs(z0) < 1.8 && x0 > R_MUR - 4 && x0 < seuil) via.shift()
+        const l: [number, number][] = []
+        let [x, z] = [x0, z0]
+        for (const [i, q] of [...via, [x1, z1] as [number, number]].entries()) {
+          // sous la porte on va tout droit
+          const pas = via.length && i === via.length - 1 ? q : this.bataille.itineraire(x, z, ...q)
+          for (let j = 0; j < pas.length; j += 2) l.push([pas[j], pas[j + 1]])
+          ;[x, z] = q
+        }
+        return l
+      },
+    })
+  }
+  /** tous ceux qui tiennent debout, là où on les voit */
+  private hommes(exp: ExpeditionEnCours): Homme[] {
+    return exp.battle.fighters.flatMap((f) => {
+      const p = f.etat === 'mort' || f.etat === 'fuite' ? null : this.bataille.ou(f.id)
+      return p ? [{ id: f.id, p, nous: f.camp === 'attaque', choc: f.etat === 'melee' || f.etat === 'siege' }] : []
+    })
+  }
+  /** où va la colonne : la porte tant qu'elle tient, puis le cœur de la place */
+  private objectif(exp: ExpeditionEnCours): [number, number] {
+    if (this.regard.barree && this.v.mur > 0) return [R_MUR, 0]
+    const o = [...(exp.ouvrages ?? [])].filter((o) => o.hp > 0).sort((a, b) => Number(!!b.coeur) - Number(!!a.coeur))[0]
+    const p = o && this.bourg.pieces.find((q) => q.id === o.id)
+    return p ? [p.x, p.z] : [0, 0]
   }
   private bati: S.Emprise[]
   private plan: Plan
@@ -220,8 +260,6 @@ export class SceneExpedition {
     const [x, z] = [mx + c * d, mz + q * d]
     r.plac = Math.atan2(R_MUR - x, z)
     r.placer(x, z, Math.PI - r.plac)
-    // il monte avec sa troupe jusqu'en vue de la porte ; la première touche lui rend la main
-    r.but2 = [seuil + 2, z * 0.15]
   }
 
   /** coques et tentes du camp sont hors de la grille des obstacles : on les arrête comme l'eau arrête */
@@ -462,6 +500,7 @@ export class SceneExpedition {
     this.amb = this.divin.ciel(this.amb)
 
     lireManette(r, dt, !s.panel && !s.popOuvert)
+    this.escorte.image(dt, r, () => this.hommes(exp), this.objectif(exp))
     const cam = this.divin.trembler(r.camera(dt, w / h), w / h)
     this.oeil = cam.oeil
     this.m.feux = foyers(lumieres, cam.oeil[0] * 0.35 + cam.cible[0] * 0.65, cam.oeil[2] * 0.35 + cam.cible[2] * 0.65)

@@ -6,7 +6,8 @@ import { tracer } from './cite/murs'
 import { vivre } from './cite/vie'
 import { Obstacles } from './obstacles'
 import { Regard } from './regard'
-import { Cadreur, destinations, etatPan, posteDe, Relief } from './suivi'
+import { auFront, Cadreur, destinations, etatPan, posteDe, Relief } from './suivi'
+import type { BattleState } from '../game/types'
 import { R_MUR } from './terrain'
 
 type Etat = ReturnType<typeof useGame.getState>
@@ -135,6 +136,32 @@ describe('la caméra', () => {
     expect(etatPan({ ...pan, hp: 0, max: 250, breche: true }).mot).toBe('brèche')
   })
 
+  it('chaque front ne compte que ceux qui s’y battent, posés par rapport à son mur', () => {
+    const homme = (id: string, camp: string, x: number, z: number, plus = {}) => ({ id, camp, type: 'lancier', etat: 'melee', x, y: z, ...plus })
+    const b = {
+      secteurs: [{ angle: 0 }, { angle: Math.PI / 2 }],
+      fighters: [
+        homme('a', 'attaque', R_MUR + 3, 0, { secteur: 0 }),
+        homme('b', 'attaque', 0, R_MUR + 5, { secteur: 1, type: 'belier', etat: 'siege' }),
+        homme('mort', 'attaque', R_MUR + 1, 0, { secteur: 0, etat: 'mort' }),
+        homme('d', 'defense', R_MUR - 4, 2, { etat: 'garde' }),
+        homme('reserve', 'defense', 3, 0, { etat: 'garde' }),
+      ],
+    } as unknown as BattleState
+    const ou = (id: string) => {
+      const f = b.fighters.find((f) => f.id === id)!
+      return [f.x, 0, f.y] as [number, number, number]
+    }
+    const porte = auFront(b, 0, ou)
+    expect([porte.nous, porte.eux]).toEqual([1, 1])
+    expect(porte.points[0]).toMatchObject({ eux: true, genre: 'homme', choc: true })
+    expect(porte.points[0].d).toBeCloseTo(3)
+    expect(porte.points[1].d).toBeCloseTo(-4)
+    const sud = auFront(b, 1, ou)
+    expect([sud.nous, sud.eux]).toEqual([0, 1])
+    expect(sud.points[0].genre).toBe('belier')
+    expect(sud.points[0].d).toBeCloseTo(5)
+  })
   it('le cadreur montre une brèche dès qu’elle s’ouvre, puis lâche au premier geste', () => {
     const c = new Cadreur(relief())
     const secteurs = [0, 1.5].map((angle, i) => ({ nom: ['Porte de l’est', 'Mur du sud'][i], angle, x: 0, y: 0, hp: 100, max: 100, breche: false }))

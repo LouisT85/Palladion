@@ -612,6 +612,16 @@ body:has(.app.tel) .plan-zone-jetons {
     right: 184px;
   }
 }
+/* en plein assaut, les ordres tiennent le bas : ce que le chef peut faire ici monte au-dessus du saut */
+@media (orientation: landscape) {
+  .app.tel :is(.scene, .exp3d):has(> .tel-ordres) .v3d-appel {
+    right: 14px;
+    bottom: 84px;
+  }
+  .app.tel :is(.scene, .exp3d):has(> .tel-ordres .tel-etat) .v3d-appel {
+    bottom: 114px;
+  }
+}
 /* la réglette de fluidité tient à gauche de la colonne, sous la barre */
 @media (max-height: 500px) and (orientation: landscape) {
   .app.tel .fluidite {
@@ -1382,15 +1392,15 @@ body:has(.app.tel) .choix .murmure {
   }
   body:has(.app.tel) .acte-obj {
     margin: 0;
-    padding-bottom: 5px;
+    padding-bottom: 3px;
     break-inside: avoid;
     font-size: 12.5px;
-    line-height: 1.25;
+    line-height: 1.22;
   }
   body:has(.app.tel) .ao-pourquoi {
     margin: 0;
     font-size: 11.5px;
-    line-height: 1.25;
+    line-height: 1.2;
   }
   body:has(.app.tel) :is(.acte-heros, .acte-defaite) {
     margin: 0 0 6px;
@@ -1403,14 +1413,22 @@ body:has(.app.tel) .choix .murmure {
     padding: 0;
   }
   body:has(.app.tel) .acte-bandeau {
-    margin-bottom: 8px;
-    padding-bottom: 5px;
+    margin-bottom: 6px;
+    padding-bottom: 4px;
   }
   body:has(.app.tel) .acte-bandeau > div {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     column-gap: 12px;
+  }
+  body:has(.app.tel) .acte-bandeau :is(h2, p) {
+    margin: 0;
+    padding: 0;
+    line-height: 1.3;
+  }
+  body:has(.app.tel) .acte-modale .fenetre-corps {
+    padding-bottom: 8px;
   }
   body:has(.app.tel) .acte-modale .fenetre-pied {
     align-items: center;

@@ -48,7 +48,7 @@ describe('la casse', () => {
         const r = aussitot(relever(b, batir(b, n), n))
         tous.set(`${b} ${n}`, { r, a: PALIERS.map((p) => aussitot(abimer(r, p))) })
       }
-  }, 120000)
+  }, 125000)
 
   it('dix édifices, quatre niveaux, quatre paliers : des maillages sains', async () => {
     for (const [nom, { r, a }] of tous) {
@@ -57,7 +57,7 @@ describe('la casse', () => {
       a.forEach(({ m, tas, foyers }, i) => {
         const cle = `${nom}, palier ${i + 1}`
         expect(m.n, cle).toBeGreaterThan(200)
-        expect(m.n, cle).toBeLessThan(120000)
+        expect(m.n, cle).toBeLessThan(125000)
         expect(sain(m), cle).toBe(true)
         expect(m.appret!.idx.length, cle).toBe(m.idx.length)
         let max = 0

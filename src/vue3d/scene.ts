@@ -1059,6 +1059,7 @@ export class Scene3D {
     lireManette(this.regard, dt, !s.panel && !s.popOuvert)
     this.cam = this.divin.trembler(this.regard.camera(dt, w / h), w / h)
     this.m.sujet = this.regard.sujet
+    this.m.frole = this.regard.visible ? 2 : 0.6
     this.m.champ = this.regard.mode === 'pied' ? 1 : 0
     this.m.pied = this.regard.mode === 'pied' ? [this.regard.px, this.regard.py, this.regard.pz] : [0, -99, 0]
     // les vingt-quatre foyers les plus proches éclairent ; les autres se contentent de brûler

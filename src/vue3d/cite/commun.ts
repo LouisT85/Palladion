@@ -362,16 +362,9 @@ export class Atelier implements Decor {
             m.tuile(en(u + (hasard(g, 1) - 0.5) * 0.014, v0, 0.0), haut, trav, nor, Math.min(l, v0 + 0.47) - v0, 0.098, 0.08, r * 0.42 - 0.05, nuancer(t, 0.8 + hasard(g, 2) * 0.36), r < 7, 0.25)
           }
       } else if (mat === MAT.CHAUME) {
-        // la paille dépasse, inégale
-        for (let u = a; u < b; u += 0.13) {
-          const q = 0.12 + m.rnd() * 0.16
-          const c = nuancer(t, 0.7 + m.rnd() * 0.4)
-          const [e, f] = [en(u, 0.1, 0.02), en(u + 0.17, 0.1, 0.02)]
-          const [g, k] = [en(u + 0.03, -q, -0.09), en(u + 0.15, -q * 0.8, -0.09)]
-          if (s > 0) m.quad(g, k, f, e, mat, c)
-          else m.quad(k, g, e, f, mat, c)
-        }
-        for (let u = a + 0.35; u < b - 0.2; u += 0.75) m.poutre(en(u, l - 0.4, 0.05), [u + 0.1, y + h + 0.42, z - s * 0.14], 0.032, MAT.BOIS, C.boisSombre, 4)
+        // les rangs, la frange et le faîte sont dans `toit` (voir chaume.ts) ; la frange d'autrefois tirait
+        // deux nombres par touffe, et ce qui suit dans l'édifice est semé d'après eux
+        for (let u = a; u < b; u += 0.13) void (m.rnd() + m.rnd())
       }
     }
   }
@@ -432,9 +425,18 @@ export class Atelier implements Decor {
   colonne(x: number, z: number, y: number, h: number, r: number, mat: number = MAT.MARBRE, t: Teinte = P.marbre): void {
     const { m } = this
     if (mat === MAT.BOIS) {
-      m.poutre([x, y, z], [x, y + h * 0.93, z], r, mat, t, 10, r * 0.86)
+      if (r < 0.09) {
+        m.poutre([x, y, z], [x, y + h * 0.93, z], r, mat, t, 10, r * 0.86)
+        m.boite(x, y - 0.02, z, r * 3, 0.1, r * 3, MAT.PIERRE, C.pierre)
+      } else {
+        // un vrai poteau : renflé, tourné en coussin sous la planche qui porte la poutre, sur une pierre ronde
+        const f = h * 0.93
+        m.tour(x, y - 0.02, z, [[r * 1.75, 0], [r * 1.8, 0.05], [r * 1.5, 0.1], [0, 0.1]], 12, MAT.PIERRE, C.pierre)
+        m.tour(x, y, z, [[r * 0.94, 0.06], [r, f * 0.35], [r * 0.92, f * 0.78]], 12, mat, t)
+        m.tour(x, y, z, [[r * 0.92, f * 0.78], [r * 1.06, f * 0.79], [r * 1.06, f * 0.82], [r * 0.9, f * 0.83]], 12, mat, nuancer(t, 0.72))
+        m.tour(x, y, z, [[r * 0.9, f * 0.83], [r * 0.9, f * 0.9], [r * 1.4, f * 0.95], [r * 1.44, f * 0.975], [r * 1.2, f]], 12, mat, nuancer(t, 0.95))
+      }
       m.boite(x, y + h * 0.93, z, r * 2.9, h * 0.07, r * 2.4, mat, nuancer(t, 0.86), true)
-      m.boite(x, y - 0.02, z, r * 3, 0.1, r * 3, MAT.PIERRE, C.pierre)
       return
     }
     // fût dorique : vingt cannelures à arêtes vives, renflé puis aminci, sans base

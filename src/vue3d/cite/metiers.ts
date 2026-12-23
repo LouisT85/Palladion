@@ -1,5 +1,6 @@
 import { alea } from '../../components/map/art'
 import type { File12 } from '../file'
+import { auvent } from '../chaume'
 import { C, MAT, Maillage, type Teinte } from '../maillage'
 import { cross, norm, sub, type V3 } from '../maths'
 import { hauteur } from '../terrain'
@@ -245,14 +246,11 @@ export function appentis(a: Atelier, w: number, d: number, h0: number, h1: numbe
     else m.quad(q[1], q[0], q[3], q[2], mat, nuancer(t, 0.75))
   }
   for (let x = x0 + 0.12; x < x1; x += 0.42) m.poutre([x, y(z0) - 0.04, z0 - 0.04], [x, y(z1) - 0.04, z1 + 0.05], 0.035, MAT.BOIS, C.bois, 5)
-  if (mat === MAT.CHAUME)
-    for (let x = x0; x < x1 - 0.1; x += 0.12) {
-      const c = nuancer(t, 0.7 + m.rnd() * 0.4)
-      const q = 0.08 + m.rnd() * 0.13
-      m.quad([x, y(z1) - q, z1 + 0.05], [x + 0.13, y(z1) - q * 0.7, z1 + 0.05], [x + 0.15, y(z1) + e + 0.02, z1 - 0.02], [x, y(z1) + e + 0.02, z1 - 0.02], mat, c)
-      m.quad([x + 0.13, y(z0) - q, z0 - 0.05], [x, y(z0) - q * 0.7, z0 - 0.05], [x, y(z0) + e + 0.02, z0 + 0.02], [x + 0.15, y(z0) + e + 0.02, z0 + 0.02], mat, c)
-    }
-  else {
+  if (mat === MAT.CHAUME) {
+    // deux tirages par touffe de l'ancienne frange : ce qui suit en dépend
+    for (let x = x0; x < x1 - 0.1; x += 0.12) void (m.rnd() + m.rnd())
+    auvent(m, [x1, y(z0) + e, z0], [x0, y(z0) + e, z0], [x0, y(z1) + e, z1], [x1, y(z1) + e, z1], t)
+  } else {
     // les couvre-joints, tuile sur tuile, et la faîtière qui les coiffe en haut
     const L = Math.hypot(z1 - z0, y(z1) - y(z0))
     const [s, c] = [(y(z1) - y(z0)) / L, (z1 - z0) / L]

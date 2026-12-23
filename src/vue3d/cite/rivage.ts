@@ -1,4 +1,5 @@
 import { alea } from '../../components/map/art'
+import { coiffe } from '../chaume'
 import { C, hex, MAT, type Maillage, type Teinte } from '../maillage'
 import { mix, type V3 } from '../maths'
 import { houppier, type Saison3D } from '../plantes'
@@ -156,17 +157,10 @@ function masure(a: Atelier): void {
   m.quad([-0.38, 0.12, 1.63], [0.02, 0.2, 1.72], [0.12, 1.32, 1.62], [-0.38, 1.32, 1.6], MAT.TISSU, [134, 96, 62])
   m.boite(0, 1.32, 1.6, 1, 0.1, 0.14, MAT.BOIS, C.bois, true)
   m.boite(0, -0.03, 1.8, 0.75, 0.09, 0.4, MAT.PIERRE, C.pierreSombre)
-  // la cloche : cinq jupes de paille qui se recouvrent
-  for (let j = 0; j < 5; j++) {
-    const [r, y] = [2.2 - j * 0.42, 1.14 + j * 0.44]
-    m.tour(0, y, 0, [[r, 0], [r + 0.03, 0.09], [Math.max(0.05, r - 0.62), 0.72]], 22, MAT.CHAUME, nuancer(C.chaume, 0.82 + j * 0.05))
-    const nb = Math.round(r * 26)
-    for (let i = 0; i < nb; i++) {
-      const b = (i / nb) * 2 * PI
-      const l = 0.12 + m.rnd() * 0.12
-      m.poutre([sin(b) * (r - 0.03), y + 0.07, cos(b) * (r - 0.03)], [sin(b + 0.02) * (r + 0.07), y - l, cos(b + 0.02) * (r + 0.07)], 0.028, MAT.CHAUME, nuancer(C.chaume, 0.65 + m.rnd() * 0.5), 3, 0.008)
-    }
-  }
+  // la cloche : ses jupes de paille sont montées par chaume.ts, sans tirer dans la graine de la ferme
+  for (let j = 0; j < 5; j++) for (let i = Math.round((2.2 - j * 0.42) * 26); i > 0; i--) void (m.rnd() + m.rnd())
+  m.tour(0, 1.2, 0, [[2.12, 0], [0.05, 2.1]], 18, MAT.CHAUME, nuancer(C.chaume, 0.6))
+  coiffe(m, 0, 0, 2.2, 1.22, 3.42, C.chaume, { graine: 5, bouquet: 0.17 })
   m.poutre([-0.35, 3.75, 0.1], [0.12, 3.2, -0.06], 0.035, MAT.BOIS, C.boisSombre, 5)
   m.poutre([0.35, 3.75, -0.1], [-0.12, 3.2, 0.06], 0.035, MAT.BOIS, C.boisSombre, 5)
   for (let i = 0; i < 8; i++) {
@@ -450,7 +444,11 @@ function moulin(a: Atelier, n: number, saison: Saison3D): void {
     else m.tour(0, 0.8, 0, [[1.345, 0], [1.33, 0.22]], 26, MAT.ENDUIT, P.bleu)
     // la calotte de bardeaux, qui pivote pour prendre le vent
     const Y = [[1.38, 0], [1.12, 0.42], [0.76, 0.86], [0.36, 1.22], [0, 1.45]]
-    for (let i = 0; i < 4; i++) m.tour(0, h + Y[i][1] - 0.02, 0, [[Y[i][0] + 0.03, 0], [Y[i][0] + 0.03, 0.05], [Y[i + 1][0], Y[i + 1][1] - Y[i][1] + 0.05]], 20, n >= 4 ? MAT.TUILE : MAT.CHAUME, nuancer(n >= 4 ? C.toit : C.chaume, 0.88 + i * 0.05))
+    if (n >= 4) for (let i = 0; i < 4; i++) m.tour(0, h + Y[i][1] - 0.02, 0, [[Y[i][0] + 0.03, 0], [Y[i][0] + 0.03, 0.05], [Y[i + 1][0], Y[i + 1][1] - Y[i][1] + 0.05]], 20, MAT.TUILE, nuancer(C.toit, 0.88 + i * 0.05))
+    else {
+      m.tour(0, h, 0, [[1.34, 0], [0.04, 1.36]], 16, MAT.CHAUME, nuancer(C.chaume, 0.6))
+      coiffe(m, 0, 0, 1.44, h + 0.02, h + 1.42, C.chaume, { graine: 8, creux: 0.02, bouquet: 0.13 })
+    }
     m.poutre([0, h + 1.35, 0], [0, h + 2, 0], 0.03, MAT.BOIS, C.boisSombre, 5)
     if (n >= 4) {
       m.sphere(0, h + 1.62, 0, 0.09, MAT.BRONZE, C.or, 8)

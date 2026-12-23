@@ -11,7 +11,7 @@
  * la teinte reste celle du sommet, et un même enduit sert au blanc et à l'ocre.
  */
 
-export const COUCHES = ['PIERRE', 'MOELLON', 'ENDUIT', 'TUILE', 'BOIS', 'CHAUME', 'TISSU', 'MARBRE', 'TERRE', 'GRAVIER', 'HERBE', 'DALLE', 'ROCHE', 'LISSE', 'RAMEAU', 'FIL', 'ECORCE', 'GALET'] as const
+export const COUCHES = ['PIERRE', 'MOELLON', 'ENDUIT', 'TUILE', 'BOIS', 'CHAUME', 'TISSU', 'MARBRE', 'TERRE', 'GRAVIER', 'HERBE', 'DALLE', 'ROCHE', 'LISSE', 'RAMEAU', 'FIL', 'ECORCE', 'GALET', 'TORCHIS'] as const
 export type Couche = (typeof COUCHES)[number]
 
 /** étendue d'une couche dans le monde, en unités : au-delà, le motif se répète */
@@ -34,6 +34,7 @@ export const ETENDUE: Record<Couche, readonly [number, number]> = {
   FIL: [5.76, 0.96],
   ECORCE: [3.84, 1.92],
   GALET: [1.8, 1.8],
+  TORCHIS: [3.2, 3.2],
 }
 
 /**
@@ -348,6 +349,23 @@ const CORPS: Record<Couche, string> = {
   h=g*.028+t*.0075+g2*.009+g3*.003+f*.0035-fis*.011-pit*.006-ecl*.0085+ecl*f*.012+lev*.0022;
   a=vec3(.84+.22*g)*(1.+t*.16)*(.92+.16*f)*(.9+.2*g3); a*=mix(vec3(1.),vec3(1.04,.95,.82),smoothstep(.4,.7,g2)); a*=1.-.46*fis; a*=1.-.2*pit; a*=1.+.07*lev;
   a=mix(a,vec3(.86,.8,.71)*(.66+.36*g2)*(.7+.6*f),ecl*.55); r=.94; c=(1.-.4*fis-.3*pit)*mix(1.,.86,ecl)*mix(1.,.72,ecl*smoothstep(.73,.716,ek)); a*=vec3(1.02,1.02,1.03);`,
+
+  // terre et paille pétries au pied, jetées à pleines mains sur des claies : la main y laisse ses doigts, le brin y brille, et là où c'est tombé on voit l'osier
+  TORCHIS: /* glsl */ `
+  float g=fb(q*4.,vec2(4.),1.), g2=fb(q*15.,vec2(15.),2.), f=fb(q*84.,vec2(84.),3.); vec2 w=vec2(g2,fb(q*15.,vec2(15.),4.))-.5;
+  // quatre longueurs de paille, couchées au hasard et un peu courbes
+  float pa=0., pi_=0.; for(int i=0;i<4;i++){ float k=float(i); vec2 per=vec2(15.+k*7.), p=q*per+k*.37, cc=floor(p), u=fract(p)-.5; float an=al(cc,per,k+40.)*PI, sz=al(cc,per,k+50.); u-=(al2(cc,per,k+60.)-.5)*.34;
+    vec2 d=vec2(cos(an),sin(an)); float lo=dot(u,d), tr=dot(u,vec2(-d.y,d.x))+lo*lo*(sz-.5)*.9; float s=smoothstep(.05,.018,abs(tr))*smoothstep(.36,.3,abs(lo))*step(.22,sz); if(s>pa){ pa=s; pi_=sz; } }
+  // les doigts : des sillons en arc, une poignée après l'autre
+  Pave z=pav(q*vec2(9.,11.)+w*.5,vec2(9.,11.),.95,20.); float ph=z.v.y*3.4+z.v.x*z.v.x*2.2+z.id*7.; float doigt=(sin(ph*6.28)*.5+.5)*smoothstep(0.,.22,z.e)*smoothstep(.35,.65,fb(q*6.,vec2(6.),21.)), bosse=smoothstep(0.,.4,z.e);
+  Pave v=pav(q*6.+w*.9,vec2(6.),.95,6.); float fis=smoothstep(.022,.004,v.e)*smoothstep(.45,.6,fb(q*3.,vec2(3.),8.));
+  // une reprise de l'année, plus claire ; et la plaque tombée, son clayonnage dessous
+  float rep=smoothstep(.52,.56,fb(q*3.,vec2(3.),30.)+(g2-.5)*.12), ek=fb(q*4.,vec2(4.),9.)*.8+g2*.2+(f-.5)*.05, trou=smoothstep(.655,.664,ek), levre=smoothstep(.615,.655,ek)*(1.-trou);
+  float ry=q.y*70.+(g2-.5)*1.1, rk=floor(ry), rf=fract(ry)*2.-1., pas=q.x*12.+.5*mod(rk,2.), mo=.5+.5*sin(pas*6.2832), rond=sqrt(max(1.-rf*rf,0.));
+  h=g*.034+g2*.012+bosse*.007+doigt*.0055+f*.004+pa*.0032-fis*.011+rep*.003; a=vec3(.8+.3*g)*(.9+.2*f)*(.9+.2*g2)*(.95+.07*doigt)*mix(.93,1.03,bosse)*mix(1.,.72+.2*z.id,.25); a*=mix(vec3(.97,.93,.88),vec3(1.12,1.13,1.12),rep);
+  a=mix(a,mix(vec3(1.3,1.16,.8),vec3(.78,.62,.42),step(.72,pi_))*(.85+.3*f),pa*.72); a*=1.-.5*fis; a*=1.+.14*levre; h+=levre*.004;
+  vec3 osier=vec3(.72,.6,.46)*(.42+.75*rond)*(.5+.6*mo)*(.75+.5*al(vec2(rk,floor(pas)),vec2(70.,12.),33.)); a=mix(a,osier,trou); h=mix(h,-.012+rond*.013*(.4+.6*mo),trou);
+  r=.96; c=(1.-.5*fis)*mix(.86,1.,bosse)*mix(1.,(.35+.65*rond)*(.55+.45*mo)*mix(.6,1.,smoothstep(.664,.7,ek)),trou); a*=1.16;`,
 
   // tuiles canal : v remonte la pente, chaque tuile recouvre le haut de celle du dessous
   TUILE: /* glsl */ `

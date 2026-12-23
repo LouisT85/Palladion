@@ -5,6 +5,7 @@ import { ouvragesDe } from '../../game/ouvrages'
 import { Atelier, cos, nuancer, P, PI, sin, tourCarree } from '../cite/commun'
 import { caillou, chevron, eclat, SUIE, tesson } from '../cite/decombres'
 import { temple } from '../cite/ville'
+import { coiffe } from '../chaume'
 import { C, hex, MAT, type Teinte } from '../maillage'
 import type { V3 } from '../maths'
 import { auLarge, lit, versMonde, type Emprise, type Terrain } from './site'
@@ -200,13 +201,10 @@ function hutte(a: Atelier, r: number, h: number): void {
     const b = i * 0.7 + 0.35
     m.poutre([sin(b) * (r + 0.02), 0.2, cos(b) * (r + 0.02)], [sin(b) * r, h + 0.1, cos(b) * r], 0.06, MAT.BOIS, C.boisSombre, 5)
   }
-  // le chaume en trois rangs, qui débordent l'un sur l'autre
+  // le chaume en rangs, qui débordent l'un sur l'autre
   const H = r * 1.25
-  for (let i = 0; i < 3; i++) {
-    const [r0, r1] = [(r + 0.55) * (1 - i * 0.31), (r + 0.55) * (1 - (i + 1) * 0.31) - (i === 2 ? 0.1 : -0.06)]
-    m.tour(0, h - 0.3 + H * i * 0.31, 0, [[r0 - 0.12, -0.12], [r0, 0], [r1, H * 0.34]], 24, MAT.CHAUME, nuancer(C.chaume, 0.86 + i * 0.07))
-  }
-  m.tour(0, h - 0.3 + H * 0.93, 0, [[0.2, 0], [0.13, 0.25], [0.2, 0.4], [0, 0.5]], 9, MAT.CHAUME, C.boisSombre)
+  m.tour(0, h - 0.34, 0, [[r + 0.44, 0], [0.05, H * 0.97]], 18, MAT.CHAUME, nuancer(C.chaume, 0.6))
+  coiffe(m, 0, 0, r + 0.52, h - 0.32, h - 0.3 + H, C.chaume, { graine: r * 3 })
   a.porte(0, 0, r, 0.85, 1.4, C.bois)
   a.fumee(0, h + H * 0.95, 0, 0.9)
 }

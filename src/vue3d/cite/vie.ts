@@ -1,5 +1,6 @@
 import type { BuildingId } from '../../game/types'
 import type { File12 } from '../file'
+import { auvent } from '../chaume'
 import { C, MAT, Maillage, OS, USURE, type Teinte } from '../maillage'
 import type { V3 } from '../maths'
 import type { Obstacles } from '../obstacles'
@@ -205,6 +206,7 @@ function etable(a: Atelier, v: Maillage, chaume: boolean): void {
   m.poutre([-1.7, 1.76, 0.82], [1.7, 1.76, 0.82], 0.055, MAT.BOIS, C.boisSombre, 6)
   const mat = chaume ? MAT.CHAUME : MAT.TUILE
   m.quad([-1.75, 1.84, 1.15], [1.75, 1.84, 1.15], [1.75, 2.4, -1.15], [-1.75, 2.4, -1.15], mat, chaume ? P.chaume : C.toit)
+  if (chaume) auvent(m, [-1.75, 1.84, 1.15], [1.75, 1.84, 1.15], [1.75, 2.4, -1.15], [-1.75, 2.4, -1.15], P.chaume, { dessous: 0.08 })
   m.quad([1.75, 1.79, 1.15], [-1.75, 1.79, 1.15], [-1.75, 2.35, -1.15], [1.75, 2.35, -1.15], MAT.BOIS, C.boisSombre)
   m.boite(0.7, 0.35, -0.5, 1.2, 0.3, 0.4, MAT.BOIS, C.bois, true)
   foin(v, 0.7, 0.62, -0.5, 0.5, 0.16)

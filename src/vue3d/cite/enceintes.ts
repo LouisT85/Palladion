@@ -12,6 +12,7 @@
  */
 
 import { TOUR_ANGLES } from '../../game/data'
+import { bouquet, cloche, lits as rangsDeChaume } from '../chaume'
 import { C, hex, MAT, Maillage, USURE, type Teinte } from '../maillage'
 import { DOUVE, R_MUR, Y_DOUVE } from '../terrain'
 import type { V3 } from '../maths'
@@ -599,18 +600,12 @@ function hourd(k: Macon, a0: number, d: number): void {
       // le plancher du hourd, à claire-voie : on y verse la poix
       if (j % 5 !== 3) k.anneau(x0, x1, R + e - 0.15, R + vf, h - 0.07, h - 0.01, MAT.BOIS, nuancer(c, 1.1), true, true)
     }
-    // le chaume, en trois lits qui se recouvrent
-    for (let j = 0; j < 3; j++) {
-      const [q0, q1] = [j / 3, (j + 1) / 3]
-      const V = (q: number) => vf + 0.38 - q * 1.75
-      const Y = (q: number) => yb - 0.08 + q * 0.82
-      const c = nuancer(C.chaume, 0.72 + de(i * 3 + j, a0 + 2) * 0.22)
-      k.pan(x, x + p, [[V(q0), Y(q0) + 0.0, MAT.CHAUME, nuancer(c, 0.7)], [V(q0) + 0.02, Y(q0) + 0.17, MAT.CHAUME, c], [V(q1), Y(q1) + 0.12]])
-    }
     m.quad(k.point(x, R + vf + 0.38, yb - 0.08), k.point(x + p, R + vf + 0.38, yb - 0.08), k.point(x + p, R - 0.17, yb + 0.74), k.point(x, R - 0.17, yb + 0.74), MAT.BOIS, C.boisSombre)
     m.quad(k.point(x, R - 0.17, yb + 0.7), k.point(x + p, R - 0.17, yb + 0.7), k.point(x + p, R - 0.17, yb + 0.86), k.point(x, R - 0.17, yb + 0.86), MAT.CHAUME, C.chaume)
     m.poutre(k.point(x, R - 0.17, yb + 0.86), k.point(x + p, R - 0.17, yb + 0.86), 0.13, MAT.CHAUME, nuancer(C.chaume, 0.85), 6)
   }
+  // le chaume, en rangs qui se recouvrent et tournent avec la courtine
+  rangsDeChaume(m, (u, v, e) => k.point(a0 + d - 2 * d * u, R + vf + 0.38 - v * 1.75 + e * 0.42, yb - 0.02 + v * 0.82 + e * 0.9), { lg: 2 * d * (R + vf), la: 1.93, t: nuancer(C.chaume, 0.92), graine: a0 * 7 + 3, k: 0.85, dessous: 0.1, pas: 0.24, brins: 0.4 })
   for (const s of [-1, 1]) {
     // les joues de planches qui ferment les bouts
     const x = a0 + s * d
@@ -1013,29 +1008,15 @@ function plateforme(k: Macon, g: Guet): void {
   else k.pierres(q, g.y, -q, 0.8)
 }
 
-/** un toit de chaume épais : quatre pans en trois lits, la frange inégale, le faîte ligaturé */
+/** un toit de chaume épais : quatre pans aux arêtes molles, en rangs, le faîte ligaturé (voir chaume.ts) */
 function chaume(k: Macon, y: number, w: number, haut: number, deb: number, graine: number): void {
   const { m } = k
-  const L = 4
   const A = w / 2 + deb
-  const r = (j: number) => A * (1 - (j / L) * 0.93)
-  const Y = (j: number) => y - 0.1 + haut * (j / L)
-  for (let i = 0; i < 4; i++)
-    k.a.dans(0, 0, 0, (i * PI) / 2, () => {
-      const S = 6
-      for (let j = 0; j < L; j++) {
-        const [r0, r1] = [r(j) + 0.06, r(j + 1)]
-        for (let s = 0; s < S; s++) {
-          const [u0, u1] = [(s / S) * 2 - 1, ((s + 1) / S) * 2 - 1]
-          const f = (u: number) => Y(j) - (j === 0 ? 0.12 : 0.05) * de(Math.round(u * 9) + 20, graine + i + j)
-          const c = nuancer(C.chaume, 0.68 + (j / L) * 0.12 + de(s + j * 7, i + graine) * 0.16)
-          m.quad([u0 * r0, f(u0) - 0.1, r0], [u1 * r0, f(u1) - 0.1, r0], [u1 * r0, Y(j) + 0.09, r0], [u0 * r0, Y(j) + 0.09, r0], MAT.CHAUME, nuancer(c, 0.72), u0 * r0, 0)
-          m.quad([u0 * r0, Y(j) + 0.09, r0], [u1 * r0, Y(j) + 0.09, r0], [u1 * r1, Y(j + 1) + 0.09, r1], [u0 * r1, Y(j + 1) + 0.09, r1], MAT.CHAUME, c, u0 * r0, 0)
-        }
-      }
-      m.quad([A, y - 0.12, A], [-A, y - 0.12, A], [0, y + haut * 0.8, 0], [0, y + haut * 0.8, 0], MAT.BOIS, C.boisSombre)
-    })
-  m.tour(0, y + haut - 0.18, 0, [[0.24, 0], [0.2, 0.16], [0.13, 0.2], [0.22, 0.42], [0, 0.36]], 9, MAT.CHAUME, nuancer(C.chaume, 0.9))
+  const la = Math.hypot(A, haut)
+  const t = nuancer(C.chaume, 0.92)
+  rangsDeChaume(m, cloche(0, 0, A, 0.08, y - 0.06, y + haut, { carre: true }), { lg: 7.6 * A, la, t, graine: graine * 3.7 + w, ferme: true, part: (v) => 1 - v * 0.95, k: Math.min(1, 0.45 + la * 0.3), dessous: 0.12, haut: 1 - 0.16 / la, pas: 0.2, brins: 0.5 })
+  for (let i = 0; i < 4; i++) k.a.dans(0, 0, 0, (i * PI) / 2, () => m.quad([A * 0.94, y - 0.12, A * 0.94], [-A * 0.94, y - 0.12, A * 0.94], [0, y + haut * 0.8, 0], [0, y + haut * 0.8, 0], MAT.BOIS, C.boisSombre))
+  bouquet(m, 0, y + haut + 0.04, 0, 0.17, t, graine)
 }
 
 function dresser(k: Macon, g: Guet): void {

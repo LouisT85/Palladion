@@ -1359,8 +1359,8 @@ function archaique(m: Maillage, k: Crane): void {
     const a = (((i + 0.5) / (15 - r)) * 2 - 1) * 1.52
     const p = gonfler(sur(a, bord(a) + 0.001 + r * 0.0135), 0.0115 + r * 0.0022)
     const d = norm([p[0], (p[1] - 1.13) * 0.5, p[2] + 0.01])
-    m.sphere(p[0], p[1], p[2], 0.0089, MAT.UNI, ton(166 + (i % 3) * 8), 8)
-    m.sphere(p[0] + d[0] * 0.0062, p[1] + d[1] * 0.0062, p[2] + d[2] * 0.0062, 0.0036, MAT.UNI, ton(84), 5)
+    m.sphere(p[0], p[1], p[2], 0.0089, MAT.UNI, ton(166 + (i % 3) * 8), 7)
+    m.sphere(p[0] + d[0] * 0.0062, p[1] + d[1] * 0.0062, p[2] + d[2] * 0.0062, 0.0036, MAT.UNI, ton(84), 4)
   }
   const meche = (a: number, y: number) => 0.5 + 0.5 * sin(a * 25 + 1.7 * sin(y * 150))
   nappe(m, 40, 18, (u, w) => {
@@ -1375,7 +1375,7 @@ function archaique(m: Maillage, k: Crane): void {
   }, { mat: MAT.UNI, envers: true, uv: [0.3, 0.2], t: (u, w, p) => ton((96 + 84 * meche((u * 2 - 1) * 1.5, p[1])) * (w > 0.95 ? 0.7 : 1)) })
   // les mèches passent par-dessus l'arrondi de l'épaule : à chaque hauteur, leur distance à l'axe suffit à les en garder
   const tour = (x: number, r: number) => sqrt(max(0, r * r - x * x))
-  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) tube(m, [gonfler(sur(s * (1.75 + i * 0.22), 1.1), 0.008), [s * (0.074 + i * 0.004), 1.045, -0.01 - i * 0.008], [s * (0.084 - i * 0.004), 1.006, 0.014 + i * 0.006], [s * (0.084 - i * 0.012), 0.982, tour(0.084 - i * 0.012, 0.106)], [s * (0.07 - i * 0.014), 0.956, tour(0.07 - i * 0.014, 0.108)], [s * (0.066 - i * 0.014), 0.905, 0.08]], (u) => 0.0078 * (0.72 + 0.4 * abs(sin(u * PI * 9))) * (1 - 0.3 * u), 7, 34, MAT.UNI, (_, w) => ton(112 + 66 * abs(sin(w * PI * 9))), 0.85, [0, 0, 1])
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) tube(m, [gonfler(sur(s * (1.75 + i * 0.22), 1.1), 0.008), [s * (0.074 + i * 0.004), 1.045, -0.01 - i * 0.008], [s * (0.084 - i * 0.004), 1.006, 0.014 + i * 0.006], [s * (0.084 - i * 0.012), 0.982, tour(0.084 - i * 0.012, 0.106)], [s * (0.07 - i * 0.014), 0.956, tour(0.07 - i * 0.014, 0.108)], [s * (0.066 - i * 0.014), 0.905, 0.08]], (u) => 0.0078 * (0.72 + 0.4 * abs(sin(u * PI * 9))) * (1 - 0.3 * u), 6, 27, MAT.UNI, (_, w) => ton(112 + 66 * abs(sin(w * PI * 9))), 0.85, [0, 0, 1])
 }
 /** une tête de pierre, posée sur son cou en (x, y, z) : le visage des vivants, sans prunelle ni couleur */
 export function sculpter(m: Maillage, x: number, y: number, z: number, k: number, mat: number, t: Teinte, h: { coiffure: Coupe2; barbe: Allure['barbe']; traits?: Partial<Traits>; archaique?: boolean }): void {

@@ -208,7 +208,7 @@ export function metier(a: Atelier): void {
     const R = f.rnd
     for (let i = 0; i < 15; i++) {
       const [x, q] = [-0.6 + (i * 1.2) / 14, i % 2]
-      f.galbe(x, (q ? 0.1 : 0.14) - 0.0, -0.06 + (q ? 0.13 : 0.02), [[0.032, 0], [0.034, 0.012], [0.017, 0.085], [0, 0.09]], 6, MAT.UNI, nuancer(C.argile, 0.75 + R() * 0.35))
+      f.galbe(x, (q ? 0.1 : 0.14) - 0.0, -0.06 + (q ? 0.13 : 0.02), [[0.032, 0], [0.034, 0.012], [0.017, 0.085], [0, 0.09]], 6, MAT.UNI, nuancer(C.argile, 0.75 + R() * 0.35), 1, 1)
     }
     // le panier de laine, les pelotes qui en sont sorties, le tabouret
     corbeille(f, 0.98, 0, 0.32, 0.19, 0.2, [172, 130, 78])

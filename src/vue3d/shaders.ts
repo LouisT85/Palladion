@@ -493,10 +493,11 @@ void main(){
     float code=vC.a*255., px=max(length(gx),length(gy)), h=fract(dot(vTeinte,vec3(17.13,31.71,53.17)));
     if(code<199.5){ // l'étoffe : des plis fins entre les grands, un fil irrégulier, un galon tissé, de la poussière en bas
       bool sien=code>99.; float d=sien?(code-100.)*.00303:vC.g*.2, serre=sien?0.:vC.b;
-      vec2 q=vec2(vUv.x*1.55+fbm(vUv*.31)*1.6,vUv.y*.3); float f0=bruit(q), f1=bruit(q*vec2(2.7,1.7)+9.), g0=bruit(q+vec2(.22,0.)), g1=bruit(q*vec2(2.7,1.7)+vec2(9.22,0.)), k=smoothstep(.16,.03,px);
-      float fr=sin(vUv.x*8.+f0*5.); pente.x+=((f0-g0)*1.5+(f1-g1)*.75)*k+serre*cos(vUv.x*8.+f0*5.)*.34*k; A*=.83+.22*f0+.12*f1+serre*.12*fr*k;
-      vec4 gros=textureGrad(uMatA,vec3(vUv*.29,K.z),gx*.29,gy*.29); float fil=smoothstep(.035,.008,px);
-      A*=mix(1.,gros.r*(2.05+.9*(bruit(vec2(vUv.x*2.,vUv.y*31.))-.5)+.7*(bruit(vec2(vUv.x*37.,vUv.y*2.))-.5)),.55*fil);
+      vec2 q=vec2(vUv.x*1.55+bruit(vUv*.31)*1.6,vUv.y*.3); float f0=bruit(q), f1=.5, k=smoothstep(.16,.03,px), fil=smoothstep(.035,.008,px);
+      // de loin rien de cela ne se lit : on ne le calcule pas
+      A*=.83+.22*f0;
+      if(k>0.){ f1=bruit(q*vec2(2.7,1.7)+9.); float fr=sin(vUv.x*8.+f0*5.); pente.x+=((f0-bruit(q+vec2(.22,0.)))*1.5+(f1-bruit(q*vec2(2.7,1.7)+vec2(9.22,0.)))*.75)*k+serre*cos(vUv.x*8.+f0*5.)*.34*k; A*=.94+.12*f1+serre*.12*fr*k; }
+      if(fil>0.) A*=mix(1.,textureGrad(uMatA,vec3(vUv*.29,K.z),gx*.29,gy*.29).r*(2.05+.9*(bruit(vec2(vUv.x*2.,vUv.y*31.))-.5)+.7*(bruit(vec2(vUv.x*37.,vUv.y*2.))-.5)),.55*fil);
       if(d<.16&&(sien||code<2.5)){
         float y=(d-.014)/.03, x=vUv.x*3., c=fract(x), net=smoothstep(.13,.03,px), lu=dot(A,vec3(.3,.59,.11)), e=max(px*.45,.03);
         float ligne=smoothstep(.09+e,.09,abs(y+.06))+smoothstep(.09+e,.09,abs(y-1.06)), m;

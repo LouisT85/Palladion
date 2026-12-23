@@ -353,7 +353,7 @@ function chevre(petit = false): Maillage {
     for (const s of [-1, 1]) m.poutre([s * 0.03, 0.46, -0.26], [s * 0.036, 0.41, -0.255], 0.013, MAT.UNI, [198, 140, 120], 6, 0.007)
     // la clochette à son cou
     tube(m, Array.from({ length: 11 }, (_, i): V3 => { const a = (i / 10) * TAU; return [sin(a) * 0.076, 0.845 + cos(a) * 0.062, 0.385 - cos(a) * 0.072] }), () => 0.0085, 5, 20, MAT.UNI, [102, 66, 40])
-    m.galbe(0, 0.71, 0.462, [[0.03, 0], [0.024, 0.03], [0.012, 0.046], [0.004, 0.05]], 8, MAT.BRONZE, C.bronze)
+    m.galbe(0, 0.71, 0.462, [[0.03, 0], [0.024, 0.03], [0.012, 0.046], [0.004, 0.05]], 8, MAT.BRONZE, C.bronze, 1, 1)
   }
   poil(m, [[0, 0.755, -0.46], [0, 0.83, -0.51], [0, 0.875, -0.555]], (u) => 0.03 * (1 - 0.7 * u), 7, 6, meler(base, brun, 0.6), TRAME.HIRSUTE, 0.6)
   pattes(m, { x: 0.098, z: [-0.35, 0.2], r: [0.07, 0.034, 0.0205, 0.0205], t: (y) => meler(meler(base, brun, 0.45 * bosse(y - 0.3, 0.09)), brun, 0.75 * lisse(0.2, 0.08, y)), code: TRAME.POIL + 5, bout: sabot(m, 0.028, true) })

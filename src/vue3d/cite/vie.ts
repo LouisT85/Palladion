@@ -6,7 +6,7 @@ import type { Bete } from './betes'
 import { avecFinesse, nappe, sculpter, tube } from '../personnages'
 import { Atelier, nuancer, P, PI, cos, sin } from './commun'
 import { jarres, metier, teinturier, vannier } from './echoppes'
-import { autel, banc, ceramique, enseigne, jouets, outre, pendue, pot, ruban } from './mobilier'
+import { autel, banc, bille, ceramique, enseigne, jouets, outre, pendue, pot, ruban } from './mobilier'
 import { guirlande, petale } from './ornements'
 import { banniere, hutte, linge, logis, puits, stele, treille, trepied, type Genre } from './ville'
 
@@ -111,7 +111,7 @@ function fenouil(m: Maillage, x: number, z: number, k: number): void {
       const [g, r] = [j * 2.4, 0.075 * Math.sqrt(j / 9) * k]
       const o: V3 = [q[0] + sin(g) * r, h + 0.05 - r * 0.25, q[2] + cos(g) * r]
       if (j % 2) m.poutre(q, o, 0.0024, MAT.UNI, [138, 148, 70], 3)
-      m.sphere(o[0], o[1], o[2], 0.017 * k, MAT.UNI, nuancer([222, 186, 62], 0.84 + R() * 0.3), 5, 0.009)
+      bille(m, o[0], o[1] - 0.004, o[2], 0.018 * k, 0.013, nuancer([222, 186, 62], 0.84 + R() * 0.3))
     }
     // le feuillage, en plumeaux
     for (let j = 0; j < 7; j++) {

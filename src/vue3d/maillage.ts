@@ -173,10 +173,12 @@ export class Maillage {
     this.agrandir()
     const i = this.n * 8
     const o = this.n * PAS
-    const m = this.monde(p)
-    this.f[i] = m[0]
-    this.f[i + 1] = m[1]
-    this.f[i + 2] = m[2]
+    // `monde`, déplié : un tableau par sommet, sur un demi-million de sommets, se paie au lancement
+    const x = p[0] * this.k
+    const z = p[2] * this.k
+    this.f[i] = this.px + x * this.cos + z * this.sin
+    this.f[i + 1] = this.py + p[1] * this.k
+    this.f[i + 2] = this.pz - x * this.sin + z * this.cos
     this.s[o + 12] = Math.round((n[0] * this.cos + n[2] * this.sin) * 127)
     this.s[o + 13] = Math.round(n[1] * 127)
     this.s[o + 14] = Math.round((-n[0] * this.sin + n[2] * this.cos) * 127)

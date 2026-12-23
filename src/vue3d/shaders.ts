@@ -103,8 +103,9 @@ float ombre(vec3 P, vec3 N){
       vec3 e=(uVPO[i+1]*vec4(P+N*uCasc[i+1].x,1.)).xyz*.5+.5; vec2 q=abs(e.xy-.5); float dans=1.-smoothstep(.42,.48,max(q.x,q.y));
       // HAUT : on ne compte plus que ce qui se dresse à plus de trois mètres
       float mou=dans>0.?carteMolle(vec3(e.xy,e.z-uCasc[i+1].y-HAUT),float(i+1),uCasc[i+1].z):1.;
-      // en pleine ombre haute, rien à départager : on s'épargne la dernière lecture
-      if(mou<.998) net=mix(net,mou<.002?0.:min(mou,1.-clamp(carteMolle(vec3(c.xy,c.z-uCasc[i].y-HAUT),float(i),uCasc[i].z)-net,0.,1.)),dans);
+      // sans seuil sur mou : là où la carte lointaine ne voit plus rien, la fine garderait son ombre dure, en marches d'escalier
+      // au grand jour comme en pleine ombre haute, rien à départager : on s'épargne la dernière lecture
+      if(dans>0.) net=mix(net,min(mou,net>.998||mou<.002?1.:1.-clamp(carteMolle(vec3(c.xy,c.z-uCasc[i].y-HAUT),float(i),uCasc[i].z)-net,0.,1.)),dans);
     }
     s-=reste*w*(1.-net); reste*=1.-w;
   }
@@ -442,8 +443,8 @@ void main(){
     A*=1.+lo*.16+.05*sin(dot(Ng,vec3(5.,2.,9.))+uGraine*3.); A*=mix(vec3(1.),vec3(1.03,.99,.93),lo+.5);
     if(vMat==1&&vFil!=7&&uQualite>0){ // sous le torchis il n'y a ni brique ni moellon, seulement des claies
       // l'enduit s'est décollé par plaques, aux angles et au pied d'abord : la brique crue paraît, ou le moellon du soubassement
-      float f0=n1*.62+n2*.46, f=f0+(smoothstep(.8,0.,pied)*.11+smoothstep(.42,0.,bord.x)*step(.8,ech.x)*.16-mix(.2,0.,vC.a))*mur-(1.-mur)*.2+(haut-.4)*.09+(bruit(vUv*7.)-.5)*.045+(bruit(vUv*23.)-.5)*.035, fl=.004+length(dPx)*.12; float trou=smoothstep(.66-fl,.66+fl,f);
-      if(f>.6){ vec3 K2=pied>.86&&dot(W,W)<840.?COUCHE[2]*vec3(2.6,3.55,1.):COUCHE[3]; vec2 q=vUv*K2.xy, qx=gx*K2.xy/K.xy, qy=gy*K2.xy/K.xy; vec4 a2=textureGrad(uMatA,vec3(q,K2.z),qx,qy), b2=textureGrad(uMatN,vec3(q,K2.z),qx,qy);
+      float f0=n1*.62+n2*.46, f=f0+(smoothstep(.8,0.,pied)*.11+smoothstep(.42,0.,bord.x)*step(.8,ech.x)*.16-mix(.2,0.,vC.a))*mur-(1.-mur)*.2+(haut-.4)*.09;
+      if(f>.56){ f+=(bruit(vUv*7.)-.5)*.045+(bruit(vUv*23.)-.5)*.035; float fl=.004+length(dPx)*.12, trou=smoothstep(.66-fl,.66+fl,f); vec3 K2=pied>.86&&dot(W,W)<840.?COUCHE[2]*vec3(2.6,3.55,1.):COUCHE[3]; vec2 q=vUv*K2.xy, qx=gx*K2.xy/K.xy, qy=gy*K2.xy/K.xy; vec4 a2=textureGrad(uMatA,vec3(q,K2.z),qx,qy), b2=textureGrad(uMatN,vec3(q,K2.z),qx,qy);
         tex=mix(tex,a2.rgb*2.,trou); A=mix(A,K2.z==C_PIERRE?vec3(.4,.27,.165):vec3(.44,.355,.25),trou); pente=mix(pente,(b2.xy*2.-1.)*.8,trou); creux=mix(creux,b2.w*.9,trou); coin*=1.-trou; arete*=1.-trou;
         // la croûte a son épaisseur : une lèvre au soleil, l'autre dans son ombre
         if(f<.7&&dist<30.){ vec2 d=normalize(Lt.xy+1e-4)*.022; float g=(fb2((vUv+d)*.45+uGraine*7.)*.62+fb2((vUv+d)*2.3+uGraine*3.)*.46-f0)*38.; float lev=smoothstep(.635,.658,f)*(1.-smoothstep(.662,.685,f));
@@ -510,9 +511,10 @@ void main(){
   { float q=dot(pente,pente); if(q>.9) pente*=sqrt(.9/q); vec2 e=(step(.5,vRive)*2.-1.)*coin*ech*.85; N=normalize(T*pente.x+B*pente.y+N*sqrt(max(1.-dot(pente,pente),.05))+Rx*e.x+Ry*e.y); }
   if(!gl_FrontFacing&&vMat==18) N=-N;
 
-  // la neige se pose sur ce qui regarde le ciel, et jamais sous un toit
+  // la neige se pose sur ce qui regarde le ciel, et jamais sous un toit ; le hasard du terrain compte peu
+  // pour un feuillage : il tient dans une seule tache, l'arbre entier serait blanc et son voisin nu
   if(uNeige>0.&&vMat!=14&&vP.y-uPlage>-.25){
-    float nq=fbm(W*.32+5.); float nn=smoothstep(.0,.3,N.y-(vMat==7?.24+.4*(1.-mince):vMat==18?.05:.42)+(nq-.55)*.9)*uNeige*(1.-couv.y);
+    float nq=fbm(W*.32+5.); float nn=smoothstep(.0,.3,N.y-(vMat==7?.21+.4*(1.-mince):vMat==18?.05:.42)+(nq-.55)*(vMat==7?.3:.9))*uNeige*(1.-couv.y);
     if(vMat==17) nn*=1.-.85*vC.a*smoothstep(.36,.56,fbm(W*.9+3.)); // là où l'on passe, la neige ne tient pas
     A=mix(A,vec3(.82,.87,.95)*(.92+.1*nq),nn); rug=mix(rug,.75,nn); creux=mix(creux,1.,nn);
   }
@@ -542,7 +544,7 @@ void main(){
   col+=dir*max(nl,0.)*F*reflet(N,V,L,rug);
   vec3 R=reflect(-V,N); vec3 env=cielBase(vec3(R.x,abs(R.y),R.z)); env=mix(uAmbBas,env,smoothstep(-.25,.25,R.y));
   col+=env*F*ao*mix(.35,1.7,metal)*(1.-rug*.5);
-  if(mo>0.&&metal<.5&&trans<=0.) col+=mouillure(vP,N,V,mo*plat*mix(.45,1.,creux)*ao);
+  if(mo>0.&&metal<.5&&trans<=0.) col+=mouillure(vP,N,V,mo*plat*mix(.45,1.,creux)*ao*(vMat==7?.14:1.)); // une feuille mouillée luit, mais trop petite et trop tournée pour rendre tout le ciel : l'olivier y paraîtrait en fleurs
   col+=A*lueurs(vP,N)*mix(1.,creux,.5);
   col+=vec3(1.,.5,.16)*emis*1.9;
   col+=vec3(.95,.72,.25)*uSurvol*(.1+.5*pow(1.-max(dot(N,V),0.),3.));
@@ -616,14 +618,16 @@ void main(){
   // passé le tapis, plus aucun brin : le relief des touffes et la couleur des nappes se peignent, et s'effacent avant de papilloter
   float pas=max(length(dFdx(W)),length(dFdy(W))), net1=1.-smoothstep(.14,.6,pas), net2=1.-smoothstep(.05,.22,pas), brins=uTapis>0.?smoothstep(uTapis*.92,uTapis*.58,dist)*smoothstep(15.,9.,uOeil.y-vP.y):0.;
   float b0=bruit(W*1.55+11.), b1=bruit(W*4.1+5.); vec2 touffu=vec2(bruit(W*1.55+vec2(11.45,11.)),bruit(W*1.55+vec2(11.,11.45)))-b0;
-  float mou=(b0-.5)*net1*.62+(b1-.5)*net2*.6; vec3 cH=teinte*mix(mix(aHERBE.rgb,h2.rgb,.3)*2.,vec3(.98),.42*(1.-pres))*(1.+mou*(1.-brins*.5));
-  float grain=mix(.3,smoothstep(.42,.78,bruit(W*2.3+40.)*.62+b1*.38),net1); cH=mix(cH,corolles(W,.5)*.92,pq.w*floraison()*(.02+.34*grain)*(1.-brins*.8)*(1.-.5*pq.x));
+  float recul=smoothstep(3.,14.,dist)*(1.-.4*smoothstep(9.,24.,uOeil.y-vP.y)), mou=(b0-.5)*net1*mix(.3,.62,recul)+(b1-.5)*net2*.6; // à deux pas, sans brins, une bosse d'un mètre ferait une tache ; vue du ciel, une vérole
+  vec3 cH=teinte*mix(mix(aHERBE.rgb,h2.rgb,.3)*2.,vec3(.98),.42*(1.-pres))*(1.+mou*(1.-brins*.5));
+  // des fleurs, pas du lichen : un semis plus fin que le pas, qui se fond en une teinte dès que l'œil ne le sépare plus
+  float grain=mix(.3,smoothstep(.4,.8,bruit(W*8.7+40.)*.6+b1*.4),net2); cH=mix(cH,corolles(W,.35+.5*b0)*.9,pq.w*floraison()*(.02+.27*grain)*(1.-brins*.8)*(1.-.5*pq.x));
   vec3 cT=mix(aTERRE.rgb,t2.rgb,.4)*1.62*mix(vec3(.84,.82,.8),vec3(1.1,1.03,.94),n2);
   // ── terre : le chemin, les plaques sèches, le pied des murs où rien ne pousse
   float sec=smoothstep(.46,.82,fbm(W*.11+31.)+n3*.16)*uSec*.62; float murs=smoothstep(.86,.55,vou)*.75;
   float tt=max(max(s.r,sec),murs)+(n2-.5)*.42+(n3-.5)*.34+(aTERRE.a-hH)*.22*pres;
   float terre=smoothstep(.3,.72,tt);
-  vec3 A=mix(cH,cT,terre); vec2 pente=mix((nHERBE.xy*2.-1.)*.3+touffu*(1.1*net1)*(1.-brins),mix(nTERRE.xy,t3.xy,.3)*2.-1.,terre); float creux=mix(mix(1.,nHERBE.w,.5),nTERRE.w,terre), rug=.95; /* vue de près, une herbe trop creusée tourne au cuir froissé */ float hau=mix(hH,aTERRE.a,terre);
+  vec3 A=mix(cH,cT,terre); vec2 pente=mix((nHERBE.xy*2.-1.)*.3+touffu*(net1*mix(.25,1.1,recul))*(1.-brins),mix(nTERRE.xy,t3.xy,.3)*2.-1.,terre); float creux=mix(mix(1.,nHERBE.w,.5),nTERRE.w,terre), rug=.95; /* vue de près, une herbe trop creusée tourne au cuir froissé */ float hau=mix(hH,aTERRE.a,terre);
   // un liseré de gravier là où les pas poussent les cailloux, et au bord des murs
   float gr=smoothstep(.55,.75,fbm(W*.42+77.)+smoothstep(.8,.5,vou)*.25-abs(s.r-.62)*.35)*terre*(.35+.65*smoothstep(-.05,.12,aGRAVIER.a-hau+.05));
   A=mix(A,aGRAVIER.rgb*2.,gr*.6); pente=mix(pente,nGRAVIER.xy*2.-1.,gr*.6); creux=mix(creux,nGRAVIER.w,gr*.6);
@@ -646,7 +650,7 @@ void main(){
   A=mix(A,cD,pave); pente=mix(pente,nDALLE.xy*2.-1.,mix(loin,posee,pres)); creux=mix(creux,nDALLE.w,mix(loin,posee,pres)); rug=mix(rug,nDALLE.z,pave);
   creux*=1.-.4*smoothstep(.12,.0,abs(pc-.34-(gu.z-.5)*.5))*(1.-posee)*pres;
 
-  // ── lit de pose : une terre noire et tassée, où la mousse tient à l'écart des pas
+  // ── lit de pose : la terre tassée dont on a garni les joints ; la mousse y tient à l'écart des pas
   A=mix(A,cT*mix(vec3(.5,.43,.34),vec3(.34,.4,.17),smoothstep(.48,.66,fbm(W*.8+17.))*.75)*(.75+.5*n3),pose*.97); creux*=1.-.45*pose; pente*=1.-.5*pose; // au fond d'un joint, le soleil n'entre qu'à demi
 
   // ── la campagne : blés verts, puis d'or, puis chaumes ; guérets, pistes, et l'ombre au pied des arbres
@@ -682,7 +686,7 @@ void main(){
   float flaque=0.;
   if(uNeige>0.&&vP.y-uPlage>-.25){
     float nq=fbm(W*.32+5.); float nn=smoothstep(.0,.3,Ng.y-.42+(nq-.55)*.9)*uNeige; nn*=1.-max(pa.g*.55,pa.r*.25)-bois*lo*.45*smoothstep(.35,.6,cime); nn*=1.-.8*smoothstep(.35,.75,s.r+(n3-.5)*.5)*step(abs(W.x),84.); nn*=1.-smoothstep(.3,.9,abri); nn*=smoothstep(.1,.5,nn+(1.-hau)*.3);
-    A=mix(A,vec3(.8,.85,.94)*(.9+.14*nq),nn); creux=mix(creux,1.,nn*.8); N=normalize(mix(N,Ng+vec3(n3-.5,0.,n2-.5)*.12,nn*.8)); rug=mix(rug,.7,nn); pre*=1.-nn;
+    A=mix(A,vec3(.8,.85,.94)*(.9+.14*nq),nn); creux=mix(creux,1.,nn*.8); N=normalize(mix(N,Ng+vec3(n3-.5,0.,n2-.5)*.12,nn*.8)); rug=mix(rug,.7,nn); pre*=1.-nn;
   }
   if(uMouille>0.){
     float mo=uMouille*(1.-smoothstep(.3,.9,abri)); A*=1.-mo*.42; rug=mix(rug,.45,mo*.7);
@@ -858,7 +862,7 @@ precision highp sampler2DShadow;
 in vec3 vP; in float vF; out vec4 o;
 uniform vec3 uOeil; uniform float uT, uBrume;
 uniform vec3 uAmbHaut; uniform int uNbFeux; uniform vec4 uFeux[24]; uniform float uDort; // 0 la mer, 1 l'eau d'un fossé, 2 un fleuve
-uniform int uNbCoques; uniform vec4 uCoques[${COQUES_MAX}]; uniform vec3 uBaux[${COQUES_MAX}]; // x, z, lacet, demi-longueur ; demi-largeur à l'eau, hauteur du bord, 1 s'il fait route
+uniform float uQuai; uniform int uNbCoques; uniform vec4 uCoques[${COQUES_MAX}]; uniform vec3 uBaux[${COQUES_MAX}]; // x, z, lacet, demi-longueur ; demi-largeur à l'eau, hauteur du bord, 1 s'il fait route
 ${BRUIT}
 ${PLAGE}
 ${CIEL}
@@ -922,7 +926,7 @@ void main(){
   bool pres=vF<9.&&max(abs(p.x),abs(p.y))<84.; float bat=.55+.45*sin(uT*.9+p.x*.3+p.y*.2+.8), mur=0., mur2=0.;
   if(pres) for(int i=0;i<4;i++){ vec2 d=i<2?vec2(.73,.684):vec2(-.684,.73); d*=(i&1)==0?1.:-1.;
     mur+=smoothstep(-5.,-1.,textureLod(uToits,enToits(p+d*.17),0.).r); mur2+=smoothstep(-5.,-1.,textureLod(uToits,enToits(p+d*.5),0.).r); }
-  couv+=(min(mur,1.4)*.52+min(mur2,1.6)*.2)*bat;
+  couv+=(min(mur,1.4)*.52+min(mur2,1.6)*.2)*bat*(.35+.65*uQuai);
   // les moutons, au large et sous les risées seulement
   couv+=smoothstep(.6,.86,v.x)*smoothstep(.7,1.,ris)*smoothstep(3.,7.,vF)*.55;
   vec3 N=normalize(vec3(-n.x,1.,-n.y)); vec3 R=reflect(-V,N); R=normalize(vec3(R.x,abs(R.y)+sqrt(s2)*.7,R.z));
@@ -945,15 +949,17 @@ void main(){
   vec3 eau=mix(mix(vec3(.085,.33,.29),vec3(.014,.135,.185),smoothstep(.3,2.4,vF)),vec3(.0045,.034,.088),smoothstep(1.6,6.5,vF+(bruit(p*.05)-.5)*1.5));
   eau=mix(eau,vec3(.008,.05,.055),herbier*.62)*mix(1.12,.84,ris); eau+=vec3(.012,.085,.075)*v.x*v.x*(.45+1.6*pow(max(dot(-V,uSoleil),0.),3.))*mix(1.,.45,smoothstep(1.,6.,vF));
   // le chemin du regard sous l'eau : le fond plonge vers le large, un rayon rasant ne le rejoint jamais ; sans cela le pied des quais paraîtrait en plein jour
-  float vy=max(V.y,.1), lg=max(vF,0.)/vy; if(max(abs(p.x),abs(p.y))<74.) for(int i=0;i<2;i++) lg=clamp((vP.y-textureLod(uToits,enToits(p-V.xz*lg),0.).b)/vy,lg*.7,9.);
-  float T=exp(-lg*.62-max(vF,0.)*.5);
-  vec3 S=(1.-fr)*(1.-T)*eau*ec*.62+fr*ciel;
+  float vy=max(V.y,.1), pf=max(vF,0.), lg=pf/vy; if(max(abs(p.x),abs(p.y))<74.) for(int i=0;i<2;i++) lg=clamp(pf/max(vy-(vP.y-textureLod(uToits,enToits(p-V.xz*lg),0.).b-pf)/max(lg,.05),.03),lg*.5,9.);
+  float T=exp(-lg*.56-pf*.5);
+  // s'il bute sur un quai, c'est le sable amassé à son pied qu'on devine : la pierre à l'ombre y découperait un pan noir
+  float pied=pres?uQuai*smoothstep(-.6,-.45,textureLod(uToits,enToits(p-V.xz*lg),0.).r):0.;
+  vec3 S=(1.-fr)*((1.-T)*eau*ec*.62+T*pied*vec3(.74,.42,.26)*(uSoleilCol*max(uSoleil.y,.06)*.75+uAmbHaut))+fr*ciel;
   // les réseaux de lumière qui courent sur le fond
   float ca=pow(1.-abs(bruit(p*1.7+n*1.5+uT*.22)*2.-1.),7.)+pow(1.-abs(bruit(p*2.5-uT*.19+9.)*2.-1.),7.); S+=(1.-fr)*T*(1.-T)*ca*uSoleilCol*s*vec3(.05,.075,.05)*max(uSoleil.y,.1);
   // le chemin du soleil : large quand l'eau est loin, éclats détachés quand elle est près
   vec3 H=normalize(uSoleil+V); float nh=max(dot(N,H),.05), t2=(1.-nh*nh)/(nh*nh), G=exp(-t2/(2.*s2))/(6.283*s2*nh*nh*nh*nh);
   vec3 ec2=uSoleilCol*min((.02+.98*pow(1.-max(dot(H,V),0.),5.))*G*.25/max(nv,.2),1.9)*s*(1.-uCouvert*.9); S+=ec2;
-  float A=1.-(1.-fr)*T; A=max(A,min(max(ec2.r,ec2.g),1.));
+  float A=1.-(1.-fr)*T*(1.-pied); A=max(A,min(max(ec2.r,ec2.g),1.));
   // ── l'écume
   float d=dentelle(p*mix(1.,.6,smoothstep(20.,60.,dist))+n*.6), ec1=couv>.02?smoothstep(1.-couv,1.16-couv*.9,d)*min(couv*2.4,1.):0.; ec1=mix(ec1,clamp(couv*.7,0.,.75),smoothstep(.05,.2,px));
   S=mix(S,vec3(.88,.93,.92)*ec*.62,ec1*.94); A=mix(A,1.,ec1*.94);

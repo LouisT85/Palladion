@@ -5,16 +5,19 @@ import { DAY_MS } from '../../game/data'
 import { VILLAGES_PAR_ID } from '../../game/expeditions'
 import { useGame, type ExpeditionEnCours } from '../../game/store'
 import type { HeroId, UnitId } from '../../game/types'
+import { border } from '../abords'
 import { ambianceDe } from '../ambiance'
 import { Bataille, type Lieu } from '../bataille'
-import { batirRemparts, navire, RONDE, type Decor } from '../cite'
+import { batirRemparts, enMer, navire, RONDE, type Decor } from '../cite'
 import { Atelier } from '../cite/commun'
+import { Finitions } from '../cite/finitions'
 import { tracer } from '../cite/murs'
+import { souches } from '../cite/vie'
 import { Divin } from '../divin'
 import { MODELES } from '../engins'
 import { File12 } from '../file'
 import { C, hex, Maillage, PAS } from '../maillage'
-import { inverse, projeter, type V3 } from '../maths'
+import { bruit, inverse, lisse, projeter, type V3 } from '../maths'
 import { Moteur, type Ambiance } from '../moteur'
 import { Obstacles } from '../obstacles'
 import * as G from '../personnages'
@@ -23,10 +26,15 @@ import { Dosage, tailler } from '../dosage'
 import { Drape } from '../drape'
 import { lireManette } from '../manette'
 import { Regard, type Mode, type Pose } from '../regard'
+import { CARREAUX, daller } from '../rues'
 import { maillerDouve, R_MUR, SOL_PX, Y_DOUVE, Y_EAU } from '../terrain'
+import { Haies, pave, VARIANTES } from '../voirie'
 import { bourgDe, camper, navires, type Bourg, type Piece } from './decor'
+import { peindrePays } from './campagne'
 import { Effets, foyers } from './effets'
+import { bornes, laisse, VIVANTS, vivants } from './parures'
 import * as S from './site'
+import { orner, voirieDe, type Plan } from './voie'
 
 type Etat = ReturnType<typeof useGame.getState>
 type Quad = [number, number, number, number]
@@ -43,6 +51,8 @@ function pavoiser(m: Maillage): void {
   const b = m.tampon()
   for (let o = 16; o < m.n * PAS; o += PAS) if (b[o] === 0x3d && b[o + 1] === 0x66 && b[o + 2] === 0x88) b.set(C.rouge, o)
 }
+/** jusqu'où l'on distingue l'arête abattue d'un pavé, au palier 2 */
+const PRES = 15
 /** le temps qu'un édifice met à s'abattre */
 const CHUTE = 1.7
 /** de ceux-là volent des pierres ; des autres, du bois */
@@ -80,7 +90,12 @@ export class SceneExpedition {
   private chutes = new Map<string, number>()
   private fixe: Atelier
   private camp: Atelier
+  /** ce qui dépend de la saison au pied des maisons, et les troncs de la place, que l'on ne dessine pas */
+  private cours = new Atelier(new Maillage(33))
+  private troncs = new Maillage(1)
   private flotte: Quad[]
+  /** le petit mobilier des maisons, que l'on ne voit que de près */
+  private finitions: Finitions
 
   constructor(canvas: HTMLCanvasElement, exp: ExpeditionEnCours) {
     const v = (this.v = VILLAGES_PAR_ID[exp.villageId])
@@ -93,14 +108,24 @@ export class SceneExpedition {
     m.grouper('civil~', G.incarner(G.avecFinesse(0, () => G.personnage('civil'))))
     m.grouper('navire', navire())
     m.grouper('rocher', B.rocher())
-    m.grouper('touffe', B.touffe(), false)
+    m.grouper('touffe', B.touffe(), false, undefined, [0, 28])
+    m.grouper('touffe~', B.touffe(true), false, undefined, [28, 1e9])
+    // les pierres, les fleurs et les clôtures de nos routes, puis ce que ce pays-ci a de plus
+    border(m)
+    // ici la troupe est partout dans l'image, et c'est elle qui coûte : la pierre passe plus tôt à son modèle léger
+    for (let i = 0; i < VARIANTES; i++) {
+      m.grouper(`pave${i}`, pave(i, true), true, undefined, [0, PRES])
+      m.grouper(`pave${i}~`, pave(i, false), false, undefined, [PRES, 1e9])
+    }
+    for (const [k, a, ombre, bande] of [...bornes(), ...(t === 'cote' || t === 'ile' ? laisse() : [])]) m.grouper(k, a, ombre, undefined, bande)
+    this.finitions = new Finitions(m)
+    if (t !== 'ile') m.poserPays(peindrePays(t))
     const feu = new Atelier(new Maillage(3))
     feu.flamme(0, 0, 0, 1, 0)
     m.grouper('brasier', feu.m, false)
     for (const k of FILES) this.files[k] = new File12()
 
     const douve = v.mur >= 3
-    m.poser('terrain', S.maillerTerrain(t, douve))
     const mer = S.maillerMer(t)
     if (mer) m.poserEau('mer', ...mer)
     // sur l'éperon, le fossé est sec : l'eau n'y monterait pas
@@ -114,7 +139,11 @@ export class SceneExpedition {
     this.tentes = camper(this.camp, t)
     this.bati = [...this.bourg.pieces, ...this.bourg.bati, ...this.tentes]
     m.poser('camp', this.camp.m)
+    this.plan = voirieDe(v, [...this.bourg.pieces, ...this.bourg.bati])
+    m.poser('terrain', S.maillerTerrain(t, douve, this.plan))
+    this.daller()
     this.flotte = navires(v)
+    this.m.coques = this.flotte.map(([x, z, a, k]) => enMer('navire', x, z, a, k))
 
     const r = this.regard
     r.pays = { hauteur: (x, z, d) => (this.bute(x, z) ? -9999 : S.hauteur(t, x, z, d)), eau: mer ? Y_EAU : -999, fond: -99 }
@@ -147,6 +176,7 @@ export class SceneExpedition {
     )
   }
   private bati: S.Emprise[]
+  private plan: Plan
   private tentes: S.Emprise[]
   private oeil: V3 | null = null
   /** à qui le chef parle */
@@ -197,6 +227,7 @@ export class SceneExpedition {
   private bute(x: number, z: number): boolean {
     if (Math.hypot(x, z) < 45) return false
     return (
+      (this.solides.get(Math.floor(x / 2) * 1000 + Math.floor(z / 2)) ?? []).some((p) => Math.hypot(x - p.x, z - p.z) < p.r) ||
       this.tentes.some((p) => Math.hypot(x - p.x, z - p.z) < p.r * 0.75) ||
       this.flotte.some(([u, v, a, k]) => {
         const [dx, dz] = [x - u, z - v]
@@ -204,6 +235,38 @@ export class SceneExpedition {
         return l * l + w * w < 1
       })
     )
+  }
+
+  /** troncs et murets, rangés par carré de deux pas : on en interroge un par foulée */
+  private solides = new Map<number, S.Emprise[]>()
+  private ranger(l: readonly S.Emprise[]): void {
+    this.solides.clear()
+    for (const p of l)
+      for (let i = Math.floor((p.x - p.r) / 2); i <= Math.floor((p.x + p.r) / 2); i++)
+        for (let j = Math.floor((p.z - p.r) / 2); j <= Math.floor((p.z + p.r) / 2); j++) {
+          const k = i * 1000 + j
+          this.solides.set(k, [...(this.solides.get(k) ?? []), p])
+        }
+  }
+
+  /** la place dallée pierre à pierre : à neuf dans son lit, ou de vieilles dalles que l'herbe a disjointes, posées sur la terre */
+  private daller(): void {
+    const { m, plan, bourg } = this
+    const { belle, teinte } = plan.voie
+    // sous un temple, un donjon, une maison, nulle dalle ne se voit
+    const caches = [...bourg.pieces, ...bourg.bati].filter((p) => p.r > 2.1)
+    const l = plan.places.length ? daller(plan, (p) => {
+      const [x, z] = [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length]
+      return caches.some((q) => Math.hypot(x - q.x, z - q.z) < q.r * 0.6) || (!belle && bruit(x * 0.42 + 9, z * 0.42 + 4) + 0.16 * Math.max(Math.abs((x - plan.places[0].x) / plan.places[0].w), Math.abs((z - plan.places[0].z) / plan.places[0].d)) * 2 > 0.62)
+    }, (x, z) => Math.max(lisse(3.4, 0.6, Math.abs(z - 1)), 0.4 * bruit(x * 0.4, z * 0.4))) : []
+    for (let i = 0; i < CARREAUX; i++) {
+      if (!l[i]) continue
+      const d = new Float32Array([l[i].x, belle ? 0 : 0.028, l[i].z, 0, ...teinte, 1, 1, 1, 0, 0])
+      for (const [k, a, bande] of [[`dalles${i}`, l[i].pres, [0, PRES]], [`dalles${i}~`, l[i].loin, [PRES, 1e9]]] as const) {
+        m.grouper(k, a, false, undefined, [...bande])
+        m.repartir(k, d, 1, true)
+      }
+    }
   }
 
   private modeler(p: Piece, ruine: boolean): Atelier {
@@ -220,16 +283,30 @@ export class SceneExpedition {
     }
     const { v, m, bourg } = this
     const r = this.regard
+    let neuf = false
     if (change('saison', s.saison)) {
       const douve = v.mur >= 3
-      const sol = S.dessinerSol(v.terrain, v.mur, bourg.dalle, this.bati)
+      const sol = S.dessinerSol(v.terrain, v.mur, this.plan, this.bati)
       m.poserSol(sol.px, SOL_PX)
-      const semis = S.semer(v.terrain, v.id.length * 13 + v.id.charCodeAt(0), douve, s.saison, sol, bourg.arbres, this.bati)
+      const brut = S.semer(v.terrain, v.id.length * 13 + v.id.charCodeAt(0), douve, s.saison, sol, bourg.arbres, this.bati)
+      const { semis, solides } = orner(v, s.saison, sol, this.bati, brut)
+      this.ranger(solides)
+      for (const [k, a, ombre, bande] of vivants(s.saison, (e) => VIVANTS.some((f) => f === e) && Object.keys(semis).some((q) => q.startsWith(e)))) m.grouper(k, a, ombre, undefined, bande)
+      if (semis.ble) {
+        m.grouper('ble', B.moisson(s.saison), false, undefined, [0, 26])
+        m.grouper('ble~', B.moisson(s.saison, true), true, undefined, [26, 1e9])
+      }
       for (const [k, d] of Object.entries(semis)) {
-        if (d.length && (B.ESSENCES as readonly string[]).includes(k)) for (const [q, a, bande] of B.modeler(k as B.Essence, s.saison)) m.grouper(q, a, true, undefined, bande)
-        if (k === 'ble') m.grouper(k, B.moisson(s.saison))
+        if ((B.ESSENCES as readonly string[]).includes(k)) for (const [q, a, bande] of B.modeler(k as B.Essence, s.saison)) m.grouper(q, a, true, undefined, bande)
         for (const [q, v] of B.partager(k, d)) m.repartir(q, v, v.length / 12, true)
       }
+      r.haies = new Haies(semis)
+      this.cours = new Atelier(new Maillage(33))
+      bourg.parure(this.cours, s.saison)
+      m.poser('cours', this.cours.m.n ? this.cours.m : null)
+      // les arbres de la place arrêtent le pas comme le reste
+      this.troncs = souches(Object.fromEntries(Object.entries(semis).map(([k, d]) => [k, d.filter((_, i) => Math.hypot(d[i - (i % 12)], d[i - (i % 12) + 2]) < 33)])))
+      neuf = true
     }
     const breche = exp.battle.breche && v.mur > 0
     // qui vient délivrer trouve la porte forcée ; qui vient piller la trouve close
@@ -246,7 +323,6 @@ export class SceneExpedition {
       m.poser('murs', murs.m)
       r.ronde = tracer(v.mur, 0, br)
     }
-    let neuf = false
     const premier = !this.debout.size && !this.ruines.size
     for (const p of bourg.pieces) {
       const o = exp.ouvrages?.find((q) => q.id === p.id)
@@ -279,7 +355,11 @@ export class SceneExpedition {
         this.chutes.delete(p.id)
       } else this.chutes.set(p.id, c + dt)
     }
-    if (neuf) r.obstacles = new Obstacles([this.fixe.m, this.camp.m, ...[...this.debout.values(), ...this.ruines.values()].map((d) => d.m)])
+    // il vient après les murs, et tombe avec eux
+    this.finitions.montrer('bourg', '', true, () => this.fixe)
+    this.finitions.montrer('cours', s.saison, true, () => this.cours)
+    for (const p of bourg.pieces) this.finitions.montrer(p.id, '', this.debout.has(p.id) && !this.chutes.has(p.id), () => this.debout.get(p.id))
+    if (neuf) r.obstacles = new Obstacles([this.fixe.m, this.camp.m, this.cours.m, this.troncs, ...[...this.debout.values(), ...this.ruines.values()].map((d) => d.m)])
     const al = assainirAllure(s.dynastie.allure)
     if (change('chef', JSON.stringify(al))) {
       m.grouper('chef', G.incarner(G.avecFinesse(3, () => G.habiller(al))))
@@ -373,6 +453,7 @@ export class SceneExpedition {
       fumees.push([p.x, p.h * 0.7, p.z, 2.1])
     }
     for (const [k, f] of Object.entries(F)) this.m.repartir(k, f.d, f.n)
+    this.finitions.avancer(2)
     this.effets.avancer(dt, this.amb.vent, fumees, this.oeil)
     if (s.meteo === 'orage' && this.R() < dt * 0.11) this.divin.foudroyer((this.R() - 0.5) * 160, -70 - this.R() * 60)
     this.divin.image(dt, this.amb.vent)

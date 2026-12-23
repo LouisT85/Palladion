@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { creerBataille, GEO_EXPEDITION } from '../../game/combat'
+import { creerBataille, GEO_EXPEDITION, tickBataille } from '../../game/combat'
 import { VILLAGES_CIBLES, VILLAGES_PAR_ID } from '../../game/expeditions'
 import { ouvragesDe } from '../../game/ouvrages'
 import { Bataille, type Lieu } from '../bataille'
@@ -12,7 +12,8 @@ import { Obstacles } from '../obstacles'
 import { R_MUR } from '../terrain'
 import { bourgDe, camper, navires, type Bourg } from './decor'
 import { FILES } from './scene'
-import { auLarge, CHEMIN, hauteur, lit, versMonde, type Terrain } from './site'
+import { auLarge, CHEMIN, hauteur, lit, semer, versMonde, type Terrain } from './site'
+import { horsPassage, orner } from './voie'
 
 const TERRAINS: Terrain[] = ['plaine', 'colline', 'cote', 'ile']
 const atelier = (f: (a: Atelier) => void) => {
@@ -101,4 +102,70 @@ describe('le bourg à prendre', () => {
       for (const [x, z] of l) expect(auLarge(v.terrain, x, z)).toBeGreaterThan(1)
     })
   }
+})
+
+/** où passent soixante hommes, leurs béliers et leurs chars, du débarquement au pied d'un mur de ce rang */
+const passages = new Map<number, [number, number][]>()
+function passage(mur: number): [number, number][] {
+  const deja = passages.get(mur)
+  if (deja) return deja
+  const files = Object.fromEntries(FILES.map((k) => [k, new File12()]))
+  const v = VILLAGES_CIBLES.find((q) => q.mur === mur)!
+  const b = creerBataille({ attaquants: [{ enemy: 'hoplite', count: 28 }, { enemy: 'lancier', count: 12 }, { enemy: 'archer', count: 12 }, { enemy: 'belier', count: 2 }, { enemy: 'char', count: 2 }], defenseurs: v.garnison, wallLevel: mur, now: 0, geo: GEO_EXPEDITION, campJoueur: 'attaque' })
+  const lieu: Lieu = { cx: 0, cz: 0, rayon: R_MUR, versMonde, hauteur: (x, z, n) => hauteur('plaine', x, z, n >= 3), gue: -0.85, plan: (n, t) => tracer(n, t, []), ronde: (n) => RONDE[n], porte: 0 }
+  const bat = new Bataille({ files, foudroyer: () => {}, gerbe: () => {}, temps: () => 0, chef: () => null, parle: () => null }, lieu)
+  const l = new Map<string, [number, number]>()
+  let hp = b.secteurs.reduce((a, q) => a + q.hp, 0)
+  for (let i = 0, fini = false; i < 1500 && !fini; i++) {
+    for (const f of Object.values(files)) f.vider()
+    if (i % 5 === 0) {
+      const o = tickBataille(b, { now: i * 50, dt: 0.25, wallLevel: mur, wallHp: hp } as never)
+      hp = o.wallHp
+      fini = o.finie
+    }
+    bat.image({ lastSeen: Math.floor(i / 5) * 250 } as never, 0.05, i * 50, { b, n: mur, tours: 0 })
+    if (i % 4 === 0) for (const { p: [x, , z] } of bat.gens.values()) if (Math.hypot(x, z) > 35) l.set(`${Math.round(x * 3)}/${Math.round(z * 3)}`, [x, z])
+  }
+  const q = [...l.values()]
+  passages.set(mur, q)
+  return q
+}
+
+describe('le passage de la colonne', () => {
+  for (const v of VILLAGES_CIBLES)
+    it(`${v.nom} : ni tronc, ni muret, ni clôture debout, ni barque là où marchent les hommes`, () => {
+      const b = bourgDe(v)
+      const tentes = camper(new Atelier(new Maillage(1)), v.terrain)
+      const bati = [...b.pieces, ...b.bati, ...tentes]
+      const sol = { px: new Uint8Array(0), herbe: () => true }
+      const l = passage(v.mur)
+      expect(l.length).toBeGreaterThan(400)
+      // ils tiennent dans le passage que voie.ts dégage
+      for (const [x, z] of l) expect(horsPassage(x, z), `${x.toFixed(1)}, ${z.toFixed(1)}`).toBeLessThan(0.4)
+      const { semis, solides } = orner(v, 'printemps', sol, bati, semer(v.terrain, v.id.length * 13 + v.id.charCodeAt(0), v.mur >= 3, 'printemps', sol, b.arbres, bati))
+      expect(solides.length).toBeGreaterThan(20)
+      const pres = (x: number, z: number, r: number) => l.find(([u, w]) => Math.hypot(u - x, w - z) < r)
+      for (const p of [...solides, ...tentes.map((p) => ({ ...p, r: p.r * 0.75 }))]) expect(pres(p.x, p.z, p.r + 0.3), `${p.x.toFixed(1)}, ${p.z.toFixed(1)}`).toBeUndefined()
+      for (const [k, d] of Object.entries(semis))
+        if (/^(cloture\d+$|muret|about$|rocher)/.test(k))
+          for (let i = 0; i < d.length; i += 12) {
+            const n = k.startsWith('cloture') || k.startsWith('muret') ? 4 : 0
+            for (let q = 0; q <= n; q++) {
+              const e = n ? (q / n) * 2.2 * d[i + 8] : 0
+              const [x, z] = [d[i] + Math.cos(d[i + 3]) * e, d[i + 2] - Math.sin(d[i + 3]) * e]
+              expect(pres(x, z, 0.6), `${k} ${x.toFixed(1)}, ${z.toFixed(1)}`).toBeUndefined()
+            }
+          }
+    })
+  for (const v of VILLAGES_CIBLES)
+    it(`${v.nom} : dans les murs, les arbres laissent libre l’axe de la porte`, () => {
+      const b = bourgDe(v)
+      const bati = [...b.pieces, ...b.bati]
+      const { semis } = orner(v, 'ete', { px: new Uint8Array(0), herbe: () => true }, bati, {})
+      for (const k of ['olivier', 'figuier', 'grenadier', 'cypres', 'chene', 'parasol', 'laurier'])
+        for (let i = 0; i < (semis[k] ?? []).length; i += 12) {
+          const [x, z] = [semis[k][i], semis[k][i + 2]]
+          if (Math.hypot(x, z) < 31) expect(x > 6 && Math.abs(z - 1) < 4.5, `${k} ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(false)
+        }
+    })
 })

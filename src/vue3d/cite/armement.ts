@@ -21,8 +21,6 @@ export const OSIER = hex('#8d6d45')
 export const EAU = hex('#2f5560')
 const CUIVRE = hex('#9c6a48')
 const CEDRE = hex('#b57a50')
-/** sur du bois : ses planches suivent la courbe, elles ne sont pas taillées dans un rondin (voir `orienterBois`) */
-export const BORDE = 1
 
 type Nuance<A extends number[]> = Teinte | ((...a: A) => Teinte)
 const teindre = <A extends number[]>(t: Nuance<A>, ...a: A): Teinte => (typeof t === 'function' ? t(...a) : t)
@@ -33,7 +31,7 @@ const teindre = <A extends number[]>(t: Nuance<A>, ...a: A): Teinte => (typeof t
 const sansCouture = (mat: number): boolean => mat === MAT.UNI || mat === MAT.BRONZE
 
 /** une surface courbe passant par une grille de points : `p[j][i]`, i vers la droite et j vers le haut, vus de face */
-export function nappe(m: Maillage, p: V3[][], mat: number, t: Nuance<[number, number]>, o: { uv?: (i: number, j: number) => [number, number]; ferme?: boolean; extra?: (i: number, j: number) => number } = {}): void {
+export function nappe(m: Maillage, p: V3[][], mat: number, t: Nuance<[number, number]>, o: { uv?: (i: number, j: number) => [number, number]; ferme?: boolean } = {}): void {
   const M = p.length - 1
   const N = p[0].length - 1
   const base = m.n
@@ -45,7 +43,7 @@ export function nappe(m: Maillage, p: V3[][], mat: number, t: Nuance<[number, nu
       const [g, d] = o.ferme ? [(i + N - 1) % N, (i % N) + 1] : [Math.max(0, i - 1), Math.min(N, i + 1)]
       const n = norm(cross(sub(p[j][d], p[j][g]), sub(p[Math.min(M, j + 1)][i], p[Math.max(0, j - 1)][i])))
       const [u, v] = o.uv ? o.uv(i, j) : [(i / N) * lu, (j / M) * lv]
-      m.sommet(p[j][i], n, teindre(t, i, j), u, v, mat, o.extra?.(i, j) ?? 0)
+      m.sommet(p[j][i], n, teindre(t, i, j), u, v, mat)
     }
   for (let j = 0; j < M; j++)
     for (let i = 0; i < N; i++) {
@@ -511,8 +509,8 @@ export function algues(m: Maillage, x0: number, x1: number, y: number, z: number
   for (let i = 0; i <= nb; i++) {
     const x = mix(x0, x1, i / nb)
     const q = m.rnd()
-    const c = meler([62, 78, 34], [96, 92, 40], m.rnd())
-    const h = [y + 0.06 + m.rnd() * 0.09, y - 0.05, y - 0.16 - q * 0.3]
+    const c = meler([80, 96, 44], [116, 110, 54], m.rnd())
+    const h = [y + 0.05 + m.rnd() * 0.06, y - 0.05, y - 0.16 - q * 0.3]
     h.forEach((v, j) => m.sommet([x + (j === 2 ? (m.rnd() - 0.5) * 0.08 : 0), v, z + [0.004, 0.035 + q * 0.02, 0.05][j]], norm([(m.rnd() - 0.5) * 0.7, 0.35, 1]), nuancer(c, [0.75, 1.15, 0.55][j]), x, v, MAT.CHAUME))
     if (i) for (let j = 0; j < 2; j++) { const k = base + (i - 1) * 3 + j; m.idx.push(k + 1, k + 4, k + 3, k + 1, k + 3, k) }
   }
@@ -520,7 +518,7 @@ export function algues(m: Maillage, x0: number, x1: number, y: number, z: number
     const [cx, cy] = [mix(x0 + 0.1, x1 - 0.1, m.rnd()), y + 0.04 + m.rnd() * 0.12]
     for (let j = 0; j < 4; j++) {
       const [u, v, k] = [cx + (m.rnd() - 0.5) * 0.2, cy + (m.rnd() - 0.5) * 0.12, 0.022 + m.rnd() * 0.016]
-      const t: Teinte = [30 + m.rnd() * 24, 32 + m.rnd() * 20, 38 + m.rnd() * 20]
+      const t: Teinte = [44 + m.rnd() * 26, 40 + m.rnd() * 20, 38 + m.rnd() * 20]
       const o = m.sommet([u, v, z + k * 1.3], [0, 0.3, 0.95], nuancer(t, 1.3), 0, 0, MAT.UNI)
       const w = m.rnd() * 6
       for (let s = 0; s < 5; s++) m.sommet([u + cos(w + s * 1.2566) * k * (s % 2 ? 0.7 : 1.1), v + sin(w + s * 1.2566) * k * 1.5, z], [cos(w + s * 1.2566) * 0.8, sin(w + s * 1.2566) * 0.8, 0.5], t, 0, 0, MAT.UNI)

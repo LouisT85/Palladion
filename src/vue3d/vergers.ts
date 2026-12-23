@@ -58,6 +58,13 @@ interface Port {
   fleurs?: readonly [Teinte, number, number]
 }
 
+/** la distance, sans rien allouer : la ramure la demande cent mille fois au lancement */
+const ecart = (a: V3, b: V3): number => {
+  const x = a[0] - b[0]
+  const y = a[1] - b[1]
+  const z = a[2] - b[2]
+  return Math.sqrt(x * x + y * y + z * z)
+}
 const dehorsDe = (p: V3, [x, y, z, a, b, c]: Masse): V3 => [(p[0] - x) / a, (p[1] - y) / b, (p[2] - z) / c]
 
 /**
@@ -71,7 +78,8 @@ export function rameau(m: Maillage, o: V3, d: V3, f: V3, L: number, l: number, p
   const [ru, rv] = [RAMEAUX.indexOf(port) * 4, Math.round(borne(ep, 0, 1) * 7) * 4]
   const i = m.n
   for (const [s, k] of [[-1, 0], [1, 0], [1, 1], [-1, 1]] as const) {
-    const p: V3 = [0, 1, 2].map((c) => o[c] + d[c] * L * (k - 0.04) + u[c] * s * l * 0.5) as V3
+    const [a, b] = [L * (k - 0.04), s * l * 0.5]
+    const p: V3 = [o[0] + d[0] * a + u[0] * b, o[1] + d[1] * a + u[1] * b, o[2] + d[2] * a + u[2] * b]
     m.sommet(p, nor(p), t, (ru + s) / m.echelle, (rv + k * 2 - 1) / m.echelle, MAT.FEUILLE, vent[k])
   }
   m.idx.push(i, i + 1, i + 2, i, i + 2, i + 3)
@@ -201,22 +209,27 @@ function ramifier(o: Port, R: () => number): { bois: Bois[]; bouts: Bout[] } {
       const s = Math.sqrt(Math.max(0, 1 - h * h))
       const e = i % 4 === 3 ? 0.4 : 0.62 + R() * 0.26
       const p: V3 = [q[0] + Math.cos(a) * s * q[3] * e, q[1] + h * q[4] * e, q[2] + Math.sin(a) * s * q[5] * e]
-      buts.push({ p, masse: q, k, e: Math.min(...bois.map((b) => (b.p[1] < o.depart ? 1e9 : Math.hypot(b.p[0] - p[0], b.p[1] - p[1], b.p[2] - p[2])))) })
+      let pres = 1e9
+      for (const b of bois) if (b.p[1] >= o.depart) pres = Math.min(pres, ecart(p, b.p))
+      buts.push({ p, masse: q, k, e: pres })
     }
   })
   buts.sort((a, b) => a.e - b.e)
   const bouts: Bout[] = []
   for (const { p, masse, k } of buts) {
     let [min, j] = [1e9, 0]
-    bois.forEach((b, i) => {
-      if (b.fut && b.p[1] < o.depart) return
-      const v = sub(p, b.p)
-      const e = Math.hypot(...v)
+    for (let i = 0; i < bois.length; i++) {
+      const b = bois[i]
+      if (b.fut && b.p[1] < o.depart) continue
+      const e = ecart(p, b.p)
       // une branche ne fait pas demi-tour pour nourrir un bout
-      const dos = b.fut ? 0 : Math.max(0, 0.35 - (v[0] * b.d[0] + v[1] * b.d[1] + v[2] * b.d[2]) / Math.max(e, 1e-3))
+      const dos = b.fut ? 0 : Math.max(0, 0.35 - ((p[0] - b.p[0]) * b.d[0] + (p[1] - b.p[1]) * b.d[1] + (p[2] - b.p[2]) * b.d[2]) / Math.max(e, 1e-3))
       const cout = e * (1 + dos * 1.6) + o.attrait * b.s
-      if (cout < min) [min, j] = [cout, i]
-    })
+      if (cout < min) {
+        min = cout
+        j = i
+      }
+    }
     const b = bois[j]
     const v = sub(p, b.p)
     const L = Math.hypot(...v)
@@ -266,7 +279,16 @@ function dresserBois(m: Maillage, o: Port, bois: Bois[], loin: boolean): void {
 }
 
 /** la profondeur d'un point dans l'arbre : 0 au bord de sa masse, 1 au plus épais */
-const fond = (masses: readonly Masse[], p: V3): number => Math.max(0, ...masses.map((q) => 1 - Math.hypot(...dehorsDe(p, q))))
+const fond = (masses: readonly Masse[], p: V3): number => {
+  let f = 0
+  for (const q of masses) {
+    const x = (p[0] - q[0]) / q[3]
+    const y = (p[1] - q[1]) / q[4]
+    const z = (p[2] - q[2]) / q[5]
+    f = Math.max(f, 1 - Math.sqrt(x * x + y * y + z * z))
+  }
+  return f
+}
 
 function garnir(m: Maillage, o: Port, f: Feuillage, bois: Bois[], bouts: Bout[], loin: boolean, R: () => number): void {
   const ys = o.masses.flatMap((q) => [q[1] - q[4], q[1] + q[4]])
@@ -601,6 +623,9 @@ function lavande(m: Maillage, s: Saison3D, forme: number, loin: boolean): void {
   }
 }
 
+/** la dernière ramure dressée : l'arbre de loin suit celui de près, et c'est la même */
+let ramure: ({ cle: string; o: Port } & ReturnType<typeof ramifier>) | undefined
+
 /**
  * L'arbre entier, planté dans `m`. `forme` choisit l'une des silhouettes de
  * l'essence ; `loin`, son modèle d'horizon.
@@ -610,10 +635,14 @@ export function arbre(m: Maillage, e: Essence, saison: Saison3D, forme = 0, loin
   if (e === 'buisson') return fourre(m, saison, forme, loin)
   if (e === 'laurier') return laurier(m, saison, forme, loin)
   if (e === 'lavande') return lavande(m, saison, forme, loin)
-  const p = portDe(e, saison, forme)
-  if (!p) return
-  const o = { ...p, futs: souder(p.futs) }
-  const { bois, bouts } = ramifier(o, alea(500 + forme))
+  const cle = `${e}/${saison}/${forme}`
+  if (ramure?.cle !== cle) {
+    const p = portDe(e, saison, forme)
+    if (!p) return
+    const o = { ...p, futs: souder(p.futs) }
+    ramure = { cle, o, ...ramifier(o, alea(500 + forme)) }
+  }
+  const { o, bois, bouts } = ramure
   dresserBois(m, o, bois, loin)
   if (o.feuilles) garnir(m, o, o.feuilles, bois, bouts, loin, alea(520 + forme))
   else if (o.nu) garnir(m, o, { port: 'nu', nb: 3, L: 0.52, large: 0.8, loin: ['nu', 0.8, 0.85, 1], teintes: [o.nu], monte: 0.3, elan: 0.9, fou: 0.6 }, bois, bouts, loin, alea(520 + forme))

@@ -4,10 +4,12 @@ import type { VillageCible } from '../../game/expeditions'
 import { ouvragesDe } from '../../game/ouvrages'
 import { Atelier, cos, nuancer, P, PI, sin, tourCarree } from '../cite/commun'
 import { caillou, chevron, eclat, SUIE, tesson } from '../cite/decombres'
-import { temple } from '../cite/ville'
+import { logis, temple, type Genre } from '../cite/ville'
 import { coiffe } from '../chaume'
 import { C, hex, MAT, type Teinte } from '../maillage'
 import type { V3 } from '../maths'
+import type { Saison3D } from '../plantes'
+import { echouer, parer, type Gabarit } from './cours'
 import { auLarge, lit, versMonde, type Emprise, type Terrain } from './site'
 
 /*
@@ -27,10 +29,12 @@ export interface Bourg {
   /** ce que `fixe` occupe, pour que rien n'y pousse */
   bati: Emprise[]
   arbres: [string, number, number, number][]
+  /** les cours, les vignes, les pots : ce que la saison change au pied des maisons */
+  parure: (a: Atelier, saison: Saison3D) => void
   dalle: Emprise | null
   brigands: boolean
 }
-type Forme = [r: number, h: number, lacet: number, debout: (a: Atelier) => void, ruine: (a: Atelier) => void]
+type Forme = [r: number, h: number, lacet: number, debout: Batie, ruine: (a: Atelier) => void]
 
 const PEAU = hex('#b08a5c')
 const PEAU2 = hex('#94683f')
@@ -310,8 +314,14 @@ function grandeMaison(a: Atelier, w: number, d: number, h: number): void {
   m.boite(0, h - 1.03, d / 2 + 0.98, w * 0.92, 0.07, 0.09, MAT.BOIS, C.boisSombre)
   for (const s of [-1, 1]) m.poutre([s * w * 0.4, 0, d / 2 + 0.95], [s * w * 0.4, h - 1.75, d / 2 + 0.95], 0.08, MAT.BOIS, C.boisSombre, 6)
 }
-const petite = (w: number, d: number, h: number, t: Teinte, chaume = false) => (a: Atelier) =>
-  a.maison(w, d, h, { t, fen: [w * 0.31, -w * 0.31], porte: 0.1, volet: chaume ? null : P.vert, haut: true, pente: d * (chaume ? 0.46 : 0.32), toit: chaume ? MAT.CHAUME : MAT.TUILE, cheminee: -w * 0.28, mur: chaume ? MAT.MOELLON : MAT.ENDUIT })
+/** ce qu'une bâtisse occupe au sol, pour qui veut meubler ses abords : voir cours.ts */
+type Batie = ((a: Atelier) => void) & { gabarit?: Gabarit }
+const mesurer = (g: Gabarit, f: (a: Atelier) => void): Batie => Object.assign(f, { gabarit: g })
+const rond = (r: number, h: number): Batie => mesurer({ w: 2 * r, d: 2 * r, h, rond: true }, (a) => hutte(a, r, h))
+const petite = (w: number, d: number, h: number, t: Teinte, chaume = false): Batie => mesurer({ w, d, h }, (a: Atelier) =>
+  a.maison(w, d, h, { t, fen: [w * 0.31, -w * 0.31], porte: 0.1, volet: chaume ? null : P.vert, haut: true, pente: d * (chaume ? 0.46 : 0.32), toit: chaume ? MAT.CHAUME : MAT.TUILE, cheminee: -w * 0.28, mur: chaume ? MAT.MOELLON : MAT.ENDUIT }))
+/** la même, telle qu'on la bâtit en ville : ses volets tenus, sa frise sous l'égout, et ses manies (voir `logis`) */
+const cossue = (genre: Genre, w: number, d: number, t: Teinte, bande: Teinte | null = null, volet: Teinte = P.vert): Batie => mesurer({ w, d, h: genre === 'galerie' ? 4.1 : 2.35, genre }, (a) => logis(a, genre, w, d, t, bande, volet))
 function puits(a: Atelier): void {
   const { m } = a
   m.tour(0, 0, 0, [[0.95, 0], [0.95, 0.75], [0.68, 0.75], [0.66, 0.2], [0, 0.2]], 18, MAT.MOELLON, C.pierre)
@@ -562,9 +572,9 @@ const FORMES: Record<VillageCible['decor'], Record<string, Forme>> = {
     butin: [1.6, 1.2, 0.3, reserves, tasRuine(1.4, C.argile)],
   },
   hameau: {
-    'grande-hutte': [3.7, 5.6, 1, (a) => hutte(a, 3.2, 2.3), hutteRuine(3.2)],
-    'hutte-o': [2.6, 4.2, 0.9, (a) => hutte(a, 2.1, 1.8), hutteRuine(2.1)],
-    'hutte-e': [2.5, 4, 0.2, (a) => hutte(a, 2, 1.75), hutteRuine(2)],
+    'grande-hutte': [3.7, 5.6, 1, rond(3.2, 2.3), hutteRuine(3.2)],
+    'hutte-o': [2.6, 4.2, 0.9, rond(2.1, 1.8), hutteRuine(2.1)],
+    'hutte-e': [2.5, 4, 0.2, rond(2, 1.75), hutteRuine(2)],
     enclos: [2.3, 1, 0, enclos, (a) => (a.cloture([[-1.9, -1.6], [0.4, -1.6]]), a.cloture([[1.9, 0.2], [1.9, 1.6]]), tasRuine(1.5, C.chaume)(a))],
     butin: [1.6, 1.2, -0.3, reserves, tasRuine(1.4, C.chaume)],
   },
@@ -577,7 +587,7 @@ const FORMES: Record<VillageCible['decor'], Record<string, Forme>> = {
   },
   village: {
     'grande-maison': [4, 6, 0.5, (a) => grandeMaison(a, 6.6, 4.4, 4.3), maisonRuine(6.6, 4.4, 4.3, MAT.MOELLON, P.creme)],
-    'maison-o': [2.8, 4, 0.7, petite(4.2, 3.4, 2.5, P.ocre), maisonRuine(4.2, 3.4, 2.5, MAT.MOELLON, P.ocre)],
+    'maison-o': [2.8, 4, 0.7, cossue('simple', 4.2, 3.4, P.ocre, P.terre), maisonRuine(4.2, 3.4, 2.5, MAT.MOELLON, P.ocre)],
     'maison-e': [2.7, 4, -0.1, petite(4, 3.2, 2.5, P.creme), maisonRuine(4, 3.2, 2.5, MAT.MOELLON, P.creme)],
     'maison-ne': [2.5, 3.4, -0.6, petite(3.8, 3, 2.1, P.rose), maisonRuine(3.8, 3, 2.1, MAT.MOELLON, P.rose)],
     puits: [1.2, 2.7, 0.3, puits, (a) => (a.m.tour(0, 0, 0, [[0.95, 0], [0.9, 0.35], [0.7, 0.3], [0.66, 0.05], [0, 0.05]], 14, MAT.MOELLON, nuancer(C.pierre, 0.7)), gravats(a, 2.6, 2.6, 26, MAT.MOELLON, C.pierre, 0.3))],
@@ -611,7 +621,7 @@ const FORMES: Record<VillageCible['decor'], Record<string, Forme>> = {
   },
 }
 
-type Voisin = [x: number, z: number, r: number, f: (a: Atelier) => void, lacet?: number]
+type Voisin = [x: number, z: number, r: number, f: Batie, lacet?: number]
 /** le reste du bourg, hors de l'axe de la porte et des ouvrages */
 const VOISINS: Record<VillageCible['decor'], Voisin[]> = {
   camp: [
@@ -620,15 +630,15 @@ const VOISINS: Record<VillageCible['decor'], Voisin[]> = {
   ],
   hameau: [
     [8.5, -6, 1.5, sechoir], [22, -7.5, 1.6, charrette], [-5, 13.5, 1.5, meule], [-20, 9.5, 1.5, meule], [-6, -6.5, 1.5, (a) => a.grumes(0, 0, 2.6, 3)], [15.5, 19, 1.5, sechoir],
-    [-2, -14, 2.6, (a) => hutte(a, 2, 1.8)], [-15, -11, 2.6, (a) => hutte(a, 2.1, 1.8)], [11, -14, 2.5, (a) => hutte(a, 1.9, 1.7)], [-14, 14, 2.6, (a) => hutte(a, 2, 1.8)], [1, -5.5, 1.6, (a) => a.feuDeCamp(0, 0, 1.1)],
-    [8, 20, 1.8, (a) => a.charrette(0, 0, 0.9)], [-23, 2, 2.4, (a) => hutte(a, 1.9, 1.7)],
+    [-2, -14, 2.6, rond(2, 1.8)], [-15, -11, 2.6, rond(2.1, 1.8)], [11, -14, 2.5, rond(1.9, 1.7)], [-14, 14, 2.6, rond(2, 1.8)], [1, -5.5, 1.6, (a) => a.feuDeCamp(0, 0, 1.1)],
+    [8, 20, 1.8, (a) => a.charrette(0, 0, 0.9)], [-23, 2, 2.4, rond(1.9, 1.7)],
   ],
   comptoir: [
-    [9, -6.5, 1.6, charrette], [21, -7, 1.7, caisses], [-14, -4.5, 1.7, caisses], [9.5, 13, 1.5, sechoir], [-3, -14, 3.4, petite(5, 3.6, 2.7, P.creme)], [-15, -11, 3, petite(4.4, 3.4, 2.5, P.ocre)], [11, -13, 3, petite(4.4, 3.4, 2.5, P.rose)], [3, 19, 1.6, (a) => a.etal(0, 0, 0, POURPRE)], [7, 18.5, 1.6, (a) => a.etal(0, 0, 0, C.or)],
+    [9, -6.5, 1.6, charrette], [21, -7, 1.7, caisses], [-14, -4.5, 1.7, caisses], [9.5, 13, 1.5, sechoir], [-3, -14, 3.4, cossue('auvent', 5, 3.6, P.creme, P.bleu, P.bleu)], [-15, -11, 3, cossue('simple', 4.4, 3.4, P.ocre, null, P.rouge)], [11, -13, 3, petite(4.4, 3.4, 2.5, P.rose)], [3, 19, 1.6, (a) => a.etal(0, 0, 0, POURPRE)], [7, 18.5, 1.6, (a) => a.etal(0, 0, 0, C.or)],
     [16, 17, 1.8, (a) => a.charrette(0, 0, 0.4)], [2, -7, 1.6, (a) => a.etal(0, 0, 0, POURPRE)], [-23, 3, 2.8, petite(3.8, 3.2, 2.4, P.creme)],
   ],
   village: [
-    [9.5, -6.5, 1.6, charrette], [20, -6.5, 1.5, sechoir], [-19, 8.5, 1.5, meule], [-6, 14.5, 1.5, (a) => a.grumes(0, 0, 2.4, 3)], [22.5, 15, 1.5, meule], [-2, -14.5, 2.9, petite(4.2, 3.4, 2.5, P.rose)], [-15, -11.5, 2.9, petite(4.2, 3.2, 2.5, P.creme)], [10.5, -14, 2.9, petite(4, 3.2, 2.4, P.ocre)], [19, -14.5, 2.7, petite(3.6, 3, 2.3, P.creme)], [-13, 15, 2.9, petite(4.2, 3.2, 2.5, P.ocre)],
+    [9.5, -6.5, 1.6, charrette], [20, -6.5, 1.5, sechoir], [-19, 8.5, 1.5, meule], [-6, 14.5, 1.5, (a) => a.grumes(0, 0, 2.4, 3)], [22.5, 15, 1.5, meule], [-2, -14.5, 2.9, cossue('auvent', 4.2, 3.4, P.rose, P.rouge)], [-15, -11.5, 2.9, cossue('simple', 4.2, 3.2, P.creme, P.bleu, P.bleu)], [10.5, -14, 2.9, petite(4, 3.2, 2.4, P.ocre)], [19, -14.5, 2.7, cossue('simple', 3.6, 3, P.creme, P.rouge)], [-13, 15, 2.9, cossue('auvent', 4.2, 3.2, P.ocre, null, P.rouge)],
     [-23.5, 0, 2.8, petite(3.8, 3.2, 2.3, P.rose)], [2, 22, 2, (a) => a.charrette(0, 0, 1.2)], [3, -7, 1.6, (a) => a.etal(0, 0, 0, C.rouge)], [-6, -6.5, 1.6, (a) => a.etal(0, 0, 0, C.bleu)],
   ],
   fort: [
@@ -636,15 +646,15 @@ const VOISINS: Record<VillageCible['decor'], Voisin[]> = {
     [-10, 16, 2.2, (a) => tente(a, 2.1, 2.3, C.creme)], [1, -6.5, 1.6, (a) => a.grumes(0, 0, 3, 3)], [-23, -2, 1.8, ratelier],
   ],
   cite: [
-    [-3, -17, 3.4, petite(5, 3.8, 2.9, P.creme)], [-15, -12.5, 3.2, petite(4.6, 3.6, 2.8, P.rose)], [9, -17, 3.2, petite(4.6, 3.6, 2.8, P.ocre)], [18.5, -13.5, 3, petite(4.2, 3.4, 2.6, P.creme)], [-24, -1, 3, petite(4, 3.4, 2.7, P.ocre)],
-    [-9, 20, 3, petite(4.2, 3.4, 2.7, P.creme)], [10, 21, 3, petite(4.2, 3.4, 2.7, P.rose)], [15.5, -6.5, 1.3, (a) => a.statue(0, 0, 0, 3.4)], [15.5, 6.5, 1.3, (a) => a.statue(0, 0, 0, 3.4, true)],
+    [-3, -17, 3.4, cossue('galerie', 5, 3.8, P.creme, P.bleu, P.bleu)], [-15, -12.5, 3.2, cossue('auvent', 4.6, 3.6, P.rose, P.rouge)], [9, -17, 3.2, cossue('simple', 4.6, 3.6, P.ocre, P.terre, P.rouge)], [18.5, -13.5, 3, petite(4.2, 3.4, 2.6, P.creme)], [-24, -1, 3, petite(4, 3.4, 2.7, P.ocre)],
+    [-9, 20, 3, cossue('auvent', 4.2, 3.4, P.creme, P.bleu, P.bleu)], [10, 21, 3, cossue('simple', 4.2, 3.4, P.rose, P.rouge)], [15.5, -6.5, 1.3, (a) => a.statue(0, 0, 0, 3.4)], [15.5, 6.5, 1.3, (a) => a.statue(0, 0, 0, 3.4, true)],
   ],
   citadelle: [
-    [-3, -16.5, 3.2, petite(4.6, 3.6, 2.8, P.sable)], [10, -15.5, 3.2, petite(4.6, 3.4, 2.7, P.creme)], [-16, -10, 3.2, petite(4.6, 3.6, 2.8, P.terre)], [-15, 13.5, 3, petite(4.2, 3.4, 2.6, P.sable)], [0, 21, 3.4, (a) => baraque(a, 5.6, 3.2)],
+    [-3, -16.5, 3.2, cossue('auvent', 4.6, 3.6, P.sable, P.terre, P.rouge)], [10, -15.5, 3.2, cossue('simple', 4.6, 3.4, P.creme, P.bleu, P.bleu)], [-16, -10, 3.2, petite(4.6, 3.6, 2.8, P.terre)], [-15, 13.5, 3, petite(4.2, 3.4, 2.6, P.sable)], [0, 21, 3.4, (a) => baraque(a, 5.6, 3.2)],
     [18, -9.5, 1.8, ratelier], [12, 8, 1.6, (a) => a.brasero(0, 0, 0, 1.6)], [12, -7, 1.6, (a) => a.brasero(0, 0, 0, 1.6)],
   ],
   forteresse: [
-    [-3, -16.5, 3.4, petite(5, 3.8, 3.2, P.sable)], [10, -16, 3.2, petite(4.6, 3.6, 3, P.creme)], [19.5, -11, 2.7, tourAngle], [-19, -11.5, 2.7, tourAngle], [-8, 21, 3.4, (a) => baraque(a, 5.6, 3.2)], [8, 21.5, 3.2, petite(4.6, 3.4, 2.8, P.terre)],
+    [-3, -16.5, 3.4, cossue('simple', 5, 3.8, P.sable, P.rouge, P.rouge)], [10, -16, 3.2, cossue('auvent', 4.6, 3.6, P.creme, P.terre)], [19.5, -11, 2.7, tourAngle], [-19, -11.5, 2.7, tourAngle], [-8, 21, 3.4, (a) => baraque(a, 5.6, 3.2)], [8, 21.5, 3.2, petite(4.6, 3.4, 2.8, P.terre)],
     [13.5, 7, 1.8, ratelier], [13.5, -7, 1.8, ratelier], [-24, 1.5, 2.8, petite(3.8, 3.2, 2.6, P.sable)],
   ],
 }
@@ -814,6 +824,20 @@ function habiter(decor: VillageCible['decor'], pris: Emprise[]): Voisin[] {
   return l
 }
 
+/** là où il reste de la terre au soleil, un jardin clos de murs bas : jamais dans l'axe de la porte, ni sur ce qui existe déjà */
+function jardiner(decor: VillageCible['decor'], pris: Emprise[]): Emprise[] {
+  const nb = { camp: 0, hameau: 2, comptoir: 1, village: 3, fort: 0, cite: 2, citadelle: 1, forteresse: 1 }[decor]
+  const R = alea(decor.length * 23 + 11)
+  const l: Emprise[] = []
+  for (let i = 0; i < 1200 && l.length < nb; i++) {
+    const [a, d] = [R() * 6.28, 9 + Math.sqrt(R()) * 18]
+    const e = { x: cos(a) * d, z: sin(a) * d, r: 2.1 }
+    if ((e.x > 2 && Math.abs(e.z - 1) < 7) || [...pris, ...l].some((q) => Math.hypot(e.x - q.x, e.z - q.z) < q.r + e.r + 0.3)) continue
+    l.push(e)
+  }
+  return l
+}
+
 /** des pieux taillés, croisés deux à deux : une bande n'a pas de mur, elle a ses chevaux de frise */
 function friser(a: Atelier): void {
   const { m } = a
@@ -843,25 +867,35 @@ export function bourgDe(v: VillageCible): Bourg {
   const grands = VOISINS[v.decor]
   const voisins = [...grands, ...habiter(v.decor, [...pieces, ...grands.map(([x, z, r]) => ({ x, z, r })), ...ARBRES[v.decor].map(([, x, z]) => ({ x, z, r: 0.6 }))])]
   const pierre = ['cite', 'citadelle', 'forteresse'].includes(v.decor)
+  // les façades regardent la place, à quelques degrés près
+  const face = ([x, z, , , l]: Voisin) => l ?? toFort(x * 0.8, z) * 0.55 + (z < 0 ? 0 : PI * 0.75)
+  const jardins = jardiner(v.decor, [...pieces, ...voisins.map(([x, z, r]) => ({ x, z, r }))])
   return {
     pieces,
     fixe: (a) => {
-      // les façades regardent la place, à quelques degrés près
-      voisins.forEach(([x, z, r, f, l], i) => {
-        const lacet = l ?? toFort(x * 0.8, z) * 0.55 + (z < 0 ? 0 : PI * 0.75)
+      voisins.forEach((q, i) => {
+        const [x, z, r, f] = q
+        const lacet = face(q)
         a.dans(x, 0, z, lacet, () => f(a))
         if (r >= 2.2) a.dans(x, 0, z, lacet + (i % 2 ? 0.75 : -0.75), () => bazar(a, i, r + 0.1))
       })
       if (v.decor === 'camp') friser(a)
       lutter(a, v.terrain, (x, z) => [...pieces, ...voisins.map(([x, z, r]) => ({ x, z, r }))].some((q) => Math.hypot(x - q.x, z - q.z) < q.r + 0.8))
     },
-    bati: voisins.map(([x, z, r]) => ({ x, z, r })),
+    bati: [...voisins.map(([x, z, r]) => ({ x, z, r })), ...jardins],
+    parure: (a, saison) => parer(a, voisins.flatMap((q) => (q[3].gabarit ? [[q[0], q[1], face(q), q[3].gabarit] as const] : [])), jardins, saison, pierre),
     arbres: ARBRES[v.decor],
     dalle: pierre ? { x: 5, z: 1, r: 11 } : null,
     brigands: v.decor === 'camp',
   }
 }
 
+/** en marchant de là vers la mer, où le sable devient mouillé */
+const au = (t: Terrain, x: number, z: number, dx: number, dz: number): number => {
+  let k = 0
+  while (k < 60 && auLarge(t, x + dx * k, z + dz * k) < -2.2) k += 0.25
+  return dx ? x + k : z + k
+}
 /** ce que la colonne laisse derrière elle : un camp de marche, ou ses navires tirés sur la grève */
 export function camper(a: Atelier, t: Terrain): Emprise[] {
   const R = alea(12)
@@ -876,6 +910,9 @@ export function camper(a: Atelier, t: Terrain): Emprise[] {
   pose(cx + 4, cz - 2.2, 1.3, 0, () => a.feuDeCamp(0, 0, 1))
   pose(cx - 5.6, cz - 1.6, 1.6, 0.7, () => a.charrette(0, 0, 0))
   pose(cx + 1.2, cz + 5.6, 1.4, 0.2, () => reserves(a))
+  // sur la grève, les barques de ceux qui pêchaient là hier encore
+  if (t === 'cote') l.push(...echouer(a, t, [[24, au(t, 24, 40, 0, 1), 0.2], [38, au(t, 38, 40, 0, 1), -0.25], [-33, au(t, -33, 40, 0, 1), 0.1]]))
+  if (t === 'ile') l.push(...echouer(a, t, [[au(t, 50, -11.5, 1, 0), -11.5, 1.45], [au(t, 50, 23, 1, 0), 23, 1.8]]))
   return l
 }
 

@@ -21,7 +21,9 @@ self.addEventListener('fetch', (e) => {
         if (garde) return garde
       }
       try {
-        const r = await fetch(request)
+        let r = await fetch(request)
+        // demandé pendant une mise en ligne, un fichier a pu répondre « absent », et le navigateur le retenir
+        if (fige && !r.ok) r = await fetch(new Request(request, { cache: 'reload' }))
         if (r.ok) {
           e.waitUntil(
             (async () => {

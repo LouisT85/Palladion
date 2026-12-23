@@ -822,7 +822,7 @@ export interface GameState {
   battleReport: Report | null
   /** salve de victoire à jouer par-dessus la scène (runtime, éphémère) */
   victoire: { at: number; type: 'defense' | 'expedition'; etoiles: number; detail: string } | null
-  offlineSummary: string[] | null
+  offlineSummary: ResumeAbsence | null
   toasts: Toast[]
   selected: BuildingId | null
   panel:
@@ -1904,6 +1904,7 @@ export function ferveur(s: Pick<GameState, 'gods' | 'heros'>, g: GodId): number 
 export function fmtDuree(ms: number): string {
   const s = Math.max(0, Math.ceil(ms / 1000))
   const m = Math.floor(s / 60)
+  if (m >= 60) return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`
   return m > 0 ? `${m} min ${String(s % 60).padStart(2, '0')} s` : `${s} s`
 }
 export function etoilesPour(mortsTotal: number, envoyesTotal: number): number {
@@ -2161,6 +2162,7 @@ function motPans(angles: number[]): string {
   const noms = angles
     .map((a) => SECTEURS.find((x) => Math.abs(x.angle - a) < 0.01)?.nom.toLowerCase())
     .filter((n): n is string => !!n)
+    .map((n) => (n.startsWith('porte') ? `la ${n}` : `le ${n}`))
   if (noms.length === 0) return 'un pan de mur'
   if (noms.length === 1) return noms[0]
   return `${noms.slice(0, -1).join(', ')} et ${noms[noms.length - 1]}`
@@ -4006,10 +4008,27 @@ function nouvelleAuCamp(s: GameState, victoire: boolean): void {
   ])
 }
 // ── Hors-ligne ────────────────────────────────────────────────────────────────
+/** ce qui s'est passé sans vous : les nombres d'un côté, les phrases de l'autre */
+export interface ResumeAbsence {
+  duree: string
+  gains: { quoi: ResourceId | 'villageois'; n: number }[]
+  nouvelles: string[]
+  assauts: AssautNocturne[]
+}
+export interface AssautNocturne {
+  vague: string
+  repousse: boolean
+  champion: string | null
+  /** les pans enfoncés, prêts à lire ; vide si rien n'a cédé */
+  pans: string
+  vol: { quoi: ResourceId; n: number }[]
+  morts: number
+}
 function simulerHorsLigne(s: GameState, now: number): void {
   const dt = Math.min(Math.max(0, now - s.lastSeen), OFFLINE_CAP_MS)
   if (dt < 30_000) return
-  const lignes: string[] = [`Pendant votre absence (${fmtDuree(dt)}) :`]
+  const resume: ResumeAbsence = { duree: fmtDuree(dt), gains: [], nouvelles: [], assauts: [] }
+  const { gains, nouvelles, assauts } = resume
 
   /*
    * ── UNE FIÈVRE NE TRAVERSE PAS UNE ABSENCE ──
@@ -4034,7 +4053,7 @@ function simulerHorsLigne(s: GameState, now: number): void {
     const jourRetour = Math.floor((now - s.createdAt) / DAY_MS) + 1
     const issue = resoudreAbsence({ ...snapEpidemie(s), jour: jourRetour }, Math.random)
     appliquerFievre(s, issue, jourRetour, now)
-    lignes.push(...issue.lignes)
+    nouvelles.push(...issue.lignes)
   }
 
   // production (au taux courant)
@@ -4044,7 +4063,7 @@ function simulerHorsLigne(s: GameState, now: number): void {
     const avant = s.resources[r]
     s.resources[r] = clampRes(s, r, s.resources[r] + taux[r] * minutes)
     const delta = Math.round(s.resources[r] - avant)
-    if (delta !== 0) lignes.push(`${delta > 0 ? '+' : ''}${delta} ${RES[r].nom.toLowerCase()}`)
+    if (delta !== 0) gains.push({ quoi: r, n: delta })
   }
   s.faveur = Math.min(
     FAVEUR_MAX,
@@ -4066,10 +4085,10 @@ function simulerHorsLigne(s: GameState, now: number): void {
       b.hp = structureMax(bId, b.level)
       delete b.ruine
       delete b.niveauAvant
-      lignes.push(
+      nouvelles.push(
         releve
-          ? `${BUILDINGS[bId].nom} relevé(e) au niveau ${b.level}`
-          : `${BUILDINGS[bId].nom} achevé(e) au niveau ${b.level}`,
+          ? `${BUILDINGS[bId].nom} de nouveau debout, au niveau ${b.level}`
+          : `${BUILDINGS[bId].nom} : niveau ${b.level} achevé`,
       )
       delete b.targetLevel
       delete b.busyUntil
@@ -4086,14 +4105,14 @@ function simulerHorsLigne(s: GameState, now: number): void {
     if (job.restant <= 0) s.recruitQueue.shift()
     else job.finishAt += UNITS[job.unit].time * 1000
   }
-  if (formes > 0) lignes.push(`${formes} recrue(s) ont terminé leur formation`)
+  if (formes > 0) nouvelles.push(`${formes} recrue${formes > 1 ? 's ont' : ' a'} terminé ${formes > 1 ? 'leur' : 'sa'} formation`)
 
   // croissance de population
   const cap = popCap(s)
   const gagnes = Math.min(Math.floor(dt / 45_000), Math.max(0, cap - s.pop))
   if (gagnes > 0 && s.resources.grain > 0) {
     s.pop += gagnes
-    lignes.push(`+${gagnes} villageois`)
+    gains.push({ quoi: 'villageois', n: gagnes })
   }
 
   // attaques survenues hors-ligne (max 3)
@@ -4118,10 +4137,15 @@ function simulerHorsLigne(s: GameState, now: number): void {
       fronts,
       champNuit !== null,
     )
-    if (champNuit) {
-      const fiche = ficheChampion(champNuit)
-      lignes.push(`${fiche.nom} menait la colonne cette nuit-là.`)
+    const assaut: AssautNocturne = {
+      vague: descVague(wave),
+      repousse: res.victoire,
+      champion: champNuit ? ficheChampion(champNuit).nom : null,
+      pans: res.anglesOuverts.length > 0 ? motPans(res.anglesOuverts) : '',
+      vol: [],
+      morts: 0,
     }
+    assauts.push(assaut)
     for (const [u, p] of Object.entries(res.pertes) as [UnitId, number][]) {
       s.army[u] = Math.max(0, s.army[u] - p)
     }
@@ -4132,20 +4156,21 @@ function simulerHorsLigne(s: GameState, now: number): void {
     }
     if (res.victoire) {
       s.stats.repousses++
-      const nomsPans = res.anglesOuverts.length > 0 ? ` - ${motPans(res.anglesOuverts)} à relever` : ''
-      lignes.push(`Assaut nocturne (${descVague(wave)}) repoussé par la garnison !${nomsPans}`)
     } else {
       s.stats.perdus++
-      const vol = volerPct(s, res.volePct)
-      const par = res.anglesOuverts.length > 0 ? ` par ${motPans(res.anglesOuverts)}` : ''
-      lignes.push(`Assaut nocturne (${descVague(wave)}) : le village a été pillé${par} (${vol})`)
+      const avant = { ...s.resources }
+      volerPct(s, res.volePct)
+      for (const r of Object.keys(RES) as ResourceId[]) {
+        const n = Math.round(avant[r] - s.resources[r])
+        if (n > 0) assaut.vol.push({ quoi: r, n })
+      }
       s.moraleMods.push({ id: uid('m'), label: 'Pillé pendant la nuit', delta: -10, expiresAt: now + 8 * 60_000 })
       // un sac coûte des vies, pas seulement des réserves
       const civils = Math.min(Math.max(0, s.pop - 2), 1 + Math.floor(Math.random() * 2))
       if (civils > 0) {
         s.pop -= civils
         noter(s, 'pertesCiviles', civils)
-        lignes.push(`${civils} habitant${civils > 1 ? 's' : ''} n’${civils > 1 ? 'ont' : 'a'} pas survécu au sac.`)
+        assaut.morts = civils
       }
     }
     s.incomingWave = null
@@ -4163,8 +4188,7 @@ function simulerHorsLigne(s: GameState, now: number): void {
   s.pendingEffects = s.pendingEffects.filter((e) => e.at > now)
   for (const e of echus) appliquerEffetDiffere(s, e, now)
 
-  if (lignes.length === 1) lignes.push('Rien à signaler - le village a dormi en paix.')
-  s.offlineSummary = lignes
+  s.offlineSummary = resume
 }
 
 /*

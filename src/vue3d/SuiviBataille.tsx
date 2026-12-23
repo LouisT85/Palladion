@@ -1,8 +1,11 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
+import { PHASES } from '../game/combat'
 import { useGame } from '../game/store'
 import { Picto } from '../components/ui/Picto'
+import { FrontDirect } from './FrontDirect'
 import type { Mode } from './regard'
-import { etatPan, PHASES, vuesDe, type Vue } from './suivi'
+import type { Scene3D } from './scene'
+import { etatPan, vuesDe, type Vue } from './suivi'
 
 export interface Filme {
   id: string | null
@@ -11,7 +14,7 @@ export interface Filme {
 }
 
 /** l'assaut d'un coup d'œil : les deux camps, chaque front, et d'où le regarder */
-export function SuiviBataille({ mode, filme, regarder, rejoindre, suivre, tel = false }: { mode: Mode; filme: Filme; regarder: (v: Vue) => void; rejoindre: (i: number) => void; suivre: () => void; tel?: boolean }) {
+export function SuiviBataille({ scene, mode, filme, regarder, rejoindre, suivre, tel = false }: { scene: RefObject<Scene3D | null>; mode: Mode; filme: Filme; regarder: (v: Vue) => void; rejoindre: (i: number) => void; suivre: () => void; tel?: boolean }) {
   const b = useGame((s) => s.battle)
   const ambiance = useGame((s) => Math.round(s.morale))
   const rang = useRef<HTMLDivElement>(null)
@@ -29,28 +32,15 @@ export function SuiviBataille({ mode, filme, regarder, rejoindre, suivre, tel = 
   const vues = vuesDe(b)
   const fronts = vues.filter((v) => v.genre === 'front')
   const autres = vues.filter((v) => v.genre !== 'front')
-  // au téléphone, une seule ligne : où l'on en est, à combien, quel mur tient, et l'œil sur l'action
+  // au téléphone, sur le côté : chaque front en direct, et l'œil qui va seul de l'un à l'autre. Les forces sont dans la barre
   if (tel)
     return (
       <section className="tel-suivi" aria-label="Suivi de l’assaut">
-        <b>{PHASES[b.phase]}</b>
-        <span className="forces" role="img" aria-label={`${nous} défenseurs contre ${eux} assaillants`}>
-          <span>{nous}</span>
-          <i style={{ ['--part' as string]: `${(nous / Math.max(1, nous + eux)) * 100}%` }} />
-          <span>{eux}</span>
-        </span>
-        <span className="fronts">
-          {fronts.map((v, i) => {
-            const e = etatPan(b.secteurs[i])
-            return (
-              <button key={v.id} className={`front a${e.alerte}`} style={{ ['--part' as string]: `${e.part * 100}%` }} aria-pressed={!pied && filme.id === v.id} aria-label={`${pied ? 'Rejoindre' : 'Regarder'} : ${b.secteurs[i].nom}, ${e.mot}`} onClick={() => (pied ? rejoindre(i) : regarder(v))}>
-                {v.nom} <small>{e.mot}</small>
-              </button>
-            )
-          })}
-        </span>
-        <button aria-pressed={filme.seul} onClick={suivre}>
-          <Picto id="oeil" /> Suivre
+        {fronts.map((v, i) => (
+          <FrontDirect key={v.id} scene={scene} rang={i} nom={v.nom} presse={!pied && filme.id === v.id} verbe={pied ? 'Rejoindre' : 'Regarder'} toucher={() => (pied ? rejoindre(i) : regarder(v))} />
+        ))}
+        <button className="suivre" aria-pressed={filme.seul} onClick={suivre}>
+          <Picto id="oeil" /> {filme.seul ? 'Suivi automatique' : 'Suivre l’action'}
         </button>
       </section>
     )

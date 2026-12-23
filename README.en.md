@@ -189,6 +189,20 @@ lets you force a quality and shows the measured frame rate.
 
 ![The phone, before and after: walls, assault, breach and end of an expedition](docs/telephone.jpg)
 
+**Seeing the battle on a phone.** Three tiles sit on the left edge, one per front: both sides move live on either
+side of the wall, with their numbers and what is left of that section. Tapping a tile takes the camera right up to
+that front; automatic follow moves between them on its own. Orders fold into a single pill.
+
+**On expeditions, the chief follows his men**: he runs behind the column, stands a few steps from the thickest of
+the fighting where no wall or house hides it, goes through the breach with them, and keeps his eyes on the fight.
+Pushing the stick hands control back; "Suivre" resumes. The same follow exists from the sky.
+
+**Everything reads at a glance**: all 223 dilemma, outcome and hero-arc windows fit a 748 × 330 screen without
+scrolling. Losses show in red and gains in green, next to the resource icon, and each district carries a small
+icon and its name above its roof.
+
+![A dilemma, an absence report, the city legend, three fronts followed live, and the chief at a fort then in the melee](docs/telephone-batailles.jpg)
+
 **Known limits**: in a fresh browser the view opens in about 9 s, including 1.5 s of frozen picture at
 the very start; that is about one second more than before the polishing pass. On the development PC (laptop
 RTX 5060) the GPU spends 6.4 to 11.4 ms per frame depending on the view at 1600 × 900. At 1920 × 1080
@@ -494,7 +508,7 @@ moves it. And every menu closes three ways: its **cross**, the **Esc** key, or a
 | **Content** | **41 dilemmas**, **55 missions** across 5 gated acts, **54 feats**, a campaign in 5 acts |
 | **Modes** | sandbox, **"The Fall" campaign**, **endless siege**, **weekly challenge** on a shared seed, plus **New Game +** |
 | **Time** | 4 seasons × 6 weathers, day/night cycle, ×1→×8 speeds, offline resolution up to 8 h |
-| **Tests** | **1,864** Vitest tests and **7** end-to-end Playwright journeys |
+| **Tests** | **1,882** Vitest tests and **7** end-to-end Playwright journeys |
 | **Saves** | `localStorage`, 3 slots, text export/import - no server, no account |
 
 ## Stack
@@ -518,7 +532,7 @@ npm run dev:test  # test mode: unlimited resources, instant builds and recruits,
                   #    an "Attack" button to trigger an assault on demand
 npm run build     # production into dist/ (shell, art and story in three chunks)
 npm run preview   # test the build
-npm test          # 1,864 Vitest tests on the game rules
+npm test          # 1,882 Vitest tests on the game rules
 ```
 
 The seven end-to-end journeys are in Playwright **Python** - the technology already present in

@@ -274,8 +274,9 @@ describe('un sac coûte des habitants, et pas seulement des réserves', () => {
     expect(s.pop).toBeLessThan(12)
     expect(s.exploits.pertesCiviles ?? 0).toBeGreaterThan(0)
     // le rapport du réveil le dit en toutes lettres, et nomme le pan enfoncé
-    expect(s.offlineSummary?.some((l) => l.includes('pas survécu au sac'))).toBe(true)
-    expect(s.offlineSummary?.some((l) => l.includes('porte de l’est'))).toBe(true)
+    const nuit = s.offlineSummary!.assauts
+    expect(nuit.some((a) => a.morts > 0)).toBe(true)
+    expect(nuit.some((a) => a.pans.includes('la porte de l’est'))).toBe(true)
   })
 
   it('ne vide jamais le village par un seul sac : il reste toujours deux âmes', () => {

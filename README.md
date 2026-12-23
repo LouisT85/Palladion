@@ -227,6 +227,22 @@ referme la fiche.
 
 ![Le téléphone, avant et après : remparts, assaut, brèche et fin d'expédition](docs/telephone.jpg)
 
+**Voir la bataille, au téléphone.** Trois tuiles tiennent le bord gauche, une par front : les deux camps y
+bougent en direct de part et d'autre du mur, avec leur nombre et ce qui reste du pan. Toucher une tuile mène la
+caméra au plus près de ce front ; « Suivi automatique » passe seul de l'un à l'autre. Les ordres se replient en
+une pastille, et l'image est rendue au combat.
+
+**En expédition, le chef suit ses hommes** : il court derrière la colonne, se poste de trois quarts à quelques
+pas de la mêlée la plus dense, là où ni mur ni maison ne la cache, passe la brèche avec elle, et ne la quitte
+pas des yeux. Pousser le stick lui rend la main ; « Suivre » la reprend. Le suivi existe aussi depuis le ciel.
+
+**Tout se lit d'un coup** : les 223 dilemmes, issues et arcs de héros tiennent sur un écran de 748 × 330 sans rien
+faire défiler, de même que les actes de « La Chute » et le bilan d'une absence. Ce que l'on perd s'y lit en rouge,
+ce que l'on gagne en vert, avec le dessin de la ressource. Et chaque domaine porte au-dessus de son toit un petit
+pictogramme et son nom, aux couleurs du plan : caserne, forge, temple et agora ne se confondent plus.
+
+![Un dilemme, le bilan d'une absence, la légende de la cité, trois fronts suivis en direct, et le chef devant un fort puis dans la mêlée](docs/telephone-batailles.jpg)
+
 **Limites connues** : dans un navigateur vierge, la vue s'ouvre en 9 s environ, dont 1,5 s d'image figée
 au tout début ; c'est environ une seconde de plus qu'avant le peaufinage. Sur le PC de développement (RTX 5060
 portable), la carte graphique calcule une image en 6,4 à 11,4 ms selon la vue en 1600 × 900. En
@@ -539,7 +555,7 @@ et ce qui le fait bouger. Et tout menu se referme de trois façons : sa **croix*
 | **Contenu** | **41 dilemmes**, **55 missions** en 5 actes verrouillés, **54 hauts faits**, campagne en 5 actes |
 | **Modes** | bac à sable, **campagne « La Chute »**, **siège sans fin**, **défi hebdomadaire** à graine partagée, plus **Nouvelle Partie +** |
 | **Temps** | saisons × 6 météos, cycle jour/nuit, vitesses ×1→×8, résolution hors-ligne jusqu'à 8 h |
-| **Tests** | **1 864 tests** Vitest et **7 parcours** Playwright de bout en bout |
+| **Tests** | **1 882 tests** Vitest et **7 parcours** Playwright de bout en bout |
 | **Sauvegarde** | `localStorage`, 3 emplacements, export/import en texte - aucun serveur, aucun compte |
 
 ## Stack
@@ -563,7 +579,7 @@ npm run dev:test  # mode test : ressources illimitées, chantiers/recrues instan
                   #    bouton « Attaque » pour déclencher un assaut à la demande
 npm run build     # production dans dist/ (châssis, art et récit en trois morceaux)
 npm run preview   # tester le build
-npm test          # 1 864 tests Vitest sur les règles du jeu
+npm test          # 1 882 tests Vitest sur les règles du jeu
 ```
 
 Les sept parcours de bout en bout sont en Playwright **Python** - la technologie déjà présente au

@@ -33,6 +33,8 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
   const viser = useRef<(e: PointerEvent) => void>(() => {})
   const [mode, setMode] = useState<'pied' | 'survol'>('pied')
   const [pret, setPret] = useState(false)
+  // le chef suit ses hommes tant qu'on ne le fait pas marcher soi-même
+  const [suit, setSuit] = useState(true)
   const [dit, setDit] = useState<{ nom: string; texte: string } | null>(null)
   const parole = useRef(dit)
   parole.current = dit
@@ -59,6 +61,15 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur() // Espace doit sauter, pas recliquer
     scene.current?.changer(m)
     setMode(m)
+    // du ciel on voit d'abord la place entière ; dans la peau du chef, on est avec ses hommes
+    suivre(m === 'pied')
+  }
+  const suivre = (oui: boolean) => {
+    const sc = scene.current
+    if (!sc) return
+    if (oui) sc.escorte.suivre()
+    else sc.escorte.lacher(sc.regard)
+    setSuit(oui)
   }
   useRetour(mode === 'pied', () => changer('survol'))
   // au téléphone, on retrouve la façon de voir choisie dans la cité
@@ -116,6 +127,8 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
       image = requestAnimationFrame(() => {
         try {
           sc = scene.current = new SceneExpedition(c, exp)
+          sc.escorte.lache = () => setSuit(false)
+          sc.regard.prise = () => sc?.escorte.lacher(sc.regard)
           if (import.meta.env.DEV) (window as unknown as { __expedition?: SceneExpedition | null }).__expedition = sc
           image = requestAnimationFrame(boucle)
         } catch (e) {
@@ -147,6 +160,7 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
       const bas = b.getBoundingClientRect().bottom
       b.style.setProperty('--bas', `${o && o.bottom > bas - 40 ? Math.round(bas - o.top + 12) : 12}px`)
     }
+    const poses: [number, number, number][] = []
     const poser = (el: HTMLElement | null | undefined, p: [number, number, number] | null, texte = '', part = 1) => {
       if (!el) return
       const [x, y, , w] = p ? sc.projeter(p) : [0, 0, 0, -1]
@@ -155,7 +169,13 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
       el.style.display = ''
       el.style.setProperty('--part', `${part * 100}%`)
       el.classList.toggle('faible', part < 0.35)
-      el.style.transform = `translate(-50%,-100%) translate(${((x * 0.5 + 0.5) * b.clientWidth).toFixed(1)}px,${((0.5 - y * 0.5) * b.clientHeight).toFixed(1)}px)`
+      const px = (x * 0.5 + 0.5) * b.clientWidth
+      // sous la barre du haut, et jamais l'une sur l'autre
+      let py = Math.max(tel ? 86 : 0, (0.5 - y * 0.5) * b.clientHeight)
+      const large = 12 + texte.length * 7.4
+      for (const q of poses) if (Math.abs(q[0] - px) < (q[2] + large) / 2 && Math.abs(q[1] - py) < 34) py = q[1] + 34
+      poses.push([px, py, large])
+      el.style.transform = `translate(-50%,-100%) translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`
     }
     const { mur, id } = VILLAGES_PAR_ID[exp.villageId]
     const q = exp.battle.secteurs[0]
@@ -184,6 +204,8 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
       if (sc?.regard.mode !== 'pied') return
       if (parole.current) return clore()
       const r = c.getBoundingClientRect()
+      sc.escorte.lacher(sc.regard)
+      sc.regard.arreter()
       sc.regard.but2 = sc.viserSol(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2)
     }
     const molette = (e: WheelEvent) => {
@@ -247,6 +269,11 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
       )}
       {auDoigt && pret && mode === 'pied' && !fini && <Tactile regard={() => scene.current?.regard} debut={clore} toucher={(e) => viser.current(e.nativeEvent)} />}
       {!pret && <div className="v3d-attente">La colonne approche…</div>}
+      {tel && !fini && (
+        <button className="tel-suivre" aria-pressed={suit} onClick={() => suivre(!suit)}>
+          {suit ? 'Suivi auto' : 'Suivre'}
+        </button>
+      )}
       {tel ? (
         !fini && (
           <button
@@ -271,6 +298,11 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
               Vue du ciel
             </button>
           </div>
+          {!fini && (
+            <button aria-pressed={suit} onClick={() => suivre(!suit)}>
+              {suit ? 'Suivi automatique' : 'Suivre mes hommes'}
+            </button>
+          )}
           <button onClick={quitter}>
             <Picto id="carte" /> Carte 2D
           </button>

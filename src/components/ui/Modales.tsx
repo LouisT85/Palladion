@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react'
 import { EVENTS_BY_ID } from '../../game/events'
 import { HAUTS_FAITS } from '../../game/hautsfaits'
-import { bonusHeros, heureDesArmes, peutPayer, useGame } from '../../game/store'
+import { bonusHeros, heureDesArmes, peutPayer, useGame, type AssautNocturne } from '../../game/store'
+import { Colore } from './Colore'
 import { useTelephone } from './feuille'
-import { Icone } from './Icones'
-import { Decision, Modale } from './Modale'
+import { Icone, Montant } from './Icones'
+import { Decision, Fenetre, Modale } from './Modale'
+import { RES } from '../../game/data'
+import type { ResourceId } from '../../game/types'
+import { lie } from './nombre'
 import { Picto } from './Picto'
 
 export function ModaleEvenement() {
@@ -18,51 +22,63 @@ export function ModaleEvenement() {
 
   return (
     <Decision cle={ev.defId}>
-      <div className="modale parchemin">
-        <h2>
-          <Picto e={def.emoji} /> {def.titre}
-        </h2>
+      <Fenetre
+        classe="parchemin"
+        titre={
+          <h2>
+            <Picto e={def.emoji} /> {def.titre}
+          </h2>
+        }
+        pied={
+          s.eventOutcome && (
+            <button className="principal" onClick={() => s.fermerEvenement()}>
+              Continuer
+            </button>
+          )
+        }
+      >
         {s.eventOutcome ? (
           <div className="issue">
             {s.eventOutcome.map((l, i) => (
-              <p key={i}>{l}</p>
+              <p key={i}>
+                <Colore>{l}</Colore>
+              </p>
             ))}
-            <button className="principal" style={{ width: '100%', marginTop: 12 }} onClick={() => s.fermerEvenement()}>
-              Continuer
-            </button>
           </div>
         ) : (
-          <>
-            <div className="recit">{def.texte}</div>
+          <div className="dilemme">
+            <div className="recit">
+              <Colore>{def.texte}</Colore>
+            </div>
             <div className="choix">
               {def.choices.map((c, i) => {
                 const coutOk = !c.cout || peutPayer(s.resources, c.cout)
+                const manque = (Object.entries(c.cout ?? {}) as [ResourceId, number][]).filter(([r, n]) => s.resources[r] < n)
                 const reqOk = !c.requiert || c.requiert(s)
                 const indice = sagesse && c.hint ? c.hint(ev.roll) : null
                 return (
-                  <div key={i}>
-                    <button
-                      style={{ width: '100%' }}
-                      disabled={!coutOk || !reqOk}
-                      onClick={() => s.choisirEvenement(i)}
-                    >
-                      {c.label}
-                      {!reqOk && c.requiertLabel ? ` - ${c.requiertLabel}` : ''}
-                    </button>
-                    {indice && <div className="murmure"><Picto id="chouette" /> {indice}</div>}
-                  </div>
+                  <button key={i} disabled={!coutOk || !reqOk} onClick={() => s.choisirEvenement(i)}>
+                    <Colore>{c.label}</Colore>
+                    {manque.length > 0 && ` - il manque ${manque.map(([r, n]) => `${Math.ceil(n - s.resources[r])} ${RES[r].nom.toLowerCase()}`).join(', ')}`}
+                    {!reqOk && c.requiertLabel ? ` - ${c.requiertLabel}` : ''}
+                    {indice && (
+                      <span className="murmure">
+                        <Picto id="chouette" /> {lie(indice)}
+                      </span>
+                    )}
+                  </button>
                 )
               })}
             </div>
             {!sagesse && def.choices.some((c) => c.hint) && (
-              <div style={{ fontSize: 11.5, color: '#8c7a55', marginTop: 10, fontStyle: 'italic' }}>
+              <p className="dilemme-note">
                 Avec la confiance d’Athéna (relation ≥ 25) - ou Cassandre à votre table - la vérité cachée de ce
                 dilemme vous serait murmurée…
-              </div>
+              </p>
             )}
-          </>
+          </div>
         )}
-      </div>
+      </Fenetre>
     </Decision>
   )
 }
@@ -100,22 +116,78 @@ export function ModaleJournal() {
   )
 }
 
+function Nuit({ a }: { a: AssautNocturne }) {
+  return (
+    <div className={`nuit${a.repousse ? ' tenue' : ''}`}>
+      <h3>
+        <Picto id={a.repousse ? 'bouclier' : 'flamme'} /> {a.repousse ? 'Assaut repoussé' : 'Village pillé'}
+      </h3>
+      <p>
+        {a.vague}
+        {a.champion && `, menés par ${a.champion}`}
+      </p>
+      {a.pans && <p>{a.repousse ? `À relever : ${a.pans}.` : `Entrés par ${a.pans}.`}</p>}
+      {(a.vol.length > 0 || a.morts > 0) && (
+        <div className="nuit-pertes">
+          {a.vol.map((v) => (
+            <Montant key={v.quoi} n={-v.n} id={v.quoi} />
+          ))}
+          {a.morts > 0 && (
+            <span>
+              {a.morts} mort{a.morts > 1 ? 's' : ''}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function ModaleHorsLigne() {
   const s = useGame()
   if (!s.offlineSummary) return null
+  const { duree, gains, nouvelles, assauts } = s.offlineSummary
   return (
     <div className="voile">
-      <div className="modale">
-        <h2>Pendant votre absence…</h2>
-        {s.offlineSummary.map((l, i) => (
-          <p key={i} style={{ margin: '5px 0', color: i === 0 ? '#e8dcc0' : '#cfc4a8' }}>
-            {l}
-          </p>
-        ))}
-        <button className="principal" style={{ width: '100%', marginTop: 12 }} onClick={() => s.fermerOffline()}>
-          Reprendre les rênes
-        </button>
-      </div>
+      <Fenetre
+        classe="absence"
+        titre="Pendant votre absence…"
+        sous={duree}
+        pied={
+          <button className="principal" onClick={() => s.fermerOffline()}>
+            Reprendre les rênes
+          </button>
+        }
+      >
+        {gains.length > 0 && (
+          <div className="absence-gains">
+            {gains.map((g) =>
+              g.quoi === 'villageois' ? (
+                <span key={g.quoi}>+{g.n} villageois</span>
+              ) : (
+                <Montant key={g.quoi} n={g.n} id={g.quoi} taille={19} signe />
+              ),
+            )}
+          </div>
+        )}
+        {nouvelles.length > 0 && (
+          <div className="absence-nouvelles">
+            {nouvelles.map((l, i) => (
+              <span key={i}>{lie(l)}</span>
+            ))}
+          </div>
+        )}
+        {assauts.length > 0 && (
+          <div className="absence-nuits">
+            {assauts.map((a, i) => (
+              <Nuit key={i} a={a} />
+            ))}
+          </div>
+        )}
+        {gains.length + nouvelles.length + assauts.length === 0 && (
+          <p>Rien à signaler - le village a dormi en paix.</p>
+        )}
+      </Fenetre>
     </div>
   )
 }
@@ -135,19 +207,25 @@ export function ModaleRapportBataille() {
   if (!r || s.victoire || (relief && vu !== r)) return null
   return (
     <div className="voile">
-      <div className="modale">
-        <h2>
-          <Picto e={r.emoji} /> {r.titre}
-        </h2>
+      <Fenetre
+        classe="bataille"
+        titre={
+          <h2>
+            <Picto e={r.emoji} /> {r.titre}
+          </h2>
+        }
+        pied={
+          <button className="principal" onClick={() => s.fermerBattleReport()}>
+            {r.emoji === '🏆' ? 'Gloire au village !' : 'Panser les plaies'}
+          </button>
+        }
+      >
         {r.lignes.map((l, i) => (
-          <p key={i} style={{ margin: '6px 0', color: '#cfc4a8', lineHeight: 1.5 }}>
-            {l}
+          <p key={i}>
+            <Colore>{l}</Colore>
           </p>
         ))}
-        <button className="principal" style={{ width: '100%', marginTop: 12 }} onClick={() => s.fermerBattleReport()}>
-          {r.emoji === '🏆' ? 'Gloire au village !' : 'Panser les plaies'}
-        </button>
-      </div>
+      </Fenetre>
     </div>
   )
 }

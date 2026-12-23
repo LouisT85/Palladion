@@ -230,7 +230,7 @@ describe('production pendant l’absence', () => {
     }
     // le résumé annonce la perte réelle - 80, pas les milliers de grains
     // théoriquement mangés : le joueur ne peut pas perdre ce qu'il n'avait pas
-    expect(s.offlineSummary).toContain('-80 grain')
+    expect(s.offlineSummary!.gains).toContainEqual({ quoi: 'grain', n: -80 })
     // la disette n'arrête pas les autres chantiers
     expect(s.resources.bois).toBeGreaterThan(50)
   })
@@ -361,8 +361,13 @@ describe('assauts nocturnes', () => {
     // huit heures laisseraient passer une trentaine de vagues : on s'arrête à 3
     expect(s.stats.perdus).toBe(3)
     expect(s.stats.repousses).toBe(0)
-    expect(s.offlineSummary!.filter((l) => l.includes('Assaut nocturne'))).toHaveLength(3)
-    expect(s.offlineSummary!.some((l) => l.includes('pillé'))).toBe(true)
+    const { assauts } = s.offlineSummary!
+    expect(assauts).toHaveLength(3)
+    expect(assauts.every((a) => !a.repousse && a.vague !== '')).toBe(true)
+    // deux nuits usent la palissade, la troisième abat la porte : on ne nomme que ce qui est tombé
+    expect(assauts.map((a) => a.pans)).toEqual(['', '', 'la porte de l’est'])
+    // ce qu'ils ont pris est ce qui a été compté, ressource par ressource
+    expect(assauts[0].vol.length).toBeGreaterThan(0)
 
     // la porte a cédé : la brèche reste ouverte jusqu'à réparation
     expect(s.wallHp).toBe(0)
@@ -466,18 +471,15 @@ describe('résumé de l’absence', () => {
 
   it('énumère ce qui a poussé, et rien d’autre', () => {
     const s = rechargerApres(3 * 60_000, socle())
-    const lignes = s.offlineSummary!
+    const { duree, gains, nouvelles, assauts } = s.offlineSummary!
 
-    expect(lignes[0]).toContain('Pendant votre absence')
-    expect(lignes[0]).toContain('3 min')
-    // trois ressources ont bougé, une seule ligne chacune…
-    expect(lignes.filter((l) => l.includes('bois'))).toHaveLength(1)
-    expect(lignes.filter((l) => l.includes('pierre'))).toHaveLength(1)
-    expect(lignes.filter((l) => l.includes('grain'))).toHaveLength(1)
+    expect(duree).toContain('3 min')
+    // trois ressources ont bougé, une seule mention chacune…
     // …et le bronze, qui n'a pas bougé d'une unité, ne mérite pas sa ligne :
     // un résumé qui annonce « +0 🪙 » fait douter le joueur de tout le reste
-    expect(lignes.some((l) => l.includes('bronze'))).toBe(false)
-    expect(lignes).toHaveLength(4)
+    expect(gains.map((g) => g.quoi)).toEqual(['bois', 'pierre', 'grain'])
+    expect(nouvelles).toEqual([])
+    expect(assauts).toEqual([])
   })
 
   it('dit franchement que rien ne s’est passé quand le village a dormi en paix', () => {
@@ -488,8 +490,7 @@ describe('résumé de l’absence', () => {
       buildings: niveaux({ agora: 1 }),
       resources: { bois: STOCKAGE[1], pierre: STOCKAGE[1], grain: STOCKAGE[1], bronze: STOCKAGE[1] },
     })
-    expect(s.offlineSummary).toHaveLength(2)
-    expect(s.offlineSummary![1]).toContain('Rien à signaler')
+    expect(s.offlineSummary).toMatchObject({ gains: [], nouvelles: [], assauts: [] })
   })
 })
 
@@ -505,7 +506,7 @@ describe('chantiers, recrues et effets différés échus', () => {
     expect(s.buildings.remparts.level).toBe(2)
     expect(s.buildings.remparts.targetLevel).toBeUndefined()
     expect(s.buildings.remparts.busyUntil).toBeUndefined()
-    expect(s.offlineSummary!.some((l) => l.includes('Remparts achevé(e) au niveau 2'))).toBe(true)
+    expect(s.offlineSummary!.nouvelles.some((l) => l.includes('Remparts : niveau 2 achevé'))).toBe(true)
     // muraille neuve : tous ses points, y compris l'épaississement d'un héros
     expect(s.wallHp).toBe(murMax(s))
     expect(s.wallHp).toBe(WALL_HP[2])
@@ -519,7 +520,7 @@ describe('chantiers, recrues et effets différés échus', () => {
     expect(s.buildings.caserne.level).toBe(0)
     expect(s.buildings.caserne.targetLevel).toBe(1)
     expect(s.buildings.caserne.busyUntil).toBeGreaterThan(now)
-    expect(s.offlineSummary!.some((l) => l.includes('Caserne'))).toBe(false)
+    expect(s.offlineSummary!.nouvelles.some((l) => l.includes('Caserne'))).toBe(false)
   })
 
   it('sort de la caserne les recrues formées, et seulement celles-là', () => {
@@ -548,7 +549,7 @@ describe('chantiers, recrues et effets différés échus', () => {
     expect(s.recruitQueue[0].unit).toBe('archer')
     expect(s.recruitQueue[0].restant).toBe(3)
     expect(s.recruitQueue[0].finishAt).toBeGreaterThan(now)
-    expect(s.offlineSummary!.some((l) => l.includes('5 recrue'))).toBe(true)
+    expect(s.offlineSummary!.nouvelles.some((l) => l.includes('5 recrues ont'))).toBe(true)
   })
 
   it('déclenche les effets différés échus et garde les autres pour plus tard', () => {
@@ -591,7 +592,7 @@ describe('chantiers, recrues et effets différés échus', () => {
     })
     // huit heures donneraient 640 naissances : les maisons en arrêtent 15
     expect(nourri.pop).toBe(POP_CAP[2])
-    expect(nourri.offlineSummary!.some((l) => l.includes(`+${POP_CAP[2] - 7} villageois`))).toBe(true)
+    expect(nourri.offlineSummary!.gains).toContainEqual({ quoi: 'villageois', n: POP_CAP[2] - 7 })
 
     /*
      * Le même village le grenier vide : on ne fait pas d'enfants sur une
@@ -606,7 +607,7 @@ describe('chantiers, recrues et effets différés échus', () => {
     })
     expect(affame.resources.grain).toBe(0)
     expect(affame.pop).toBe(7)
-    expect(affame.offlineSummary!.some((l) => l.includes('villageois'))).toBe(false)
+    expect(affame.offlineSummary!.gains.some((g) => g.quoi === 'villageois')).toBe(false)
   })
 })
 

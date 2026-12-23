@@ -1,3 +1,4 @@
+import { charger } from '../../charger'
 import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { GEO_EXPEDITION } from '../../game/combat'
 import { BUILDINGS, MODE_TEST, UNITS, UNIT_IDS, WALL_HP, troupes as troupes0 } from '../../game/data'
@@ -60,6 +61,7 @@ import { Astuce } from './Infobulle'
 import { dec } from './nombre'
 import { BlocDuel } from './Duel'
 import { BarreOrdres } from './Ordres'
+import { OrdresTelephone } from './Telephone'
 import '../../vue3d/expedition/expedition.css'
 
 /**
@@ -570,7 +572,7 @@ export function PanneauExpeditions() {
 const VUE_EXPEDITION: VueScene = { w: 900, h: 560, zMin: 1.6, zMax: 2.05 }
 const lireBatailleExpedition = () => useGame.getState().expedition?.battle ?? null
 
-const VueExpedition = lazy(() => import('../../vue3d/expedition/VueExpedition'))
+const VueExpedition = lazy(() => charger(() => import('../../vue3d/expedition/VueExpedition')))
 
 /** le relief se joue si la machine le permet, et si le joueur n'a pas choisi la carte */
 const reliefPossible = () => typeof WebGL2RenderingContext !== 'undefined' && import.meta.env.MODE !== 'test'
@@ -648,24 +650,19 @@ function CommandesTelephone({ exp }: { exp: ExpeditionEnCours }) {
   const eux = exp.battle.fighters.filter((f) => f.camp === 'defense' && f.etat !== 'mort').length
   return (
     <>
-      <section className="tel-suivi" aria-label="Suivi de l’assaut">
+      <section className="tel-raid" aria-label="Suivi de l’assaut">
         <b>{titreExpedition(exp)}</b>
-        <span className="forces" role="img" aria-label={`${nous} des vôtres contre ${eux} défenseurs`}>
-          <span>{nous}</span>
+        <span className="tel-forces" role="img" aria-label={`${nous} des vôtres contre ${eux} défenseurs`}>
+          <b>{nous}</b>
           <i style={{ ['--part' as string]: `${(nous / Math.max(1, nous + eux)) * 100}%` }} />
-          <span>{eux}</span>
+          <b>{eux}</b>
+          {v.mur > 0 && exp.battle.breche && <span>Brèche</span>}
         </span>
-        {v.mur > 0 && exp.battle.breche && <span className="tel-breche">Brèche ouverte</span>}
         <button className={sur ? 'danger' : undefined} onClick={() => (sur ? retraite() : setSur(true))}>
           {sur ? 'Confirmer la retraite' : 'Retraite'}
         </button>
       </section>
-      <div className="tel-ordres">
-        <div className="tel-rang">
-          <BarreOrdres />
-          <DieuxRapides />
-        </div>
-      </div>
+      <OrdresTelephone />
     </>
   )
 }

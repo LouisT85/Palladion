@@ -535,6 +535,24 @@ body:has(.app.tel) .plan-zone-jetons {
   z-index: 16;
   width: 84px;
 }
+.app.tel .tel-suivre {
+  position: absolute;
+  top: 106px;
+  right: 8px;
+  z-index: 16;
+  width: 84px;
+  min-height: 42px;
+  padding: 0 4px;
+  border-color: #35526d;
+  border-radius: 10px;
+  background: #142536d9;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.app.tel .tel-suivre[aria-pressed='true'] {
+  border-color: var(--gold-sombre);
+  color: var(--gold);
+}
 .app.tel .v3d-lieux {
   position: absolute;
   top: 0;
@@ -585,13 +603,23 @@ body:has(.app.tel) .plan-zone-jetons {
   font-size: 14.5px;
 }
 /* la barre d'état du téléphone prend parfois trente pixels de plus : la colonne descend jusqu'au coin, le bouton se range à côté d'elle */
-@media (max-height: 350px) and (orientation: landscape) {
+@media (max-height: 379px) and (orientation: landscape) {
   /* en plein assaut, « Ordres » laisse la place à la barre du bas : la colonne est plus courte, le coin est libre */
   .app.tel .scene:not(:has(> .tel-ordres)) :is(.tel-tour, .v3d-saut) {
     right: 104px;
   }
   .app.tel .scene:not(:has(> .tel-ordres)) .v3d-appel {
     right: 184px;
+  }
+}
+/* en plein assaut, les ordres tiennent le bas : ce que le chef peut faire ici monte au-dessus du saut */
+@media (orientation: landscape) {
+  .app.tel :is(.scene, .exp3d):has(> .tel-ordres) .v3d-appel {
+    right: 14px;
+    bottom: 84px;
+  }
+  .app.tel :is(.scene, .exp3d):has(> .tel-ordres .tel-etat) .v3d-appel {
+    bottom: 114px;
   }
 }
 /* la réglette de fluidité tient à gauche de la colonne, sous la barre */
@@ -717,47 +745,64 @@ body:has(.app.tel) .plan-zone-jetons {
   top: 54px !important;
 }
 
-/* ── l'assaut : une ligne en haut, une rangée en bas, le champ de bataille entre les deux ── */
+/* ── l'assaut : les fronts en direct sur le côté, les ordres repliés en bas, le champ de bataille entre les deux ── */
 .tel-suivi {
   position: absolute;
   top: 8px;
   left: 8px;
-  z-index: 14;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  max-width: calc(100% - 110px);
-  height: 42px;
-  padding: 0 4px 0 12px;
-  border-radius: 10px;
-  background: #0d1722d9;
+  z-index: 16;
+  display: grid;
+  gap: 5px;
+  width: 152px;
+}
+.tel-suivi button {
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 9px;
+  background: #0d1722cc;
   color: #f0e8d8;
-  font-size: 13.5px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
-.tel-suivi > b {
-  overflow: hidden;
-  color: var(--gold);
-  text-overflow: ellipsis;
-}
-.tel-suivi .forces {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  font-weight: 700;
-}
-.tel-suivi .forces i {
-  --ton: #7fc4ff;
+.tel-suivi .front {
+  --ton: var(--ok);
   position: relative;
-  width: 74px;
-  height: 7px;
-  border-radius: 4px;
-  background: #e4573a;
+  display: grid;
+  grid-template-columns: 1fr 88px;
+  align-items: center;
+  height: 40px;
+  padding: 0 4px 4px 8px;
+  overflow: hidden;
+  text-align: left;
+}
+.tel-suivi .front.a1 {
+  --ton: #e39a3c;
+}
+.tel-suivi .front.a2 {
+  --ton: #e4573a;
+  background: #4a1a12d9;
+}
+.tel-suivi .front canvas {
+  width: 88px;
+  height: 34px;
+}
+.tel-suivi .quoi {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.tel-suivi .compte {
+  display: flex;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.tel-suivi .compte b:first-child {
+  color: #8fcbff;
+}
+.tel-suivi .compte b:last-child {
+  color: #ff8a70;
 }
 /* des aplats rognés, comme sur l'ordinateur : le premier dégradé arrondi fige l'image une fois */
-.tel-suivi .forces i::after,
+.tel-forces i::after,
 .tel-suivi .front::after {
   content: '';
   position: absolute;
@@ -768,43 +813,119 @@ body:has(.app.tel) .plan-zone-jetons {
 }
 .tel-suivi .front::after {
   top: auto;
-  height: 4px;
-  border-radius: 0 0 5px 5px;
+  height: 3px;
+  border-radius: 0;
 }
-.tel-suivi .fronts {
-  display: flex;
-  gap: 4px;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.tel-suivi button {
-  flex: none;
-  min-height: 36px;
+.tel-suivi .suivre {
+  height: 34px;
   padding: 0 10px;
-  border-color: transparent;
-  background: #1d3448;
-  font-size: 13px;
-}
-.tel-suivi .front {
-  --ton: var(--ok);
-  position: relative;
-}
-.tel-suivi .front.a1 {
-  --ton: #e39a3c;
-}
-.tel-suivi :is(.front.a2, .front.a3) {
-  --ton: #e4573a;
+  overflow: hidden;
+  font-size: 12.5px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .tel-suivi [aria-pressed='true'] {
   box-shadow: inset 0 0 0 1.5px var(--gold);
 }
-.tel-suivi .danger {
+/* les forces en présence, dans la barre */
+.tel-forces {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  color: #f0e8d8;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tel-forces i {
+  --ton: #7fc4ff;
+  position: relative;
+  flex: 0 1 64px;
+  height: 8px;
+  border-radius: 4px;
+  background: #e4573a;
+}
+.tel-forces span {
+  overflow: hidden;
+  color: var(--gold);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+/* loin de chez soi : le nom de la place, les deux camps, et la retraite */
+.tel-raid {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: calc(100% - 110px);
+  height: 42px;
+  padding: 0 4px 0 12px;
+  border-radius: 10px;
+  background: #0d1722d9;
+  white-space: nowrap;
+}
+.tel-raid > b {
+  overflow: hidden;
+  color: var(--gold);
+  font-size: 13.5px;
+  text-overflow: ellipsis;
+}
+.tel-raid .tel-forces {
+  flex: none;
+}
+.tel-raid .tel-forces i {
+  flex: 0 0 64px;
+}
+.tel-raid button {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border-color: transparent;
+  background: #1d3448;
+  font-size: 13px;
+}
+.tel-raid .danger {
   background: #8a3322;
 }
-.tel-breche {
-  color: #ffb39c;
-  font-weight: 700;
+/* le plan et les lieux attendront la paix : les tuiles disent déjà où l'on se bat */
+.app.tel .scene:has(> .tel-ordres) .v3d-plan > :is(svg, button:not(.v3d-bascule)) {
+  display: none;
+}
+.tel-replie,
+.tel-plier {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 20px;
+  background: #0d1722d9;
+  color: #f0e8d8;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tel-replie b {
+  color: #ff9a86;
+}
+.tel-replie .pli {
+  color: var(--gold);
+}
+.tel-plier {
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: 9px;
+  font-size: 12.5px;
 }
 .tel-ordres {
   position: absolute;
@@ -948,7 +1069,7 @@ body:has(.app.tel) .plan-zone-jetons {
   white-space: nowrap;
 }
 .tel-ordres .moral-jauge {
-  flex: 0 0 84px;
+  flex: 0 0 72px;
 }
 
 /* ── le bilan d'une expédition : en pied d'écran, la place prise reste à voir ── */
@@ -1185,17 +1306,174 @@ body:has(.app.tel) .victoire-detail {
   }
 }
 
-/* un récit et sa décision : le bouton reste au pied, le texte défile dessous sans dépasser */
-body:has(.app.tel) .modale:not(.modale-chassis):not(.choix-mode) {
+/* ── les fenêtres sans croix : tout se lit d'un coup, couché, sans rien faire défiler ── */
+body:has(.app.tel) .voile:has(> .fenetre) {
+  padding: 6px max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
+}
+body:has(.app.tel) .fenetre {
+  max-height: 100%;
+}
+body:has(.app.tel) .modale.scene-exp {
   max-height: calc(100dvh - 16px);
-  padding: 14px 20px 0;
+  padding: 14px 20px;
 }
-body:has(.app.tel) .modale:not(.modale-chassis):not(.choix-mode) > :last-child {
-  margin-bottom: 14px;
+body:has(.app.tel) .fenetre-tete {
+  padding: 10px 18px 0;
 }
-body:has(.app.tel) .modale:not(.modale-chassis) > button.principal:last-child {
-  margin-bottom: 0;
-  border-radius: 10px 10px 0 0;
+body:has(.app.tel) .fenetre h2 {
+  margin-bottom: 8px;
+  padding-bottom: 5px;
+  font-size: 18px;
+}
+body:has(.app.tel) .fenetre-corps {
+  padding: 0 18px 12px;
+}
+body:has(.app.tel) .fenetre-corps > p {
+  margin: 4px 0;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+body:has(.app.tel) .fenetre-pied {
+  padding: 0 18px 10px;
+}
+body:has(.app.tel) .modale.parchemin .recit,
+body:has(.app.tel) .issue,
+body:has(.app.tel) .acte-recit p {
+  font-size: 14px;
+  line-height: 1.42;
+}
+body:has(.app.tel) .choix {
+  gap: 7px;
+}
+body:has(.app.tel) .choix button {
+  min-height: 44px;
+  padding: 5px 12px;
+  font-size: 13.5px;
+  line-height: 1.3;
+}
+body:has(.app.tel) .choix .murmure {
+  margin-top: 1px;
+  font-size: 12px;
+}
+@media (min-width: 621px) {
+  body:has(.app.tel) .fenetre:is(.parchemin, .absence, .bataille) {
+    max-width: 780px;
+  }
+  /* le récit à gauche, la décision à droite, sous le pouce */
+  body:has(.app.tel) .dilemme {
+    display: grid;
+    grid-template: auto 1fr / 2fr 3fr;
+    column-gap: 20px;
+  }
+  body:has(.app.tel) .dilemme .choix {
+    grid-area: 1 / 2 / 3 / 3;
+    margin: 0;
+  }
+  body:has(.app.tel) .fenetre-sous {
+    margin: 0;
+  }
+  /* un acte se lit sur deux colonnes ; son bouton aussi monte près du titre */
+  body:has(.app.tel) :is(.acte-recit:only-child, .acte-ordres, .acte-fin) {
+    columns: 2;
+    column-gap: 24px;
+  }
+  body:has(.app.tel) .acte-recit p {
+    margin: 0 0 7px;
+    font-size: 13.5px;
+    line-height: 1.38;
+  }
+  body:has(.app.tel) .acte-objectifs-liste {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  body:has(.app.tel) .acte-objectifs-liste h3 {
+    display: none;
+  }
+  body:has(.app.tel) .acte-obj {
+    margin: 0;
+    padding-bottom: 3px;
+    break-inside: avoid;
+    font-size: 12.5px;
+    line-height: 1.22;
+  }
+  body:has(.app.tel) .ao-pourquoi {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.2;
+  }
+  body:has(.app.tel) :is(.acte-heros, .acte-defaite) {
+    margin: 0 0 6px;
+    padding-block: 5px;
+    break-inside: avoid;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+  body:has(.app.tel) .acte-heros {
+    padding: 0;
+  }
+  body:has(.app.tel) .acte-bandeau {
+    margin-bottom: 6px;
+    padding-bottom: 4px;
+  }
+  body:has(.app.tel) .acte-bandeau > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 12px;
+  }
+  body:has(.app.tel) .acte-bandeau :is(h2, p) {
+    margin: 0;
+    padding: 0;
+    line-height: 1.3;
+  }
+  body:has(.app.tel) .acte-modale .fenetre-corps {
+    padding-bottom: 8px;
+  }
+  body:has(.app.tel) .acte-modale .fenetre-pied {
+    align-items: center;
+  }
+  /* le bouton monte à côté du titre : la hauteur va aux nouvelles */
+  body:has(.app.tel) .fenetre:is(.absence, .acte-modale) {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / 1fr auto;
+  }
+  body:has(.app.tel) .absence .fenetre-tete {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding-top: 16px;
+  }
+  body:has(.app.tel) :is(.absence, .acte-modale) .fenetre-pied {
+    grid-area: 1 / 2;
+    padding: 10px 18px 8px 0;
+  }
+  body:has(.app.tel) :is(.absence, .acte-modale) .fenetre-pied button {
+    padding-inline: 22px;
+  }
+  body:has(.app.tel) :is(.absence, .acte-modale) .fenetre-corps {
+    grid-column: 1 / -1;
+  }
+  body:has(.app.tel) .absence-gains {
+    margin: 0 0 8px;
+    font-size: 15px;
+  }
+  body:has(.app.tel) .absence-nouvelles {
+    gap: 2px 20px;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  body:has(.app.tel) .absence-nuits {
+    gap: 8px;
+    margin-top: 8px;
+  }
+  body:has(.app.tel) .nuit {
+    padding: 7px 10px;
+  }
+  body:has(.app.tel) .nuit p {
+    font-size: 12.5px;
+    line-height: 1.32;
+  }
 }
 
 /* ── la leçon de Zeus : il laisse voir ce dont il parle ── */

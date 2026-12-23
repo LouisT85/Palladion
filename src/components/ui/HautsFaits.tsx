@@ -9,7 +9,7 @@ import {
 } from '../../game/hautsfaits'
 import { snapHautFait, useGame } from '../../game/store'
 import { Astuce } from './Infobulle'
-import { Modale } from './Modale'
+import { Fenetre, Modale } from './Modale'
 import { Picto } from './Picto'
 
 /*
@@ -140,8 +140,24 @@ export function ModaleFinPartie() {
   if (!fin) return null
   return (
     <div className="voile">
-      <div className="modale fin-regne">
-        <h2>Fin du règne</h2>
+      <Fenetre
+        classe="fin-regne"
+        titre="Fin du règne"
+        pied={
+          <>
+            <button onClick={() => s.fermerFin()}>Contempler encore</button>
+            <button
+              className="principal"
+              onClick={() => {
+                s.fermerFin()
+                s.reset()
+              }}
+            >
+              Fonder une nouvelle cité
+            </button>
+          </>
+        }
+      >
         <div className="fin-score">{fin.score}</div>
         <div className="fin-titre">{fin.titre}</div>
         <div className="fin-desc">{fin.desc}</div>
@@ -154,22 +170,7 @@ export function ModaleFinPartie() {
           {s.hautsFaits.length}/{HAUTS_FAITS.length} hauts faits · {s.stats.repousses} assauts repoussés ·{' '}
           {s.stats.evenements} dilemmes tranchés
         </div>
-        <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-          <button style={{ flex: 1 }} onClick={() => s.fermerFin()}>
-            Contempler encore
-          </button>
-          <button
-            className="principal"
-            style={{ flex: 1 }}
-            onClick={() => {
-              s.fermerFin()
-              s.reset()
-            }}
-          >
-            Fonder une nouvelle cité
-          </button>
-        </div>
-      </div>
+      </Fenetre>
     </div>
   )
 }

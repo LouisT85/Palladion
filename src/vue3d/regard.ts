@@ -173,6 +173,11 @@ export class Regard {
   /** l'écran de création : à quelle distance on se regarde */
   cadre = 2.6
   private face = 0
+  /** ce que le chef ne quitte pas des yeux pendant qu'il suit ses hommes ; tourner la tête l'en détache un instant */
+  veille: V3 | null = null
+  /** on se bat là-bas : le champ se resserre, et le chef s'écarte du milieu de l'image */
+  serre = false
+  private pres = 0
   /** une conversation est ouverte : on ne marche pas en parlant */
   occupe = false
   touches = new Set<string>()
@@ -480,6 +485,19 @@ export class Regard {
     const b = y - 0.24
     return { y, large: !o || (o.libre(x + 0.2, z + 0.2, b) && o.libre(x - 0.2, z + 0.2, b) && o.libre(x + 0.2, z - 0.2, b) && o.libre(x - 0.2, z - 0.2, b)) }
   }
+  /** s'y tient-on à l'aise ? */
+  tient(x: number, z: number): boolean {
+    return !!this.pied(x, z, 0)?.large
+  }
+  /** rien n'arrête le regard, à hauteur d'épaule ou à celle-ci, d'un point à l'autre */
+  degage(x0: number, z0: number, x1: number, z1: number, y = 1.7): boolean {
+    const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.4)
+    for (let i = 1; i <= n; i++) {
+      const [x, z] = [mix(x0, x1, i / n), mix(z0, z1, i / n)]
+      if (this.masque(x, Math.max(this.pays.fond, this.pays.hauteur(x, z, this.douve)) + y, z)) return false
+    }
+    return true
+  }
   /** un mur, une maison ont changé : la carte des passages est à refaire */
   arpenter(): void {
     this.itineraire = new Itineraire(this.pied)
@@ -758,13 +776,22 @@ export class Regard {
           }
         }
         // la caméra se range derrière le marcheur, sauf si l'on regarde ailleurs
-        if (this.but2 && this.main > 1.2) this.plac += tour(Math.atan2(dx, -dz) - this.plac) * (1 - Math.exp(-dt * 1.5))
+        if (this.but2 && this.main > 1.2 && !this.veille) this.plac += tour(Math.atan2(dx, -dz) - this.plac) * (1 - Math.exp(-dt * 1.5))
       } else if (this.vise && this.main > 0.4) {
         const e = tour(this.vise - this.plac)
         this.plac += e * (1 - Math.exp(-dt * 3))
         this.corps += tour(Math.PI - this.vise - this.corps) * (1 - Math.exp(-dt * 6))
         if (Math.abs(e) < 0.03) this.vise = 0
       }
+    }
+    if (this.veille && this.main > 2.2) {
+      const [x, y, z] = this.veille
+      const d = Math.hypot(x - this.px, z - this.pz)
+      const k = 1 - Math.exp(-dt * 2.4)
+      if (d > 1) this.plac += tour(Math.atan2(x - this.px, this.pz - z) - this.plac) * k
+      this.psite = mix(this.psite, borne(Math.atan2(y - this.py, Math.max(4, d)) - 0.24, -0.6, 0.3), k)
+      // arrêté, il se tient face à ce qu'il regarde
+      if (!dx && !dz) this.corps += tour(Math.PI - this.plac - this.corps) * (1 - Math.exp(-dt * 6))
     }
     const n = Math.hypot(dx, dz)
     let v = 0
@@ -1092,7 +1119,8 @@ export class Regard {
       const d: V3 = [Math.sin(this.plac) * c, Math.sin(this.psite), -Math.cos(this.plac) * c]
       // l'épaule se resserre au lieu d'entrer dans le mur que l'on longe
       const voute = this.recul > 0 && this.enGalerie()
-      let large = this.recul > 0 && !voute ? Math.min(0.4, this.recul * 0.12) : 0
+      this.pres = mix(this.pres, this.serre && this.veille && this.main > 2.2 && this.recul > 0 ? 1 : 0, 1 - Math.exp(-dt * 1.4))
+      let large = this.recul > 0 && !voute ? Math.min(0.4, this.recul * 0.12) + 0.55 * this.pres : 0
       const [cx, cz] = [Math.cos(this.plac), Math.sin(this.plac)]
       while (large > 0.05 && this.masque(s.x + cx * (large + 0.2), this.oeilY, s.z + cz * (large + 0.2))) large -= 0.1
       this.cote = mix(this.cote, Math.max(0, large), 1 - Math.exp(-dt * 7))
@@ -1140,7 +1168,7 @@ export class Regard {
       oeil[1] = mix(oeil[1], Math.min(oeil[1], this.py + 1.22), this.voute)
       // et sur un écran étroit, il se tourne vers le chef qui longe un pilier
       const e = this.voute * Math.max(0, 1 - ratio) * 3.2
-      return { oeil, cible: [tete[0] + d[0] * 4 + (this.px - tete[0]) * e, tete[1] + d[1] * 4, tete[2] + d[2] * 4 + (this.pz - tete[2]) * e], fov: 0.95 + 0.07 * this.large }
+      return { oeil, cible: [tete[0] + d[0] * 4 + (this.px - tete[0]) * e, tete[1] + d[1] * 4, tete[2] + d[2] * 4 + (this.pz - tete[2]) * e], fov: 0.95 + 0.07 * this.large - 0.24 * this.pres }
     }
     if (this.mode === 'visite') {
       this.tv += dt

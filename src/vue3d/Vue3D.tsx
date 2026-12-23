@@ -20,7 +20,7 @@ import { Scene3D } from './scene'
 import { devant, etatPan, posteDe, vuesDe, type Destination, type Vue } from './suivi'
 import { SuiviBataille, type Filme } from './SuiviBataille'
 import { ECHELONS, qualiteChoisie, type Qualite } from './dosage'
-import { empiler } from './etiquettes'
+import { empiler, LEGENDE } from './etiquettes'
 import { Tactile } from './Tactile'
 import { hauteur, LIEUX, R_MUR } from './terrain'
 import './vue3d.css'
@@ -264,7 +264,9 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       el.style.transform = `translate(-50%,-100%) translate(${px.toFixed(1)}px,${((0.5 - y * 0.5) * b.clientHeight).toFixed(1)}px)`
     })
     const poses: [number, number, number][] = []
-    for (const k of BUILDING_IDS) {
+    // du plus bas dans l'image au plus haut : les noms s'étagent dans l'ordre des toits
+    const bas = new Map(BUILDING_IDS.map((k) => [k, sc.projeter([LIEUX[k].x, LIEUX[k].h, LIEUX[k].z])[1]]))
+    for (const k of [...BUILDING_IDS].sort((a, b) => bas.get(a)! - bas.get(b)!)) {
       const el = etiquettes.current[k]
       if (!el) continue
       const e = s.buildings[k]
@@ -279,7 +281,10 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       const montre = s.tutoriel !== null && !!ETAPES[s.tutoriel]?.cibles?.includes(`carte-${k}`)
       // une enceinte entamée se dit sur la carte : après un pillage, rien n'en parlait
       const mur = k === 'remparts' && e.level > 0 && !chantier ? s.wallHp / murMax(s) : 1
-      const vu = attend || sc.regard.mode === 'survol' && !s.battle && (s.tutoriel !== null ? montre : e.level === 0 || mur < 0.7 || chantier || manque > 0 || sc.survol === k || s.selected === k)
+      const parle = attend || sc.regard.mode === 'survol' && !s.battle && (s.tutoriel !== null ? montre : e.level === 0 || mur < 0.7 || chantier || manque > 0 || sc.survol === k || s.selected === k)
+      // rien à en dire : il porte quand même son nom, en petit, pour qu'on le reconnaisse d'un coup d'œil
+      const calme = !parle && s.tutoriel === null && !s.battle && k !== 'remparts' && (sc.regard.mode === 'survol' || (o !== null && loin < 40))
+      const vu = parle || calme
       const [x, y, , w] = sc.projeter([l.x, hauteur(l.x, l.z) + (e.level === 0 && !chantier ? 1.8 : montre ? l.h * 0.35 : l.h + 1.2), l.z])
       const [mg, md] = sc.regard.marges
       const px = (x * 0.5 + 0.5) * b.clientWidth
@@ -287,22 +292,25 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
         el.style.display = 'none'
         continue
       }
-      const nom = BUILDINGS[k].nom
+      const nom = petit || calme ? LEGENDE[k].nom : BUILDINGS[k].nom
       // au téléphone, le trait pointillé dit déjà « à bâtir » et l'orangé « il manque du monde »
-      const texte = mur < 0.7 ? `${nom} : ${mur < 0.02 ? 'à terre' : `${Math.round(mur * 100)} %`}` : petit && !chantier && s.tutoriel === null && (e.level === 0 || manque > 0) ? (manque > 0 ? `${nom} · ${manque}` : nom) : chantier ? `${nom} : ${ouvrage(s, k).mot.toLowerCase()}` : e.level === 0 ? `Bâtir : ${nom}` : manque > 0 ? `${nom} : ${manque} poste${manque > 1 ? 's' : ''} libre${manque > 1 ? 's' : ''}` : `${nom}, niveau ${e.level}/4`
-      if (el.textContent !== texte) el.textContent = texte
-      el.className = `v3d-nom${montre ? ' montre' : ''}${e.level === 0 ? ' libre' : (manque > 0 || mur < 0.7) && !chantier ? ' manque' : ''}`
+      const texte = mur < 0.7 ? `${nom} : ${mur < 0.02 ? 'à terre' : `${Math.round(mur * 100)} %`}` : petit && !chantier && s.tutoriel === null && (e.level === 0 || manque > 0) ? (manque > 0 ? `${nom} · ${manque}` : nom) : chantier ? `${nom} : ${ouvrage(s, k).mot.toLowerCase()}` : e.level === 0 ? `Bâtir : ${nom}` : manque > 0 ? `${nom} : ${manque} poste${manque > 1 ? 's' : ''} libre${manque > 1 ? 's' : ''}` : calme ? nom : `${nom}, niveau ${e.level}/4`
+      if (el.lastChild!.textContent !== texte) el.lastChild!.textContent = texte
+      el.className = `v3d-nom${montre ? ' montre' : ''}${calme ? ' calme' : ''}${e.level === 0 ? ' libre' : (manque > 0 || mur < 0.7) && !chantier ? ' manque' : ''}`
       el.style.display = ''
       el.style.opacity = String(Scene3D.fondu(w))
       // un nom ne sort pas de l'image ni ne glisse sous un panneau : sept pixels par lettre, à peu près
-      const demi = montre ? 0 : texte.length * 3.6 + 12
+      const demi = montre ? 0 : texte.length * 3.6 + 20
       const bx = Math.min((1 - md) * b.clientWidth - demi, Math.max(mg * b.clientWidth + demi, px))
       // deux noms au même endroit : le second se pose au-dessus du premier
-      let by = (0.5 - y * 0.5) * b.clientHeight
+      const pied = (0.5 - y * 0.5) * b.clientHeight
+      let by = pied
       if (!montre) {
-        by = empiler(poses, bx, by, demi, petit ? 38 : 28, petit ? 40 : 30)
+        by = empiler(poses, bx, by, demi, 28, 30)
         poses.push([bx, by, demi])
       }
+      // poussé plus haut par un voisin, il garde un fil jusqu'à son toit
+      el.style.setProperty('--fil', `${Math.max(0, pied - by).toFixed(0)}px`)
       el.style.transform = `translate(-50%,-100%) translate(${bx.toFixed(1)}px,${by.toFixed(1)}px)`
     }
   }
@@ -764,7 +772,12 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
           if (e.pointerType === 'mouse' || !doigts.current) return
           nomme.current = b
           doigts.current.bas(e.nativeEvent)
-        }} />
+        }}>
+          <span className="signe" style={{ color: LEGENDE[b].couleur }}>
+            <Picto e={BUILDINGS[b].emoji} />
+          </span>
+          <span> </span>
+        </button>
       ))}
       {SECTEURS.map((q, i) => (
         <div key={q.id} ref={(el) => { pans.current[i] = el }} className="v3d-pan" style={{ display: 'none' }} />
@@ -821,7 +834,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       {!creation && pret && !panne && (
         <>
           <Plan scene={scene} mode={mode} aller={aller} ouvert={lieux} ouvrir={ouvrirLieux} changer={tel ? basculer : undefined} ordonner={tel && !assaut && !lecon ? () => ouvrirOrdres(!ordres) : undefined} />
-          <SuiviBataille mode={mode} filme={filme} regarder={regarder} rejoindre={rejoindre} suivre={suivreAction} tel={tel} />
+          <SuiviBataille scene={scene} mode={mode} filme={filme} regarder={regarder} rejoindre={rejoindre} suivre={suivreAction} tel={tel} />
           {tel && mode === 'survol' && (
             <button
               className="tel-tour"

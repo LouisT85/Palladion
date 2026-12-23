@@ -10,6 +10,7 @@ import {
   type EtatSiege,
 } from '../../game/siege'
 import { useGame } from '../../game/store'
+import { Fenetre } from './Modale'
 import { Picto } from './Picto'
 
 /*
@@ -119,8 +120,15 @@ export function ModaleFinSiege({ onFermer }: { onFermer: () => void }) {
 
   return (
     <div className="voile">
-      <div className="modale fin-regne">
-        <h2>Le Palladion est tombé</h2>
+      <Fenetre
+        classe="fin-regne"
+        titre="Le Palladion est tombé"
+        pied={
+          <button className="principal" onClick={onFermer}>
+            Recommencer le siège
+          </button>
+        }
+      >
         <div className="fin-score">{siege.tenues}</div>
         <div className="fin-titre">{siege.tenues === 1 ? 'vague tenue' : 'vagues tenues'}</div>
         <div className="fin-desc">
@@ -149,12 +157,7 @@ export function ModaleFinSiege({ onFermer }: { onFermer: () => void }) {
             Votre meilleur siège en avait tenu {siege.record}.
           </div>
         )}
-        <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-          <button className="principal" style={{ flex: 1 }} onClick={onFermer}>
-            Recommencer le siège
-          </button>
-        </div>
-      </div>
+      </Fenetre>
     </div>
   )
 }

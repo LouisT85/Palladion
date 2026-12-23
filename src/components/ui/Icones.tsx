@@ -443,7 +443,7 @@ export function Montant({ n, id, taille = 15, signe }: { n: number; id: IconeId;
   return (
     <span className="montant">
       {signe && n > 0 ? '+' : ''}
-      {String(n).replace('.', ',')}
+      {String(n).replace('.', ',').replace('-', '−')}
       <Icone id={id} taille={taille} />
     </span>
   )

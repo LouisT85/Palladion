@@ -290,6 +290,9 @@ export function tailleVague(wave: WaveUnit[]): number {
   return wave.reduce((a, w) => a + w.count, 0)
 }
 
+/** où en est l'assaut, en trois mots */
+export const PHASES: Record<BattleState['phase'], string> = { approche: 'L’ennemi approche', siege: 'Au pied des murs', melee: 'Mêlée', fini: 'L’assaut s’achève' }
+
 export function descVague(wave: WaveUnit[]): string {
   return wave.map((w) => `${w.count} ${nomDe(w.enemy, w.count)}`).join(', ')
 }

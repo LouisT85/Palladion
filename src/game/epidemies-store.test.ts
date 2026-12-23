@@ -341,7 +341,7 @@ describe('⚠️ une fièvre ne traverse pas une absence', () => {
     const s = useGame.getState()
     expect(epidemieActive(s.epidemie)).toBe(false)
     expect(s.villageois.some(estMalade)).toBe(false)
-    expect((s.offlineSummary ?? []).join(' ')).toContain('fièvre')
+    expect((s.offlineSummary?.nouvelles ?? []).join(' ')).toContain('fièvre')
   })
 
   it('et le crochet quotidien ne résout jamais deux journées d’un coup', () => {

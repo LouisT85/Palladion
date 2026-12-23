@@ -360,7 +360,7 @@ out vec4 o;
 uniform vec3 uOeil; uniform vec2 uBeni; // l'égide et l'ardeur, tant qu'elles durent
 uniform vec4 uMod; uniform float uPlage;
 uniform float uNeige, uMouille, uBrume, uSurvol, uGraine;
-uniform vec4 uSujet; // ce que l'on suit des yeux, et le rayon à dégager devant lui
+uniform vec4 uSujet; // ce que l'on suit des yeux, et le rayon à dégager devant lui ; négatif : la distance où un passant s'efface
 uniform sampler2DArray uMatA, uMatN;
 ${GLSL_COUCHES}
 ${TABLE}
@@ -387,6 +387,8 @@ void main(){
     if(vMat==7){ efface=max(efface,1.-v); if(v<=.02) discard; }
     else if(v<.99&&v<=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))) discard;
   }
+  // un passant qui frôle l'œil boucherait l'image : il s'efface lui aussi
+  if(uSujet.w<0.&&smoothstep(.6,1.,dist/-uSujet.w)*1.1-.1<=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))&&dist<-uSujet.w) discard;
   // une face vue de dos se retourne ; une face enroulée à l'envers mais tournée vers l'œil garde sa normale (les yeux des gens en luisaient)
   vec3 Ng=normalize(vN); float sens=gl_FrontFacing||dot(Ng,V)>0.?1.:-1.; vec3 N=vMat==7||vMat==18?Ng:Ng*sens;
   vec3 dPx=dFdx(vP), dPy=dFdy(vP);

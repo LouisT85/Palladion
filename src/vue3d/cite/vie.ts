@@ -259,7 +259,7 @@ const VOLETS = [P.bleu, P.vert, P.rouge, P.bleu]
 
 export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
   const n = rangDe(niv)
-  const a = new Atelier(new Maillage(97))
+  const a = new Atelier(new Maillage(97), true)
   const { m } = a
   m.usure = USURE[n]
   m.soigne = true

@@ -7,10 +7,14 @@ import type { Decor, Finition } from './commun'
  * Chaque édifice le confie donc à `Atelier.fin`, et on le pose ici par coins de
  * quartier de huit mètres, que la carte oublie dès qu'on s'éloigne. La portée
  * suit le palier de netteté : un téléphone s'en défait plus tôt.
+ *
+ * Il ne porte pas d'ombre. Les murs, les auvents et les ébauches des statues jettent
+ * déjà celles qu'on remarque ; les siennes, peintes trois fois par image, coûtaient
+ * autant que lui sans qu'on les retrouve d'une photo à l'autre.
  */
 
 /** jusqu'où on le montre, au palier 2 */
-const PORTEE = 26
+const PORTEE = 22
 const UN = (x: number, z: number) => new Float32Array([x, 0, z, 0, 1, 1, 1, 1, 0, 0, 0, 0])
 
 export class Finitions {
@@ -42,7 +46,7 @@ export class Finitions {
       if (q.done) {
         p.g = undefined
         p.coins = q.value.map(({ m, x, z }, i) => {
-          this.m.grouper(`menu-${b}-${i}`, m, true, undefined, [0, PORTEE])
+          this.m.grouper(`menu-${b}-${i}`, m, false, undefined, [0, PORTEE])
           return [`menu-${b}-${i}`, x, z]
         })
         this.placer(p)

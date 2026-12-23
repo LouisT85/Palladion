@@ -874,7 +874,7 @@ export class Scene3D {
         const [x, z, o] = [-42 + Math.cos(a) * r, 52 + Math.sin(a) * r, this.cam?.oeil]
         // elle s'élève à l'approche de l'œil, sans quoi une aile barre toute l'image
         const ecart = o ? Math.max(0, 14 - Math.hypot(x - o[0], z - o[2])) : 0
-        F.mouette.mettre(x, 9 + (i % 4) * 1.7 + Math.sin(t * 0.5 + i) + ecart * 1.2, z, -a, [1, 1, 1], 1, i * 1.3, 1)
+        F.mouette.mettre(x, 9 + (i % 4) * 1.7 + Math.sin(t * 0.5 + i) + ecart * 1.2, z, -a, [1, 1, 1], 1, i * 1.3, 1, 0.5 + 0.5 * Math.sin(t * 0.55 + i * 2))
       }
     const houle = (x: number, z: number) => T.Y_EAU + Math.sin(t * 0.9 + x * 0.3 + z * 0.2) * 0.07
     const debout = (b: BuildingId) => (this.casse.palier(b) < 4 ? s.buildings[b].level : 0)

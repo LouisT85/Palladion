@@ -362,8 +362,8 @@ function chevre(petit = false): Maillage {
 function ane(): Maillage {
   const m = new Maillage(66)
   m.os = ECHINE
-  const gris: Teinte = [140, 124, 106]
-  const [noir, farine]: Teinte[] = [[58, 48, 42], [232, 218, 194]]
+  const gris: Teinte = [106, 92, 80]
+  const [noir, farine]: Teinte[] = [[46, 38, 34], [214, 198, 172]]
   const robe = (p: V3, a: number): Teinte => {
     const [x, y, z] = p
     // la raie de mulet et la croix de Saint-Jean avant l'heure ; le nez, le tour de l'œil et le ventre farinés
@@ -419,7 +419,7 @@ function ane(): Maillage {
       m.sphere(X + sin(b) * q * 0.1, 0.83 + 0.03 * (1 - q), Z + cos(b) * q * 0.145, 0.036, MAT.UNI, nuancer(s > 0 ? [196, 92, 48] : [122, 134, 66], 0.8 + 0.35 * grain(i + s * 20)), 6)
     }
   }
-  pattes(m, { x: 0.125, z: [-0.46, 0.28], r: [0.1, 0.05, 0.028, 0.029], t: (y) => meler(meler(gris, farine, 0.5 * lisse(0.6, 0.45, y)), noir, 0.3 * max(0, sin(y * 90)) * lisse(0.42, 0.3, y) * lisse(0.12, 0.2, y) + 0.6 * lisse(0.12, 0.05, y)), bout: sabot(m, 0.036, false), haut: 0.7 })
+  pattes(m, { x: 0.125, z: [-0.46, 0.28], r: [0.1, 0.05, 0.028, 0.029], t: (y) => meler(meler(gris, farine, 0.3 * lisse(0.6, 0.45, y)), noir, 0.3 * max(0, sin(y * 90)) * lisse(0.42, 0.3, y) * lisse(0.12, 0.2, y) + 0.6 * lisse(0.12, 0.05, y)), bout: sabot(m, 0.036, false), haut: 0.7 })
   return m
 }
 

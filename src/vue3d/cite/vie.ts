@@ -1,12 +1,13 @@
 import type { BuildingId } from '../../game/types'
 import { C, MAT, Maillage, USURE, type Teinte } from '../maillage'
-import type { V3 } from '../maths'
+import { mix, norm, type V3 } from '../maths'
 import { bloc, houppier, tronc, type Essence, type Saison3D } from '../plantes'
 import type { Bete } from './betes'
-import { avecFinesse, sculpter, tube } from '../personnages'
+import { avecFinesse, nappe, sculpter, tube } from '../personnages'
 import { Atelier, nuancer, P, PI, cos, sin } from './commun'
-import { autel, banc, ceramique, enseigne, jouets, outre, pendue, pot } from './mobilier'
-import { guirlande } from './ornements'
+import { jarres, metier, teinturier, vannier } from './echoppes'
+import { autel, banc, ceramique, enseigne, jouets, outre, pendue, pot, ruban } from './mobilier'
+import { guirlande, petale } from './ornements'
 import { banniere, hutte, linge, logis, puits, stele, treille, trepied, type Genre } from './ville'
 
 /*
@@ -75,6 +76,85 @@ function claie(a: Atelier, pts: [number, number][], h = 0.7): void {
     })
   }
 }
+/** l'épouvantail : deux perches, une vieille tunique, un sac de paille pour tête ; les moineaux le connaissent */
+function epouvantail(m: Maillage, x: number, z: number): void {
+  m.dans(x, 0, z, 0.5, () => {
+    m.poutre([0, -0.1, 0], [0.03, 1.62, 0], 0.024, MAT.BOIS, C.boisClair, 6)
+    m.poutre([-0.52, 1.24, 0], [0.54, 1.31, 0], 0.018, MAT.BOIS, C.boisClair, 6)
+    const t: Teinte = [98, 112, 124]
+    nappe(m, 26, 9, (u, w) => {
+      const b = u * PI * 2
+      const p = 0.5 + 0.5 * sin(b * 7 + w * 2)
+      const [r, e] = [0.17 + 0.09 * w + 0.022 * p * w, 0.09 + 0.09 * w + 0.022 * p * w]
+      return [0.02 + sin(b) * r, 1.36 - w * (0.68 + 0.07 * sin(b * 5) + 0.04 * sin(b * 13)) - 0.05 * Math.abs(sin(b)) * (1 - w), cos(b) * e]
+    }, { mat: MAT.TEINTE, boucle: true, uv: [0.36, 0.22], trame: () => [2], t: (u, w) => nuancer(t, 0.74 + 0.3 * (0.5 + 0.5 * sin(u * PI * 14 + w * 2))) })
+    for (const s of [-1, 1]) tube(m, [[s * 0.12, 1.29, 0], [s * 0.27, 1.27, 0], [s * 0.42, 1.245 + s * 0.02, 0.01]], (u) => 0.085 + 0.02 * u + 0.006 * sin(u * 30), 10, 7, MAT.TEINTE, (u) => nuancer(t, 0.8 + 0.2 * sin(u * 25)), 0.8, [0, 1, 0], () => [2], [0.1, 0.1])
+    // une pièce rouge, les poignets de paille, la tête et son chapeau
+    m.quad([-0.02, 1.0, 0.142], [0.11, 0.98, 0.142], [0.12, 1.12, 0.128], [-0.01, 1.13, 0.128], MAT.UNI, [150, 72, 54])
+    for (const s of [-1, 1]) for (let i = 0; i < 9; i++) m.poutre([s * 0.42, 1.25 + s * 0.02, 0], [s * (0.56 + (i % 3) * 0.03), 1.25 + s * 0.02 + sin(i * 2.4) * 0.07, cos(i * 2.4) * 0.07], 0.005, MAT.UNI, nuancer(P.chaume, 0.8 + (i % 4) * 0.1), 3)
+    m.sphere(0.03, 1.5, 0.01, 0.098, MAT.ENDUIT, [206, 180, 132], 12, 0.115)
+    m.poutre([0.03, 1.4, 0.01], [0.03, 1.415, 0.01], 0.062, MAT.CHAUME, C.boisClair, 9)
+    for (const s of [-1, 1]) m.sphere(0.03 + s * 0.034, 1.52, 0.098, 0.011, MAT.UNI, [44, 34, 30], 6)
+    m.galbe(0.03, 1.55, 0.005, [[0.26, 0], [0.2, 0.028], [0.108, 0.052], [0.098, 0.1], [0.05, 0.145], [0, 0.15]], 18, MAT.CHAUME, P.chaume, 1, 2)
+    // et la corneille à qui il ne fait plus peur
+    m.sphere(-0.36, 1.325, 0, 0.034, MAT.UNI, [40, 40, 50], 8, 0.032)
+  })
+}
+/** le fenouil monté : des tiges plus hautes que l'homme du mur, des ombelles jaunes */
+function fenouil(m: Maillage, x: number, z: number, k: number): void {
+  const R = m.rnd
+  for (let i = 0; i < 6; i++) {
+    const [b, h] = [i * 2.4 + R(), (0.92 + R() * 0.45) * k]
+    const q: V3 = [x + sin(b) * 0.17 * k, h, z + cos(b) * 0.17 * k]
+    m.poutre([x + sin(b) * 0.03, 0, z + cos(b) * 0.03], q, 0.0095, MAT.UNI, [122, 142, 74], 5, 0.005)
+    for (let j = 0; j < 9; j++) {
+      const [g, r] = [j * 2.4, 0.075 * Math.sqrt(j / 9) * k]
+      const o: V3 = [q[0] + sin(g) * r, h + 0.05 - r * 0.25, q[2] + cos(g) * r]
+      if (j % 2) m.poutre(q, o, 0.0024, MAT.UNI, [138, 148, 70], 3)
+      m.sphere(o[0], o[1], o[2], 0.017 * k, MAT.UNI, nuancer([222, 186, 62], 0.84 + R() * 0.3), 5, 0.009)
+    }
+    // le feuillage, en plumeaux
+    for (let j = 0; j < 7; j++) {
+      const [y, g] = [h * (0.12 + j * 0.085), b + j * 2.1]
+      const p: V3 = [mix(x, q[0], y / h), y, mix(z, q[2], y / h)]
+      petale(m, p, [p[0] + sin(g) * 0.17 * k, y + 0.12 * k, p[2] + cos(g) * 0.17 * k], 0.035, norm([-sin(g), 1.2, -cos(g)]), 0.01, MAT.UNI, nuancer([112, 142, 78], 0.75 + R() * 0.4))
+    }
+  }
+}
+/** le cardon : une gerbe d'argent, trois têtes d'épines */
+function cardon(m: Maillage, x: number, z: number, k: number): void {
+  const R = m.rnd
+  for (let i = 0; i < 17; i++) {
+    const [b, l] = [i * 2.4, (0.5 + R() * 0.22) * k * (1 - 0.25 * (i / 17))]
+    const [c, s, h] = [cos(b), sin(b), 0.62 + 0.5 * (i / 17)]
+    const p: V3 = [x + s * l * 0.42, l * h, z + c * l * 0.42]
+    petale(m, [x, 0.03, z], p, 0.09 * k, norm([-s, 0.9, -c]), 0.02, MAT.UNI, nuancer([146, 160, 132], 0.72 + R() * 0.24))
+    petale(m, [mix(x, p[0], 0.8), p[1] * 0.9, mix(z, p[2], 0.8)], [x + s * l * 0.86, l * h * 0.93, z + c * l * 0.86], 0.12 * k, norm([s * 0.4, 1, c * 0.4]), 0.016, MAT.UNI, nuancer([156, 170, 142], 0.84 + R() * 0.24))
+  }
+  for (let i = 0; i < 3; i++) {
+    const p: V3 = [x + sin(i * 2.1) * 0.1, (0.72 + i * 0.1) * k, z + cos(i * 2.1) * 0.1]
+    m.poutre([x, 0.1, z], p, 0.012, MAT.UNI, [136, 150, 118], 5)
+    m.sphere(p[0], p[1] + 0.03, p[2], 0.044, MAT.UNI, [118, 134, 92], 9, 0.05)
+    for (let j = 0; j < 9; j++) m.poutre([p[0], p[1] + 0.065, p[2]], [p[0] + sin(j * 2.4) * 0.03, p[1] + 0.112, p[2] + cos(j * 2.4) * 0.03], 0.008, MAT.UNI, nuancer([124, 92, 158], 0.85 + (j % 3) * 0.14), 4, 0.004)
+  }
+}
+/** la coureuse : la courge monte sur le muret et retombe côté rue, ses gourdes avec elle */
+function coureuse(m: Maillage, x: number, z: number, s: number): void {
+  const R = m.rnd
+  const T: V3[] = [[x, 0.05, z - 0.2], [x + s * 0.06, 0.45, z - 0.04], [x + s * 0.16, 0.74, z + 0.14], [x + s * 0.34, 0.74, z + 0.34], [x + s * 0.46, 0.55, z + 0.5], [x + s * 0.5, 0.34, z + 0.54]]
+  const en = (u: number): V3 => { const q = u * (T.length - 1); const i = Math.min(T.length - 2, Math.floor(q)); return [0, 1, 2].map((j) => mix(T[i][j], T[i + 1][j], q - i)) as V3 }
+  tube(m, T, (u) => 0.013 - 0.006 * u, 5, 16, MAT.UNI, [126, 142, 78])
+  for (let i = 0; i < 17; i++) {
+    const [p, g] = [en((i + 0.5) / 17), i * 2.4 + R()]
+    const l = 0.12 + R() * 0.07
+    petale(m, [p[0] + sin(g) * 0.03, p[1] + 0.035, p[2] + cos(g) * 0.03], [p[0] + sin(g) * (0.03 + l), p[1] + 0.05 + R() * 0.05, p[2] + cos(g) * (0.03 + l) * 0.8], l * 1.15, norm([sin(g) * 0.3, 1, 0.5]), 0.022, MAT.UNI, nuancer([108, 140, 66], 0.78 + R() * 0.4))
+  }
+  for (const [u, c] of [[0.52, [214, 176, 84]], [0.86, [176, 178, 98]]] as [number, Teinte][]) {
+    const p = en(u)
+    m.galbe(p[0] + 0.05, p[1] - (u > 0.6 ? 0.2 : -0.01), p[2] + (u > 0.6 ? 0.06 : -0.03), [[0, 0], [0.05, 0.012], [0.078, 0.06], [0.06, 0.11], [0.03, 0.145], [0.026, 0.18], [0.008, 0.2]], 12, MAT.UNI, c, 1, 2)
+  }
+  for (let i = 0; i < 3; i++) { const p = en(0.3 + i * 0.22); for (let j = 0; j < 5; j++) petale(m, [p[0], p[1] + 0.07, p[2] + 0.04], [p[0] + sin(j * 1.257) * 0.05, p[1] + 0.1, p[2] + 0.04 + cos(j * 1.257) * 0.05], 0.036, [0, 1, 0.3], -0.006, MAT.UNI, [230, 178, 54]) }
+}
 /** un potager : planches de terre bombées, salades, choux, fèves sur leurs rames */
 function potager(a: Atelier, v: Maillage, w: number, d: number, saison: Saison3D): void {
   const { m } = a
@@ -100,6 +180,13 @@ function potager(a: Atelier, v: Maillage, w: number, d: number, saison: Saison3D
     const [bx, bz] = [-w / 2 + 0.16, d / 2 - 0.14]
     f.poutre([bx, 0.16, bz], [bx + 0.06, 1.0, bz + 0.03], 0.016, MAT.BOIS, C.boisClair, 6)
     f.boite(bx - 0.004, 0.0, bz, 0.15, 0.2, 0.014, MAT.BRONZE, nuancer(C.bronze, 0.75))
+    if (Math.round(w * 100 + d * 10) % 3 === 1) epouvantail(f, w * 0.2, -d * 0.08)
+    if (saison !== 'hiver') {
+      fenouil(f, -w * 0.36, -d / 2 + 0.24, 1)
+      fenouil(f, w / 2 - 0.3, -d / 2 + 0.3, 0.86)
+      cardon(f, -w / 2 + 0.42, d * 0.12, 1)
+      for (const s of [-1, 1]) coureuse(f, s * (w / 2 - 0.55), d / 2, s)
+    }
     if (saison !== 'hiver') for (let i = 0; i < 4; i++) { const [x, z] = [(R() - 0.5) * (w - 0.8), (R() - 0.5) * (d - 0.7)]; tube(f, [[x, 0.15, z], [x + 0.06, 0.17, z + 0.03], [x + 0.13, 0.16, z + 0.02]], (u) => 0.05 + 0.028 * sin(u * PI), 10, 6, MAT.UNI, (u) => nuancer([204, 170, 82], 0.72 + 0.36 * Math.abs(sin(u * PI * 5)))) }
   })
   for (let i = 0; i < n; i++) {
@@ -109,7 +196,7 @@ function potager(a: Atelier, v: Maillage, w: number, d: number, saison: Saison3D
     for (let z = -d / 2 + 0.32; z < d / 2 - 0.2; z += g === 2 ? 0.42 : 0.32) {
       const k = 0.8 + v.rnd() * 0.4
       if (saison === 'hiver' && g !== 0) continue
-      if (g === 0) houppier(v, [x, 0.2, z], [0.13 * k, 0.09 * k, 0.13 * k], 11, 0.1, [118, 142, 96], { bouquets: 1, large: 1.1, long: 0.9, monte: 0.2, clair: 1.2, vent: 0 })
+      if (g === 0) houppier(v, [x, 0.21, z], [0.155 * k, 0.11 * k, 0.155 * k], 13, 0.12, [118, 142, 96], { bouquets: 1, large: 1.1, long: 0.9, monte: 0.2, clair: 1.2, vent: 0 })
       else if (g === 1) houppier(v, [x, 0.17, z], [0.1 * k, 0.07, 0.1 * k], 8, 0.09, [138, 162, 74], { bouquets: 1, large: 1.1, long: 0.9, monte: 0.4, clair: 1.3, vent: 0 })
       else if (g === 2) {
         for (const s of [-1, 1]) v.poutre([x + s * 0.16, 0.05, z], [x, 1.15, z], 0.013, MAT.BOIS, C.boisClair, 4)
@@ -195,10 +282,11 @@ function herme(a: Atelier): void {
   // les épaules arrondies, puis le cou
   dome(m, 0, 1.235, 0, [[0.166, 0], [0.16, 0.02], [0.12, 0.055], [0.078, 0.075]], 18, MAT.MARBRE, t)
   for (const s of [-1, 1]) { m.boite(s * 0.19, 1.03, 0, 0.13, 0.1, 0.1, MAT.MARBRE, t, true); m.boite(s * 0.256, 1.02, 0, 0.012, 0.12, 0.12, MAT.MARBRE, nuancer(t, 1.04), true) }
-  avecFinesse(1, () => sculpter(m, 0, 1.285, 0, 1.62, MAT.MARBRE, nuancer(t, 1.04), { coiffure: 'boucles', barbe: 'longue', traits: { nez: 0.2, age: 0.5, machoire: 0.3 } }))
+  avecFinesse(1, () => sculpter(m, 0, 1.255, 0.004, 1.78, MAT.MARBRE, nuancer(t, 0.94), { coiffure: 'court', barbe: 'courte', archaique: true, traits: { nez: 0.2, age: 0.3, machoire: 0.3 } }))
   a.fin(({ m: f }) => {
     // la couronne d'hier, les rubans, l'huile qu'on verse en passant
-    guirlande(f, [-0.25, 1.09, 0.075], [0.25, 1.09, 0.075], 0.16, 0.036, [116, 136, 72], P.rouge, 20)
+    guirlande(f, [-0.24, 1.1, 0.12], [0.24, 1.1, 0.12], 0.13, 0.034, [116, 136, 72], null, 22)
+    for (const s of [-1, 1]) for (const k of [0, 1]) ruban(f, s * (0.235 + k * 0.02), 1.09, 0.13 + k * 0.012, 0.3 - k * 0.07, 0.024, P.rouge, s + k * 2)
     f.quad([-0.09, 0.62, 0.114], [0.09, 0.62, 0.114], [0.09, 0.84, 0.116], [-0.09, 0.84, 0.116], MAT.MARBRE, nuancer(t, 0.86))
     for (let i = 0; i < 5; i++) for (let k = 0; k < 7; k++) if ((i * 5 + k * 3) % 11) f.quad([-0.08 + k * 0.023, 0.64 + i * 0.038, 0.1165], [-0.066 + k * 0.023, 0.64 + i * 0.038, 0.1165], [-0.066 + k * 0.023, 0.644 + i * 0.038 + (k % 3) * 0.006, 0.1165], [-0.08 + k * 0.023, 0.656 + i * 0.038, 0.1165], MAT.UNI, [134, 62, 44])
     ceramique(f, 0.2, 0.1, 0.24, 0.17, 'lecythe', 200, 5, 0.6, 14)
@@ -299,7 +387,7 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
       pot(f, R, -s * (w / 2 + 0.6), 0.17, 0.78)
       if (i % 3 === 2) pot(f, R, s * (w / 2 + 0.28), 0.2, 1.2)
       if (i % 3 === 0) jouets(f, R, -s * (w / 2 + 0.55), 0.62, i)
-      if (i % 2 === 0 && n >= 3) enseigne(f, 0, 2.02, 0.06, (i / 2) % 5, [P.bleu, P.rouge, P.vert, [122, 58, 74], P.bleu][(i / 2) % 5] as Teinte, 0.9)
+      if (i % 2 === 0 && n >= 3) enseigne(f, 0, 2.02, 0.06, (i / 2) % 5, [P.bleu, P.rouge, P.vert, [118, 46, 38], P.bleu][(i / 2) % 5] as Teinte, 0.9)
       if (i % 4 === 1) pendue(f, s * (w / 2 + 0.32), 1.72, 0.09, 0.42, 0.72, [P.rouge, P.bleu, P.ocre][i % 3], i)
     })
   }))
@@ -337,7 +425,8 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
     for (const z of [13.2, 16]) m.poutre([7.7, -0.1, z], [7.7, 1.95, z], 0.05, MAT.BOIS, C.bois, 6)
     linge(a, [7.7, 1.85, 16], [7.7, 1.85, 13.2], 3 + Math.min(n, 2))
     a.dans(-2.9, 0, 10.2, 0.4, () => (n < 3 ? m.poutre([-0.7, 0.2, 0], [0.7, 0.2, 0], 0.2, MAT.BOIS, C.bois, 9) : banc(a, 1.5)))
-    betes.push(['poule', 3.6, -11.4, 0, 2.2], ['poule', 4.4, -10.8, 1, 2.2], ['poule', 3, -10.6, 2, 2.2], ['chevre', 9.2, 17.4, 0, 1.3], ['ane', 14.4, 4.3, 0.15, 0], ['chien', -7.7, 6.4, 0.6, 0], ['dormeur', 4.6, -11.5, -0.6, 0])
+    betes.push(['poule', 3.6, -11.4, 0, 2.2], ['poule', 4.4, -10.8, 1, 2.2], ['poule', 3, -10.6, 2, 2.2], ['chevre', 9.2, 17.4, 0, 1.3], ['ane', 14.4, 4.3, 0.15, 0], ['chien', -7.7, 6.4, 0.6, 0], ['dormeur', 4.6, -11.5, -0.6, 0], ['coq', 3.9, -10.9, 0, 2], ['chevreau', 9.5, 16.9, 0, 1.6])
+    for (let i = 0; i < 3; i++) betes.push(['poussin', 3.4 + i * 0.2, -11 + (i % 2) * 0.25, i, 1])
     m.poutre([9.2, -0.2, 17.4], [9.2, 0.5, 17.4], 0.045, MAT.BOIS, C.bois, 6)
   }
   if (n >= 2) {
@@ -350,7 +439,8 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
     a.etal(9.6, -1.3, 0.02, P.ocre)
     a.dans(-15.4, 0, -1.6, 0, () => a.grumes(0, 0, 2, 1.3))
     for (const [x, z, k] of [[-11.4, -5.5, 1], [-11.1, -1.8, 0.85], [16.5, -3.6, 0.9], [15.8, -6.8, 0.95]]) pithos(a, x, z, k)
-    betes.push(['poule', -16.4, -0.6, 0, 2.4], ['poule', -17.1, 0.1, 1, 2.4], ['poule', -15.9, 0.2, 2, 2.4], ['chat', -13.4, 1.05, 2.8, 0, n >= 3 ? 0.64 : 0], ['pigeon', -4.8, 5.1, 0, 1.6])
+    betes.push(['poule', -16.4, -0.6, 0, 2.4], ['poule', -17.1, 0.1, 1, 2.4], ['poule', -15.9, 0.2, 2, 2.4], ['chat', -13.4, 1.05, 2.8, 0, n >= 3 ? 0.64 : 0], ['pigeon', -4.8, 5.1, 0, 1.6], ['coq', -16.8, 0.2, 0, 2.2])
+    for (let i = 0; i < 4; i++) betes.push(['poussin', -16.2 + (i % 2) * 0.3, -0.2 + i * 0.13, i, 1.2])
     muret(a, [[-25.9, 8.6], [-25.2, 10.6]])
     a.dans(-24.6, 0, 8.2, 1.35, () => ruches(a))
   }
@@ -361,6 +451,13 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
     for (const [x, z, l] of [[3.45, 7.75, 0.1], [19.5, -2.85, 0]]) a.dans(x, 0, z, l, () => autel(a, 0.9, x > 9 ? 1 : 0))
     a.dans(18.3, 0, 3.7, PI, () => stele(a, true))
     a.dans(-8.6, 0, -4.8, 0.7, () => stele(a, true))
+    // les gens de métier travaillent dehors, sur la terre des bords, face à la rue
+    a.dans(4.95, 0, 9.3, PI + 0.2, () => teinturier(a))
+    a.dans(-5, 0, 10.1, PI - 0.35, () => vannier(a))
+    a.dans(5.1, 0, -7.6, PI / 2, () => jarres(a))
+    a.dans(-9.5, 0, 12.2, PI, () => metier(a))
+    // d'une maison à l'autre, par-dessus la rue du sud
+    a.apart(815, () => linge(a, [-2.95, 2.62, 12.7], [2.74, 3.1, 12.7], 7))
     // la ruelle du couchant, sous ses treilles
     ici(-18.4, -1.4, 0.1, () => treille(a, 2.8, 1.3, 1.95, 0, saison !== 'hiver'))
     a.dans(-22, 0, 0.6, 0.2, () => banc(a, 1.5))
@@ -374,7 +471,7 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
     for (let i = 0; i < 5; i++) a.amphore(6.9 + (i % 3) * 0.3, 19.2 + Math.floor(i / 3) * 0.32, 0.8 + m.rnd() * 0.3)
     a.caisse(12.2, 19.8, 0.55, 0.4)
     a.caisse(12.7, 20.3, 0.45, 1)
-    betes.push(['chat', 3, -16.55, 0.4, 0, 0.66], ['dormeur', 19.2, -3.6, 1.8, 0], ['poule', 10.4, 18.6, 0, 1.8], ['poule', 11.1, 18.3, 0, 1.8], ['pigeon', 7.4, 5.2, 0, 1.4])
+    betes.push(['chat', 3, -16.55, 0.4, 0, 0.66], ['dormeur', 19.2, -3.6, 1.8, 0], ['poule', 10.4, 18.6, 0, 1.8], ['poule', 11.1, 18.3, 0, 1.8], ['pigeon', 7.4, 5.2, 0, 1.4], ['chatte', 17.4, -10.6, 2.6, 0, 0.66])
   }
   if (n >= 4) {
     // la voie d'honneur : bannières et trépieds, de la porte à la place

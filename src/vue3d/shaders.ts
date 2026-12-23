@@ -491,12 +491,12 @@ void main(){
   } else if(vMat==15&&vC.a>.002){
     // ce qui se tisse, se peint au pinceau ou porte un poil. L'alpha dit quoi : voir TRAME dans personnages.ts
     float code=vC.a*255., px=max(length(gx),length(gy)), h=fract(dot(vTeinte,vec3(17.13,31.71,53.17)));
-    if(code<200.){ // l'étoffe : des plis fins entre les grands, un fil irrégulier, un galon tissé, de la poussière en bas
+    if(code<199.5){ // l'étoffe : des plis fins entre les grands, un fil irrégulier, un galon tissé, de la poussière en bas
       bool sien=code>99.; float d=sien?(code-100.)*.00303:vC.g*.2, serre=sien?0.:vC.b;
       vec2 q=vec2(vUv.x*1.55+fbm(vUv*.31)*1.6,vUv.y*.3); float f0=bruit(q), f1=bruit(q*vec2(2.7,1.7)+9.), g0=bruit(q+vec2(.22,0.)), g1=bruit(q*vec2(2.7,1.7)+vec2(9.22,0.)), k=smoothstep(.16,.03,px);
-      float fr=sin(vUv.x*8.+f0*5.); pente.x+=((f0-g0)*1.5+(f1-g1)*.75)*k+serre*cos(vUv.x*8.+f0*5.)*.34*k; A*=.78+.3*f0+.14*f1+serre*.12*fr*k;
-      vec4 gros=textureGrad(uMatA,vec3(vUv*.17,K.z),gx*.17,gy*.17); float fil=smoothstep(.035,.008,px);
-      A*=mix(1.,gros.r*(2.05+.9*(bruit(vec2(vUv.x*2.,vUv.y*31.))-.5)+.7*(bruit(vec2(vUv.x*37.,vUv.y*2.))-.5)),.75*fil);
+      float fr=sin(vUv.x*8.+f0*5.); pente.x+=((f0-g0)*1.5+(f1-g1)*.75)*k+serre*cos(vUv.x*8.+f0*5.)*.34*k; A*=.83+.22*f0+.12*f1+serre*.12*fr*k;
+      vec4 gros=textureGrad(uMatA,vec3(vUv*.29,K.z),gx*.29,gy*.29); float fil=smoothstep(.035,.008,px);
+      A*=mix(1.,gros.r*(2.05+.9*(bruit(vec2(vUv.x*2.,vUv.y*31.))-.5)+.7*(bruit(vec2(vUv.x*37.,vUv.y*2.))-.5)),.55*fil);
       if(d<.16&&(sien||code<2.5)){
         float y=(d-.014)/.03, x=vUv.x*3., c=fract(x), net=smoothstep(.13,.03,px), lu=dot(A,vec3(.3,.59,.11)), e=max(px*.45,.03);
         float ligne=smoothstep(.09+e,.09,abs(y+.06))+smoothstep(.09+e,.09,abs(y-1.06)), m;
@@ -518,7 +518,7 @@ void main(){
         else { s=min(s,length(p-vec2(0.,.84))-.07); TRAIT(vec2(0.,.68),vec2(.02,.4),.075) TRAIT(vec2(.02,.42),vec2(-.03,.05),.11) TRAIT(vec2(.03,.66),vec2(.27,.8),.03) TRAIT(vec2(-.03,.64),vec2(-.24,.5),.03) s=min(s,abs(length(p-vec2(.31,.86))-.06)-.014); }
         n=max(n,smoothstep(e*2.,-e*2.,s)); }
       if(code>201.5&&code<203.) n=v>.12&&v<.8?1.-n:n;
-      vec3 terre=code>203.?vec3(.5,.36,.2):vec3(.5,.185,.065); A=mix(terre*(.8+.35*fbm(vUv*vec2(3.,8.))),code>203.?vec3(.16,.06,.025):vec3(.014,.011,.012),n)*mix(.75,1.,vC.r); tex=vec3(1); pente*=.2; creux=1.; spec=mix(.035,.06,n); rug=mix(.55,.26,n);
+      vec3 terre=code>203.?vec3(.5,.36,.2):vec3(.5,.185,.065); A=mix(terre*(.8+.35*fbm(vUv*vec2(3.,8.))),code>203.?vec3(.16,.06,.025):vec3(.014,.011,.012),n)*mix(.75,1.,vC.r); tex=vec3(1); pente=vec2(0); creux=1.; spec=mix(.03,.05,n); rug=mix(.6,.34,n);
     } else { // le poil : couché le long du corps, plus clair à contre-jour, hirsute au contour. La plume va par rangs ; la laine frise
       A*=vTeinte; float l=clamp((code-220.)/20.,0.,1.), k=smoothstep(.02,.003,px), s1, s2; tex=vec3(1); creux=1.; rug=.8; spec=.025; trans=.12; pente=vec2(0);
       if(code>250.5){ vec2 q=vUv*31.; vec2 w=q+vec2(bruit(q*.4),bruit(q*.4+7.))*1.7; s1=bruit(w); s2=bruit(w*2.1+3.); pente=vec2(s1-bruit(w+vec2(.3,0.)),s1-bruit(w+vec2(0.,.3)))*1.5*k; A*=.66+.5*s1+.14*s2; creux=.55+.5*s1; l=.9; }

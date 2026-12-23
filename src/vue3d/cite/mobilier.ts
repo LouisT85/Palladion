@@ -1,7 +1,7 @@
 import { C, MAT, Maillage, type Teinte } from '../maillage'
 import { borne, lisse, mix, norm, sub, type V3 } from '../maths'
 import { courbe, nappe, TRAME, tube } from '../personnages'
-import { nuancer, meler, P, PI, cos, sin, type Atelier } from './commun'
+import { nuancer, meler, P, type Atelier } from './commun'
 import { botte, petale } from './ornements'
 
 /*
@@ -15,8 +15,9 @@ import { botte, petale } from './ornements'
  * Rien ici ne tire dans le hasard du voisin : tout passe par `Atelier.apart`.
  */
 
+// commun.ts nous importe aussi : rien de lui ne se lit avant le premier appel
+const { PI, cos, sin, abs, max, floor, round, sqrt, hypot } = Math
 const TAU = PI * 2
-const { abs, max, floor, round, sqrt, hypot } = Math
 type Alea = () => number
 /** un sommet de choix dans une liste */
 const un = <T>(R: Alea, l: readonly T[]): T => l[floor(R() * l.length) % l.length]
@@ -40,7 +41,7 @@ export function corbeille(m: Maillage, x: number, y: number, z: number, r: numbe
 type Fruit = 'olive' | 'noire' | 'figue' | 'grenade' | 'poire' | 'raisin' | 'amande' | 'citron'
 const FRUITS: Record<Fruit, { t: Teinte; r: number; ry: number; n: number }> = {
   olive: { t: [126, 134, 62], r: 0.017, ry: 0.013, n: 46 }, noire: { t: [58, 44, 52], r: 0.017, ry: 0.013, n: 46 }, amande: { t: [172, 122, 74], r: 0.019, ry: 0.012, n: 40 },
-  figue: { t: [92, 58, 82], r: 0.031, ry: 0.033, n: 17 }, grenade: { t: [176, 56, 40], r: 0.043, ry: 0.041, n: 11 }, poire: { t: [206, 172, 74], r: 0.036, ry: 0.042, n: 13 }, raisin: { t: [98, 52, 92], r: 0.02, ry: 0.02, n: 38 }, citron: { t: [226, 190, 62], r: 0.033, ry: 0.029, n: 14 },
+  figue: { t: [76, 54, 66], r: 0.031, ry: 0.033, n: 17 }, grenade: { t: [176, 56, 40], r: 0.043, ry: 0.041, n: 11 }, poire: { t: [206, 172, 74], r: 0.036, ry: 0.042, n: 13 }, raisin: { t: [88, 44, 66], r: 0.02, ry: 0.02, n: 38 }, citron: { t: [226, 190, 62], r: 0.033, ry: 0.029, n: 14 },
 }
 /** le tas, vu de loin : un dôme bosselé de la bonne couleur */
 function comble(m: Maillage, x: number, y: number, z: number, r: number, h: number, t: Teinte, ez = 1): void {
@@ -58,7 +59,9 @@ function fruits(m: Maillage, R: Alea, x: number, y: number, z: number, r: number
     const a = i * 2.39996 + R() * 0.5
     const p: V3 = [x + sin(a) * d * r, y + h * sqrt(max(0, 1 - d * d)) + ry * 0.45, z + cos(a) * d * r * ez]
     const c = nuancer(t, 0.78 + R() * 0.42)
-    m.sphere(p[0], p[1], p[2], q * (0.88 + R() * 0.2), MAT.UNI, c, q > 0.03 ? 8 : 6, ry)
+    // les petits ne montrent jamais que leur dessus
+    if (q > 0.03) m.sphere(p[0], p[1], p[2], q * (0.88 + R() * 0.2), MAT.UNI, c, 8, ry)
+    else { const k = q * (0.92 + R() * 0.2); m.galbe(p[0], p[1] - ry * 0.3, p[2], [[k * 0.96, 0], [k * 0.8, ry * 0.75], [0, ry * 1.3]], 6, MAT.UNI, c) }
     if (f === 'grenade') m.galbe(p[0] + sin(a) * q * 0.5, p[1] + q * 0.72, p[2] + cos(a) * q * 0.5, [[0.008, 0], [0.007, 0.007], [0.015, 0.017]], 6, MAT.UNI, nuancer(c, 0.72))
     else if (f === 'figue') m.galbe(p[0], p[1] + ry * 0.7, p[2], [[0.014, 0], [0.006, 0.014], [0.003, 0.024]], 5, MAT.UNI, [118, 128, 74])
     else if (f === 'poire') m.poutre([p[0], p[1] + ry * 0.9, p[2]], [p[0] + 0.006, p[1] + ry * 1.5, p[2]], 0.0025, MAT.UNI, C.boisSombre, 3)
@@ -112,15 +115,15 @@ export function ceramique(m: Maillage, x: number, y: number, z: number, k: numbe
 export type Metier = 0 | 1 | 2 | 3 | 4
 const YT = 0.716
 
-/** le poisson : un fuseau d'argent, le dos sombre, la queue en croissant */
-function poisson(m: Maillage, x: number, y: number, z: number, lacet: number, l: number, dos: Teinte): void {
+/** le poisson : un fuseau d'argent, le dos sombre, la queue en croissant ; `p` : la pente de la claie où il est couché de flanc */
+function poisson(m: Maillage, x: number, y: number, z: number, lacet: number, l: number, dos: Teinte, p = 0): void {
   m.dans(x, y, z, lacet, () => {
     const c = courbe([[0, 0.004, 0.006], [0.12, 0.028, 0.045], [0.35, 0.046, 0.08], [0.65, 0.032, 0.058], [0.88, 0.012, 0.022], [1, 0.006, 0.018]])
     nappe(m, 10, 10, (u, w) => {
       const a = u * TAU
       const [e, h] = c(w)
-      return [cos(a) * h * l, 0.03 * l + sin(a) * e * l + 0.02 * l * sin(w * PI), (0.5 - w) * l]
-    }, { mat: MAT.BRONZE, boucle: true, envers: true, t: (u, w) => (w < 0.2 ? nuancer(dos, 0.85) : meler([214, 212, 204], dos, lisse(-0.15, 0.55, cos(u * TAU)))) })
+      return [cos(a) * h * l, 0.03 * l + sin(a) * e * l + 0.02 * l * sin(w * PI) + p * cos(a) * h * l, (0.5 - w) * l]
+    }, { mat: MAT.UNI, boucle: true, envers: true, t: (u, w) => (w < 0.19 ? nuancer(dos, 0.95) : meler(nuancer([232, 230, 220], 0.9 + 0.12 * sin(w * 60) * sin(u * 40)), nuancer(dos, 0.9 + 0.1 * sin(w * 44)), lisse(-0.1, 0.5, cos(u * TAU)))) })
     for (const s of [-1, 1]) m.quad([0, 0.03 * l, -0.47 * l], [s * 0.1 * l, 0.032 * l, -0.62 * l], [s * 0.04 * l, 0.032 * l, -0.57 * l], [0, 0.03 * l, -0.54 * l], MAT.UNI, nuancer(dos, 0.8))
     petale(m, [0.07 * l, 0.045 * l, 0.12 * l], [0.13 * l, 0.045 * l, -0.06 * l], 0.05 * l, [0, 1, 0], 0, MAT.UNI, nuancer(dos, 0.7))
     m.sphere(0.022 * l, 0.056 * l, 0.41 * l, 0.017 * l, MAT.UNI, [232, 216, 160], 6)
@@ -141,6 +144,9 @@ export function pendue(m: Maillage, x: number, y: number, z: number, w: number, 
     mat: MAT.TEINTE, envers: true, uv: [w / 9 * 3.3, h / 9 * 3.3], trame: (_, v) => [TRAME.PROPRE + round(borne(((1 - v) * h) / 0.303, 0, 0.99) * 99)], t: (u) => nuancer(t, 0.84 + 0.2 * pli(u)),
   })
 }
+/** un ruban noué qui retombe, le bout en queue d'aronde */
+export const ruban = (m: Maillage, x: number, y: number, z: number, l: number, w: number, t: Teinte, g = 0): void =>
+  nappe(m, 2, 9, (u, v) => [x + (u - 0.5) * w * (1 - 0.15 * sin(v * PI)) + l * 0.07 * sin(v * 6 + g) * v, y - v * l + (v === 1 && u === 0.5 ? w * 0.7 : 0), z + l * 0.05 * sin(v * 8 + g * 2) * v], { mat: MAT.TEINTE, envers: true, uv: [0.012, l / 3], trame: () => [TRAME.SEULE], t: (_, v) => nuancer(t, 0.86 + 0.16 * sin(v * 8 + g * 2)) })
 /** le poulpe mis à sécher, la tête en haut */
 function poulpe(m: Maillage, x: number, y: number, z: number): void {
   const t: Teinte = [182, 110, 92]
@@ -150,6 +156,16 @@ function poulpe(m: Maillage, x: number, y: number, z: number): void {
     tube(m, [[x + sin(a) * 0.02, y - 0.1, z + cos(a) * 0.02], [x + sin(a) * 0.055, y - 0.17, z + cos(a) * 0.04], [x + sin(a) * 0.05, y - 0.29, z + cos(a) * 0.03], [x + sin(a + 0.6) * 0.075, y - 0.36 - (i % 3) * 0.03, z + cos(a + 0.6) * 0.045]], (u) => 0.0135 * (1 - 0.75 * u), 5, 8, MAT.UNI, (u, w) => nuancer(sin(u * TAU) > 0.4 ? [224, 176, 150] : t, 0.85 + 0.2 * abs(sin(w * 40))))
   }
   m.poutre([x, y, z], [x, y - 0.03, z], 0.004, MAT.UNI, C.boisSombre, 3)
+}
+/** l'ail ou l'oignon tressés par leurs fanes, le thym en bottes */
+function tresse(m: Maillage, x: number, y: number, z: number, quoi: number): void {
+  if (quoi === 2) return botte(m, x, y, z, 2)
+  tube(m, [[x, y, z], [x + 0.006, y - 0.2, z + 0.02], [x, y - 0.42, z + 0.025]], (u) => 0.012 + 0.004 * sin(u * 60), 5, 14, MAT.CHAUME, P.chaume)
+  for (let i = 0; i < 11; i++) {
+    const [b, k] = [i * 2.2, 1 - i * 0.022]
+    const t: Teinte = nuancer(quoi ? [158, 88, 54] : [234, 224, 204], 0.84 + (i % 3) * 0.08)
+    m.galbe(x + sin(b) * 0.03, y - 0.12 - i * 0.032, z + 0.022 + cos(b) * 0.022, [[0, 0], [0.027 * k, 0.008], [0.034 * k, 0.026], [0.022 * k, 0.048], [0.006, 0.066]], 9, MAT.UNI, t, 1, 2)
+  }
 }
 /** la balance de bronze, pendue à la perche */
 function balance(m: Maillage, x: number, y: number, z: number): void {
@@ -228,16 +244,19 @@ function garnir(a: Atelier, R: Alea, q: Metier, vif: Teinte): void {
     })
   } else if (q === 1) {
     // les poissons brillent sur leurs claies, un bac de pierre garde les vivants
-    for (const [x, z] of [[-0.44, 0.1], [0.12, 0.1]]) {
-      corbeille(m, x, YT, z, 0.26, 0.045, nuancer(osier, 0.95), { ez: 0.86, evase: 0.94 })
-      comble(m, x, YT + 0.02, z, 0.24, 0.03, [96, 116, 66], 0.84)
-      for (let i = 0; i < 5; i++) poisson(m, x - 0.16 + i * 0.08, YT + 0.045, z + (i % 2) * 0.02, 0.12 + R() * 0.16, 0.27 + R() * 0.05, un(R, [[92, 122, 138], [116, 128, 124], [168, 92, 78]] as Teinte[]))
-    }
+    // une claie en pente, pour que la pêche se voie de loin : trois rangs couchés de flanc sur la fougère
+    const pente = (v: number) => YT + 0.025 + v * 0.2
+    nappe(m, 8, 5, (u, v) => [-0.76 + u * 1.2, pente(v) + 0.006 * sin(u * 31 + v * 9), 0.31 - v * 0.42], { mat: MAT.UNI, t: (u, v) => nuancer([74, 98, 58], 0.76 + 0.34 * sin(u * 43) * sin(v * 17)) })
+    for (const s of [-0.77, 0.45]) m.quad([s, YT, 0.32], [s, YT, -0.12], [s, YT + 0.25, -0.12], [s, YT + 0.055, 0.32], MAT.BOIS, C.bois)
+    m.boite(-0.16, YT, 0.325, 1.24, 0.05, 0.02, MAT.BOIS, nuancer(C.bois, 1.1), true)
+    const PECHE: [Teinte, number][] = [[[102, 132, 148], 0.29], [[196, 100, 78], 0.26], [[158, 146, 104], 0.31]]
+    for (let r = 0; r < 3; r++) for (let i = 0; i < 4 + (r % 2); i++) poisson(m, -0.62 + (i * 1.1) / (4 + (r % 2)) + (R() - 0.5) * 0.03, pente(0.14 + r * 0.31) + 0.012, 0.25 - r * 0.13, PI / 2 + (R() - 0.5) * 0.3, PECHE[r][1] * (0.94 + R() * 0.12), PECHE[r][0], 0.476)
     m.boite(0.62, YT, 0.08, 0.3, 0.16, 0.42, MAT.PIERRE, C.pierreClaire)
     m.quad([0.5, YT + 0.162, 0.27], [0.74, YT + 0.162, 0.27], [0.74, YT + 0.162, -0.11], [0.5, YT + 0.162, -0.11], MAT.BRONZE, [58, 96, 104])
     for (let i = 0; i < 3; i++) ceramique(m, -0.6 + i * 0.3, YT, -0.24, 0.3, 'amphore', TRAME.FRUSTE, 5, i)
   } else if (q === 2) {
-    const T: Teinte[] = [vif, [196, 156, 74], [96, 58, 96], [58, 98, 122], [168, 62, 44], [222, 206, 170], [92, 116, 70]]
+    // garance, gaude, guède, noix de galle : des teintures de plantes, que le soleil a déjà passées
+    const T = ([vif, [190, 150, 82], [104, 72, 98], [76, 104, 122], [156, 72, 54], [222, 206, 170], [110, 118, 80]] as Teinte[]).map((c) => meler(c, P.sable, 0.24))
     // les rouleaux debout au fond, les piles devant, trois pièces pendues à la perche
     for (let i = 0; i < 4; i++) for (let j = 0; j < 4 - (i % 2); j++) plie(m, -0.58 + i * 0.38, YT + j * 0.052, 0.12 + (R() - 0.5) * 0.02, 0.3 + (R() - 0.5) * 0.03, 0.3, 0.052, T[(i * 3 + j * 2) % 7])
     for (let i = 0; i < 7; i++) {
@@ -285,18 +304,19 @@ function detailler(m: Maillage, q: Metier, vif: Teinte): void {
   } else if (q === 1) {
     for (let i = 0; i < 2; i++) poulpe(m, -0.55 + i * 0.24, 1.56, 0.6)
     // les coquilles, les éponges, le citron du bord de table
-    for (let i = 0; i < 16; i++) m.galbe(-0.72 + (i % 8) * 0.05 + R() * 0.02, YT, 0.3 + R() * 0.05, [[0.02, 0], [0.024, 0.006], [0.012, 0.018], [0, 0.022]], 7, MAT.UNI, nuancer(un(R, [[214, 188, 160], [94, 74, 92], [226, 206, 176]] as Teinte[]), 0.85 + R() * 0.3))
-    for (let i = 0; i < 4; i++) m.sphere(0.28 + i * 0.1, YT + 0.035, 0.3, 0.05, MAT.ENDUIT, [206, 164, 92], 8, 0.04)
-    for (let i = 0; i < 12; i++) { const b = i * 2.4; petale(m, [-0.44 + (i % 2) * 0.56 + sin(b) * 0.18, YT + 0.045, 0.1 + cos(b) * 0.16], [-0.44 + (i % 2) * 0.56 + sin(b) * 0.27, YT + 0.055, 0.1 + cos(b) * 0.23], 0.09, [0, 1, 0], 0.012, MAT.UNI, nuancer([92, 122, 62], 0.8 + R() * 0.4)) }
+    for (let i = 0; i < 16; i++) m.galbe(-0.72 + (i % 8) * 0.05 + R() * 0.02, YT, 0.345 + R() * 0.012, [[0.02, 0], [0.024, 0.006], [0.012, 0.018], [0, 0.022]], 7, MAT.UNI, nuancer(un(R, [[214, 188, 160], [94, 74, 92], [226, 206, 176]] as Teinte[]), 0.85 + R() * 0.3))
+    for (let i = 0; i < 4; i++) m.sphere(0.52 + (i % 3) * 0.1, YT + 0.035 + (i > 2 ? 0.06 : 0), 0.3, 0.048, MAT.ENDUIT, [206, 164, 92], 8, 0.04)
+    for (let i = 0; i < 64; i++) { const [x, v] = [-0.74 + ((i * 11) % 64) * 0.0182, (i % 4) / 3.2]; const [y, z] = [YT + 0.034 + v * 0.2, 0.31 - v * 0.42]; petale(m, [x, y + 0.012, z - 0.03], [x + (R() - 0.5) * 0.09, y - 0.004, z + 0.075], 0.022, norm([(R() - 0.5) * 0.6, 1, 0.45]), 0.006, MAT.UNI, nuancer([104, 138, 72], 0.66 + R() * 0.5)) }
     for (let i = 0; i < 3; i++) poisson(m, 0.56 + i * 0.06, YT + 0.15, 0.02 + i * 0.05, 1.2 + i * 0.3, 0.15, [86, 98, 106])
   } else if (q === 2) {
     // des écheveaux teints, des franges, un fuseau et ses pesons
     for (let i = 0; i < 6; i++) {
-      const [x, t] = [-0.7 + i * 0.11, [[168, 62, 44], [58, 98, 122], [212, 168, 74], [96, 58, 96], [222, 206, 170], [92, 116, 70]][i] as Teinte]
+      const x = -0.75 + i * 0.1
+      const t = meler(([[160, 66, 48], [72, 102, 122], [204, 162, 82], [104, 70, 98], [222, 206, 170], [108, 118, 78]] as Teinte[])[i], P.sable, 0.2)
       for (let j = 0; j < 3; j++) tube(m, [[x + (j - 1) * 0.012, 1.55, 0.6], [x + (j - 1) * 0.022, 1.42, 0.61], [x + (j - 1) * 0.017, 1.28 - j * 0.012, 0.6]], (u) => 0.013 + 0.006 * sin(u * PI), 6, 7, MAT.TEINTE, (u) => nuancer(t, 0.76 + 0.34 * abs(sin(u * PI * 3))), 1, [0, 0, 1], () => [TRAME.SEULE], [0.01, 0.03])
       m.poutre([x, 1.36, 0.6], [x, 1.33, 0.6], 0.026, MAT.UNI, nuancer(t, 0.7), 7)
     }
-    for (let i = 0; i < 4; i++) for (let k = 0; k < 9; k++) m.quad([-0.71 + i * 0.38 + k * 0.032, YT - 0.03, 0.281], [-0.704 + i * 0.38 + k * 0.032, YT - 0.03, 0.281], [-0.7 + i * 0.38 + k * 0.032, YT + 0.03, 0.276], [-0.714 + i * 0.38 + k * 0.032, YT + 0.03, 0.276], MAT.UNI, nuancer(C.creme, 0.9))
+    for (let i = 0; i < 4; i++) for (let k = 0; k < 19; k++) { const u = -0.715 + i * 0.38 + k * 0.0152; m.quad([u, YT + 0.004, 0.284 + (k % 3) * 0.004], [u + 0.003, YT + 0.004, 0.284 + (k % 3) * 0.004], [u + 0.004, YT + 0.03, 0.272], [u - 0.001, YT + 0.03, 0.272], MAT.UNI, nuancer(C.creme, 0.8 + (k % 2) * 0.1)) }
     m.poutre([0.55, YT + 0.215, 0.05], [0.78, YT + 0.22, 0.2], 0.007, MAT.BOIS, C.boisClair, 5)
     m.sphere(0.64, YT + 0.22, 0.11, 0.03, MAT.UNI, C.creme, 8, 0.028)
   } else if (q === 3) {
@@ -322,7 +342,8 @@ function detailler(m: Maillage, q: Metier, vif: Teinte): void {
     for (let i = 0; i < 6; i++) for (const b of [0.4, 1.97]) m.dans(0.06 + (i % 3) * 0.24 + (i > 2 ? 0.1 : 0), YT + (i > 2 ? 0.075 : 0) + 0.092, 0.12 + (i > 2 ? 0.05 : 0), b, () => m.boite(0, 0, 0, 0.13, 0.006, 0.012, MAT.UNI, [126, 82, 42], true))
     for (let i = 0; i < 6; i++) m.poutre([-0.62 + i * 0.25, YT + 0.22, -0.2], [-0.57 + i * 0.25, YT + 0.33, -0.13], 0.006, MAT.BOIS, C.boisClair, 4, 0.004)
   }
-  for (let i = 0; i < 3; i++) botte(m, (q === 1 || q === 2 ? 0.1 : -0.72) + i * 0.17, 1.6, 0.6, (i + q) % 3)
+  // l'ail et le thym laissent l'enseigne libre ; le poulpe et la laine ont pris leur place chez les autres
+  if (q !== 1 && q !== 2) for (let i = 0; i < 3; i++) tresse(m, -0.74 + i * 0.17, 1.6, 0.6, (i + q) % 3)
   balance(m, 0.62, 1.58, 0.6)
   // les coutures des pièces, un nœud de corde à chaque perche
   for (const s of [-1, 1]) for (let i = 0; i < 4; i++) m.galbe(s * 0.82, 1.53 + i * 0.014, 0.62, [[0.036, 0], [0.043, 0.007], [0.036, 0.014]], 7, MAT.CHAUME, nuancer(P.chaume, 0.9))
@@ -382,12 +403,15 @@ function monter(a: Atelier, R: Alea, q: Metier, t: Teinte): void {
       return [p[0], p[1] - w * (0.2 - 0.075 * f), p[2] + 0.01 + 0.012 * w * sin(u * PI * 2 + i)]
     }
     const c2 = q === 1 || q === 4 ? vif : c
-    nappe(m, 6, 3, b, { mat: MAT.TISSU, envers: true, uv: [0.03, 0.02], trame: (_, w) => [round(w * 46)], t: (_, w) => (w > 0.6 && w < 0.7 ? ecru : nuancer(c2, 0.9)) })
-    for (let k = 0; k < 9; k++) {
-      const u = (k + 0.5) / 9
-      const p = b(u, 1)
-      m.panneau([[p[0] - 0.005, p[1] - 0.05, p[2]], [p[0] + 0.005, p[1] - 0.05, p[2]], [p[0] + 0.009, p[1] + 0.006, p[2]], [p[0] - 0.009, p[1] + 0.006, p[2]]], [[0, 0], [0.01, 0], [0.01, 0.05], [0, 0.05]], [0, 0, 1], MAT.TISSU, nuancer(k % 3 ? ecru : c2, 0.9), [62, 62, 46, 46])
-    }
+    // les rangs du galon se dédoublent : la bande est tissée, pas fondue
+    const rang = [0, 0.6, 0.602, 0.72, 0.722, 1]
+    nappe(m, 6, 5, (u, w) => b(u, rang[round(w * 5)]), { mat: MAT.TISSU, envers: true, uv: [0.03, 0.02], trame: (_, w) => [round(rang[round(w * 5)] * 46)], t: (_, w) => (round(w * 5) === 2 || round(w * 5) === 3 ? nuancer(c2 === ecru ? vif : ecru, 0.95) : nuancer(c2, 0.9)) })
+    a.fin(({ m: f }) => {
+      for (let k = 0; k < 17; k++) {
+        const [p, l] = [b((k + 0.5) / 17, 1), 0.045 + 0.012 * sin(k * 5 + i)]
+        f.panneau([[p[0] - 0.0035, p[1] - l, p[2]], [p[0] + 0.0035, p[1] - l, p[2]], [p[0] + 0.005, p[1] + 0.006, p[2]], [p[0] - 0.005, p[1] + 0.006, p[2]]], [[0, 0], [0.01, 0], [0.01, 0.05], [0, 0.05]], [0, 0, 1], MAT.TISSU, nuancer(k % 2 ? ecru : c2, 0.86), [62, 62, 46, 46])
+      }
+    })
   }
   // les pièces : la toile a plusieurs étés, et pas toujours le même tisserand
   for (let i = 0; i < 3; i++) {
@@ -414,7 +438,7 @@ function monter(a: Atelier, R: Alea, q: Metier, t: Teinte): void {
   } else a.caisse(1.12, -0.08, 0.42, 0.3)
   a.fin((b) => {
     detailler(b.m, q, vif)
-    enseigne(b.m, 0, 1.36, 0.63, q, ([vif, [62, 104, 122], [122, 58, 74], [150, 62, 40], [128, 88, 48]] as Teinte[])[q], 0.82)
+    enseigne(b.m, 0, 1.36, 0.63, q, ([vif, [62, 104, 122], [118, 46, 38], [150, 62, 40], [128, 88, 48]] as Teinte[])[q], 0.82)
   })
 }
 
@@ -440,7 +464,7 @@ export function brasero(a: Atelier, x: number, z: number, y = 0, k = 1): void {
     }, { mat: MAT.BRONZE, boucle: true, t: (u, w) => (w > 0.9 ? [58, 46, 40] : nuancer(C.bronze, w > 0.72 ? 1.12 : 0.74 + 0.28 * abs(sin(u * TAU * 6)))) })
     for (let i = 0; i < 13; i++) {
       const [b, r] = [i * 2.4, 0.235 * sqrt(i / 13)]
-      m.sphere(cos(b) * r, 0.915 + 0.035 * (1 - r / 0.24), sin(b) * r, 0.042, i % 3 ? MAT.UNI : MAT.FEU, i % 3 ? (i % 2 ? [38, 30, 28] : [132, 52, 28]) : C.or, 5, 0.032)
+      m.sphere(cos(b) * r, 0.915 + 0.035 * (1 - r / 0.24), sin(b) * r, 0.042, i % 4 ? MAT.UNI : MAT.FEU, i % 4 ? ([[46, 36, 32], [150, 54, 24], [92, 78, 70]] as Teinte[])[i % 3] : [196, 72, 26], 5, 0.03)
     }
   }, k)
   a.flamme(x, y + 0.93 * k, z, 0.65 * k, 1.5 * k)
@@ -573,7 +597,7 @@ export function chargement(m: Maillage, charge: boolean): void {
     for (let i = 0; i < 7; i++) {
       const [x, y] = [-0.28 + (i % 4) * 0.18 + (i > 3 ? 0.09 : 0), 0.65 + (i > 3 ? 0.15 : 0)]
       for (const [z, d] of [[0.925, 1], [-0.955, -1]]) {
-        m.poutre([x, y, z], [x, y, z + d * 0.006], 0.082, MAT.UNI, nuancer([206, 166, 112], 0.86 + R() * 0.2), 11)
+        m.poutre([x, y, z], [x, y, z + d * 0.006], 0.077, MAT.UNI, nuancer([206, 166, 112], 0.86 + R() * 0.2), 11)
         for (const r of [0.055, 0.03]) m.poutre([x, y, z + d * 0.006], [x, y, z + d * 0.0072], r, MAT.UNI, nuancer([178, 132, 84], r > 0.04 ? 0.95 : 1.12), 10)
       }
     }

@@ -11,10 +11,11 @@ import {
 import { RES } from '../../game/data'
 import { conditionsHeros, entretienHeros, fmtDuree, herosDisponible, heureDesArmes, peutPayer, useGame } from '../../game/store'
 import type { Cost, ResourceId } from '../../game/types'
+import { Colore } from './Colore'
 import { Icone, Montant } from './Icones'
 import { Astuce, Infobulle } from './Infobulle'
 import { dec } from './nombre'
-import { Decision, Modale } from './Modale'
+import { Decision, Fenetre, Modale } from './Modale'
 import { Picto } from './Picto'
 
 /*
@@ -370,34 +371,39 @@ export function ModaleArcHeros() {
 
   return (
     <Decision cle={`${s.arcHeros.heros}-${s.arcHeros.noeud}`}>
-      <div className="modale parchemin">
-        <h2>
-          {noeud.titre}
-        </h2>
-        <div style={{ fontSize: 12.5, color: '#7a5f38', marginTop: -4, marginBottom: 8 }}>
-          {def.nom} - {def.titre} · niveau {s.heros[s.arcHeros.heros].niveau}
-        </div>
+      <Fenetre
+        classe="parchemin"
+        titre={noeud.titre}
+        sous={`${def.nom} - ${def.titre} · niveau ${s.heros[s.arcHeros.heros].niveau}`}
+        pied={
+          s.arcIssue && (
+            <button className="principal" onClick={() => s.fermerArc()}>
+              Continuer
+            </button>
+          )
+        }
+      >
         {s.arcIssue ? (
           <div className="issue">
             {s.arcIssue.map((l, i) => (
-              <p key={i}>{l}</p>
+              <p key={i}>
+                <Colore>{l}</Colore>
+              </p>
             ))}
-            <button className="principal" style={{ width: '100%', marginTop: 12 }} onClick={() => s.fermerArc()}>
-              Continuer
-            </button>
           </div>
         ) : (
-          <>
-            <div className="recit">{noeud.texte}</div>
+          <div className="dilemme">
+            <div className="recit">
+              <Colore>{noeud.texte}</Colore>
+            </div>
             <div className="choix">
               {noeud.options.map((o, i) => (
                 <button
                   key={i}
-                  style={{ width: '100%' }}
                   disabled={!!o.cout && !peutPayer(s.resources, o.cout)}
                   onClick={() => s.choisirArc(i)}
                 >
-                  {o.label}
+                  <Colore>{o.label}</Colore>
                   {o.cout ? (
                     <>
                       {' - '}
@@ -407,12 +413,10 @@ export function ModaleArcHeros() {
                 </button>
               ))}
             </div>
-            <div style={{ fontSize: 11.5, color: '#8c7a55', marginTop: 10, fontStyle: 'italic' }}>
-              Ce choix ferme une porte : l’arc d’un héros ne se rejoue pas.
-            </div>
-          </>
+            <p className="dilemme-note">Ce choix ferme une porte : l’arc d’un héros ne se rejoue pas.</p>
+          </div>
         )}
-      </div>
+      </Fenetre>
     </Decision>
   )
 }

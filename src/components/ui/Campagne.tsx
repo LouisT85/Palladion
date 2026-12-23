@@ -4,8 +4,10 @@ import { etatActe, useGame } from '../../game/store'
 import type { ResourceId } from '../../game/types'
 import { HEROS } from '../../game/heros'
 import { Montant } from './Icones'
-import { Decision, Modale } from './Modale'
+import { useTelephone } from './feuille'
+import { Decision, Fenetre, Modale } from './Modale'
 import { useRepli } from './Missions'
+import { lie } from './nombre'
 import { PortraitZeus } from './Zeus'
 import { Picto } from './Picto'
 
@@ -28,10 +30,19 @@ function Recit({ paragraphes }: { paragraphes: string[] }) {
   return (
     <div className="acte-recit">
       {paragraphes.map((p, i) => (
-        <p key={i}>{p}</p>
+        <p key={i}>{lie(p)}</p>
       ))}
     </div>
   )
+}
+
+/** un long récit se lit en deux pages sur un écran couché, coupé entre deux paragraphes */
+function enPages(paragraphes: string[]): string[][] {
+  const total = paragraphes.join('').length
+  if (total < 900) return [paragraphes]
+  let lu = 0
+  const moitie = paragraphes.findIndex((p) => (lu += p.length) >= total / 2) + 1
+  return [paragraphes.slice(0, moitie), paragraphes.slice(moitie)]
 }
 
 function Recompense({ acte }: { acte: ActeCampagne }) {
@@ -101,48 +112,71 @@ export function ModaleChoixMode() {
 export function ModaleProlologue() {
   const campagne = useGame((s) => s.campagne)
   const commencer = useGame((s) => s.commencerActe)
+  const tel = useTelephone()
+  const [lu, setLu] = useState({ acte: -1, page: 0 })
   // ni pendant un épilogue ni sur un acte perdu : ces deux-là ont leur propre écran
   if (!campagne || campagne.prologueVu || campagne.fini || campagne.accompli || campagne.perdu) return null
   const acte = ACTES_CAMPAGNE[campagne.acte]
   if (!acte) return null
+  // au téléphone, page à page : le récit, puis ce qu'il demande
+  const recits = tel ? enPages(acte.prologue) : [acte.prologue]
+  const page = lu.acte === campagne.acte ? lu.page : 0
+  const recit = recits[page]
+  const ordres = !tel || !recit
   return (
     <div className="voile">
-      <div className="modale parchemin acte-modale">
-        <div className="acte-bandeau">
-          <span className="acte-emoji"><Picto e={acte.emoji} /></span>
-          <div>
-            <h2>{acte.titre}</h2>
-            <div className="acte-lieu">{acte.lieu}</div>
-          </div>
-          <span className="acte-numero">
-            {acte.numero} / {NB_ACTES}
-          </span>
-        </div>
-        <Recit paragraphes={acte.prologue} />
-        <div className="acte-objectifs-liste">
-          <h3>Ce qu’on attend de vous</h3>
-          {acte.objectifs.map((o) => (
-            <div key={o.id} className={`acte-obj${o.facultatif ? ' facultatif' : ''}`}>
-              <span className="ao-puce">{o.facultatif ? '◇' : '◆'}</span>
-              <div>
-                <b>{o.texte}</b>
-                {o.facultatif && <span className="ao-fac"> - facultatif</span>}
-                {o.pourquoi && <div className="ao-pourquoi">{o.pourquoi}</div>}
-              </div>
+      <Fenetre
+        classe="parchemin acte-modale"
+        titre={
+          <div className="acte-bandeau">
+            <span className="acte-emoji"><Picto e={acte.emoji} /></span>
+            <div>
+              <h2>{acte.titre}</h2>
+              <div className="acte-lieu">{acte.lieu}</div>
             </div>
-          ))}
-        </div>
-        {acte.herosScriptes.length > 0 && (
-          <div className="acte-heros">
-            À votre service dès le premier matin :{' '}
-            {acte.herosScriptes.map((h) => HEROS[h].nom).join(', ')}.
+            <span className="acte-numero">
+              {acte.numero} / {NB_ACTES}
+            </span>
+          </div>
+        }
+        pied={
+          ordres ? (
+            <button className="principal" onClick={commencer}>
+              Prendre la tête du village
+            </button>
+          ) : (
+            <button className="principal" onClick={() => setLu({ acte: campagne.acte, page: page + 1 })}>
+              {page + 1 < recits.length ? 'Lire la suite' : 'Ce qu’on attend de vous'}
+            </button>
+          )
+        }
+      >
+        {recit && <Recit paragraphes={recit} />}
+        {ordres && (
+          <div className="acte-ordres">
+            <div className="acte-objectifs-liste">
+              <h3>Ce qu’on attend de vous</h3>
+              {acte.objectifs.map((o) => (
+                <div key={o.id} className={`acte-obj${o.facultatif ? ' facultatif' : ''}`}>
+                  <span className="ao-puce">{o.facultatif ? '◇' : '◆'}</span>
+                  <div>
+                    <b>{lie(o.texte)}</b>
+                    {o.facultatif && <span className="ao-fac"> - facultatif</span>}
+                    {o.pourquoi && <div className="ao-pourquoi">{lie(o.pourquoi)}</div>}
+                  </div>
+                </div>
+              ))}
+            </div>
+            {acte.herosScriptes.length > 0 && (
+              <div className="acte-heros">
+                À votre service dès le premier matin :{' '}
+                {acte.herosScriptes.map((h) => HEROS[h].nom).join(', ')}.
+              </div>
+            )}
+            {acte.defaite && <div className="acte-defaite">{lie(acte.defaite.texte)}</div>}
           </div>
         )}
-        {acte.defaite && <div className="acte-defaite">{acte.defaite.texte}</div>}
-        <button className="principal" style={{ width: '100%', marginTop: 14 }} onClick={commencer}>
-          Prendre la tête du village
-        </button>
-      </div>
+      </Fenetre>
     </div>
   )
 }
@@ -157,30 +191,40 @@ export function ModaleEpilogue() {
   const dernier = campagne.fini || campagne.acte + 1 >= NB_ACTES
   return (
     <div className="voile">
-      <div className="modale parchemin acte-modale">
-        <div className="acte-bandeau">
-          <span className="acte-emoji">{campagne.fini ? <Picto id="laurier" /> : <Picto e={acte.emoji} />}</span>
-          <div>
-            <h2>{campagne.fini ? 'La Chute - fin de la campagne' : `${acte.titre} - accompli`}</h2>
-            <div className="acte-lieu">{acte.lieu}</div>
+      <Fenetre
+        classe="parchemin acte-modale"
+        titre={
+          <div className="acte-bandeau">
+            <span className="acte-emoji">{campagne.fini ? <Picto id="laurier" /> : <Picto e={acte.emoji} />}</span>
+            <div>
+              <h2>{campagne.fini ? 'La Chute - fin de la campagne' : `${acte.titre} - accompli`}</h2>
+              <div className="acte-lieu">{acte.lieu}</div>
+            </div>
           </div>
+        }
+        pied={
+          <button className="principal" onClick={suivant}>
+            {dernier
+              ? 'Clore la campagne'
+              : `Acte ${acte.numero + 1} - ${ACTES_CAMPAGNE[campagne.acte + 1].titre.split('- ')[1]}`}
+          </button>
+        }
+      >
+        <div className="acte-fin">
+          <Recit paragraphes={acte.epilogue} />
+          {!campagne.fini && (
+            <div className="acte-recompense">
+              Butin de l’acte : <Recompense acte={acte} />
+            </div>
+          )}
+          {campagne.fini ? (
+            <div className="acte-defaite" style={{ borderColor: '#8c6f4e' }}>
+              Troie n’est plus qu’une braise sur l’horizon. Votre village, lui, a passé la nuit - et c’est déjà plus que
+              n’en ont dit les aèdes. Le bac à sable reste ouvert : la partie continue.
+            </div>
+          ) : null}
         </div>
-        <Recit paragraphes={acte.epilogue} />
-        {!campagne.fini && (
-          <div className="acte-recompense">
-            Butin de l’acte : <Recompense acte={acte} />
-          </div>
-        )}
-        {campagne.fini ? (
-          <div className="acte-defaite" style={{ borderColor: '#8c6f4e' }}>
-            Troie n’est plus qu’une braise sur l’horizon. Votre village, lui, a passé la nuit - et c’est déjà plus que
-            n’en ont dit les aèdes. Le bac à sable reste ouvert : la partie continue.
-          </div>
-        ) : null}
-        <button className="principal" style={{ width: '100%', marginTop: 14 }} onClick={suivant}>
-          {dernier ? 'Clore la campagne' : `Acte ${acte.numero + 1} - ${ACTES_CAMPAGNE[campagne.acte + 1].titre.split('- ')[1]}`}
-        </button>
-      </div>
+      </Fenetre>
     </div>
   )
 }
@@ -194,13 +238,17 @@ export function ModaleEchecActe() {
   if (!acte) return null
   return (
     <div className="voile">
-      <div className="modale parchemin acte-modale">
-        <h2>{acte.titre} - le village est tombé</h2>
+      <Fenetre
+        classe="parchemin acte-modale"
+        titre={`${acte.titre} - le village est tombé`}
+        pied={
+          <button className="principal" onClick={rejouer}>
+            Reprendre l’acte au premier matin
+          </button>
+        }
+      >
         <Recit paragraphes={acte.echec ?? ['Il ne reste rien à défendre.']} />
-        <button className="principal" style={{ width: '100%', marginTop: 14 }} onClick={rejouer}>
-          Reprendre l’acte au premier matin
-        </button>
-      </div>
+      </Fenetre>
     </div>
   )
 }

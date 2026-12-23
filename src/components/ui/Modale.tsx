@@ -31,6 +31,35 @@ export function Decision({ cle, children }: { cle: string; children: ReactNode }
   )
 }
 
+/**
+ * Le gabarit des fenêtres sans croix : dilemme, absence, rapport, acte, fin de règne. Le titre et
+ * les boutons ne bougent pas ; si le texte dépasse, c'est lui qui défile, et rien ne le recouvre.
+ */
+export function Fenetre({
+  titre,
+  sous,
+  pied,
+  classe,
+  children,
+}: {
+  titre: ReactNode
+  sous?: ReactNode
+  pied?: ReactNode
+  classe?: string
+  children: ReactNode
+}) {
+  return (
+    <div className={`modale fenetre${classe ? ` ${classe}` : ''}`}>
+      <div className="fenetre-tete">
+        {typeof titre === 'string' ? <h2>{titre}</h2> : titre}
+        {sous && <div className="fenetre-sous">{sous}</div>}
+      </div>
+      <div className="fenetre-corps">{children}</div>
+      {pied && <div className="fenetre-pied">{pied}</div>}
+    </div>
+  )
+}
+
 /*
  * LE CHÂSSIS COMMUN DES MENUS.
  *

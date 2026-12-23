@@ -26,7 +26,7 @@ import {
   type ChoixHeritage,
 } from '../../game/ngplus'
 import { prestigeCourant, useGame } from '../../game/store'
-import { Modale } from './Modale'
+import { Fenetre, Modale } from './Modale'
 import { Picto } from './Picto'
 
 /*
@@ -110,8 +110,21 @@ export function EcranFinDePartie({ onFermer }: { onFermer: () => void }) {
 
   return (
     <div className="voile">
-      <div className="modale fin-regne">
-        <h2>Fin du règne</h2>
+      <Fenetre
+        classe="fin-regne"
+        titre="Fin du règne"
+        pied={
+          <>
+            <button onClick={onFermer}>Contempler encore</button>
+            <button
+              className="principal"
+              onClick={() => (vu.points > 0 ? setHeritageOuvert(true) : (onFermer(), reset()))}
+            >
+              {vu.points > 0 ? 'Léguer et refonder' : 'Fonder une nouvelle cité'}
+            </button>
+          </>
+        }
+      >
         <div className="fin-score">{score}</div>
         <div className="fin-titre">{fin.titre}</div>
         <div className="fin-desc">{fin.desc}</div>
@@ -146,20 +159,7 @@ export function EcranFinDePartie({ onFermer }: { onFermer: () => void }) {
             {rancunes.length > 1 ? ' garderont' : ' gardera'} rancune dans la partie suivante.
           </div>
         )}
-
-        <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-          <button style={{ flex: 1 }} onClick={onFermer}>
-            Contempler encore
-          </button>
-          <button
-            className="principal"
-            style={{ flex: 1 }}
-            onClick={() => (vu.points > 0 ? setHeritageOuvert(true) : (onFermer(), reset()))}
-          >
-            {vu.points > 0 ? 'Léguer et refonder' : 'Fonder une nouvelle cité'}
-          </button>
-        </div>
-      </div>
+      </Fenetre>
     </div>
   )
 }

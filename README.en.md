@@ -494,7 +494,7 @@ moves it. And every menu closes three ways: its **cross**, the **Esc** key, or a
 | **Content** | **41 dilemmas**, **55 missions** across 5 gated acts, **54 feats**, a campaign in 5 acts |
 | **Modes** | sandbox, **"The Fall" campaign**, **endless siege**, **weekly challenge** on a shared seed, plus **New Game +** |
 | **Time** | 4 seasons × 6 weathers, day/night cycle, ×1→×8 speeds, offline resolution up to 8 h |
-| **Tests** | **1,840** Vitest tests and **7** end-to-end Playwright journeys |
+| **Tests** | **1,864** Vitest tests and **7** end-to-end Playwright journeys |
 | **Saves** | `localStorage`, 3 slots, text export/import - no server, no account |
 
 ## Stack
@@ -518,7 +518,7 @@ npm run dev:test  # test mode: unlimited resources, instant builds and recruits,
                   #    an "Attack" button to trigger an assault on demand
 npm run build     # production into dist/ (shell, art and story in three chunks)
 npm run preview   # test the build
-npm test          # 1,840 Vitest tests on the game rules
+npm test          # 1,864 Vitest tests on the game rules
 ```
 
 The seven end-to-end journeys are in Playwright **Python** - the technology already present in

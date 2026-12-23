@@ -1,7 +1,7 @@
 import { C, hex, MAT, Maillage, type Teinte } from '../maillage'
 import { cross, lisse, norm, sub, type V3 } from '../maths'
 import { LIEUX, Y_EAU } from '../terrain'
-import { ancre, aplat, aviron, BORDE, ballot, cedres, CHANVRE, corde, disque, GARANCE, glene, LIN, lingots, nappe, pendre, PIN, pithos, POIX, rapiecer, tasDeFilet, tourne, tube, vase } from './armement'
+import { ancre, aplat, aviron, ballot, cedres, CHANVRE, corde, disque, GARANCE, glene, LIN, lingots, nappe, pendre, PIN, pithos, POIX, rapiecer, tasDeFilet, tourne, tube, vase } from './armement'
 import { meler, nuancer, P, PI, cos, sin } from './commun'
 
 /*
@@ -44,7 +44,6 @@ const dehors = (g: Gabarit, q: number, v: number, s: number): V3 => {
 /** une coque bordée à clins : chaque virure recouvre un peu la suivante, et court d'un seul fil de la poupe à la proue */
 function coque(m: Maillage, g: Gabarit, sections = 20): void {
   const Q = Array.from({ length: sections + 1 }, (_, i) => (i / sections) * 2 - 1)
-  const fil = { extra: () => BORDE }
   for (const s of [-1, 1]) {
     // vu du large, la proue est à droite par bâbord, à gauche par tribord
     const O = s < 0 ? Q : [...Q].reverse()
@@ -62,14 +61,14 @@ function coque(m: Maillage, g: Gabarit, sections = 20): void {
         const y = (r ? haut : bas)[i][1]
         const c = nuancer(t, (0.86 + (((i * 5 + j * 3) >> 2) * 37 % 10) * 0.03) * (r ? 1.04 : 0.86))
         return y < 0.05 ? meler(c, [52, 62, 40], 0.45) : y < 0.2 ? meler(c, [150, 144, 126], 0.22) : c
-      }, { uv, ...fil })
-      if (j) nappe(m, [ligne(O, v0, -0.002), bas], MAT.BOIS, nuancer(t, 0.42), fil)
+      }, { uv })
+      if (j) nappe(m, [ligne(O, v0, -0.002), bas], MAT.BOIS, nuancer(t, 0.42))
     }
-    nappe(m, [0, 0.34, 0.67, 1].map((v) => ligne(D, v, 0, 0.93)), MAT.BOIS, (i, j) => nuancer(PIN, 0.44 + j * 0.09 + (i % 3) * 0.02), { uv: (i, j) => [D[i] * g.l, j * 0.24 * Math.max(1, Math.round(g.virures / 4))], ...fil })
+    nappe(m, [0, 0.34, 0.67, 1].map((v) => ligne(D, v, 0, 0.93)), MAT.BOIS, (i, j) => nuancer(PIN, 0.44 + j * 0.09 + (i % 3) * 0.02), { uv: (i, j) => [D[i] * g.l, j * 0.24 * Math.max(1, Math.round(g.virures / 4))] })
     // le plat-bord : une lisse large, que les mains et les cordages ont arrondie
     const lisse = (e: number, h: number): V3[] => O.map((q): V3 => { const p = flanc(g, q, 1, s); return [s * Math.max(0, Math.abs(p[0]) + e), p[1] + h, p[2]] })
     const tl = nuancer(PIN, 1.12)
-    for (const [a, b, k] of [[lisse(0.034, -0.045), lisse(0.044, 0.022), 0.86], [lisse(0.044, 0.022), lisse(-0.062, 0.026), 1.1], [lisse(-0.062, 0.026), lisse(-0.062, -0.04), 0.72]] as [V3[], V3[], number][]) nappe(m, [a, b], MAT.BOIS, (i) => nuancer(tl, k * (0.94 + (i % 4) * 0.035)), { uv: (i, r) => [O[i] * g.l, 0.03 + r * 0.1], ...fil })
+    for (const [a, b, k] of [[lisse(0.034, -0.045), lisse(0.044, 0.022), 0.86], [lisse(0.044, 0.022), lisse(-0.062, 0.026), 1.1], [lisse(-0.062, 0.026), lisse(-0.062, -0.04), 0.72]] as [V3[], V3[], number][]) nappe(m, [a, b], MAT.BOIS, (i) => nuancer(tl, k * (0.94 + (i % 4) * 0.035)), { uv: (i, r) => [O[i] * g.l, 0.03 + r * 0.1] })
   }
   // la quille, qui remonte en étrave et en étambot
   tube(m, Q.map((q): V3 => [0, flanc(g, q, 0, 1)[1], flanc(g, q, 0, 1)[2]]), 0.05, MAT.BOIS, POIX, 5)
@@ -431,12 +430,12 @@ export function poisson(m: Maillage, p: V3, a: number, l: number, debout = false
 /** une mouette au repos */
 export function posee(m: Maillage, x: number, y: number, z: number, a: number): void {
   m.dans(x, y, z, a, () => {
-    const b: Teinte = [226, 224, 214]
-    for (const s of [-1, 1]) m.poutre([s * 0.025, 0, 0], [s * 0.025, 0.07, 0], 0.006, MAT.UNI, [190, 130, 60], 4)
-    m.sphere(0, 0.115, 0, 0.062, MAT.UNI, b, 8, 0.05)
-    m.poutre([0, 0.12, 0.02], [0, 0.11, -0.17], 0.052, MAT.UNI, [150, 156, 160], 7, 0.012)
-    m.sphere(0, 0.185, 0.055, 0.036, MAT.UNI, b, 7)
-    m.poutre([0, 0.182, 0.085], [0, 0.172, 0.135], 0.011, MAT.UNI, [206, 150, 60], 4, 0.003)
+    // une seule peau de la queue au bec : le manteau gris, puis le blanc du poitrail et de la tête
+    const [b, g]: Teinte[] = [[226, 224, 214], [150, 156, 160]]
+    const l: [number, number, number][] = [[0.108, -0.19, 0.01], [0.114, -0.11, 0.036], [0.117, -0.02, 0.06], [0.13, 0.035, 0.05], [0.165, 0.055, 0.027], [0.188, 0.058, 0.035], [0.214, 0.056, 0.01]]
+    tube(m, l.map(([y, z]): V3 => [0, y, z]), (u) => l[Math.round(u * 6)][2], MAT.UNI, (u) => (u < 0.4 ? g : b), 7)
+    tube(m, [[0, 0.186, 0.085], [0, 0.174, 0.138]], (u) => 0.011 - u * 0.008, MAT.UNI, [206, 150, 60], 4)
+    for (const s of [-1, 1]) tube(m, [[s * 0.025, 0, 0], [s * 0.025, 0.08, 0]], 0.006, MAT.UNI, [190, 130, 60], 3)
   })
 }
 

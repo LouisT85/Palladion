@@ -271,6 +271,8 @@ export class Moteur {
   feux: Feu[] = []
   /** les coques à flot, où l'eau se brise et se mire : x, z, lacet, demi-longueur, demi-largeur, hauteur du bord, 1 si elle fait route (voir FS_EAU) */
   coques: readonly (readonly number[])[] = []
+  /** 1 si un quai de pierre plonge dans l'eau, 0 si ce n'est qu'un ponton sur ses pieux : la houle passe dessous */
+  quai = 0
   particules: Particule[] = []
   /** rubans d'éclair : segments [a, b, largeur, intensité] */
   eclairs: [V3, V3, number, number][] = []
@@ -1355,6 +1357,7 @@ export class Moteur {
     this.communs(p, a, cam, t)
     const coques = this.coques.slice(0, S.COQUES_MAX)
     gl.uniform1i(p.u.uNbCoques, coques.length)
+    gl.uniform1f(p.u.uQuai, this.quai)
     if (coques.length) {
       gl.uniform4fv(p.u.uCoques, coques.flatMap((c) => c.slice(0, 4)))
       gl.uniform3fv(p.u.uBaux, coques.flatMap((c) => c.slice(4, 7)))

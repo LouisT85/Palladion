@@ -206,7 +206,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       }
       // et la leçon : Zeus parle à droite de ce qu'il montre
       const parle = telephone.current && s.tutoriel !== null && !!ETAPES[s.tutoriel]?.cibles?.some((c) => c.startsWith('carte-'))
-      sc.regard.marges = parle ? [0, 0.42] : w < 760 ? [0, 0] : [Math.max(cote(':scope > .missions', false), cote(':scope > .bandeau.assaut', false)) / w, Math.max(cote(':scope > .panneau', true), cote(':scope > .v3d > .v3d-ordres', true)) / w].map((v) => Math.min(0.42, Math.max(0, v))) as [number, number]
+      sc.regard.marges = parle ? [0, 0.42] : (telephone.current ? w < b.clientHeight : w < 760) ? [0, 0] : [Math.max(cote(':scope > .missions', false), cote(':scope > .bandeau.assaut', false)) / w, Math.max(cote(':scope > .panneau', true), cote(':scope > .v3d > .v3d-ordres', true)) / w].map((v) => Math.min(0.42, Math.max(0, v))) as [number, number]
     }
     // l'invite flotte au-dessus de ce qu'on peut toucher ; en survol, au-dessus de l'habitant pointé
     const el = appel.current
@@ -297,7 +297,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       // deux noms au même endroit : le second se pose au-dessus du premier
       let by = (0.5 - y * 0.5) * b.clientHeight
       if (!montre) {
-        by = empiler(poses, bx, by, demi, petit ? 38 : 28)
+        by = empiler(poses, bx, by, demi, petit ? 38 : 28, petit ? 40 : 30)
         poses.push([bx, by, demi])
       }
       el.style.transform = `translate(-50%,-100%) translate(${bx.toFixed(1)}px,${by.toFixed(1)}px)`
@@ -396,6 +396,8 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
   }
   const image = useRef(0)
   const toucher = useRef<(e: PointerEvent) => void>(() => {})
+  /** la caméra s'est approchée d'elle-même pour une fiche : à elle de reculer quand on la referme */
+  const approche = useRef(false)
   /** se rendre quelque part : à pied le chef y va, du ciel la caméra y vole */
   const aller = (d: Destination, plan = false) => {
     const sc = scene.current
@@ -406,6 +408,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     else {
       if (sc.regard.mode !== 'survol') changer('survol')
       sc.cadreur.lacher()
+      approche.current = false
       const l = d.vers && !d.ronde ? d.vers : [d.x, d.z]
       sc.regard.allerVoir(l[0], l[1], plan ? Math.min(55, sc.regard.but.dist) : 40)
     }
@@ -435,10 +438,20 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     if (sc.regard.mode !== 'survol') changer('survol')
     sc.cadreur.choisir(v)
   }
-  // au téléphone, le volet couvre la droite : le bâtiment choisi vient se placer à côté
+  // au téléphone, le volet couvre la droite : le bâtiment choisi vient se placer à côté ;
+  // la fiche refermée, on revient à la cité entière, d'où l'on était parti
   useEffect(() => {
     const r = scene.current?.regard
-    if (!tel || !r || r.mode !== 'survol' || !fiche || fiche === 'remparts' || useGame.getState().tutoriel !== null) return
+    const s = useGame.getState()
+    const venu = approche.current
+    if (!fiche) approche.current = false
+    if (!tel || !r || r.mode !== 'survol' || s.tutoriel !== null) return
+    if (!fiche) {
+      if (venu && !s.battle) r.recentrer()
+      return
+    }
+    if (fiche === 'remparts') return
+    approche.current = true
     r.allerVoir(LIEUX[fiche].x, LIEUX[fiche].z, Math.min(48, r.but.dist))
   }, [fiche, tel])
   const suivreAction = () => {

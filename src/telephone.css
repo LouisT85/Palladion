@@ -562,6 +562,30 @@
   padding: 0 18px;
   font-size: 14.5px;
 }
+/* la barre d'état du téléphone prend parfois trente pixels de plus : la colonne descend jusqu'au coin, le bouton se range à côté d'elle */
+@media (max-height: 350px) and (orientation: landscape) {
+  /* en plein assaut, « Ordres » laisse la place à la barre du bas : la colonne est plus courte, le coin est libre */
+  .app.tel .scene:not(:has(> .tel-ordres)) :is(.tel-tour, .v3d-saut) {
+    right: 104px;
+  }
+  .app.tel .scene:not(:has(> .tel-ordres)) .v3d-appel {
+    right: 184px;
+  }
+}
+/* la réglette de fluidité tient à gauche de la colonne, sous la barre */
+@media (max-height: 500px) and (orientation: landscape) {
+  .app.tel .compteur {
+    top: calc(env(safe-area-inset-top) + 50px);
+    left: calc(env(safe-area-inset-left) + 8px);
+    gap: 6px 12px;
+    max-width: calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 112px);
+    padding: 5px 8px 5px 12px;
+    transform: none;
+  }
+  .app.tel .compteur dl {
+    gap: 4px 12px;
+  }
+}
 /* un volet ouvert prend la droite, et elle seule */
 .app.tel .scene:has(> .tel-volet, > .panneau) :is(.v3d-plan, .tel-tour, .v3d-saut, .v3d-appel, .tel-geste, .v3d-touches) {
   display: none;

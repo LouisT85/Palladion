@@ -262,8 +262,8 @@ export class Regard {
   }
   recentrer(): void {
     this.elan = 0
-    this.but = { ...DEPART, lacet: this.but.lacet - Math.round((this.but.lacet - DEPART.lacet) / 6.283) * 6.283 }
-    this.but.lacet = DEPART.lacet
+    // par le plus court : après trois tours autour du village, on n'en refait pas trois à l'envers
+    this.but = { ...DEPART, lacet: DEPART.lacet + Math.round((this.but.lacet - DEPART.lacet) / (2 * Math.PI)) * 2 * Math.PI }
   }
   poser(p: Partial<Pose>): void {
     this.but = { ...this.but, ...p }

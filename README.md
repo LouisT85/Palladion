@@ -191,7 +191,22 @@ Dans la peau du chef, un stick naît sous le pouce gauche, « Sauter » et l'act
 droit. La leçon de Zeus se suit au doigt : sa carte se pose à côté de ce qu'elle montre et se réduit à
 l'ordre à suivre quand un panneau s'ouvre. Le jeu s'installe sur l'écran d'accueil et se rouvre sans
 réseau. L'image vise les vrais pixels de l'écran : le jeu part d'après la puce, puis monte tant que la
-cadence tient. Le menu permet d'imposer une qualité et affiche la cadence mesurée.
+cadence tient. Le menu permet d'imposer une qualité et affiche la cadence mesurée. Ouvrir la fiche d'un
+bâtiment en approche la caméra ; la refermer rend la cité entière.
+
+**Le premier journal d'un vrai téléphone** (Galaxy S25 Ultra, décembre 2026) a montré le défaut : 34 images
+par seconde en moyenne vu du ciel, 52 derrière le chef, et une finesse que le jeu avait baissée seul
+jusqu'à la plus basse. Chaque image envoyait 4,9 millions de triangles, bien plus que de pixels. Depuis :
+
+- **un modèle de loin** pour chaque ouvrage, chaque arbre et le sol, taillé dans les secondes qui suivent l'ouverture et choisi quand
+  ses détails sont plus petits que deux pixels (`allege.ts`) : de près, rien ne change ;
+- **une carte des feux** : un pixel n'interroge plus les vingt-quatre foyers du village, seulement ceux
+  qui l'atteignent (`lueurs.ts`) ;
+- **une finesse par vue** : le ciel ne dicte plus la sienne au chef, et chaque vue repart de celle
+  qu'elle tenait à la visite précédente (`dosage.ts`).
+
+Sur une puce Intel UHD, qui sert ici de téléphone lent, à finesse égale (858 × 348, puis 1326 × 537),
+l'image passe de 151 à 63 ms du ciel et de 141 à 91 ms derrière le chef.
 
 ![Le téléphone, avant et après : remparts, assaut, brèche et fin d'expédition](docs/telephone.jpg)
 
@@ -201,8 +216,8 @@ portable), la carte graphique calcule une image en 6,4 à 11,4 ms selon la vue e
 1920 × 1080, le jeu tient 72 images par seconde, assaut compris, avec quelques images de 35 à 100 ms
 pendant la bataille ; la finesse baisse d'elle-même
 si la carte peine, puis remonte après un temps de calme ; au palier le plus sobre, l'herbe disparaît. Rien n'a été
-essayé sur un poste modeste ni avec une manette réelle (seulement simulée). Le téléphone a été testé
-en émulation dans Chrome sur PC, debout et couché : ni la chauffe, ni la cadence d'un vrai appareil n'ont été mesurées. Quand le
+essayé sur un poste modeste ni avec une manette réelle (seulement simulée). Le gain du
+dernier allègement n'a pas encore été remesuré sur un vrai téléphone. Quand le
 suivi saute d'un front à l'autre, un toit peut traverser l'image une seconde ou deux. Soldats et
 habitants se croisent parfois devant une porte, et les gravats d'une brèche disparaissent d'un coup
 quand Poséidon la referme. Les duels n'ont pas de scène de bataille. Piste à creuser : faire progresser le chef, et le laisser combattre.
@@ -507,7 +522,7 @@ et ce qui le fait bouger. Et tout menu se referme de trois façons : sa **croix*
 | **Contenu** | **41 dilemmes**, **55 missions** en 5 actes verrouillés, **54 hauts faits**, campagne en 5 actes |
 | **Modes** | bac à sable, **campagne « La Chute »**, **siège sans fin**, **défi hebdomadaire** à graine partagée, plus **Nouvelle Partie +** |
 | **Temps** | saisons × 6 météos, cycle jour/nuit, vitesses ×1→×8, résolution hors-ligne jusqu'à 8 h |
-| **Tests** | **1 840 tests** Vitest et **7 parcours** Playwright de bout en bout |
+| **Tests** | **1 854 tests** Vitest et **7 parcours** Playwright de bout en bout |
 | **Sauvegarde** | `localStorage`, 3 emplacements, export/import en texte - aucun serveur, aucun compte |
 
 ## Stack
@@ -531,7 +546,7 @@ npm run dev:test  # mode test : ressources illimitées, chantiers/recrues instan
                   #    bouton « Attaque » pour déclencher un assaut à la demande
 npm run build     # production dans dist/ (châssis, art et récit en trois morceaux)
 npm run preview   # tester le build
-npm test          # 1 840 tests Vitest sur les règles du jeu
+npm test          # 1 854 tests Vitest sur les règles du jeu
 ```
 
 Les sept parcours de bout en bout sont en Playwright **Python** - la technologie déjà présente au

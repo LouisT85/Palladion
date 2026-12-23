@@ -115,8 +115,20 @@ export function meule(m: Maillage, x: number, z: number, k: number, coupe: numbe
       m.quad(pt(b, h - l, -w * 0.35, e), pt(b, h - l * (0.8 + R() * 0.3), w * 0.45, e), pt(a, h + 0.05, w, 0.012), pt(a, h + 0.05, -w, 0.012), MAT.CHAUME, t, i * 0.13, h)
     }
   })
-  // la perche, sa coiffe nouée, les cordes et leurs pierres
-  m.poutre([x, pied + 1.8 * k, z], [x + 0.03, pied + 2.5 * k, z], 0.034, MAT.BOIS, C.boisSombre, 6, 0.026)
+  // les liens : trois tours de grosse corde, que la paille déborde ; sans eux, le premier meltem l'emporte
+  for (const h0 of [0.56, 1.02, 1.5]) {
+    const l: number[][] = []
+    for (let i = 0; i <= 26; i++) {
+      const a = (i / 26) * TAU
+      if (coupe !== null && entame(a, h0 * k) < -0.01) { if (l.length > 1) fil(m, l, MAT.CHAUME, (j) => nuancer(CORDE, j % 2 ? 0.66 : 0.86), 5); l.length = 0; continue }
+      const q = bord(a, h0 * k) + 0.026
+      l.push([x + sin(a) * q, pied + h0 * k + 0.02 * sin(a * 3 + h0 * 9), z + cos(a) * q, 0.027 * Math.sqrt(k)])
+    }
+    if (l.length > 1) fil(m, l, MAT.CHAUME, (j) => nuancer(CORDE, j % 2 ? 0.66 : 0.86), 5)
+  }
+  // la perche autour de laquelle on l'a montée, sa coiffe nouée, les cordes et leurs pierres
+  fil(m, [[x - 0.03, pied + 1.7 * k, z, 0.045], [x + 0.02, pied + 2.3 * k, z + 0.02, 0.04], [x + 0.1, pied + 2.95 * k, z + 0.03, 0.028]], MAT.BOIS, (j) => nuancer(C.boisSombre, 0.95 + j * 0.15), 6, { bouts: true })
+  brelage(m, [x + 0.015, pied + 2.26 * k, z + 0.015], [0, 1, 0], 0.056, 4)
   tourner(m, x, pied + 1.86 * k, z, [[0.24 * k, 0], [0.15 * k, 0.12 * k], [0.07 * k, 0.26 * k], [0.11 * k, 0.36 * k], [0, 0.34 * k]], 11, MAT.CHAUME, (a) => nuancer(PAILLE, 0.78 + 0.2 * Math.abs(sin(a * 5.5))), { relief: (a, h) => flou(a * 3, h * 9, g) * 0.03 })
   for (let i = 0; i < 5; i++) {
     const a = i * 1.2566 + 0.4
@@ -132,6 +144,14 @@ export function meule(m: Maillage, x: number, z: number, k: number, coupe: numbe
     eclat(m, R, f[0] + sin(a) * 0.03, f[1] - 0.13 * k, f[2] + cos(a) * 0.03, 0.075 * k, MAT.ROCHE, C.pierreSombre, 0.12 * k, 0.6)
   }
   pailles(m, R, x, y, z, 1.55 * k, Math.round(80 * k))
+  // la tranche n'est pas un mur : chaque lit y montre le bout de ses tiges, coupées de biais
+  if (coupe !== null) for (let i = 0; i < 260 * k; i++) {
+    const a = coupe + (R() - 0.5) * 1.8
+    const h = (0.06 + R() * 1.3) * k
+    if (entame(a, h) > -0.03) continue
+    const q = bord(a, h) + 0.004
+    meche(m, R, [x + sin(a) * q, pied + Math.round(h / (0.093 * k)) * 0.093 * k, z + cos(a) * q], coupe + (R() - 0.5) * 1.3, 0.05 + R() * 0.09, -0.5 - R() * 0.9, nuancer(FOIN[i % 2], 0.86 + R() * 0.12), 0.008 + R() * 0.012)
+  }
   if (coupe !== null) {
     const [s, c] = [sin(coupe), cos(coupe)]
     foin(m, R, x + s * 0.95 * k, y, z + c * 0.95 * k, 0.46 * k, 0.26 * k)

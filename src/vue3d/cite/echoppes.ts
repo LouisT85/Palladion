@@ -24,16 +24,16 @@ const TEINTURES: Teinte[] = [[70, 98, 130], [164, 70, 50], [208, 164, 78], [112,
 /** une laize qui sèche : elle pèse sur sa perche, se tord un peu, et le vent la gonfle par le bas */
 function laize(m: Maillage, x: number, y: number, z: number, w: number, h: number, t: Teinte, g: number): void {
   const pli = (u: number, v: number) => sin(u * w * 15 + g + 0.7 * sin(u * 5 + g) + v * 0.6)
-  nappe(m, 12, 8, (u, v) => {
+  nappe(m, 10, 7, (u, v) => {
     // le premier rang passe par-dessus la perche
     if (v === 0) return [x + (u - 0.5) * w, y - 0.03, z - 0.045]
-    const q = (v - 0.125) / 0.875
+    const q = (v - 1 / 7) / (6 / 7)
     return [x + (u - 0.5) * w * (1 - 0.07 * sin(q * PI)), y + 0.035 - h * q + 0.02 * q * sin(u * 7 + g), z + 0.03 + (0.008 + 0.05 * q) * pli(u, q)]
   }, { mat: MAT.TISSU, envers: true, uv: [w * 0.7, h * 0.6], trame: (_, v) => [round(105 * v * v)], t: (u, v) => nuancer(t, (0.84 + 0.2 * pli(u, v)) * (v > 0.95 ? 0.78 : 1) * (0.96 + 0.08 * lisse(0.4, 1, v))) })
 }
 /** la cuve de terre, son bain, et les coulures sur la lèvre */
 function cuve(m: Maillage, x: number, z: number, k: number, bain: Teinte): void {
-  m.galbe(x, 0, z, [[0.2 * k, 0], [0.33 * k, 0.12 * k], [0.39 * k, 0.34 * k], [0.355 * k, 0.5 * k], [0.4 * k, 0.55 * k], [0.4 * k, 0.61 * k], [0.34 * k, 0.61 * k], [0.33 * k, 0.5 * k]], 20, MAT.ENDUIT, nuancer(P.terre, 0.95), 1, 2)
+  m.galbe(x, 0, z, [[0.2 * k, 0], [0.33 * k, 0.12 * k], [0.39 * k, 0.34 * k], [0.355 * k, 0.5 * k], [0.4 * k, 0.55 * k], [0.4 * k, 0.61 * k], [0.34 * k, 0.61 * k], [0.33 * k, 0.5 * k]], 16, MAT.ENDUIT, nuancer(P.terre, 0.95), 1, 2)
   m.tour(x, 0.545 * k, z, [[0.345 * k, 0], [0, 0.002]], 20, MAT.BRONZE, bain)
   m.tour(x, 0.3 * k, z, [[0.388 * k, 0], [0.402 * k, 0.014], [0.39 * k, 0.03]], 20, MAT.UNI, nuancer(P.terre, 0.72))
 }
@@ -58,6 +58,7 @@ export function teinturier(a: Atelier): void {
     cuve(m, 0.9, 0.4, 0.98, [150, 96, 20])
     m.poutre([0.02, 0.4, 0.5], [0.42, 1.2, 0.28], 0.018, MAT.BOIS, C.boisClair, 6)
   })
+  a.fin(({ m: f }) => ceramique(f, 1.38, 0, 0.42, 0.42, 'hydrie', TRAME.FRUSTE, 6, 1, 14))
   a.fin(({ m: f }) => {
     const R = f.rnd
     const BAINS: [number, number, number, Teinte][] = [[-0.92, 0.42, 1, [118, 36, 26]], [0.02, 0.5, 0.92, [36, 52, 88]], [0.9, 0.4, 0.98, [186, 128, 36]]]
@@ -83,8 +84,7 @@ export function teinturier(a: Atelier): void {
       const [x, y, z] = [-1.36 + sin(b) * r, 0.06 * (1 - r / 0.2), 0.12 + cos(b) * r]
       f.poutre([x, y + 0.012, z], [x + sin(b * 1.7) * 0.05, y + 0.024, z + cos(b * 1.7) * 0.05], 0.019, MAT.UNI, nuancer([198, 178, 156], 0.72 + R() * 0.4), 6, 0.003)
     }
-    ceramique(f, 1.38, 0, 0.42, 0.42, 'hydrie', TRAME.FRUSTE, 6, 1, 14)
-  })
+  }, true)
 }
 
 /** le vannier sous sa claie de roseaux : ce qu'il a fini pend devant, ce qu'il commence est entre ses pieds. 2,4 × 1,8 */
@@ -122,27 +122,30 @@ export function vannier(a: Atelier): void {
       tube(f, [[x - r, y + h, 0.82], [x - r * 0.7, y + h + r * 1.1, 0.82], [x + r * 0.7, y + h + r * 1.1, 0.82], [x + r, y + h, 0.82]], () => 0.008, 5, 12, MAT.CHAUME, nuancer(osier, 0.8))
       f.poutre([x, y + h + r * 0.84, 0.82], [x, 1.95, 0.8], 0.004, MAT.CHAUME, P.chaume, 3)
     }
+    f.boite(-0.3, 0.3, -0.34, 0.34, 0.05, 0.28, MAT.BOIS, C.bois, true)
+    for (const s of [-1, 1]) for (const u of [-1, 1]) f.poutre([-0.3 + s * 0.13, 0.31, -0.34 + u * 0.1], [-0.3 + s * 0.17, 0, -0.34 + u * 0.13], 0.018, MAT.BOIS, C.boisSombre, 5)
+  })
+  a.fin(({ m: f }) => {
+    const R = f.rnd
     // l'ouvrage en cours : un fond tressé, ses montants dressés, et le tabouret
     const [cx, cz] = [-0.3, 0.12]
     corbeille(f, cx, 0, cz, 0.19, 0.12, nuancer(osier, 1.12), { evase: 0.86 })
     for (let i = 0; i < 16; i++) { const b = (i / 16) * TAU; tube(f, [[cx + sin(b) * 0.18, 0.1, cz + cos(b) * 0.18], [cx + sin(b) * 0.2, 0.3, cz + cos(b) * 0.2], [cx + sin(b) * (0.26 + R() * 0.06), 0.5 + R() * 0.08, cz + cos(b) * 0.27]], (u) => 0.0055 - 0.003 * u, 4, 6, MAT.BOIS, nuancer(osier, 1.1)) }
-    f.boite(-0.3, 0.3, -0.34, 0.34, 0.05, 0.28, MAT.BOIS, C.bois, true)
-    for (const s of [-1, 1]) for (const u of [-1, 1]) f.poutre([-0.3 + s * 0.13, 0.31, -0.34 + u * 0.1], [-0.3 + s * 0.17, 0, -0.34 + u * 0.13], 0.018, MAT.BOIS, C.boisSombre, 5)
     for (let i = 0; i < 26; i++) { const [x, z, b] = [(R() - 0.5) * 1.7, 0.1 + R() * 0.9, R() * 6]; f.poutre([x, 0.008, z], [x + cos(b) * 0.12, 0.012 + R() * 0.02, z + sin(b) * 0.12], 0.004, MAT.UNI, nuancer(osier, 0.8 + R() * 0.5), 3) }
-  })
+  }, true)
 }
 
 /** une amphore couchée, la bouche vers +Z */
-function couchee(m: Maillage, x: number, y: number, z: number, k: number, t: Teinte, l = 0): void {
+function couchee(m: Maillage, x: number, y: number, z: number, k: number, t: Teinte, l = 0, anses = false): void {
   const c = courbe([[0, 0.02, 0], [0.05, 0.045, 0.02], [0.2, 0.12, 0.16], [0.42, 0.185, 0.36], [0.58, 0.19, 0.5], [0.72, 0.12, 0.64], [0.8, 0.07, 0.7], [0.92, 0.065, 0.84], [0.96, 0.09, 0.87], [1, 0.085, 0.9]])
   m.dans(x, y, z, l, () => {
-    nappe(m, 14, 13, (u, w) => {
+    if (anses) for (const s of [-1, 1]) tube(m, [[s * 0.07 * k, 0.2 * k, 0.38 * k], [s * 0.15 * k, 0.22 * k, 0.36 * k], [s * 0.17 * k, 0.21 * k, 0.24 * k], [s * 0.13 * k, 0.2 * k, 0.16 * k]], () => 0.016 * k, 5, 7, MAT.UNI, nuancer(t, 0.85))
+    else nappe(m, 11, 10, (u, w) => {
       const b = u * TAU
       const [r, e] = c(w)
       return [cos(b) * r * k, 0.19 * k + sin(b) * r * k, (e - 0.45) * k]
     }, { mat: MAT.ENDUIT, boucle: true, uv: [0.9, 0.7], t: (u, w) => nuancer(t, (0.82 + 0.2 * sin(u * TAU)) * (abs(w - 0.6) < 0.05 ? 0.66 : 1)) })
-    m.poutre([0, 0.19 * k, 0.4 * k], [0, 0.19 * k, 0.444 * k], 0.07 * k, MAT.UNI, C.noir, 11)
-    for (const s of [-1, 1]) tube(m, [[s * 0.07 * k, 0.2 * k, 0.38 * k], [s * 0.15 * k, 0.22 * k, 0.36 * k], [s * 0.17 * k, 0.21 * k, 0.24 * k], [s * 0.13 * k, 0.2 * k, 0.16 * k]], () => 0.016 * k, 5, 8, MAT.UNI, nuancer(t, 0.85))
+    if (!anses) m.poutre([0, 0.19 * k, 0.4 * k], [0, 0.19 * k, 0.444 * k], 0.07 * k, MAT.UNI, C.noir, 9)
   })
 }
 /** le dépôt du potier : les jarres debout, les amphores couchées en pyramide sur leur paille. 3 × 1,5 */
@@ -153,24 +156,30 @@ export function jarres(a: Atelier): void {
     // les grandes, à hauteur de poitrine : on y garde l'huile d'une année
     for (const [x, z, k] of [[-1.15, -0.2, 1.16], [-0.42, -0.34, 1.02], [-0.78, 0.42, 0.78]]) {
       const t = terre()
-      m.galbe(x, 0, z, [[0.15 * k, 0], [0.33 * k, 0.28 * k], [0.41 * k, 0.6 * k], [0.34 * k, 0.9 * k], [0.21 * k, 1.04 * k], [0.275 * k, 1.1 * k], [0.28 * k, 1.15 * k], [0.2 * k, 1.13 * k], [0.18 * k, 1.0 * k]], 22, MAT.ENDUIT, t, 1, 3)
+      m.galbe(x, 0, z, [[0.15 * k, 0], [0.33 * k, 0.28 * k], [0.41 * k, 0.6 * k], [0.34 * k, 0.9 * k], [0.21 * k, 1.04 * k], [0.275 * k, 1.1 * k], [0.28 * k, 1.15 * k], [0.2 * k, 1.13 * k], [0.18 * k, 1.0 * k]], 18, MAT.ENDUIT, t, 1, 2)
       m.tour(x, 1.03 * k, z, [[0.2 * k, 0], [0, 0.004]], 14, MAT.UNI, C.noir)
       // les cordons de terre rapportée : ils tiennent la panse à la cuisson, et le potier y laisse son pouce
-      for (const [y, r] of [[0.34, 0.357], [0.6, 0.41], [0.84, 0.365]]) nappe(m, 27, 2, (u, v) => { const b = u * TAU; const q = r * k + (0.022 + 0.006 * sin(u * TAU * 9)) * sin(v * PI); return [x + sin(b) * q, (y - 0.028 + 0.056 * v) * k, z + cos(b) * q] }, { mat: MAT.ENDUIT, boucle: true, uv: [1, 0.04], t: (u) => nuancer(t, 0.76 + 0.16 * abs(sin(u * TAU * 9))) })
+      a.fin(({ m: f }) => { for (const [y, r] of [[0.34, 0.357], [0.6, 0.41], [0.84, 0.365]]) nappe(f, 27, 2, (u, v) => { const b = u * TAU; const q = r * k + (0.022 + 0.006 * sin(u * TAU * 9)) * sin(v * PI); return [x + sin(b) * q, (y - 0.028 + 0.056 * v) * k, z + cos(b) * q] }, { mat: MAT.ENDUIT, boucle: true, uv: [1, 0.04], t: (u) => nuancer(t, 0.76 + 0.16 * abs(sin(u * TAU * 9))) }) })
     }
     m.sphere(0.72, 0, 0, 0.95, MAT.CHAUME, nuancer(P.chaume, 0.95), 16, 0.1)
-    for (const [i, j] of [[0, 0], [1, 0], [2, 0], [0.5, 1], [1.5, 1], [1, 2]]) couchee(m, 0.24 + i * 0.44, 0.05 + j * 0.355, 0.02 + (R() - 0.5) * 0.08, 1.1, terre(), (R() - 0.5) * 0.1)
+    for (const [i, j] of [[0, 0], [1, 0], [2, 0], [0.5, 1], [1.5, 1], [1, 2]]) {
+      const o = [0.24 + i * 0.44, 0.05 + j * 0.355, 0.02 + (R() - 0.5) * 0.08, 1.1, terre(), (R() - 0.5) * 0.1] as const
+      couchee(m, ...o)
+      a.fin(({ m: f }) => couchee(f, ...o, true))
+    }
     for (const s of [0, 1]) m.poutre([s ? 1.5 : -0.05, -0.1, 0.05], [s ? 1.53 : -0.08, 0.42, 0.05], 0.032, MAT.BOIS, C.boisSombre, 6)
+  })
+  a.fin(({ m: f }) => {
+    ceramique(f, -0.2, 0, 0.62, 0.36, 'oenochoe', TRAME.ROUGE, 6, 1, 14)
+    ceramique(f, 0.12, 0, 0.78, 0.3, 'cratere', TRAME.VASE, 6, 2, 16)
+    ceramique(f, -0.42, 0, 0.8, 0.22, 'skyphos', TRAME.FRUSTE, 8, 0, 14)
   })
   a.fin(({ m: f }) => {
     const R = f.rnd
     for (let i = 0; i < 60; i++) { const [b, r] = [R() * TAU, 0.3 + R() * 0.75]; const [x, z] = [0.72 + sin(b) * r, cos(b) * r]; f.poutre([x, 0.03 + 0.06 * max(0, 1 - r), z], [x + (R() - 0.5) * 0.3, 0.05 + R() * 0.07, z + (R() - 0.5) * 0.3], 0.005, MAT.UNI, nuancer(P.chaume, 0.8 + R() * 0.5), 3) }
-    // les petites, qu'on emporte sous le bras ; un tesson, on ne gagne pas à tous les coups
-    ceramique(f, -0.2, 0, 0.62, 0.36, 'oenochoe', TRAME.ROUGE, 6, 1, 16)
-    ceramique(f, 0.12, 0, 0.78, 0.3, 'cratere', TRAME.VASE, 6, 2, 16)
-    ceramique(f, -0.42, 0, 0.8, 0.22, 'skyphos', TRAME.FRUSTE, 8, 0, 14)
+    // un tesson : on ne gagne pas à tous les coups
     for (let i = 0; i < 5; i++) f.dans(1.62 + R() * 0.2, 0.012, 0.5 + R() * 0.3, R() * 6, () => f.quad([-0.06, 0, 0.03], [0.05, 0.012, 0.05], [0.06, 0.02, -0.03], [-0.03, 0.006, -0.05], MAT.UNI, nuancer(C.argile, 0.8 + R() * 0.3)))
-  })
+  }, true)
 }
 
 /** le métier à pesons : la chaîne pend, le motif monte, et tout le quartier donne son avis. 1,7 × 0,9 */
@@ -221,5 +230,5 @@ export function metier(a: Atelier): void {
     for (const s of [-1, 1]) for (const u of [-1, 1]) f.poutre([-0.12 + s * 0.15, 0.35, 0.62 + u * 0.1], [-0.12 + s * 0.19, 0, 0.62 + u * 0.13], 0.019, MAT.BOIS, C.boisSombre, 5)
     f.poutre([-0.3, 0.375, 0.66], [0.02, 0.378, 0.6], 0.008, MAT.BOIS, C.boisClair, 5)
     f.sphere(-0.16, 0.385, 0.635, 0.024, MAT.UNI, TEINTURES[1], 8, 0.02)
-  })
+  }, true)
 }

@@ -33,6 +33,16 @@ const grain = (n: number): number => {
 /** un bruit doux, pour des taches qui ne se répètent pas d'un flanc à l'autre */
 const flou = (x: number, y: number, z: number): number => sin(x * 9 + y * 4 + 1) * sin(z * 7.3 - y * 5) * 0.55 + sin(x * 17 - z * 13 + y * 11) * 0.3 + sin(z * 29 + x * 23) * 0.15
 
+/** la finesse de la bête qu'on modèle : une mouette ne se voit jamais de près, un mouton jamais seul */
+let maille = 1
+const serrer = (n: number): number => max(4, Math.round(n * maille))
+const alleger = (k: number, f: () => Maillage) => (): Maillage => {
+  maille = k
+  const m = f()
+  maille = 1
+  return m
+}
+
 type Coupe = [x: number, y: number, z: number, large: number, haut: number, bas: number]
 interface Robe {
   /** la couleur en un point de la peau ; `a` tourne autour de l'échine, 0 sur le dos */
@@ -44,7 +54,8 @@ interface Robe {
   roule?: boolean
 }
 /** une seule peau le long d'une échine : des coupes ovales, le ventre plus lourd que le dos */
-function peau(m: Maillage, l: Coupe[], seg: number, pas: number, o: Robe): void {
+function peau(m: Maillage, l: Coupe[], seg0: number, pas0: number, o: Robe): void {
+  const [seg, pas] = [serrer(seg0), serrer(pas0)]
   // les nœuds se comptent en longueur, non en rang : le poil garde partout la même échelle
   let s = 0
   const c = courbe(l.map((q, i) => [i ? (s += max(0.004, hypot(q[0] - l[i - 1][0], q[1] - l[i - 1][1], q[2] - l[i - 1][2]))) : 0, ...q]))
@@ -72,7 +83,7 @@ function peau(m: Maillage, l: Coupe[], seg: number, pas: number, o: Robe): void 
 }
 /** un membre, une oreille, une queue : le même poil sur un tube */
 const poil = (m: Maillage, p: V3[], r: (u: number) => number, seg: number, pas: number, t: Tissage['t'], code: number = TRAME.POIL, plat = 1, haut: V3 = [0, 0, 1]): void =>
-  tube(m, p, r, seg, pas, MAT.TEINTE, t, plat, haut, () => [code], [0.02, hypot(...sub(p[p.length - 1], p[0])) / 9])
+  tube(m, p, r, serrer(seg), serrer(pas), MAT.TEINTE, t, plat, haut, () => [code], [0.02, hypot(...sub(p[p.length - 1], p[0])) / 9])
 
 /** l'œil : une bille sombre et mouillée, une paupière, un éclat */
 function oeil(m: Maillage, x: number, y: number, z: number, r: number, iris: Teinte, cil: Teinte): void {
@@ -431,7 +442,7 @@ interface Aile { l: number; large: number; pointe: number; t: Teinte; bout: Tein
  */
 export function ailes(m: Maillage, o: Aile): void {
   const bord = courbe([[0, 0.5, -0.5], [0.22, 0.62, -0.54], [0.46, 0.7, -0.44], [0.62, 0.56, -0.34], [0.82, 0.12, -0.42 - o.pointe * 0.5], [1, -0.42 - o.pointe, -0.52 - o.pointe]])
-  const N = o.n * 2
+  const N = serrer(o.n) * 2
   for (const s of [1, -1]) {
     m.os = s > 0 ? OS.AILE_D : OS.AILE_G
     for (const face of [1, -1]) nappe(m, N, 5, (u, w, i) => {
@@ -494,7 +505,7 @@ function hirondelle(): Maillage {
 }
 
 /** le mouton : une toison qui frise, la tête et les pattes nues */
-export function mouton(): Maillage {
+export const mouton = alleger(0.7, () => {
   const m = new Maillage(8)
   m.os = ECHINE
   const laine: Teinte = [226, 212, 184]
@@ -518,9 +529,9 @@ export function mouton(): Maillage {
   }
   m.os = 0
   return m
-}
+})
 /** la mouette : le manteau gris, le bout des ailes trempé dans l'encre */
-export function mouette(): Maillage {
+export const mouette = alleger(0.6, () => {
   const m = new Maillage(9)
   const blanc: Teinte = [240, 238, 230]
   peau(m, [[0, 0.012, -0.34, 0.05, 0.008, 0.008], [0, 0.01, -0.26, 0.056, 0.016, 0.016], [0, 0.004, -0.15, 0.06, 0.05, 0.05], [0, 0, 0, 0.084, 0.068, 0.078], [0, 0.008, 0.11, 0.066, 0.058, 0.068], [0, 0.026, 0.185, 0.044, 0.043, 0.044], [0, 0.034, 0.24, 0.041, 0.039, 0.038], [0, 0.028, 0.28, 0.022, 0.021, 0.021], [0, 0.026, 0.292, 0.004, 0.004, 0.004]], 11, 18, { t: (p, a) => meler(blanc, [172, 180, 188], 0.85 * lisse(0.2, 0.6, cos(a)) * lisse(0.13, 0.06, p[2]) * lisse(-0.24, -0.18, p[2])), code: TRAME.PLUME })
@@ -528,12 +539,12 @@ export function mouette(): Maillage {
   for (const s of [-1, 1]) m.sphere(s * 0.034, 0.04, 0.252, 0.007, MAT.UNI, [20, 18, 18], 5)
   ailes(m, { l: 0.86, large: 0.27, pointe: 0.75, t: [178, 186, 194], bout: [44, 46, 52], n: 12, y: 0.03, z: 0.04 })
   return m
-}
+})
 
 /** ce que la scène charge : nom, modèle, et si la bête porte une ombre */
 export const BETES: [string, () => Maillage, boolean][] = [
-  ['chien', chien, true], ['dormeur', dormeur, true], ['poule', poule(false), true], ['picore', poule(true), true], ['coq', coq, true], ['poussin', poussin, true], ['chat', chat, true], ['chatte', chatte, true],
-  ['chevre', () => chevre(), true], ['chevreau', () => chevre(true), true], ['ane', ane, true], ['pigeon', () => pigeon(false), true], ['envol', () => pigeon(true), false], ['hirondelle', hirondelle, false],
+  ['chien', alleger(0.86, chien), true], ['dormeur', dormeur, true], ['poule', alleger(0.8, poule(false)), true], ['picore', alleger(0.8, poule(true)), true], ['coq', alleger(0.86, coq), true], ['poussin', poussin, true], ['chat', chat, true], ['chatte', chatte, true],
+  ['chevre', alleger(0.84, () => chevre()), true], ['chevreau', alleger(0.84, () => chevre(true)), true], ['ane', alleger(0.82, ane), true], ['pigeon', alleger(0.8, () => pigeon(false)), true], ['envol', alleger(0.62, () => pigeon(true)), false], ['hirondelle', alleger(0.7, hirondelle), false],
 ]
 /** les portées : la robe du modèle, réchauffée, noircie ou blanchie */
 const ROBES: Partial<Record<Genus, [number, number, number][]>> = {

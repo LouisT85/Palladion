@@ -10,7 +10,7 @@ import { alea } from '../../components/map/art'
 import { C, hasard, hex, LOT_COULURE, MAT, Maillage, RIVE, type Teinte } from '../maillage'
 import { cross, norm, sub, type V3 } from '../maths'
 import { GESTE, type Outil, type Tache } from '../travail'
-import { brasero as dresserBrasero, chargement, corbeille, etal as dresserEtal, type Metier } from './mobilier'
+import { brasero as dresserBrasero, chargement, clouter, corbeille, etal as dresserEtal, type Metier } from './mobilier'
 import { bucrane, cimaise, croisillon, glyphes, gouttes, graver, ionique, moulure, oves, palmette, rampant, rosace } from './ornements'
 import { ALLIAGES, couler, ecu, masque, moulage, type Modele } from './statuaire'
 
@@ -19,6 +19,8 @@ export interface Finition {
   m: Maillage
   x: number
   z: number
+  /** ce qui tient dans la main : vu de tout près seulement, et sans ombre */
+  menu?: boolean
 }
 
 export interface Decor {
@@ -101,18 +103,19 @@ export class Atelier implements Decor {
   private volet = 0
   /** de quoi est fait le dernier mur percé : ses baies s'encadrent en conséquence */
   private parement: number = MAT.ENDUIT
-  private fines: { p: V3; lacet: number; k: number; usure: number; f: (a: Atelier) => void }[] = []
+  private fines: { p: V3; lacet: number; k: number; usure: number; f: (a: Atelier) => void; menu: boolean }[] = []
   constructor(readonly m: Maillage) {}
 
   /**
    * Le petit mobilier : lampes, coupes, gouttes sous la corniche, tapis au parapet. `f`
    * travaille ici, mais plus tard et sur un maillage à part, qui ne se dessine que de
    * près. Rien de cela n'arrête un passant, ne tombe avec le mur ni ne dérange un tirage.
+   * `menu` : une figue, une frange, un copeau, qui passent sous le pixel bien avant le reste.
    */
-  fin(f: (a: Atelier) => void): void {
+  fin(f: (a: Atelier) => void, menu = false): void {
     const p = this.m.monde([0, 0, 0])
     const d = sub(this.m.monde([1, 0, 0]), p)
-    this.fines.push({ p, lacet: Math.atan2(-d[2], d[0]), k: Math.hypot(...d), usure: this.m.usure, f })
+    this.fines.push({ p, lacet: Math.atan2(-d[2], d[0]), k: Math.hypot(...d), usure: this.m.usure, f, menu })
   }
   /** `f` tire dans une graine à elle : on ajoute à un édifice sans déplacer ce qui le suit */
   apart(graine: number, f: (R: () => number) => void): void {
@@ -124,21 +127,21 @@ export class Atelier implements Decor {
   }
   /** rend la main entre deux objets : on meuble la ville sans que l'image s'arrête */
   *fins(): Generator<void, Finition[]> {
-    const CASE = 8
     const cases = new Map<string, Finition & { a: Atelier }>()
-    for (const { p, lacet, k, usure, f } of this.fines) {
+    for (const { p, lacet, k, usure, f, menu } of this.fines) {
+      const CASE = menu ? 5 : 8
       const [i, j] = [Math.floor(p[0] / CASE), Math.floor(p[2] / CASE)]
-      let c = cases.get(`${i},${j}`)
+      let c = cases.get(`${i},${j},${menu}`)
       if (!c) {
         const m = new Maillage(i * 71 + j * 13 + 997)
-        cases.set(`${i},${j}`, (c = { m, x: (i + 0.5) * CASE, z: (j + 0.5) * CASE, a: new Atelier(m) }))
+        cases.set(`${i},${j},${menu}`, (c = { m, x: (i + 0.5) * CASE, z: (j + 0.5) * CASE, menu, a: new Atelier(m) }))
       }
       const { a } = c
       a.m.usure = usure
       a.dans(p[0] - c.x, p[1], p[2] - c.z, lacet, () => f(a), k)
       yield
     }
-    return [...cases.values()].filter((c) => c.m.n).map(({ m, x, z }) => ({ m, x, z }))
+    return [...cases.values()].filter((c) => c.m.n).map(({ m, x, z, menu }) => ({ m, x, z, menu }))
   }
 
   dans(x: number, y: number, z: number, a: number, f: () => void, k = 1): void {
@@ -698,6 +701,7 @@ export class Atelier implements Decor {
       m.poutre([-0.34, 0.36, 1.85], [0.34, 0.36, 1.85], 0.035, MAT.BOIS, C.boisSombre, 6)
       if (charge) for (let i = 0; i < 7; i++) m.poutre([-0.28 + (i % 4) * 0.18 + (i > 3 ? 0.09 : 0), 0.65 + (i > 3 ? 0.15 : 0), -0.95 + m.rnd() * 0.1], [-0.28 + (i % 4) * 0.18 + (i > 3 ? 0.09 : 0), 0.65 + (i > 3 ? 0.15 : 0), 0.8 + m.rnd() * 0.12], 0.085, MAT.BOIS, nuancer(C.boisClair, 0.75 + m.rnd() * 0.3), 7)
       this.fin((b) => chargement(b.m, charge))
+      this.fin((b) => clouter(b.m, charge), true)
     })
   }
   /** Athéna Promachos sur son socle, `h` du sol au cimier ; `brut` : dans la roche ou le moule, sans lance ni dédicace */

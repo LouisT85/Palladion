@@ -1348,22 +1348,32 @@ function archaique(m: Maillage, k: Crane): void {
   const ton = (v: number): Teinte => [v, v, v]
   const sur = (a: number, y: number) => k.peau(a, y - 0.06 * sin(a / 2) ** 2 * (1 - min(1, borne((y - MENTON) / HT, 0, 1) / 0.62)) ** 2)
   const bord = (a: number) => LISIERE(abs(a) * (180 / PI))[0]
-  const onde = (a: number, w: number) => sin(w * 46 + 0.9 * sin(a * 5))
-  nappe(m, 44, 18, (u, w) => {
+  // une pierre de carrefour n'est pas un dieu de temple : les rangs se comptent selon la finesse
+  const onde = (a: number, w: number) => sin(w * nb(30, 38, 46, 46) + 0.9 * sin(a * 5))
+  nappe(m, nb(18, 30, 44, 60), nb(9, 15, 18, 30), (u, w) => {
     const a = (u * 2 - 1) * PI
     return gonfler(sur(a, mix(bord(a), 1.2, sin((w * PI) / 2) ** 0.92)), 0.011 * lisse(-0.02, 0.2, w) + 0.0024 * onde(a, w))
   }, { mat: MAT.UNI, boucle: true, uv: [0.3, 0.2], t: (u, w) => ton(134 + 38 * onde((u * 2 - 1) * PI, w)) })
   // le bandeau, puis les escargots : une boule, et le trou du trépan au milieu
-  tube(m, Array.from({ length: 25 }, (_, i): V3 => { const a = (i / 24) * TAU - PI; return gonfler(sur(a, mix(bord(a), 1.2, 0.46)), 0.0125) }), () => 0.0055, 5, 40, MAT.UNI, ton(168))
+  tube(m, Array.from({ length: 25 }, (_, i): V3 => { const a = (i / 24) * TAU - PI; return gonfler(sur(a, mix(bord(a), 1.2, 0.46)), 0.0125) }), () => 0.0055, 4, nb(12, 24, 40, 40), MAT.UNI, ton(168))
   for (let r = 0; r < 3; r++) for (let i = 0; i < 15 - r; i++) {
     const a = (((i + 0.5) / (15 - r)) * 2 - 1) * 1.52
     const p = gonfler(sur(a, bord(a) + 0.001 + r * 0.0135), 0.0115 + r * 0.0022)
     const d = norm([p[0], (p[1] - 1.13) * 0.5, p[2] + 0.01])
-    m.sphere(p[0], p[1], p[2], 0.0089, MAT.UNI, ton(166 + (i % 3) * 8), 7)
-    m.sphere(p[0] + d[0] * 0.0062, p[1] + d[1] * 0.0062, p[2] + d[2] * 0.0062, 0.0036, MAT.UNI, ton(84), 4)
+    if (fin > 1) {
+      m.sphere(p[0], p[1], p[2], 0.0089, MAT.UNI, ton(166 + (i % 3) * 8), 7)
+      m.sphere(p[0] + d[0] * 0.0062, p[1] + d[1] * 0.0062, p[2] + d[2] * 0.0062, 0.0036, MAT.UNI, ton(84), 4)
+    } else {
+      // la même boule en dix-huit facettes : le trou du trépan n'est qu'un sommet sombre, au milieu
+      const [x, y] = [norm([d[2], 0, -d[0]]), norm(cross(d, [d[2], 0, -d[0]]))]
+      const en = (q: number, r1: number, h: number): V3 => [0, 1, 2].map((j) => p[j] + (x[j] * cos(q) + y[j] * sin(q)) * r1 + d[j] * h) as V3
+      const o = m.sommet(en(0, 0, 0.0058), d, ton(70), 0, 0, MAT.UNI)
+      for (const [r1, h, v] of [[0.0058, 0.0074, 190], [0.0092, -0.001, 128]]) for (let j = 0; j < 7; j++) m.sommet(en((j / 6) * TAU, r1, h), norm(sub(en((j / 6) * TAU, r1, h > 0 ? 0.012 : 0.001), p)), ton(v), 0, 0, MAT.UNI)
+      for (let j = 0; j < 6; j++) m.idx.push(o, o + 1 + j, o + 2 + j, o + 1 + j, o + 8 + j, o + 9 + j, o + 1 + j, o + 9 + j, o + 2 + j)
+    }
   }
   const meche = (a: number, y: number) => 0.5 + 0.5 * sin(a * 25 + 1.7 * sin(y * 150))
-  nappe(m, 40, 18, (u, w) => {
+  nappe(m, nb(16, 30, 40, 56), nb(8, 12, 18, 24), (u, w) => {
     const c = u * 2 - 1
     const a = c * 1.5
     const j = min(1, w / 0.42)
@@ -1375,7 +1385,9 @@ function archaique(m: Maillage, k: Crane): void {
   }, { mat: MAT.UNI, envers: true, uv: [0.3, 0.2], t: (u, w, p) => ton((96 + 84 * meche((u * 2 - 1) * 1.5, p[1])) * (w > 0.95 ? 0.7 : 1)) })
   // les mèches passent par-dessus l'arrondi de l'épaule : à chaque hauteur, leur distance à l'axe suffit à les en garder
   const tour = (x: number, r: number) => sqrt(max(0, r * r - x * x))
-  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) tube(m, [gonfler(sur(s * (1.75 + i * 0.22), 1.1), 0.008), [s * (0.074 + i * 0.004), 1.045, -0.01 - i * 0.008], [s * (0.084 - i * 0.004), 1.006, 0.014 + i * 0.006], [s * (0.084 - i * 0.012), 0.982, tour(0.084 - i * 0.012, 0.106)], [s * (0.07 - i * 0.014), 0.956, tour(0.07 - i * 0.014, 0.108)], [s * (0.066 - i * 0.014), 0.905, 0.08]], (u) => 0.0078 * (0.72 + 0.4 * abs(sin(u * PI * 9))) * (1 - 0.3 * u), 6, 27, MAT.UNI, (_, w) => ton(112 + 66 * abs(sin(w * PI * 9))), 0.85, [0, 0, 1])
+  // taillées court, elles s'arrêtent à l'épaule : trop peu de perles sur la poitrine, et l'on croirait des doigts
+  if (fin < 2) for (const s of [-1, 1]) for (let i = 0; i < 3; i++) tube(m, [gonfler(sur(s * (1.75 + i * 0.3), 1.1), 0.008), [s * (0.076 - i * 0.004), 1.045, -0.012 - i * 0.02], [s * (0.08 - i * 0.006), 1.0, 0.008 - i * 0.03]], (u) => 0.0125 * (0.7 + 0.42 * abs(sin(u * PI * 4))), nb(4, 6, 6, 7), 12, MAT.UNI, (_, w) => ton(104 + 74 * abs(sin(w * PI * 4))), 0.85, [0, 0, 1])
+  else for (const s of [-1, 1]) for (let i = 0; i < 3; i++) tube(m, [gonfler(sur(s * (1.75 + i * 0.22), 1.1), 0.008), [s * (0.074 + i * 0.004), 1.045, -0.01 - i * 0.008], [s * (0.084 - i * 0.004), 1.006, 0.014 + i * 0.006], [s * (0.084 - i * 0.012), 0.982, tour(0.084 - i * 0.012, 0.106)], [s * (0.07 - i * 0.014), 0.956, tour(0.07 - i * 0.014, 0.108)], [s * (0.066 - i * 0.014), 0.905, 0.08]], (u) => 0.0078 * (0.72 + 0.4 * abs(sin(u * PI * 9))) * (1 - 0.3 * u), nb(4, 5, 6, 7), nb(9, 18, 27, 36), MAT.UNI, (_, w) => ton(112 + 66 * abs(sin(w * PI * 9))), 0.85, [0, 0, 1])
 }
 /** une tête de pierre, posée sur son cou en (x, y, z) : le visage des vivants, sans prunelle ni couleur */
 export function sculpter(m: Maillage, x: number, y: number, z: number, k: number, mat: number, t: Teinte, h: { coiffure: Coupe2; barbe: Allure['barbe']; traits?: Partial<Traits>; archaique?: boolean }): void {

@@ -6,7 +6,9 @@ import type { Saison3D } from '../plantes'
 import { arpenter, echafauder, retenir, type Corps } from './chantier'
 import type { Finition } from './commun'
 import { appreter, aussitot } from './degats'
+import { maconner } from './enceintes'
 import type { Usure } from './macon'
+import type { Payes } from './murs'
 
 export type Edifice = Exclude<BuildingId, 'remparts'>
 /** un maillage réduit à ce qui passe d'un fil à l'autre */
@@ -85,11 +87,19 @@ function murer(...[n, breches, barree, usure]: Mur): Muraille {
   return { m: emballer(m, true), feux, fumees }
 }
 
+/** un douzième de l'enceinte de la cité, vantaux ôtés : voir pans.ts */
+type Tranche = [t: number, n: number, tours: number, breches: number[], usure: Usure, payes: Payes]
+const batirTranche = (...[t, n, tours, breches, usure, payes]: Tranche) => maconner(n, tours, breches, false, usure, { payes, vifs: true, tranche: t })
+function trancher(...o: Tranche): Muraille {
+  const { m, feux, fumees } = aussitot(batirTranche(...o))
+  return { m: emballer(m, true), feux, fumees }
+}
+
 /** l'échafaud du rempart, de part et d'autre de la porte : les autres viennent avec le plan de leur édifice */
 const etager = (n: number): Colis => emballer(echafauder('remparts', n), true)
 
 /** ce qu'on sait demander à l'apprenti */
-const METIERS = { plan: livrer, ouvrage: entamer, muraille: murer, echafaud: etager }
+const METIERS = { plan: livrer, ouvrage: entamer, muraille: murer, tranche: trancher, echafaud: etager }
 type Metiers = typeof METIERS
 export type Ordre = { [K in keyof Metiers]: [quoi: K, ...Parameters<Metiers[K]>] }[keyof Metiers]
 export type Fait = ReturnType<Metiers[keyof Metiers]>
@@ -97,11 +107,14 @@ export const executer = ([quoi, ...reste]: Ordre): Fait => (METIERS[quoi] as (..
 /** les colis d'une réponse : leurs tableaux changent de fil sans qu'on les recopie */
 export const colis = (r: Fait): Colis[] => ('bois' in r ? [r.decor.m, r.bois] : 'm' in r ? [r.m] : [r])
 
-/** l'apprenti ne reste que tant qu'on lui doit de l'ouvrage */
+/** l'apprenti reste un moment après l'ouvrage : pendant un assaut, un pan de mur en suit un autre, et le faire revenir prend plus de temps que le pan */
+const REPOS = 12000
+let oisif: ReturnType<typeof setTimeout> | undefined
 let fil: Worker | null = null
 let cles = 0
 const attente = new Map<number, (r: Fait | null) => void>()
 const congedier = () => {
+  clearTimeout(oisif)
   fil?.terminate()
   fil = null
   for (const f of attente.values()) f(null)
@@ -111,6 +124,7 @@ function commander(o: Ordre): Promise<Fait | null> {
   return new Promise((ok) => {
     const cle = ++cles
     attente.set(cle, ok)
+    clearTimeout(oisif)
     try {
       if (!fil) {
         fil = new Worker(new URL('./apprenti.ts', import.meta.url), { type: 'module' })
@@ -118,7 +132,7 @@ function commander(o: Ordre): Promise<Fait | null> {
         fil.onmessage = ({ data: [k, r] }: MessageEvent<[number, Fait]>) => {
           attente.get(k)?.(r)
           attente.delete(k)
-          if (!attente.size) congedier()
+          if (!attente.size) oisif = setTimeout(congedier, REPOS)
         }
       }
       fil.postMessage([cle, o])
@@ -128,16 +142,19 @@ function commander(o: Ordre): Promise<Fait | null> {
   })
 }
 
-/** rend « attend » tant que rien n'est revenu, et s'y met soi-même si l'apprenti manque ; `soi` : sans rien lui demander */
-function* obtenir(o: Ordre, soi = false): Generator<void | 'attend', Fait> {
+/** rend « attend » tant que rien n'est revenu ; null si l'apprenti manque ou ne répond pas */
+function* demander(o: Ordre): Generator<'attend', Fait | null> {
+  if (typeof Worker === 'undefined') return null
   let r: Fait | null | undefined
-  if (!soi && typeof Worker !== 'undefined') {
-    void commander(o).then((x) => (r = x))
-    // une ruine ne doit jamais attendre un apprenti qui ne revient pas
-    const tard = performance.now() + 8000
-    while (r === undefined && performance.now() < tard) yield 'attend'
-  }
-  return r ?? executer(o)
+  void commander(o).then((x) => (r = x))
+  // une ruine ne doit jamais attendre un apprenti qui ne revient pas
+  const tard = performance.now() + 8000
+  while (r === undefined && performance.now() < tard) yield 'attend'
+  return r ?? null
+}
+/** ce que rend l'apprenti ; s'il manque, on s'y met soi-même. `soi` : sans rien lui demander */
+function* obtenir(o: Ordre, soi = false): Generator<void | 'attend', Fait> {
+  return (soi ? null : yield* demander(o)) ?? executer(o)
 }
 /** l'édifice `b` au niveau `n` et son échafaud */
 export function* preparer(b: Edifice, n: number, saison: Saison3D): Generator<void | 'attend', Commande> {
@@ -149,6 +166,15 @@ export function* poursuivre(b: BuildingId, n: number, saison: Saison3D, p: numbe
 }
 export function* echafauderRemparts(n: number): Generator<void | 'attend', Maillage> {
   return yield* deballer((yield* obtenir(['echafaud', n])) as Colis)
+}
+/** la tranche `t` de l'enceinte ; `soi` : sur ce fil, à l'ouverture de la partie. Sans apprenti, quelques pierres à la fois */
+export function* retrancher(soi: boolean, ...o: Tranche): Generator<void | 'attend', Omit<Muraille, 'm'> & { m: Maillage }> {
+  const r = soi ? null : ((yield* demander(['tranche', ...o])) as Muraille | null)
+  if (r) return { ...r, m: yield* deballer(r.m) }
+  const a = yield* batirTranche(...o)
+  yield* appreter(a.m)
+  yield
+  return a
 }
 /** la muraille d'une place étrangère : à chaque tiers perdu, la refaire sur place arrêtait l'assaut un sixième de seconde */
 export function* remparer(...o: Mur): Generator<void | 'attend', Omit<Muraille, 'm'> & { m: Maillage }> {

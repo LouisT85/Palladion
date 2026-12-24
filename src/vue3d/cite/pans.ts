@@ -2,22 +2,24 @@ import { Maillage } from '../maillage'
 import { lisse } from '../maths'
 import type { Objet } from '../moteur'
 import { Atelier, type Decor } from './commun'
-import { appreter } from './degats'
-import { maconner } from './enceintes'
 import type { Usure } from './macon'
 import { PASU, presDe, RONDE, tracer, trancheDe, TRANCHES, type Enceinte, type Payes } from './murs'
+import { retrancher } from './relais'
 
 /*
  * L'ENCEINTE PAR TRANCHES. Refaire tout le tour prenait cinquante millisecondes :
  * chaque quart de mur perdu se payait d'un à-coup. Ici, seul le douzième touché
- * se refait, quelques pierres par image, et l'ancien reste debout en attendant.
+ * se refait, sur un autre fil, et l'ancien reste debout en attendant : même par
+ * poignées de pierres, un assaut en demandait assez pour manquer des images.
  */
 
 const cle = (t: number) => `remparts${t}`
-/** ce qu'une image peut donner à la maçonnerie, en millisecondes */
+/** ce qu'une image peut donner à recevoir l'ouvrage, en millisecondes */
 const PART = 1.1
 /** le temps que met un pan relevé à remonter */
 const RELEVEE = 5
+type Part = Pick<Decor, 'feux' | 'fumees'>
+type Ouvrage = ReturnType<typeof retrancher>
 
 export interface Commande {
   n: number
@@ -31,9 +33,9 @@ export class Pans {
   readonly decor: Decor = new Atelier(new Maillage(1))
   private faits: string[] = Array(TRANCHES).fill('')
   private voulus: string[] = Array(TRANCHES).fill('')
-  private parts: (Decor | null)[] = Array(TRANCHES).fill(null)
+  private parts: (Part | null)[] = Array(TRANCHES).fill(null)
   private c: Commande = { n: 0, tours: 0, breches: [], usure: [], payes: {} }
-  private chantier: { t: number; cle: string; g: Generator<void, Decor> } | null = null
+  private chantier: { t: number; cle: string; g: Ouvrage } | null = null
   /** les tranches qu'on relève : depuis combien de temps, et la hauteur du mur */
   private montent = new Map<number, number>()
   /** ce que la brèche avait laissé : la tranche d'où elle disparaît remonte */
@@ -104,12 +106,15 @@ export class Pans {
       const t = this.suivante()
       if (t < 0) return false
       const { n, tours, breches, usure, payes } = this.c
-      this.chantier = { t, cle: this.voulus[t], g: preparer(maconner(n, tours, breches, false, usure, { payes, vifs: true, tranche: t })) }
+      this.chantier = { t, cle: this.voulus[t], g: retrancher(part === Infinity, t, n, tours, breches, usure, payes) }
     }
     const { t, cle: c, g } = this.chantier
     do {
       const q = g.next()
-      if (!q.done) continue
+      if (!q.done) {
+        if (q.value === 'attend') return true
+        continue
+      }
       this.chantier = null
       const dedans = this.c.breches.some((b) => trancheDe(b) === t)
       const o = this.poser(cle(t), q.value.m)
@@ -120,7 +125,7 @@ export class Pans {
       if (dedans) this.ouvertes.add(t)
       else this.ouvertes.delete(t)
       this.faits[t] = c
-      this.parts[t] = q.value
+      this.parts[t] = { feux: q.value.feux, fumees: q.value.fumees }
       this.reunir()
       return true
     } while (performance.now() < fin)
@@ -144,11 +149,4 @@ export class Pans {
   private reunir(): void {
     for (const k of ['feux', 'fumees'] as const) this.decor[k] = this.parts.flatMap((d) => d?.[k] ?? [])
   }
-}
-
-function* preparer(g: Generator<void, Atelier>): Generator<void, Decor> {
-  const d = yield* g
-  yield* appreter(d.m)
-  yield
-  return d
 }

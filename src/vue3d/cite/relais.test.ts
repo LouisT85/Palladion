@@ -1,9 +1,9 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { batir, batirRemparts } from '../cite'
 import { Maillage, orienterBois, PAS } from '../maillage'
 import { decouper, maniere, PIEUX, pieu } from '../morceaux'
 import { echafauder, plantes } from './chantier'
-import { colis, echafauderRemparts, entamer, executer, livrer, ouvrir, poursuivre, remparer } from './relais'
+import { colis, echafauderRemparts, entamer, executer, livrer, ouvrir, poursuivre, remparer, retrancher } from './relais'
 
 /** deux listes de nombres, d'où qu'elles viennent : une copie n'a pas le même type que l'original */
 const pareil = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => a.length === b.length && Array.prototype.every.call(a, (v, i) => v === b[i])
@@ -27,6 +27,44 @@ it.each([['forge', 3], ['maisons', 2], ['temple', 4], ['port', 3]] as const)('%s
   for (const g of [0, 1]) ici.base[g].forEach((c, k) => expect(pareil(d!.base[g][k], c)).toBe(true))
   const f = new Float32Array(m.tampon().buffer, m.tampon().byteOffset, m.n * (PAS / 4))
   for (let i = 0; i < m.n; i += 97) expect(d!.ou(f[i * 8], f[i * 8 + 2])).toBe(ici.ou(f[i * 8], f[i * 8 + 2]))
+})
+
+it('un pan de l’enceinte se bâtit sur l’autre fil, le même qu’ici ; et l’apprenti reste un moment', () => {
+  vi.useFakeTimers()
+  let [venus, partis] = [0, 0]
+  vi.stubGlobal('Worker', class {
+    onmessage: (e: { data: unknown }) => void = () => {}
+    constructor() { venus++ }
+    postMessage([cle, o]: [number, Parameters<typeof executer>[0]]) { this.onmessage({ data: structuredClone([cle, executer(o)]) }) }
+    terminate() { partis++ }
+  })
+  const o = [3, 3, 2, [1.6], [[1.6, 0.75, 0.5]] as [number, number, number][], {}] as const
+  const commander = async () => {
+    const g = retrancher(false, o[0], o[1], o[2], [...o[3]], [...o[4]], o[5])
+    let r = g.next()
+    let attentes = 0
+    for (; !r.done; r = g.next()) if (r.value === 'attend' && ++attentes) await Promise.resolve()
+    expect(attentes).toBeGreaterThan(0)
+    return r.value
+  }
+  const suite = async () => {
+    const la = await commander()
+    const ici = finir(retrancher(true, o[0], o[1], o[2], [...o[3]], [...o[4]], o[5]))
+    orienterBois(ici.m)
+    expect(pareil(la.m.tampon(), ici.m.tampon())).toBe(true)
+    expect(pareil(la.m.appret!.idx, ici.m.appret!.idx)).toBe(true)
+    expect(la.m.appret!.d!.idx.length).toBe(ici.m.appret!.idx.length)
+    expect([la.feux, la.fumees]).toEqual([ici.feux, ici.fumees])
+    // un second pan dans la foulée : le même apprenti ; douze secondes sans rien, et il s'en va
+    await commander()
+    expect([venus, partis]).toEqual([1, 0])
+    vi.advanceTimersByTime(13000)
+    expect(partis).toBe(1)
+  }
+  return suite().finally(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
 })
 
 const finir = <T>(g: Generator<unknown, T>): T => {

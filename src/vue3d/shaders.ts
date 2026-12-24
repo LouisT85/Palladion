@@ -1264,20 +1264,24 @@ export const FS_REPERE = /* glsl */ `#version 300 es
 precision highp float; in vec3 vP; flat in int vMat; uniform vec4 uMod; uniform vec3 uOeil, uAxe; uniform float uRang; out vec4 o;
 void main(){ if(vP.y>uMod.y||vMat==10||(uMod.w<0.&&vP.y<-uMod.w-50.)) discard;
   o=vec4(uRang/255.,log2(max(dot(vP-uOeil,uAxe),1.))/9.,0.,1.); }`
-/** autour de chaque pixel, douze voisins : s'il en est d'une silhouette dont il n'est pas, il est sur son bord ; ce qui passe devant le garde pour soi */
+/**
+ * Autour de chaque pixel, deux cercles de huit voisins : s'il en est d'une silhouette dont il n'est pas, il est
+ * sur son bord ; ce qui passe devant le garde pour soi. Un filet d'ivoire tout contre l'édifice, sa couleur
+ * autour : seule, la couleur de la forge se perdait parmi les tuiles, et celle des bûcherons dans l'herbe.
+ */
 const CERNE = /* glsl */ `
 uniform sampler2D uSilhouettes; uniform vec4 uReperes[${REPERES_MAX}]; uniform vec2 uTrait;
 int rangEn(vec2 q){ return int(texture(uSilhouettes,q).r*255.+.5); }
 vec3 cerne(vec3 c, float zl){
-  int ici=rangEn(vQ); vec4 s=vec4(0.); float n=0., plein=0.;
-  for(int i=0;i<12;i++){ float a=float(i)*2.0944+(i<3?0.:i<6?1.0472:i<9?.5236:1.5708), r=i<6?1.:2.1; vec2 v=texture(uSilhouettes,vQ+vec2(cos(a),sin(a))*uTrait*r).rg; int k=int(v.r*255.+.5); float p=i<6?1.:.34; n+=p;
+  int ici=rangEn(vQ); vec4 s=vec4(0.); float pres=0., loin=0.;
+  for(int i=0;i<16;i++){ float a=float(i)*.7854+(i<8?0.:.3927); vec2 v=texture(uSilhouettes,vQ+vec2(cos(a),sin(a))*uTrait*(i<8?1.:2.5)).rg; int k=int(v.r*255.+.5);
     // le liseré est celui de l'édifice, pas de l'homme ou de l'arbre qui le cache
-    if(k>0&&k!=ici&&zl>exp2(v.g*9.)*.93-.6){ s+=vec4(uReperes[k-1].rgb,1.)*uReperes[k-1].a*p; plein+=p; } }
-  plein/=n;
-  // une corde, un pot isolé ne font pas un bord : il faut plusieurs voisins d'accord ; s'ils le sont presque tous, ce n'est qu'un jour entre deux poteaux
-  s/=n; float bord=smoothstep(.1,.36,plein)*(1.-smoothstep(.6,.78,plein)); vec3 t=s.rgb/max(s.a,1e-4);
+    if(k>0&&k!=ici&&zl>exp2(v.g*9.)*.93-.6){ s+=vec4(uReperes[k-1].rgb,1.)*uReperes[k-1].a; if(i<8) pres+=.125; else loin+=.125; } }
   if(ici>0){ vec4 e=uReperes[ici-1]; float v=texture(uSilhouettes,vQ).g; if(zl>exp2(v*9.)*.93-.6) c=mix(c,e.rgb*(.35+.65*dot(c,vec3(.3,.59,.11))+.14),.2*e.a); }
-  return mix(c,t,bord*min(1.,s.a/max(plein,1e-3)*1.15)); }`
+  if(s.a<=0.) return c;
+  // une corde, un pot isolé ne font pas un bord : il faut plusieurs voisins d'accord ; s'ils le sont presque tous, ce n'est qu'un jour entre deux poteaux
+  float jour=1.-smoothstep(.72,.9,loin), force=s.a/((pres+loin)*8.); vec3 t=mix(s.rgb/s.a,vec3(1.,.95,.82),smoothstep(.08,.3,pres));
+  return mix(c,t,smoothstep(.08,.26,max(pres,loin))*jour*min(1.,force*1.1)); }`
 export const FS_FINAL = /* glsl */ `#version 300 es
 precision highp float; in vec2 vQ; out vec4 o;
 uniform sampler2D uA, uAO, uB1, uB2, uProf, uFlou, uRais; uniform vec2 uChamp, uPlans; uniform float uRayons, uExpo, uT, uNuit, uForceAO, uHalo, uPique; uniform vec3 uTeinte;

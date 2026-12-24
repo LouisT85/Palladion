@@ -1363,13 +1363,14 @@ vec3 cerne(vec3 c, float zl){
   // une corde, un pot isolé ne font pas un bord : il faut plusieurs voisins d'accord ; s'ils le sont presque tous, ce n'est qu'un jour entre deux poteaux
   float jour=1.-smoothstep(.72,.9,loin), force=s.a/((pres+loin)*8.); vec3 t=mix(s.rgb/s.a,vec3(1.,.95,.82),smoothstep(.08,.3,pres));
   return mix(c,t,smoothstep(.08,.26,max(pres,loin))*jour*min(1.,force*1.1)); }`
-export const FS_FINAL = /* glsl */ `#version 300 es
+/** `cerne` : avec le liseré de l'édifice que l'on touche. Sans lui, un programme à part : ses trente lectures se payaient même quand rien n'était à cerner, plus de la moitié de la passe */
+const fsFinal = (cerne: boolean) => /* glsl */ `#version 300 es
 precision highp float; in vec2 vQ; out vec4 o;
 uniform sampler2D uA, uAO, uB1, uB2, uProf, uFlou, uRais; uniform vec2 uChamp, uPlans; uniform float uRayons, uExpo, uT, uNuit, uForceAO, uHalo, uPique, uGrain; uniform vec3 uTeinte;
 ${PLAGE}
 float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 ${NETTETE}
-${CERNE}
+${cerne ? CERNE : ''}
 // courbe filmique (Hable) : un pied qui creuse les ombres, une épaule qui retient les blancs
 vec3 film(vec3 x){ return (x*(.22*x+.03)+.002)/(x*(.22*x+.3)+.06)-.0333; }
 void main(){
@@ -1401,7 +1402,9 @@ void main(){
   c=mix(c,l*vec3(.8,.97,1.28),uNuit*.38*(1.-smoothstep(.2,.7,l))*smoothstep(.12,-.06,c.r-max(c.g,c.b)));
   c+=(vec3(-.006,.002,.012)*(1.-smoothstep(0.,.45,l))+vec3(.012,.004,-.012)*smoothstep(.4,.95,l))*(1.-uNuit);
   vec2 v=vQ-.5; c*=1.-dot(v,v)*.38;
-  if(uTrait.x>0.) c=cerne(c,zl);
+  ${cerne ? 'c=cerne(c,zl);' : ''}
   if(uGrain>0.) c+=(h21(gl_FragCoord.xy+fract(uT)*61.)-.5)/200.; // une image à agrandir reçoit son grain ensuite
   o=vec4(c,1.);
 }`
+export const FS_FINAL = fsFinal(false)
+export const FS_FINAL_CERNE = fsFinal(true)

@@ -592,6 +592,7 @@ export class Moteur {
     P('rais', S.VS_PLEIN, S.FS_RAIS)
     P('repere', S.VS_OMBRE, S.FS_REPERE)
     P('final', S.VS_PLEIN, S.FS_FINAL)
+    P('finalCerne', S.VS_PLEIN, S.FS_FINAL_CERNE)
     if (typeof devicePixelRatio === 'number' && devicePixelRatio > DENSE) P('agrandir', S.VS_PLEIN, FS_AGRANDIR)
   }
 
@@ -2903,7 +2904,7 @@ export class Moteur {
 
     // ── 6. Le tirage
     const petite = this.reduite()
-    p = this.progs.final
+    p = this.progs[cerne ? 'finalCerne' : 'final']
     this.plein(p, petite)
     this.lier(0, peinte.tex, p.u.uA)
     this.lier(1, this.ao[0].tex, p.u.uAO)
@@ -2919,8 +2920,8 @@ export class Moteur {
     if (cerne) {
       this.lier(8, this.silhouettes!.tex, p.u.uSilhouettes)
       gl.uniform4fv(p.u.uReperes, this.teintes)
-    } else gl.uniform1i(p.u.uSilhouettes, 8)
-    gl.uniform2f(p.u.uTrait, cerne ? this.trait / this.canvas.width : 0, this.trait / this.canvas.height)
+      gl.uniform2f(p.u.uTrait, this.trait / this.canvas.width, this.trait / this.canvas.height)
+    }
     gl.uniform1f(p.u.uPique, petite ? PIQUE : borne(1.1 - (0.55 * this.W) / this.canvas.width, 0.25, 0.7))
     gl.uniform1f(p.u.uGrain, petite ? 0 : 1)
     gl.uniform1f(p.u.uRayons, vu * 0.55)

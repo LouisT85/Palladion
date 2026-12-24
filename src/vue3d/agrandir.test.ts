@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { FS_AGRANDIR, PIQUE } from './agrandir'
 import moteur from './moteur.ts?raw'
 import { enEntiers } from './precision'
-import { FS_FINAL } from './shaders'
+import { FS_FINAL, FS_FINAL_CERNE } from './shaders'
 
 describe('l’agrandisseur', () => {
   it('ne lit que par `textureLod` : une lecture implicite dans une branche rend n’importe quoi', () => {
@@ -22,7 +22,10 @@ describe('l’agrandisseur', () => {
     expect(FS_AGRANDIR).toMatch(/m=clamp\(.*,mi,ma\)/)
   })
   it('un seul grain par image, posé à la taille de l’écran', () => {
-    expect(FS_FINAL).toMatch(/if\(uGrain>0\.\) c\+=/)
+    for (const f of [FS_FINAL, FS_FINAL_CERNE]) expect(f).toMatch(/if\(uGrain>0\.\) c\+=/)
+    // qui ne cerne rien n'a pas à en payer les lectures
+    expect(FS_FINAL).not.toMatch(/cerne\(|uSilhouettes/)
+    expect(FS_FINAL_CERNE).toMatch(/c=cerne\(c,zl\)/)
     expect(moteur).toContain('gl.uniform1f(p.u.uGrain, petite ? 0 : 1)')
     expect(FS_AGRANDIR.match(/gl_FragCoord/g)).toHaveLength(1)
   })

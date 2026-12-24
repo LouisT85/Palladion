@@ -252,6 +252,17 @@ const auBord = (b: Boite, o: V3): number => long(Math.max(b[0] - o[0], 0, o[0] -
 const auMilieu = (b: Boite, o: V3): number => long((b[0] + b[3]) / 2 - o[0], (b[1] + b[4]) / 2 - o[1], (b[2] + b[5]) / 2 - o[2])
 
 type Prog = { p: WebGLProgram; u: Record<string, WebGLUniformLocation> }
+/** un tapis d'herbe : ses brins, les carreaux à dessiner, et la réserve où ils sont semés ; `cles` : quel carreau occupe chaque place */
+interface Rouleau {
+  vao: WebGLVertexArrayObject
+  inst: WebGLBuffer
+  n: number
+  cote: number
+  cles: Int32Array
+  version: string
+  cartes: WebGLTexture[]
+  fb: WebGLFramebuffer
+}
 interface Cible {
   fb: WebGLFramebuffer
   tex: WebGLTexture
@@ -308,7 +319,9 @@ export class Moteur {
   /** où l'herbe peut pousser, les carreaux de cette image, et de quoi les dessiner : voir gazon.ts */
   private terres: Uint8Array | null = null
   private semis = new Int32Array(8192)
-  private rouleaux = new Map<string, { vao: WebGLVertexArrayObject; inst: WebGLBuffer; n: number }>()
+  /** les carreaux d'herbe de cette image, par tapis : où ils commencent dans `semis`, combien ils sont */
+  private pousses: { tapis: G.Tapis; de: number; nb: number; r: Rouleau }[] = []
+  private rouleaux = new Map<string, Rouleau>()
   private foyers: { tex: WebGLTexture; vus: Float32Array; aire: number[]; portee: number } | null = null
   private echantillonsMax = 0
   private rbMax = 0
@@ -464,6 +477,7 @@ export class Moteur {
     P('sol', S.VS_SCENE, S.FS_SOL)
     P('herbe', S.VS_HERBE, S.FS_VERDURE)
     P('gazon', G.VS_GAZON, S.FS_VERDURE)
+    P('semis', G.VS_SEMIS, G.FS_SEMIS)
     P('fleur', S.VS_FLEUR, S.FS_VERDURE)
     P('toits', S.VS_OMBRE, S.FS_TOITS)
     P('voute', S.VS_PLEIN, S.FS_VOUTE)
@@ -1783,24 +1797,31 @@ export class Moteur {
   }
   private teintes = new Float32Array(0)
 
-  /** l'herbe qui pousse autour de l'œil : voir gazon.ts */
-  private semer(a: Ambiance, cam: Camera, t: number): void {
+  /**
+   * L'herbe qui pousse autour de l'œil : quels carreaux sont en vue, et le semis de ceux qui viennent d'y entrer
+   * (voir gazon.ts). Avant les ombres et la scène : une carte de téléphone paie cher chaque changement de toile.
+   */
+  private semer(a: Ambiance, cam: Camera): void {
+    this.pousses = []
     const tapis = G.TAPIS[this.qualite]
     if (!tapis.length || !this.terres || cam.oeil[1] > G.PLAFOND_GAZON + 8) return
     const gl = this.gl
     const vu = voit(this.vp)
-    const p = this.progs.gazon
-    gl.useProgram(p.p)
-    gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
-    this.communs(p, a, cam, t)
-    gl.uniform3f(p.u.uPied, ...this.pied)
-    gl.uniform1f(p.u.uVent, a.vent)
     const [x, , z] = cam.oeil
+    // la saison, le rivage, le plan, les murs : quand l'un change, tout se ressème
+    const version = [...a.herbeA, ...a.herbeB].map((c) => Math.round(c * 200)).join() + [Math.round(a.sec * 40), Math.round((a.plage ?? 0) * 50), Math.round(a.neige * 40), this.vueDuSol.plan, this.vueDuSol.voute].join('|')
+    let de = 0
     for (const q of tapis) {
+      const r = this.rouleau(q)
+      if (r.version !== version) {
+        r.version = version
+        r.cles.fill(-1)
+      }
       const c = G.carreau(q)
       const cote = c * q.pas
       const portee = q.n * q.pas * 0.55
-      const l = this.semis
+      const l = this.semis.subarray(de)
+      const neufs: number[] = []
       let n = 0
       const borde = TOITS_U * 0.49
       for (let j = Math.floor((z - portee) / cote); j * cote < z + portee; j++)
@@ -1810,26 +1831,86 @@ export class Moteur {
           if (!vu([a0 - 0.6, -8, b0 - 0.6, a0 + cote + 0.6, 24, b0 + cote + 0.6]) || !G.pousse(this.terres, a0, b0, cote)) continue
           l[n * 2] = i * c
           l[n++ * 2 + 1] = j * c
+          const k = G.place(j, r.cote) * r.cote + G.place(i, r.cote)
+          const cle = (i + 2048) * 4096 + j + 2048
+          if (r.cles[k] === cle) continue
+          r.cles[k] = cle
+          neufs.push(i * c, j * c)
         }
       if (!n) continue
-      const r = this.rouleau(q)
+      this.pousses.push({ tapis: q, de, nb: n, r })
+      de += n * 2
+      if (!neufs.length) continue
+      const p = this.progs.semis
+      const { u } = p
+      gl.useProgram(p.p)
+      gl.uniform3f(u.uHerbeA, ...a.herbeA)
+      gl.uniform3f(u.uHerbeB, ...a.herbeB)
+      gl.uniform1f(u.uSec, a.sec)
+      gl.uniform1f(u.uNeige, a.neige)
+      gl.uniform1f(u.uPlage, a.plage ?? 0)
+      this.lier(1, this.sol, u.uSol)
+      this.lier(4, this.toits.tex, u.uToits)
+      this.lier(5, this.voute.tex, u.uVoute)
+      this.etaler(p, q, r)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, r.fb)
+      gl.viewport(0, 0, r.cote * c, r.cote * c)
+      gl.disable(gl.DEPTH_TEST)
+      gl.disable(gl.BLEND)
+      gl.disable(gl.CULL_FACE)
       gl.bindVertexArray(r.vao)
       gl.bindBuffer(gl.ARRAY_BUFFER, r.inst)
-      gl.bufferData(gl.ARRAY_BUFFER, l.subarray(0, n * 2), gl.DYNAMIC_DRAW)
-      gl.uniform1i(p.u.uCote, c)
-      gl.uniform4f(p.u.uBrin, q.pas, q.large, q.seg, portee)
-      gl.uniform1f(p.u.uSouche, q.pied)
-      gl.drawElementsInstanced(gl.TRIANGLES, r.n, gl.UNSIGNED_SHORT, 0, n)
+      gl.bufferData(gl.ARRAY_BUFFER, Int32Array.from(neufs), gl.DYNAMIC_DRAW)
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, neufs.length / 2)
+      gl.bindVertexArray(null)
     }
   }
-  /** de quoi dessiner les carreaux d'un tapis : ses brins numérotés, et la liste des carreaux */
-  private rouleau(t: G.Tapis): { vao: WebGLVertexArrayObject; inst: WebGLBuffer; n: number } {
+  private etaler({ u }: Prog, q: G.Tapis, r: Rouleau): void {
+    const gl = this.gl
+    const c = G.carreau(q)
+    gl.uniform1i(u.uCote, c)
+    gl.uniform1i(u.uAnneau, r.cote * c)
+    gl.uniform4f(u.uBrin, q.pas, q.large, q.seg, q.n * q.pas * 0.55)
+    gl.uniform1f(u.uSouche, q.pied)
+  }
+  private tondre(a: Ambiance, cam: Camera, t: number): void {
+    if (!this.pousses.length) return
+    const gl = this.gl
+    const p = this.progs.gazon
+    gl.useProgram(p.p)
+    gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
+    this.communs(p, a, cam, t)
+    gl.uniform3f(p.u.uPied, ...this.pied)
+    gl.uniform1f(p.u.uVent, a.vent)
+    for (const { tapis, de, nb, r } of this.pousses) {
+      gl.bindVertexArray(r.vao)
+      gl.bindBuffer(gl.ARRAY_BUFFER, r.inst)
+      gl.bufferData(gl.ARRAY_BUFFER, this.semis.subarray(de, de + nb * 2), gl.DYNAMIC_DRAW)
+      this.lier(1, r.cartes[0], p.u.uSemisA)
+      this.lier(5, r.cartes[1], p.u.uSemisB)
+      this.etaler(p, tapis, r)
+      gl.drawElementsInstanced(gl.TRIANGLES, r.n, gl.UNSIGNED_SHORT, 0, nb)
+    }
+  }
+  /** de quoi dessiner les carreaux d'un tapis : ses brins numérotés, la liste des carreaux, et la réserve où l'on a semé */
+  private rouleau(t: G.Tapis): Rouleau {
     const cle = `${G.carreau(t)}/${t.seg}/${t.n}`
     let r = this.rouleaux.get(cle)
     if (r) return r
     const gl = this.gl
     const idx = G.brins(t)
-    r = { vao: gl.createVertexArray()!, inst: gl.createBuffer()!, n: idx.length }
+    const m = G.anneau(t)
+    const cartes = [0, 1].map(() => {
+      const { tex, fb } = this.cible(m * G.carreau(t), m * G.carreau(t))
+      gl.deleteFramebuffer(fb)
+      for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.NEAREST)
+      return tex
+    })
+    const fb = gl.createFramebuffer()!
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+    cartes.forEach((c, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, c, 0))
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1])
+    r = { vao: gl.createVertexArray()!, inst: gl.createBuffer()!, n: idx.length, cote: m, cles: new Int32Array(m * m).fill(-1), version: '', cartes, fb }
     gl.bindVertexArray(r.vao)
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()!)
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW)
@@ -2125,6 +2206,7 @@ export class Moteur {
     if (this.toitsVieux) this.relever(a)
     this.rebondir(a)
     this.peindreSol(a, cam)
+    this.semer(a, cam)
 
     // ── 1. L'ombre, en trois tranches de plus en plus larges
     this.dresserOmbres(q.ombre)
@@ -2185,7 +2267,7 @@ export class Moteur {
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE)
     }
 
-    this.semer(a, cam, t)
+    this.tondre(a, cam, t)
 
     // le ciel derrière tout, à la profondeur maximale
     gl.depthFunc(gl.LEQUAL)

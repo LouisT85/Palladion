@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { brins, carreau, pousse, TAPIS, terresNues } from './gazon'
+import { anneau, brins, carreau, FS_SEMIS, place, pousse, TAPIS, terresNues, VS_GAZON } from './gazon'
 import { lireManette } from './manette'
 import { Obstacles } from './obstacles'
 import { Regard, ressort, ressortMobile, SPRINT, TROT } from './regard'
@@ -224,6 +224,30 @@ describe('le gazon', () => {
       for (let i = 0; i < l.length; i += 3) expect(Math.floor(l[i] / s)).toBe(Math.floor(l[i + 2] / s))
       // tous les carreaux à portée tiennent dans la liste du moteur
       expect((t.n * 1.1 / carreau(t) + 2) ** 2).toBeLessThan(4096)
+    }
+  })
+  it('deux carreaux en vue ne prennent jamais la même place dans la réserve, de part et d’autre de zéro', () => {
+    for (const t of TAPIS.flat()) {
+      const [m, cote] = [anneau(t), carreau(t) * t.pas]
+      const portee = t.n * t.pas * 0.55
+      for (const x of [-40.3, -0.01, 0, 17.77]) {
+        const pris = new Set<number>()
+        for (let i = Math.floor((x - portee) / cote); i * cote < x + portee; i++) {
+          const k = place(i, m)
+          expect(k >= 0 && k < m && !pris.has(k)).toBe(true)
+          // le shader compte comme le moteur, sans jamais diviser un nombre négatif : les cartes ne s'accordent pas là-dessus
+          const c = i * carreau(t) + m * carreau(t) * 64
+          expect(c).toBeGreaterThan(0)
+          expect((c % (m * carreau(t))) / carreau(t)).toBe(k)
+          pris.add(k)
+        }
+      }
+    }
+  })
+  it('un brin lit ce que le semis a dit de lui, au lieu de le recalculer', () => {
+    for (const m of ['nappes(T', 'verdure(n1', 'uSol', 'uVoute,']) {
+      expect(FS_SEMIS).toContain(m)
+      expect(VS_GAZON.split('void main')[1]).not.toContain(m)
     }
   })
   it('on ne sème pas sous les dalles, mais bien à leur bord', () => {

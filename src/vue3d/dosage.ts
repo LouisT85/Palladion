@@ -57,21 +57,40 @@ export function tailler(w: number, h: number, echelle: number, dense: number): [
   return [w * dpr, h * dpr, Math.min((base * echelle) / dpr, Math.sqrt(4.6e6 / (w * h * dpr * dpr)))]
 }
 
-type Reglable = Pick<Moteur, 'qualite' | 'force' | 'gpu' | 'regler' | 'oublierMesures'> & Partial<Pick<Moteur, 'chronometree' | 'hate'>>
+type Reglable = Pick<Moteur, 'qualite' | 'force' | 'gpu' | 'regler' | 'oublierMesures'> & Partial<Pick<Moteur, 'chronometree' | 'retour' | 'sondable' | 'hate'>>
 
 /*
  * L'ÉTALON. Un téléphone ne donne pas le temps de sa carte graphique, et l'écran
  * arrondit tout au balayage : à regarder passer les images, on ne distingue pas une
  * puce qui a de la marge d'une puce à bout. Le réglage tâtonnait donc en pleine partie,
- * dix-neuf fois en deux minutes, et chaque essai coûtait un à-coup. On mesure une fois
- * pour toutes, derrière le rideau : quelques images de suite sans attendre l'écran,
- * puis on oblige la carte à finir. Le résultat se garde pour les visites suivantes.
+ * dix-neuf fois en deux minutes, et chaque essai coûtait un à-coup. On mesure une fois,
+ * derrière le rideau : des images de suite sans attendre l'écran, puis on oblige la carte
+ * à finir. Le résultat se garde pour les visites suivantes.
+ *
+ * Une puce au repos tourne au ralenti. Mesurée à froid, sur quatre images dont toutes les
+ * ombres étaient refaites, celle d'un Galaxy S25 Ultra passait pour trois fois plus faible
+ * qu'elle n'est, et le jeu s'en tenait là : 23,5 ms un matin, 11,4 le soir, la même image.
+ * On la réveille donc d'abord, on la mesure en marche, comme en jeu, jusqu'à ce que deux
+ * mesures s'accordent. Et ce n'est plus un plafond : voir `surveiller`.
  */
 /** à changer quand une image coûte autre chose qu'avant : les vieilles mesures ne valent plus */
-const ETALON = 3
+const ETALON = 4
 const CLE_ETALON = 'palladion-etalon'
-/** ce qu'une image peut prendre, en ms, sur les seize et demi d'un écran : le reste est pour le jeu, et pour un téléphone qui chauffe */
-const BUDGET = 12.5
+/** ce qu'une image peut prendre, en ms, sur les seize et demi d'un écran : le reste est pour un téléphone qui chauffe */
+const BUDGET = 11
+/** le temps qu'on laisse à la puce pour prendre son régime, en ms, et l'écart entre deux mesures qui s'accordent */
+const REVEIL = 1500
+const ACCORD = 0.06
+/** ce qu'on dessine d'affilée pour une mesure, en ms */
+const LOT = 130
+/** en jeu, on tente plus beau que la mesure : après tant de secondes de calme si la carte rend ses images bien en avance, sinon après tant */
+const AISE = 12
+const AUDACE = 45
+/** la carte est en avance quand elle a fini une image, à l'échelon du dessus, en tant de ms après qu'on a commencé à la demander */
+const AVANCE = 13
+/** un essai se juge sur tant d'images, les premières ne comptant pas : elles paient la mise en place ; au-delà de cette part en retard, on revient */
+const JURY = [12, 100] as const
+const FAUTES = 0.1
 /** un échelon plus sobre qui ne rend pas cette part du temps ne vaut pas ce qu'il enlaidit */
 const RENTE = 1.2
 /** au-delà, en ms, l'œil voit qu'une image a manqué son tour */
@@ -79,12 +98,16 @@ const RETARD = 23
 /** ce qu'on dessine pour mesurer une vue */
 export interface Prise {
   vue: string
-  dessiner: () => void
+  /** la `k`-ième image : la caméra avance, comme en jeu, pour que les ombres se refassent à leur rythme */
+  dessiner: (k: number) => void
 }
-/** `couts` : une image à chaque échelon essayé ; `fil` : ce que le jeu met à la commander ; `nu` : la même, presque sans pixels. Le tout en ms */
 const rond = (v: number) => Math.round(v * 10) / 10
-/** `mp` : la taille de l'image mesurée, en millions de points de l'écran */
-type Etalon = Record<string, { echelon: number; mp: number; couts: Record<string, number>; fil?: number; nu?: number }>
+/**
+ * `couts` : une image à chaque échelon essayé ; `fil` : ce que le jeu met à la commander ; `nu` : la même, presque sans pixels. Le tout en ms.
+ * `echelon` : ce qu'on sait tenir ; `mesure` : ce que la mesure proposait, quand le jeu a trouvé mieux depuis. `mp` : la taille de l'image mesurée, en millions de points de l'écran
+ */
+type Etalon = Record<string, { echelon: number; mesure?: number; mp: number; couts: Record<string, number>; fil?: number; nu?: number }>
+const nommer = (i: number) => ECHELONS[i].join(' x')
 /**
  * une mesure vaut pour une image à peu près de la même taille : une barre d'adresse qui se
  * replie n'est pas un autre écran. Et une mesure un peu trop prudente vaut mieux qu'une autre attente
@@ -151,6 +174,10 @@ export class Dosage {
   private elan = false
   /** la part des images en retard, lissée, et depuis combien de secondes on tient cet échelon */
   private part = 0
+  /** l'échelon d'où l'on tente plus beau, les images vues depuis, et celles qui étaient en retard */
+  private essai: { de: number; vues: number; tard: number } | null = null
+  /** il pleut ou l'on se bat : l'image coûte plus que d'ordinaire, ce n'est pas le moment de tenter mieux */
+  charge = false
   constructor(private m: Reglable) {}
 
   /**
@@ -172,73 +199,81 @@ export class Dosage {
   *etalonner(vues: readonly Prise[], cadrer: () => void, finir: () => void): Generator<void, void> {
     const { m } = this
     const dernier = ECHELONS.length - 1
-    // immobile, le moteur ne referait ni ses ombres ni son sol : la mesure croirait l'image moins chère qu'en marche
-    m.hate = true
     const depart = Math.max(0, ECHELONS.findIndex(([q]) => q === m.qualite))
+    let reveillee = false
+    m.sondable = false
     for (const { vue, dessiner } of vues) {
       if (this.etalon[vue]) continue
       const couts = new Map<number, number>()
-      let fil = 1e9
-      const chronometrer = (): number => {
-        cadrer()
-        // les premières images d'un échelon paient sa mise en place
-        for (let k = 0; k < 2; k++) dessiner()
+      let [fil, k, ms] = [1e9, 0, 30]
+      /** `n` images d'affilée : ce que dure chacune */
+      const passer = (n: number): number => {
+        const t = performance.now()
+        for (let i = 0; i < n; i++) dessiner(k++)
+        fil = Math.min(fil, (performance.now() - t) / n)
         finir()
-        let mieux = 1e9
-        for (let essai = 0; essai < 2; essai++) {
-          const t = performance.now()
-          // quatre : les cartes d'ombre lointaines ne se refont qu'une image sur deux ou quatre
-          for (let k = 0; k < 4; k++) dessiner()
-          fil = Math.min(fil, (performance.now() - t) / 4)
-          finir()
-          mieux = Math.min(mieux, (performance.now() - t) / 4)
-          if (mieux > 60) break
+        return (performance.now() - t) / n
+      }
+      /** des lots, jusqu'à ce que deux de suite s'accordent */
+      const accorder = function* (essais: number): Generator<void, number> {
+        // un nombre pair de quatre : les cartes d'ombre lointaines ne se refont pas à chaque image
+        const lot = () => passer(Math.max(1, Math.min(6, Math.round(LOT / 4 / ms))) * 4)
+        let mieux = lot()
+        for (let e = 0; e < essais; e++) {
+          yield
+          const b = lot()
+          const pres = Math.abs(b - mieux) < mieux * ACCORD
+          mieux = Math.min(mieux, b)
+          if (pres || mieux > 60) break
         }
+        yield
         return mieux
       }
-      const peser = (i: number): number => {
+      const peser = (i: number, essais: number) => {
         this.graduer(i)
-        const ms = chronometrer()
-        couts.set(i, rond(ms))
-        return ms
+        cadrer()
+        // les premières images d'un échelon paient sa mise en place
+        ms = Math.max(1, passer(4))
+        return accorder(essais)
       }
       let i = depart
-      // la toute première image d'une vue compile ce que le pilote gardait pour ce moment
-      peser(i)
-      yield
-      let ms = peser(i)
-      yield
+      if (!reveillee) {
+        // la toute première image compile ce que le pilote gardait pour ce moment ; et la puce sort de son sommeil
+        const t = performance.now()
+        m.hate = true
+        while (performance.now() - t < REVEIL) ms = yield* peser(i, 0)
+        m.hate = false
+        reveillee = true
+      }
+      const noter = (i: number, v: number) => void couts.set(i, rond(v))
+      noter(i, (ms = yield* peser(i, 3)))
       if (ms <= BUDGET)
-        while (i > 0) {
-          ms = peser(--i)
-          yield
-          if (ms > BUDGET) break
-        }
+        while (i > 0 && ms <= BUDGET) noter(--i, (ms = yield* peser(i, 3)))
       else
         while (i < dernier && ms > BUDGET) {
           const saut = ms > BUDGET * 2 ? 2 : 1
           i = Math.min(dernier, i + saut)
-          ms = peser(i)
-          yield
-          if (ms <= BUDGET && saut > 1) {
-            peser(i - 1)
-            yield
-          }
+          noter(i, (ms = yield* peser(i, 3)))
+          if (ms <= BUDGET && saut > 1) noter(i - 1, yield* peser(i - 1, 3))
         }
       const echelon = trancher(couts)
       this.graduer(echelon)
       this.echelle *= 0.3
-      this.etalon[vue] = { echelon, mp: this.mp, couts: Object.fromEntries([...couts].map(([i, ms]) => [ECHELONS[i].join(' x'), ms])), fil: rond(fil), nu: rond(chronometrer()) }
-      yield
+      cadrer()
+      const nu = yield* accorder(1)
+      this.etalon[vue] = { echelon, mp: this.mp, couts: Object.fromEntries([...couts].map(([i, ms]) => [nommer(i), ms])), fil: rond(fil), nu: rond(nu) }
     }
+    this.graver()
+    m.sondable = true
+    this.echelon = -1
+  }
+  private graver(): void {
     try {
       // l'expédition et la cité se mesurent chacune à son tour : l'une n'efface pas l'autre
       localStorage.setItem(CLE_ETALON, JSON.stringify({ puce: `${ETALON}|${this.puce}`, vues: { ...lireEtalon(this.puce), ...this.etalon } }))
     } catch {
       // stockage refusé : on mesurera de nouveau à la prochaine visite
     }
-    m.hate = false
-    this.echelon = -1
   }
 
   /** le choix du joueur, gardé d'une visite à l'autre */
@@ -260,6 +295,7 @@ export class Dosage {
     this.attente = PATIENCE
     this.depart = null
     this.sourd = 0
+    this.essai = null
     this.vues.clear()
     if (i !== null) this.graduer(i)
   }
@@ -267,6 +303,9 @@ export class Dosage {
   /** on change de façon de regarder : chacune retrouve l'échelon qu'elle tenait */
   regarder(vue: string): void {
     if (vue === this.vue) return
+    // un essai qu'on interrompt ne prouve rien
+    if (this.essai) this.graduer(this.essai.de)
+    this.essai = null
     if (this.echelon >= 0) this.vues.set(this.vue, { echelon: this.echelon, plafond: this.plafond, attente: this.attente })
     this.vue = vue
     if (this.echelon < 0 || this.m.force) return
@@ -288,7 +327,7 @@ export class Dosage {
     }
     if (ms > 250) return
     this.mesures.push(ms)
-    if (this.etalon[this.vue] && !m.force) return this.surveiller(this.etalon[this.vue].echelon)
+    if (this.etalon[this.vue] && !m.force) return this.essai ? this.juger(ms) : this.surveiller(this.etalon[this.vue])
     if (this.mesures.length < 50) return
     const passe = this.mesures.reduce((a, b) => a + b, 0) / 1000
     // la moyenne voit les demi-mesures que la médiane arrondit au balayage de l'écran
@@ -340,12 +379,17 @@ export class Dosage {
   }
 
   /**
-   * Quand on sait ce que vaut la carte, on n'essaie plus rien au-dessus. On ne descend que
-   * si l'image manque son tour pour de bon, plusieurs secondes de suite (un téléphone qui
-   * chauffe), et l'on remonte après un long calme, sans dépasser ce que la mesure permet.
+   * Quand on sait ce que vaut la carte, on part de là. On ne descend que si l'image manque
+   * son tour pour de bon, plusieurs secondes de suite (un téléphone qui chauffe), et l'on
+   * remonte après un long calme.
+   *
+   * La mesure n'est pas un plafond : quand la carte rend ses images en avance, ou quand tout
+   * est calme depuis longtemps, on tente l'échelon du dessus. Un essai manqué ne dure pas deux
+   * secondes, et le suivant attend deux fois plus ; un essai réussi se garde d'une visite à l'autre.
    */
-  private surveiller(haut: number): void {
+  private surveiller(su: Etalon[string]): void {
     if (this.mesures.length < 60) return
+    const haut = su.echelon
     const n = this.mesures.length
     const passe = this.mesures.reduce((a, b) => a + b, 0) / 1000
     const moyenne = (passe * 1000) / n
@@ -371,18 +415,58 @@ export class Dosage {
       }
       if (this.echelon === ECHELONS.length - 1) return
       if (this.echelon < this.plafond) this.attente = Math.min(this.attente * 2, 900)
+      // le mieux qu'on avait trouvé ne tient plus : la prochaine visite repartira d'un cran plus bas
+      if (!this.charge && su.mesure !== undefined && this.echelon < su.mesure) this.garder(su, this.echelon + 1)
       this.plafond = Math.min(ECHELONS.length - 1, this.echelon + (moyenne > RAME ? 2 : 1))
       this.graduer(this.plafond)
     } else if (this.part < 0.06) {
       this.depart = null
       this.calme += passe
-      if (this.echelon <= haut || this.calme < (this.elan ? MARCHE : this.attente * 3)) return
-      this.calme = 0
-      this.graduer(this.echelon - 1)
+      if (this.echelon > haut) {
+        if (this.calme < (this.elan ? MARCHE : this.attente * 3)) return
+        this.calme = 0
+        this.graduer(this.echelon - 1)
+      } else if (this.echelon > 0 && !this.charge && this.calme >= (this.enAvance(su) ? AISE : AUDACE) * (this.attente / PATIENCE)) {
+        this.calme = 0
+        const de = this.echelon
+        this.graduer(de - 1)
+        this.essai = { de, vues: 0, tard: 0 }
+      }
     } else {
       this.depart = null
       this.calme = 0
     }
+  }
+
+  /** l'échelon du dessus tiendrait-il dans le temps que la carte met à rendre une image ? */
+  private enAvance(su: Etalon[string]): boolean {
+    const { retour } = this.m
+    if (!retour) return false
+    const [ici, haut] = [su.couts[nommer(this.echelon)], su.couts[nommer(this.echelon - 1)]]
+    const [a, b] = [ECHELONS[this.echelon], ECHELONS[this.echelon - 1]]
+    // faute de l'avoir mesuré : la moitié d'une image tient à ses pixels, l'autre à ce qu'elle montre
+    const surcout = ici && haut ? haut / ici : (0.5 + 0.5 * (b[1] / a[1]) ** 2) * (b[0] > a[0] ? 1.35 : 1)
+    return retour * Math.max(1, surcout) < AVANCE
+  }
+  private juger(ms: number): void {
+    const e = this.essai!
+    this.mesures = []
+    if (++e.vues <= JURY[0]) return
+    if (ms > RETARD) e.tard++
+    const fautes = FAUTES * (JURY[1] - JURY[0])
+    if (e.tard > fautes) {
+      this.essai = null
+      this.attente = Math.min(this.attente * 2, 900)
+      this.graduer(e.de)
+    } else if (e.vues >= JURY[1]) {
+      this.essai = null
+      this.garder(this.etalon[this.vue], this.echelon)
+    }
+  }
+  private garder(su: Etalon[string], echelon: number): void {
+    su.mesure ??= su.echelon
+    su.echelon = echelon
+    this.graver()
   }
 
   /**

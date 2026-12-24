@@ -181,6 +181,8 @@ const MAILLES_SOL = [0.01, 0.03, 0.08, 0.2]
 const LOIN_BATI = [16, 18, 26, 30]
 /** au-delà de cette distance au sujet, on regarde la cité d'en haut : les trois cartes d'ombre se relaient, une par image */
 const D_EN_HAUT = 45
+/** quand on regarde si la carte a fini son image, en ms : serré là où la réponse compte */
+const REVEILS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 19, 22, 26, 32, 45]
 /** une carte d'ombre qui couvre encore ce que l'on voit peut resservir tant d'images au plus : à chaque palier, de près, puis du ciel */
 const REPOS = [
   [[6, 7, 15], [3, 7, 15]],
@@ -874,7 +876,7 @@ export class Moteur {
     const bras = (navigator.hardwareConcurrency ?? 4) >= 8 ? 3 : 1
     // quelques-uns d'avance, pas tous : chacun emporte une copie de son modèle
     for (const q of this.aTailler) {
-      if (attente.size >= bras * 3) return
+      if (attente.size >= bras + 2) return
       if (q.parti) continue
       q.parti = true
       const t = this.mesurer(q)
@@ -2025,10 +2027,43 @@ export class Moteur {
   }
   private temoin = new Uint8Array(4)
 
+  /**
+   * Bien des téléphones ne donnent pas le temps de leur carte. On leur demande au moins de lever la main quand une
+   * image est finie, et l'on regarde l'heure : tant de ms après qu'on a commencé à la commander. C'est un peu plus que
+   * son vrai temps, jamais moins. Une image sur huit, la médiane des neuf dernières ; `null` tant qu'on n'en sait rien.
+   */
+  retour: number | null = null
+  private retours: number[] = []
+  private sonde: WebGLSync | null = null
+  private sonder(debut: number): void {
+    const { gl } = this
+    const passe = performance.now() - debut
+    // une image si longue à commander n'apprend rien sur la carte ; et plus aucun réveil ne viendrait lever la sonde
+    if (this.chrono || this.sonde || this.image % 8 || !this.sondable || passe > 30) return
+    const s = (this.sonde = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0))
+    if (!s) return
+    gl.flush()
+    const lire = (dernier: boolean) => () => {
+      if (this.sonde !== s) return
+      const fini = !gl.isContextLost() && gl.getSyncParameter(s, gl.SYNC_STATUS) === gl.SIGNALED
+      if (!fini && !dernier) return
+      gl.deleteSync(s)
+      this.sonde = null
+      this.retours.push(performance.now() - debut)
+      if (this.retours.length > 9) this.retours.shift()
+      if (this.retours.length > 4) this.retour = [...this.retours].sort((a, b) => a - b)[this.retours.length >> 1]
+    }
+    // des réveils posés d'avance : enchaînés, le navigateur les espacerait de quatre millisecondes
+    for (const t of REVEILS) if (t > passe) setTimeout(lire(t === REVEILS[REVEILS.length - 1]), t - passe)
+  }
+  /** faux pendant qu'on mesure à la chaîne, derrière le rideau : rien n'y attend l'écran */
+  sondable = true
+
   /** après un changement de réglage, les anciennes mesures ne valent plus rien */
   oublierMesures(): void {
     if (this.chrono) this.chrono.ms = []
-    this.gpu = null
+    this.gpu = this.retour = null
+    this.retours = []
   }
 
   private plein(p: Prog, c: Cible | null): void {
@@ -2363,9 +2398,12 @@ export class Moteur {
     gl.uniform1f(p.u.uT, t)
     trois()
     gl.bindVertexArray(null)
+    this.sonder(instant)
   }
 
   detruire(): void {
+    if (this.sonde) this.gl.deleteSync(this.sonde)
+    this.sonde = null
     for (const { w } of this.tailleurs) w.terminate()
     this.tailleurs = []
     this.aTailler = []

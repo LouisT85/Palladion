@@ -26,7 +26,7 @@ import * as G from '../personnages'
 import * as B from '../plantes'
 import { Dosage, tailler } from '../dosage'
 import { lireManette } from '../manette'
-import { Regard, type Mode, type Pose } from '../regard'
+import { promener, Regard, type Mode, type Pose } from '../regard'
 import { CARREAUX, daller } from '../rues'
 import { maillerDouve, R_MUR, SOL_PX, Y_DOUVE, Y_EAU } from '../terrain'
 import { Haies, pave, VARIANTES } from '../voirie'
@@ -544,7 +544,7 @@ export class SceneExpedition {
       this.depuis ||= ms
       if (this.m.enTravaux && ms - this.depuis < 4000) return false
       this.tirer(ms, w, h, exp)
-      this.essais = this.dosage.etalonner([{ vue: 'expedition', dessiner: () => this.prise && this.m.rendre(this.prise.cam, this.amb, this.prise.t) }], () => this.m.dimensionner(...tailler(w, h, this.dosage.echelle, devicePixelRatio)), () => this.m.finir())
+      this.essais = this.dosage.etalonner([{ vue: 'expedition', dessiner: (k) => this.prise && this.m.rendre(promener(this.prise.cam, k), this.amb, this.prise.t + k / 60) }], () => this.m.dimensionner(...tailler(w, h, this.dosage.echelle, devicePixelRatio)), () => this.m.finir())
     }
     if (!this.essais.next().done) return false
     this.essais = null

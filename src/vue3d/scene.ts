@@ -45,7 +45,7 @@ import type { Cible } from './paroles'
 import { enPaix, OEUVRE, PAR_RADIAN } from './animation'
 import { cadence, foulee, modelerOutil, OUTILS, poseDe, type Tache } from './travail'
 import { Obstacles } from './obstacles'
-import { auMur, Regard, VUES_TYPES, type But } from './regard'
+import { auMur, promener, Regard, VUES_TYPES, type But } from './regard'
 import { Cadreur, Relief } from './suivi'
 import * as B from './plantes'
 import * as G from './personnages'
@@ -1114,7 +1114,7 @@ export class Scene3D {
       this.depuis ||= ms
       if (this.m.enTravaux && ms - this.depuis < 4000) return false
       this.tirer(ms, w, h)
-      const prise = (vue: 'pied' | 'ciel') => ({ vue, dessiner: () => this.m.rendre(VUES_TYPES[vue], this.amb, this.t) })
+      const prise = (vue: 'pied' | 'ciel') => ({ vue, dessiner: (k: number) => this.m.rendre(promener(VUES_TYPES[vue], k), this.amb, this.t + k / 60) })
       this.essais = this.dosage.etalonner([prise('pied'), prise('ciel')], () => this.m.dimensionner(...tailler(w, h, this.dosage.echelle, devicePixelRatio)), () => this.m.finir())
     }
     if (!this.essais.next().done) return false
@@ -1135,7 +1135,7 @@ export class Scene3D {
     // la pluie et la bataille pèsent sur chaque image : quand elles cessent, la finesse revient sans attendre
     const lourd = !!s.battle || s.meteo === 'pluie' || s.meteo === 'orage' || s.meteo === 'neige'
     if (this.lourd && !lourd) this.dosage.soulager()
-    this.lourd = lourd
+    this.lourd = this.dosage.charge = lourd
     if (!this.voilee) this.dosage.doser(brut)
     this.m.dimensionner(...tailler(w, h, this.dosage.echelle, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1))
     // jamais plus fin qu'un pixel et demi : sur un écran d'ordinateur il se casserait en pointillés

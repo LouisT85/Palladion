@@ -145,14 +145,14 @@ describe('le réglage automatique', () => {
 })
 
 /** une carte qui ne donne pas son temps, sous une horloge que l'on fait avancer nous-mêmes */
-function etalonner(cout: (palier: number, pixels: number) => number, vues = ['pied', 'ciel'], points = 2.5e6) {
-  const m = { qualite: 2, force: false, gpu: null as number | null, chronometree: false, regler: (q: number) => void (m.qualite = q), oublierMesures: () => {} }
+function etalonner(cout: (palier: number, pixels: number) => number, vues = ['pied', 'ciel'], points = 2.5e6, reveil = 0) {
+  const m = { qualite: 2, force: false, gpu: null as number | null, retour: null as number | null, sondable: true, hate: false, chronometree: false, regler: (q: number) => void (m.qualite = q), oublierMesures: () => {} }
   const d = new Dosage(m)
   let t = 0
   const horloge = vi.spyOn(performance, 'now').mockImplementation(() => t)
   const mesurer = d.ignore('puce', points, vues)
   let images = 0
-  const prise = (vue: string, k: number) => ({ vue, dessiner: () => { images++; t += cout(m.qualite, d.echelle ** 2) * k } })
+  const prise = (vue: string, k: number) => ({ vue, dessiner: () => { images++; t += cout(m.qualite, d.echelle ** 2) * k * (t < reveil ? 3 : 1) } })
   if (mesurer) for (const _ of d.etalonner(vues.map((v) => prise(v, v === 'pied' ? 1 : 1.6)), () => {}, () => {})) void _
   horloge.mockRestore()
   return { d, m, mesurer, images }
@@ -173,22 +173,80 @@ function jouer(d: Dosage, s: number, ms: (i: number) => number): number {
 describe('un téléphone, que l’on mesure à l’ouverture', () => {
   beforeEach(() => localStorage.clear())
   const puissant = (q: number, k: number) => (1.5 + q) * k + 2
-  it('puissant, il part au plus beau que sa carte tienne, et n’en bouge plus', () => {
+  /** ce que montre l'écran : une image sur deux manque son tour quand l'échelon passe `max` */
+  const ecran = (d: Dosage, max: number) => (i: number) => (d.echelon < max && i % 2 ? 33.3 : 16.7)
+  it('puissant, il part au plus beau que sa carte tienne', () => {
     const { d } = etalonner(puissant)
     d.regarder('pied')
-    expect(jouer(d, 300, () => 16.7)).toBe(0)
+    d.doser(16.7)
     expect(d.echelon).toBeLessThanOrEqual(1)
     // la vue du ciel coûte plus : elle a son propre échelon
     d.regarder('ciel')
     expect(d.echelon).toBeGreaterThan(1)
-    expect(jouer(d, 300, () => 16.7)).toBe(0)
+  })
+  it('une puce qui dort au début n’est pas prise pour une puce faible', () => {
+    const [a, b] = [etalonner(puissant), (localStorage.clear(), etalonner(puissant, ['pied', 'ciel'], 2.5e6, 1400))]
+    expect(b.d.etalon.pied.echelon).toBe(a.d.etalon.pied.echelon)
+    expect(b.m.sondable && !b.m.hate).toBe(true)
+  })
+  it('la mesure n’est pas un plafond : il tente mieux, et garde ce qui tient d’une visite à l’autre', () => {
+    const { d } = etalonner(puissant)
+    d.regarder('ciel')
+    d.doser(16)
+    const depart = d.echelon
+    expect(depart).toBeGreaterThan(1)
+    jouer(d, 44, () => 16.7)
+    expect(d.echelon).toBe(depart)
+    jouer(d, 10, () => 16.7)
+    expect(d.echelon).toBe(depart - 1)
+    const b = etalonner(puissant)
+    expect(b.mesurer).toBe(false)
+    b.d.regarder('ciel')
+    b.d.doser(16)
+    expect(b.d.echelon).toBe(depart - 1)
+    // la carte ne suit plus, tout un moment : la visite d'après repart d'où l'on tient
+    jouer(b.d, 60, ecran(b.d, depart))
+    expect(etalonner(puissant).d.etalon.ciel.echelon).toBe(depart)
+  })
+  it('quand la carte rend ses images en avance, il n’attend pas ; en pleine bataille, il ne tente rien', () => {
+    const { d, m } = etalonner(puissant)
+    d.regarder('ciel')
+    d.doser(16)
+    const depart = d.echelon
+    m.retour = 6
+    d.charge = true
+    expect(jouer(d, 100, () => 16.7)).toBe(0)
+    d.charge = false
+    jouer(d, 3, () => 16.7)
+    expect(d.echelon).toBe(depart - 1)
+  })
+  it('un essai manqué ne dure pas deux secondes, et le suivant attend deux fois plus', () => {
+    const { d } = etalonner(puissant)
+    d.regarder('ciel')
+    d.doser(16)
+    const depart = d.echelon
+    let [dessus, tours] = [0, 0]
+    for (let t = 0, i = 0; t < 900; i++) {
+      const avant = d.echelon
+      const ms = ecran(d, depart)(i)
+      if (d.echelon < depart) dessus += ms / 1000
+      d.doser(ms)
+      if (d.echelon < avant) tours++
+      t += ms / 1000
+    }
+    expect(d.echelon).toBe(depart)
+    expect(tours).toBeGreaterThan(1)
+    expect(tours).toBeLessThan(6)
+    expect(dessus / tours).toBeLessThan(2)
   })
   it('une image en retard de temps en temps ne lui coûte rien', () => {
     const { d } = etalonner(puissant)
     d.regarder('pied')
-    expect(jouer(d, 300, (i) => (i % 8 ? 16.7 : 33.3))).toBe(0)
+    const haut = d.echelon
+    jouer(d, 300, (i) => (i % 8 ? 16.7 : 33.3))
+    expect(d.echelon).toBeLessThanOrEqual(Math.max(haut, 1))
   })
-  it('s’il chauffe et manque une image sur deux, il descend ; puis remonte sans dépasser sa mesure', () => {
+  it('s’il chauffe et manque une image sur deux, il descend ; puis il remonte', () => {
     const { d } = etalonner(puissant)
     d.regarder('pied')
     d.doser(16)
@@ -196,7 +254,7 @@ describe('un téléphone, que l’on mesure à l’ouverture', () => {
     // il ne tient plus que deux échelons plus bas
     expect(jouer(d, 60, (i) => (d.echelon < haut + 2 && i % 2 ? 33.3 : 16.7))).toBeLessThanOrEqual(3)
     expect(d.echelon).toBe(haut + 2)
-    jouer(d, 900, () => 16.7)
+    jouer(d, 400, ecran(d, haut))
     expect(d.echelon).toBe(haut)
   })
   it('l’averse passée, il retrouve sa finesse en vingt secondes, pas en trois minutes', () => {
@@ -204,7 +262,7 @@ describe('un téléphone, que l’on mesure à l’ouverture', () => {
     d.regarder('ciel')
     d.doser(16)
     const haut = d.echelon
-    const averse = (i: number) => (d.echelon < haut + 2 && i % 2 ? 33.3 : 16.7)
+    const averse = ecran(d, haut + 2)
     jouer(d, 60, averse)
     expect(d.echelon).toBe(haut + 2)
     d.soulager()

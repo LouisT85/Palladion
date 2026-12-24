@@ -83,12 +83,13 @@ export function decouper(o: Uint8Array, idx: ArrayLike<number>, n: number, boite
   let ou: Decoupe['ou'] = () => 0
   let k = 1
   if (mode === 'carres') {
-    const nx = Math.max(1, Math.ceil((boite[3] - boite[0]) / CARRE_SOL))
-    const nz = Math.max(1, Math.ceil((boite[5] - boite[2]) / CARRE_SOL))
-    if (nx * nz <= 400) {
-      k = nx * nz
-      ou = (x, z) => Math.min(nx - 1, Math.max(0, Math.floor((x - boite[0]) / CARRE_SOL))) + nx * Math.min(nz - 1, Math.max(0, Math.floor((z - boite[2]) / CARRE_SOL)))
-    }
+    // l'horizon s'étend sur un kilomètre : de plus grands carrés, mais des carrés ; d'un seul tenant, ses montagnes se dessinaient jusque dans notre dos
+    const [large, long] = [boite[3] - boite[0], boite[5] - boite[2]]
+    const c = Math.max(CARRE_SOL, Math.max(large, long) / (large * long > 400 * CARRE_SOL ** 2 ? 10 : 1e9))
+    const nx = Math.max(1, Math.ceil(large / c))
+    const nz = Math.max(1, Math.ceil(long / c))
+    k = nx * nz
+    ou = (x, z) => Math.min(nx - 1, Math.max(0, Math.floor((x - boite[0]) / c))) + nx * Math.min(nz - 1, Math.max(0, Math.floor((z - boite[2]) / c)))
   } else if (mode === 'maisons') [k, ou] = quartiers(f, idx, n, boite)
   const morceau = (i: number) => ou(f[i * 8], f[i * 8 + 2])
   const r = ranger(idx, n, k, 4, separer, mat, couche, morceau)

@@ -13,8 +13,13 @@ import type { Feu } from './moteur'
 
 /** cases par côté */
 export const CASES = 96
-/** un feu de force `r` éteint sa dernière lueur à r × √90 : c'est la coupure du shader */
+/** la nuit, un feu de force `r` éteint sa dernière lueur à r × √90 : c'est la coupure du shader */
 export const PORTEE_FEU = Math.sqrt(90)
+/**
+ * Au grand jour, le soleil couvre ce qu'un feu ajoute à trois pas : le chercher là coûtait un sixième
+ * de chaque mur, pour rien. `nuit` : 0 en plein jour, 1 la nuit ; la portée grandit avec le crépuscule.
+ */
+export const porteeFeu = (nuit: number): number => PORTEE_FEU * (0.45 + 0.55 * Math.min(1, Math.max(0, nuit) * 2.5))
 /** six numéros de cinq bits tiennent dans un mot ; au-delà, les plus faibles se perdent parmi les autres */
 const PAR_CASE = 6
 
@@ -25,12 +30,12 @@ export interface CarteFeux {
   cases: Uint32Array
 }
 
-export function reperer(feux: readonly Feu[], nb: number): CarteFeux {
+export function reperer(feux: readonly Feu[], nb: number, portee = PORTEE_FEU): CarteFeux {
   const cases = new Uint32Array(CASES * CASES)
   let [x0, z0, x1, z1] = [1e9, 1e9, -1e9, -1e9]
   for (let i = 0; i < nb; i++) {
     const { x, z, r } = feux[i]
-    const p = Math.max(r, 0) * PORTEE_FEU
+    const p = Math.max(r, 0) * portee
     x0 = Math.min(x0, x - p)
     z0 = Math.min(z0, z - p)
     x1 = Math.max(x1, x + p)
@@ -45,7 +50,7 @@ export function reperer(feux: readonly Feu[], nb: number): CarteFeux {
   const borner = (v: number) => Math.min(CASES - 1, Math.max(0, Math.floor(v)))
   for (let i = 0; i < nb; i++) {
     const { x, z, r } = feux[i]
-    const p = Math.max(r, 0) * PORTEE_FEU
+    const p = Math.max(r, 0) * portee
     for (let c = borner((z - p - z0) / lz); c <= borner((z + p - z0) / lz); c++)
       for (let a = borner((x - p - x0) / lx); a <= borner((x + p - x0) / lx); a++) {
         // au point de la case le plus proche du feu : une case n'oublie jamais un feu qui l'effleure

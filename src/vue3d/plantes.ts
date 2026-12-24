@@ -132,7 +132,7 @@ export function* modeler(e: Essence, saison: Saison3D): Generator<[string, Maill
 }
 /** les exemplaires d'une essence, partagés entre ses silhouettes : c'est le lieu qui choisit, jamais le hasard du semis */
 export function partager(e: string, v: Float32Array): [string, Float32Array][] {
-  if (!(HORIZON as Record<string, number>)[e]) return [[e, v], [`${e}~`, v]]
+  if (!(HORIZON as Record<string, number>)[e]) return [[e, v], [`${e}~`, v], ...(e.startsWith('pave') ? [[`${e}~~`, v] as [string, Float32Array]] : [])]
   const l: number[][] = Array.from({ length: FORMES }, () => [])
   for (let i = 0; i < v.length; i += 12) l[Math.floor(Math.abs(Math.sin(v[i] * 12.99 + v[i + 2] * 78.23) * 437.58)) % FORMES].push(...v.subarray(i, i + 12))
   return l.flatMap((q, f): [string, Float32Array][] => [[cle(e, f), new Float32Array(q)], [`${cle(e, f)}~`, new Float32Array(q)]])

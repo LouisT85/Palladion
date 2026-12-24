@@ -87,6 +87,11 @@ describe('ce que lit l’ombre', () => {
     const [l] = x.legers
     expect([l[0][0][0], l[0][0][1], l[0][1][1]]).toEqual([corps, corps + 3, corps + 3])
     expect(triangles(x, 0).slice(-1)).toEqual(['0.00,0.00,9.00 1.00,0.00,9.00 1.00,1.00,9.00'])
+    // la même en trois couches, l'esquisse à part : c'est alors la deuxième qui porte ombre, et la troisième qui n'est pas là
+    const vide = Uint32Array.of(n + 6, n + 6)
+    const trois: Rangs = [[Uint32Array.of(n, n), Uint32Array.of(n, n + 3), Uint32Array.of(n + 3, n + 6)], [vide, vide, vide]]
+    const [t] = tirer(m, d, [trois], idx, [m.tampon(), plus.tampon()]).legers
+    expect(t[0].map((r) => r[1] - r[0])).toEqual([0, 3, 0])
   })
 
   it('un quartier entier tient au millimètre et demi ; un pays, non', () => {

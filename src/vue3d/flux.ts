@@ -52,7 +52,7 @@ export interface Source {
   idx: ArrayLike<number>
   base: Rangs
   legers: readonly Rangs[]
-  /** seules les premières couches portent ombre : deux du modèle, une de ses versions de loin */
+  /** seules les premières couches portent ombre : l'esquisse et le corps, ou le corps seul pour une version de loin qui n'a que deux couches */
   pare: boolean
 }
 
@@ -88,7 +88,7 @@ class Table {
  */
 export function* fondre({ octets, idx, base, legers, pare }: Source): Generator<void, Flux | null> {
   // les couches qui servent, et combien il en faut pour que les rangs gardent leur forme
-  const niveaux = [base, ...legers].map((rangs, i) => ({ rangs, sert: pare ? (i ? 1 : 2) : rangs[0].length }))
+  const niveaux = [base, ...legers].map((rangs) => ({ rangs, sert: pare ? (rangs[0].length > 2 ? 2 : 1) : rangs[0].length }))
   const K = base[0][0].length - 1
   const f = octets.map((o) => new Float32Array(o.buffer, o.byteOffset, o.byteLength >> 2))
   const w = octets.map((o) => new Uint32Array(o.buffer, o.byteOffset, o.byteLength >> 2))

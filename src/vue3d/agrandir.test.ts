@@ -10,8 +10,9 @@ describe('l’agrandisseur', () => {
     expect(enEntiers(FS_AGRANDIR)).not.toBe(FS_AGRANDIR)
   })
   it('une plage unie ressort telle quelle : ce qu’on ajoute et ce qu’on retranche se compensent', () => {
-    const [, lisse, net, somme] = FS_AGRANDIR.match(/\(m\+k\*([\d.]+)-w\*([\d.]+)\)\/([\d.]+)/)!.map(Number)
-    expect((1 + 2 * lisse - 2 * net) / somme).toBeCloseTo(1, 3)
+    const [, lisse, somme] = FS_AGRANDIR.match(/\(m\+k\*([\d.]+)-\(w\+z\)\*net\)\/\(([\d.]+)-2\.\*net\)/)!.map(Number)
+    const net = Number(FS_AGRANDIR.match(/net=([\d.]+)\*/)![1])
+    expect(somme).toBeCloseTo(1 + 2 * lisse, 3)
     expect(net).toBeGreaterThan(0)
     // au-delà, le pavé et les tuiles fourmillent plus que dans l'image native
     expect(net).toBeLessThan(0.4)

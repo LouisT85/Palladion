@@ -128,8 +128,9 @@ interface Ouvrage {
   traits: Trait[]
   fins: number[]
   faites: number
-  /** la cité telle qu'elle était quand on a commencé */
+  /** la cité telle qu'elle était quand on a commencé, et à quelle image */
   cite: number
+  debut: number
 }
 type ATailler = { o: Objet | Groupe; m: Maillage; idx: ArrayLike<number>; /** ce qu'en a fait le tailleur (voir tailleur.ts), et s'il l'a en main */ loins?: (Loin | null)[]; parti?: boolean }
 export type Bande = [number, number, number?]
@@ -2345,8 +2346,12 @@ export class Moteur {
           return { age: this.image - v.quand, repos: repos[i], duree: durees[i], reste: couvre(v, r, m, fixe) ? Math.max(0, q.reste) / Math.max(1e-5, q.use) : 0 }
         }))
         if (i >= 0) o = this.ouvrir(i, tracer(i, durees[i] + 3), a, heure, durees[i])
-        // la cité a changé sous nos pinceaux : on reprend tout, d'un trait
-      } else if (o.cite !== this.cite) o = this.ouvrir(o.i, o.v, a, heure)
+      } else if (o.cite !== this.cite) {
+        // la cité a changé sous nos pinceaux : on reprend tout. Quand des arbres s'abattent, elle change à chaque image, et
+        // cette carte ne finirait jamais : passé un délai, on la peint d'un trait
+        const { debut } = o
+        o = { ...this.ouvrir(o.i, o.v, a, heure, this.image - debut < 2 * repos[o.i] ? durees[o.i] : 1), debut }
+      }
       this.ouvrage = o
       if (o && this.avancer(o, a, heure, this.ombreLibre)) {
         this.ouvrage = null
@@ -2452,7 +2457,7 @@ export class Moteur {
     }
     const total = notes.reduce((s, c) => s + peser(c), 0)
     this.poids[i] = total
-    if (parts < 2) return { i, v, t, traits: notes, fins: [notes.length], faites: 0, cite: this.cite }
+    if (parts < 2) return { i, v, t, traits: notes, fins: [notes.length], faites: 0, cite: this.cite, debut: this.image }
     // la rue entière tient dans un seul modèle : on la peint en plusieurs fois
     const part = total / parts / 3
     const traits = notes.flatMap((c) => {
@@ -2462,7 +2467,7 @@ export class Moteur {
       for (let k = 0; k < c.l.length; k += 2) for (let d = c.l[k]; d < c.l[k + 1]; d += pas) l.push({ ...c, l: [d, Math.min(c.l[k + 1], d + pas)] })
       return l
     })
-    return { i, v, t, traits, fins: couper(traits.map(peser), parts), faites: 0, cite: this.cite }
+    return { i, v, t, traits, fins: couper(traits.map(peser), parts), faites: 0, cite: this.cite, debut: this.image }
   }
   /** peint la tranche suivante d'une carte, dans cette couche ; vrai quand elle est finie */
   private avancer(o: Ouvrage, a: Ambiance, t: number, couche: number): boolean {

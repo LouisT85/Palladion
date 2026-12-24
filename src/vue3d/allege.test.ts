@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { alleger } from './allege'
+import { alleger, bords } from './allege'
 import { batir } from './cite'
 import { MAT, Maillage, PAS } from './maillage'
 import { plante } from './plantes'
 import { orienterBois } from './maillage'
+import { maillerHorizon } from './lointains'
 import { maillerTerrain } from './terrain'
 
 const floats = (o: Uint8Array) => new Float32Array(o.buffer, o.byteOffset, o.byteLength / 4)
@@ -24,6 +25,38 @@ function boite(o: Uint8Array, idx: ArrayLike<number>): number[] {
     }
   return b
 }
+
+describe('les terrains cousus bord à bord', () => {
+  /** les arêtes qu'une facette parcourt et qu'aucune autre ne remonte */
+  const aretes = (idx: ArrayLike<number>): Set<number> => {
+    const l = new Set<number>()
+    for (let t = 0; t < idx.length; t += 3) for (let k = 0; k < 3; k++) l.add(idx[t + k] * 1e6 + idx[t + ((k + 1) % 3)])
+    return l
+  }
+  const lisiere = (idx: ArrayLike<number>): number[] => {
+    const l = aretes(idx)
+    return [...l].filter((e) => !l.has((e % 1e6) * 1e6 + Math.floor(e / 1e6)))
+  }
+
+  // la couture entre la plaine et l'horizon s'ouvrait de deux mètres, et se peignait en noir (24 décembre 2026)
+  it('gardent leur bord, arête par arête, à toutes les finesses', () => {
+    const nappes = [maillerTerrain(false), ...[...maillerHorizon()].filter((m) => m !== null)]
+    expect(nappes.length).toBeGreaterThan(3)
+    for (const m of nappes) {
+      const bord = lisiere(m.idx)
+      expect(bord.length).toBeGreaterThan(100)
+      expect(new Set(bord.flatMap((e) => [Math.floor(e / 1e6), e % 1e6])).size).toBe(bords(m.n, m.idx).filter((v) => v).length)
+      for (const cote of [0.5, 1, 2]) {
+        const l = alleger(m, m.idx, cote)
+        if (!l) continue
+        const reste = aretes(l.idx)
+        expect(bord.filter((e) => !reste.has(e)).length, `case de ${cote} m`).toBe(0)
+      }
+    }
+    // et la simplification sert toujours à quelque chose
+    expect(alleger(nappes[0], nappes[0].idx, 2)!.idx.length).toBeLessThan(nappes[0].idx.length * 0.6)
+  })
+})
 
 describe('les modèles de loin', () => {
   it('un bâtiment perd ses miettes, pas sa silhouette', () => {

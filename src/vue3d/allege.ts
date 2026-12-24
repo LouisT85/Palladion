@@ -56,6 +56,21 @@ function face(x: number, y: number, z: number): number {
   return b >= a && b >= c ? (y < 0 ? 0 : 1) : a >= c ? (x < 0 ? 2 : 3) : z < 0 ? 4 : 5
 }
 
+/**
+ * Les sommets du bord d'une nappe : ceux dont une arête ne sert qu'à une facette. Autour des autres, chaque voisin
+ * est quitté une fois et rejoint une fois ; en notant ces passages en plus et en moins, il ne reste rien.
+ */
+export function bords(n: number, idx: ArrayLike<number>, fin = idx.length): Int32Array {
+  const s = new Int32Array(n)
+  for (let t = 0; t < fin; t += 3)
+    for (let k = 0; k < 3; k++) {
+      const [i, j] = [idx[t + k], idx[t + ((k + 1) % 3)]]
+      s[i] = (s[i] + Math.imul(j + 1, 0x9e3779b1)) | 0
+      s[j] = (s[j] - Math.imul(i + 1, 0x9e3779b1)) | 0
+    }
+  return s
+}
+
 /** où commencent, dans la liste, les panneaux de feuillage : deux triangles sur quatre sommets de suite */
 function panneaux(o: Uint8Array, idx: ArrayLike<number>, de: number, fin: number): number[] {
   const l: number[] = []
@@ -73,7 +88,8 @@ function panneaux(o: Uint8Array, idx: ArrayLike<number>, de: number, fin: number
  * rien. Seuls les `porte` premiers portent ombre. `base` : le numéro que prendra le premier
  * sommet ajouté. Le sol, lui, n'a ni planche ni pli : tout s'y range dans les cases, sans quoi
  * une fente s'ouvrirait entre deux carrés, et ses cases sont plus basses
- * que larges : un talus y garde son pied et sa crête.
+ * que larges : un talus y garde son pied et sa crête. Son bord ne bouge pas : une autre nappe y est cousue, qui
+ * se simplifie de son côté.
  */
 export function alleger(...a: Parameters<typeof allegerPeuAPeu>): Loin | null {
   const g = allegerPeuAPeu(...a)
@@ -97,13 +113,14 @@ export function* allegerPeuAPeu(m: Pick<Maillage, 'n' | 'tampon'>, idx: ArrayLik
   const chef = new Int32Array(m.n).fill(-1)
   const u = 1 / cote
   const uy = sol ? 3 * u : u
+  const bord = sol ? bords(m.n, idx, fin) : null
   // l'ombre, elle, n'a que faire des rangs
   const serre = cote > BOTTE && cote < 0.5 ? BOTTE / cote : 1
   /** le sommet qui parle pour toute sa case */
   const mene = (i: number): number => {
     if (chef[i] >= 0) return chef[i]
     const q = i * PAS
-    if (ENTIERES.has(o[q + 28])) return (chef[i] = i)
+    if (bord?.[i] || ENTIERES.has(o[q + 28])) return (chef[i] = i)
     const w = o[q + 28] === MAT.CHAUME ? serre : 1
     const [a, b, c] = [Math.floor((f[i * 8] * u) / w + BIAIS), Math.floor((f[i * 8 + 1] * uy) / w + BIAIS), Math.floor((f[i * 8 + 2] * u) / w + BIAIS)]
     // matière, os, fil et marque se lisent d'un bloc sur la facette : on ne les mélange pas

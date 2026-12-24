@@ -59,8 +59,9 @@ describe('un modèle en morceaux', () => {
     const [de, fin] = [d.base[0][0][0], d.base[0][3][d.boites.length]]
     const vues = new Set<number>()
     for (let i = de; i < fin; i++) vues.add(o[d.idx[i] * PAS + 28])
-    // ce que FS_SOLIDE laisse de côté : tout ce qui peut trouer un pixel
-    for (const mat of [7, 10, 15, 16]) expect(vues.has(mat), `matière ${mat}`).toBe(false)
+    // ce que FS_SOLIDE laisse de côté : tout ce qui peut trouer un pixel, et le pavé, qui a son programme
+    for (const mat of [7, 10, 15, 16, 17, 18]) expect(vues.has(mat), `matière ${mat}`).toBe(false)
+    for (const mat of vues) expect(SHADERS.MATS_SOLIDE, `matière ${mat}`).toContain(mat)
   })
 
   it('le programme des pleins ne troue jamais un pixel : une seule fois suffirait à tout ralentir', () => {
@@ -82,6 +83,33 @@ describe('un modèle en morceaux', () => {
     expect(actif(SHADERS.FS_SOLIDE)).not.toMatch(/\bdiscard\b|gl_FragDepth/)
     expect(SHADERS.FS_RIEN).not.toMatch(/\bdiscard\b/)
     expect(moteur).toContain("P('solide', S.VS_SCENE, S.FS_SOLIDE)")
+  })
+})
+
+describe('un programme ne garde que les questions qui se posent à lui', () => {
+  const questions = (src: string, nom: string) => new Set([...src.matchAll(new RegExp(`${nom}[=!]=(\\d+)`, 'g'))].map((m) => +m[1]))
+  it('les murs ne savent rien des feuilles ni des pavés, l’arbre rien de la pierre', () => {
+    for (const n of questions(SHADERS.FS_SOLIDE, 'vMat')) expect(SHADERS.MATS_SOLIDE).toContain(n)
+    expect([...questions(SHADERS.FS_ARBRE, 'vMat')].filter((n) => n !== 7 && n !== 5)).toEqual([])
+  })
+  it('le pavé n’en a plus aucune : sa matière est écrite dans le texte', () => {
+    expect(SHADERS.FS_PAVE).toContain('const int vMat=17;')
+    expect(SHADERS.FS_PAVE).toContain('const int vFil=0;')
+    expect(SHADERS.FS_PAVE).not.toMatch(/flat in int v(Mat|Fil);/)
+  })
+  it('le programme général, lui, les garde toutes', () => {
+    for (const n of [1, 5, 7, 10, 15, 17]) expect(questions(SHADERS.FS_SCENE, 'vMat').has(n), `matière ${n}`).toBe(true)
+  })
+})
+
+describe('la cloche des halos', () => {
+  it('garde la lumière, et deux petites en valent une grande', () => {
+    const plein = (n: number) => SHADERS.cloche(n).reduce((s, [e, p]) => s + (e ? 2 * p : p), 0)
+    for (const n of [1, 2, 3]) expect(plein(n)).toBeCloseTo(0.9996 ** n, 3)
+    // l'étalement d'une cloche : il s'ajoute d'un passage au suivant ; lue entre deux points, elle en perd un rien
+    const large = (n: number) => SHADERS.cloche(n).reduce((s, [e, p]) => s + 2 * p * e * e, 0)
+    expect(large(3) / large(1)).toBeGreaterThan(2.9)
+    expect(large(3) / large(1)).toBeLessThan(3.2)
   })
 })
 

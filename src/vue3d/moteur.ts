@@ -10,6 +10,7 @@ import * as Peau from './peau'
 import { enEntiers } from './precision'
 import * as G from './gazon'
 import * as S from './shaders'
+import { DENSE, FS_AGRANDIR, PIQUE } from './agrandir'
 import * as D from './shaders-divins'
 
 /*
@@ -374,6 +375,9 @@ export class Moteur {
   divin: Manifeste | null = null
   private corps: (Cible & { prof: WebGLTexture }) | null = null
   private apres: Cible | null = null
+  /** l'écran veut l'image plus grande qu'on ne la peint : voir agrandir.ts */
+  private agrandit = false
+  private petite: Cible | null = null
   /** ce que l'on suit des yeux et le rayon à dégager devant lui : voir `Regard.sujet` */
   sujet: [number, number, number, number] = [0, 0, 0, 0]
   /** plus près de l'œil que cela, un passant s'efface ; par les yeux du chef, on tolère les visages */
@@ -489,6 +493,7 @@ export class Moteur {
     P('rais', S.VS_PLEIN, S.FS_RAIS)
     P('repere', S.VS_OMBRE, S.FS_REPERE)
     P('final', S.VS_PLEIN, S.FS_FINAL)
+    if (typeof devicePixelRatio === 'number' && devicePixelRatio > DENSE) P('agrandir', S.VS_PLEIN, FS_AGRANDIR)
   }
 
   /** premier palier, d'après le nom de la puce : la mesure corrigera */
@@ -1156,7 +1161,7 @@ export class Moteur {
     }
     if (this.hdr) gl.deleteTexture(this.hdr.prof)
     if (this.corps) gl.deleteTexture(this.corps.prof)
-    for (const c of [this.hdr, this.corps, this.apres, this.nuees, ...this.ao, ...this.halo])
+    for (const c of [this.hdr, this.corps, this.apres, this.nuees, this.petite, ...this.ao, ...this.halo])
       if (c) {
         gl.deleteTexture(c.tex)
         gl.deleteFramebuffer(c.fb)
@@ -1168,7 +1173,7 @@ export class Moteur {
     }
     this.silhouettes = null
     this.ms = null
-    this.hdr = this.corps = this.apres = this.nuees = null
+    this.hdr = this.corps = this.apres = this.nuees = this.petite = null
     this.ao = []
     this.halo = []
   }
@@ -1187,8 +1192,9 @@ export class Moteur {
     return { ...c, prof }
   }
 
-  /** `w` x `h` : pixels du canvas ; `k` : pixels calculés pour chacun d'eux, dans un sens */
-  dimensionner(w: number, h: number, k = 1): void {
+  /** `w` x `h` : pixels du canvas ; `k` : pixels calculés pour chacun d'eux, dans un sens ; `agrandit` : s'il en manque, on suit les arêtes */
+  dimensionner(w: number, h: number, k = 1, agrandit = false): void {
+    this.agrandit = agrandit
     const lw = Math.max(2, Math.round(w))
     const lh = Math.max(2, Math.round(h))
     if (this.canvas.width !== lw) this.canvas.width = lw
@@ -1219,6 +1225,19 @@ export class Moteur {
     this.ao = [this.cible(m(w, 1), m(h, 1)), this.cible(m(w, 1), m(h, 1))]
     this.halo = [2, 2, 4, 4, 2, 2, 2, 2].map((k) => this.cible(m(w, k), m(h, k)))
     this.nuees = this.cible(m(w, 1), m(h, 1))
+  }
+
+  /** où tirer l'image avant de l'agrandir ; null quand elle va droit à l'écran */
+  private reduite(): Cible | null {
+    if (!this.agrandit || this.W >= this.canvas.width) return null
+    if (!this.progs.agrandir) {
+      // une fenêtre passée en cours de route sur un écran dense : le temps que le programme arrive, le tirage étire lui-même
+      if (!this.enCours.some((e) => e.nom === 'agrandir')) this.lancer('agrandir', S.VS_PLEIN, FS_AGRANDIR)
+      this.relier()
+      if (!this.progs.agrandir) return null
+    }
+    // dix bits par couleur : sur huit, un ciel agrandi se découpe en bandes
+    return (this.petite ??= this.cible(this.W, this.H, this.gl.RGB10_A2))
   }
 
   private lier(unite: number, tex: WebGLTexture, u?: WebGLUniformLocation): void {
@@ -2372,8 +2391,9 @@ export class Moteur {
     }
 
     // ── 6. Le tirage
+    const petite = this.reduite()
     p = this.progs.final
-    this.plein(p, null)
+    this.plein(p, petite)
     this.lier(0, peinte.tex, p.u.uA)
     this.lier(1, this.ao[0].tex, p.u.uAO)
     this.lier(2, this.halo[0].tex, p.u.uB1)
@@ -2390,13 +2410,21 @@ export class Moteur {
       gl.uniform4fv(p.u.uReperes, this.teintes)
     } else gl.uniform1i(p.u.uSilhouettes, 8)
     gl.uniform2f(p.u.uTrait, cerne ? this.trait / this.canvas.width : 0, this.trait / this.canvas.height)
-    gl.uniform1f(p.u.uPique, borne(1.1 - (0.55 * this.W) / this.canvas.width, 0.25, 0.7))
+    gl.uniform1f(p.u.uPique, petite ? PIQUE : borne(1.1 - (0.55 * this.W) / this.canvas.width, 0.25, 0.7))
+    gl.uniform1f(p.u.uGrain, petite ? 0 : 1)
     gl.uniform1f(p.u.uRayons, vu * 0.55)
     gl.uniform3f(p.u.uTeinte, ...a.lumiere)
     gl.uniform1f(p.u.uExpo, a.expo)
     gl.uniform1f(p.u.uNuit, a.nuit)
     gl.uniform1f(p.u.uT, t)
     trois()
+    if (petite) {
+      p = this.progs.agrandir
+      this.plein(p, null)
+      this.lier(0, petite.tex, p.u.uA)
+      gl.uniform1f(p.u.uT, t)
+      trois()
+    }
     gl.bindVertexArray(null)
     this.sonder(instant)
   }

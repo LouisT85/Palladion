@@ -94,9 +94,21 @@ describe('le réglage automatique', () => {
     d.jouer(60)
     expect(d.d.echelon).toBe(0)
   })
-  it('la toile d’un écran très dense suit la finesse, celle d’un écran courant ne bouge pas', () => {
-    expect(tailler(400, 800, 1, 3.5)).toEqual([800, 1600, 1])
-    expect(tailler(400, 800, 1.5, 3.5)).toEqual([1200, 2400, 1])
+  it('au téléphone la toile garde la taille de l’écran, et seule l’image peinte suit la finesse', () => {
+    const peinte = (e: number, w: number, h: number, dense: number) => { const [a, b, k, agrandit] = tailler(w, h, e, dense); return [a, b, Math.round(a * k), Math.round(b * k), agrandit] }
+    // un S25 Ultra : 780 × 360 points, trois pixels par point
+    expect(peinte(1, 780, 360, 3)).toEqual([2340, 1080, 1560, 720, true])
+    expect(peinte(0.85, 780, 360, 3)).toEqual([2340, 1080, 1326, 612, true])
+    expect(tailler(780, 360, 1.5, 3).slice(0, 3)).toEqual([2340, 1080, 1])
+    expect(peinte(1, 400, 800, 3.5)).toEqual([1400, 2800, 800, 1600, true])
+    expect(peinte(1.5, 400, 800, 3.5)).toEqual([1400, 2800, 1200, 2400, true])
+  })
+  it('un ordinateur garde la toile et les points qu’il avait, même quand son affichage est grossi', () => {
+    expect(tailler(1600, 900, 0.85, 1)).toEqual([1600, 900, 0.85, false])
+    expect(tailler(1440, 900, 1, 2)).toEqual([2880, 1800, Math.sqrt(4.6e6 / (2880 * 1800)), false])
+    // un portable 4K à 250 %
+    expect(tailler(1536, 864, 1, 2.5).slice(0, 2)).toEqual([3072, 1728])
+    expect(tailler(1536, 864, 1, 2.5)[3]).toBe(false)
     const [w, , k] = tailler(1600, 900, 1.5, 1)
     expect([w, k]).toEqual([1600, 1.5])
     const [a, b, q] = tailler(1600, 900, 1.5, 2)

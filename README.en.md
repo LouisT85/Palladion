@@ -214,6 +214,14 @@ The 3D view also stopped on the way down to the chief in a reopened game, becaus
 reused on the ground. Both are fixed, a test now checks every shader asks for 32 bits, the 3D view reopens by itself if it ever
 stops, and simplified terrain keeps its edges, which removes the black slivers around the plain.
 
+**The log after that** shows no error and no 3D stop, but the picture still froze at three moments. Longest frame, measured
+on a PC that takes as long as the phone on this work: rampart site 261 down to 26 ms (the palisade was rebuilt at every
+stake; it now arrives whole and only shows what is planted), a finished barracks 207 to 26 ms (the city ground is now
+painted on a background thread), an expedition opening 4.5 down to 0.23 s (the enemy ground was painted with five hundred
+separate blurs). Each frame also takes a third less computing, 3.65 down to 2.42 ms from the sky. The frame rate dropped
+from 60 to about 50 after seven minutes, most likely heat, which is unproven: the log now records processor pressure when
+the browser can report it.
+
 ![Left, the detail the game stayed at on the phone; right, the one it should hold](docs/telephone-finesse.jpg)
 
 ![The phone, before and after: walls, assault, breach and end of an expedition](docs/telephone.jpg)
@@ -548,7 +556,7 @@ moves it. And every menu closes three ways: its **cross**, the **Esc** key, or a
 | **Content** | **41 dilemmas**, **55 missions** across 5 gated acts, **54 feats**, a campaign in 5 acts |
 | **Modes** | sandbox, **"The Fall" campaign**, **endless siege**, **weekly challenge** on a shared seed, plus **New Game +** |
 | **Time** | 4 seasons × 6 weathers, day/night cycle, ×1→×8 speeds, paused whenever you leave, harvests for up to 8 h away |
-| **Tests** | **1,930** Vitest tests and **7** end-to-end Playwright journeys |
+| **Tests** | **1,935** Vitest tests and **7** end-to-end Playwright journeys |
 | **Saves** | `localStorage`, 3 slots, text export/import - no server, no account |
 
 ## Stack

@@ -889,7 +889,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       {tel ? (
         <>
           {rappel && pret && !assaut && !touches && !echange && !creation && mode !== 'visite' && (
-            <p className="tel-geste" role="status">
+            <p className={`tel-geste${mode === 'pied' ? ' chef' : ''}`} role="status">
               {mode === 'pied' ? 'Pouce gauche : marcher. Pouce droit : regarder.' : 'Un doigt déplace. Deux doigts approchent et tournent.'}
             </p>
           )}

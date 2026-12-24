@@ -190,8 +190,8 @@ approchent, tournent et penchent autour de ce qu'ils tiennent, et la vue file un
 Dans la peau du chef, un stick naît sous le pouce gauche, « Sauter » et l'action du moment sont sous le
 droit. La leçon de Zeus se suit au doigt : sa carte se pose à côté de ce qu'elle montre et se réduit à
 l'ordre à suivre quand un panneau s'ouvre. Le jeu s'installe sur l'écran d'accueil et se rouvre sans
-réseau. L'image vise les vrais pixels de l'écran : le jeu part d'après la puce, puis monte tant que la
-cadence tient. Le menu permet d'imposer une qualité et affiche la cadence mesurée. Ouvrir la fiche d'un
+réseau. L'image vise les vrais pixels de l'écran : la première fois, le jeu **mesure le téléphone** derrière le
+rideau d'ouverture, prend la plus belle image qu'il tienne, et s'en souvient. Le menu permet d'imposer une qualité et affiche la cadence mesurée. Ouvrir la fiche d'un
 bâtiment en approche la caméra ; la refermer rend la cité entière.
 
 **Le premier journal d'un vrai téléphone** (Galaxy S25 Ultra, décembre 2026) a montré le défaut : 34 images
@@ -207,6 +207,32 @@ jusqu'à la plus basse. Chaque image envoyait 4,9 millions de triangles, bien pl
 
 Sur une puce Intel UHD, qui sert ici de téléphone lent, à finesse égale (858 × 348, puis 1326 × 537),
 l'image passe de 151 à 63 ms du ciel et de 141 à 91 ms derrière le chef.
+
+**Le deuxième journal du même téléphone** (24 décembre 2026) a montré que le réglage automatique se trompait :
+dix-neuf changements de qualité en deux minutes, un à-coup de 100 à 283 ms à chacun, et une image tombée au plus
+bas sur une puce qui n'y était pour rien. Un téléphone ne dit pas le temps de sa carte graphique ; le jeu
+tâtonnait donc en pleine partie, et la lenteur des dix premières secondes, où il taillait ses modèles de loin, le
+trompait. Depuis :
+
+- **une mesure à l'ouverture** (`dosage.ts`) : quelques images dessinées coup sur coup derrière le rideau, à
+  plusieurs finesses, chaque vue pour elle-même. En jeu, la finesse ne baisse que si les images manquent vraiment
+  leur tour, et ne dépasse jamais ce qui a été mesuré ;
+- **les modèles de loin se taillent sur un fil à part** (`tailleur.ts`) : 100 ms prises au jeu au lieu de 980 ;
+- **ce qui est plein se dessine sans test de trou** (`morceaux.ts`), et chaque maison, chaque passant, chaque
+  carré d'herbe est choisi à sa propre distance : 2,65 millions de triangles deviennent 2,03 derrière le chef, et
+  2,32 deviennent 1,13 dans les ombres ;
+- **une saison qui tourne ou un chantier qui s'achève** se posent par petits bouts, 5 ms par image et 30 au pire sur le PC, là où le
+  téléphone restait figé 340 à 390 ms ;
+- **le chef marche avant d'être dessiné** : il l'était avec une image de retard sur sa caméra, et tremblait de
+  6,6 pixels dès que la cadence hésitait ; il en reste 0,09 ;
+- **les passants laissent voir le chef** (`egards.ts`) : ils s'arrêtaient à un pas de lui tant qu'il était là, et
+  finissaient par former un mur dans son dos. Ils le saluent un instant, le contournent et repartent ; celui à qui
+  l'on peut parler attend un peu plus. Au téléphone, un ordre impossible ne s'affiche plus devant lui.
+
+Ces mesures viennent du PC de développement, au format du téléphone. Le gain sur le téléphone même reste à lire
+dans un prochain journal, qui donne maintenant le coût de chaque finesse.
+
+![À gauche, la finesse où le jeu était tombé sur le téléphone ; à droite, la plus haute, avec les contours de couleur](docs/telephone-finesse.jpg)
 
 **Deux parties d'essai**, l'une au téléphone (748 × 330), l'autre à l'ordinateur, par des agents
 qui pilotaient un vrai navigateur, ont ensuite relevé une trentaine de défauts. Les plus gênants :
@@ -238,8 +264,11 @@ pas des yeux. Pousser le stick lui rend la main ; « Suivre » la reprend. Le su
 
 **Tout se lit d'un coup** : les 223 dilemmes, issues et arcs de héros tiennent sur un écran de 748 × 330 sans rien
 faire défiler, de même que les actes de « La Chute » et le bilan d'une absence. Ce que l'on perd s'y lit en rouge,
-ce que l'on gagne en vert, avec le dessin de la ressource. Et chaque domaine porte au-dessus de son toit un petit
-pictogramme et son nom, aux couleurs du plan : caserne, forge, temple et agora ne se confondent plus.
+ce que l'on gagne en vert, avec le dessin de la ressource.
+
+**Chaque édifice est cerné de sa couleur**, celle du plan, et son nom porte la même : caserne, forge, temple et
+agora ne se confondent plus, sans une icône sur l'image. Le trait s'efface quand on est au pied du mur, pendant
+la bataille et les dialogues, et baisse la nuit ; « Contours de couleur », dans le menu, le retire.
 
 ![Un dilemme, le bilan d'une absence, la légende de la cité, trois fronts suivis en direct, et le chef devant un fort puis dans la mêlée](docs/telephone-batailles.jpg)
 
@@ -249,8 +278,7 @@ portable), la carte graphique calcule une image en 6,4 à 11,4 ms selon la vue e
 1920 × 1080, le jeu tient 72 images par seconde, assaut compris, avec quelques images de 35 à 100 ms
 pendant la bataille ; la finesse baisse d'elle-même
 si la carte peine, puis remonte après un temps de calme ; au palier le plus sobre, l'herbe disparaît. Rien n'a été
-essayé sur un poste modeste ni avec une manette réelle (seulement simulée). Le gain du
-dernier allègement n'a pas encore été remesuré sur un vrai téléphone. Quand le
+essayé sur un poste modeste ni avec une manette réelle (seulement simulée). Quand le
 suivi saute d'un front à l'autre, un toit peut traverser l'image une seconde ou deux. Soldats et
 habitants se croisent parfois devant une porte, et les gravats d'une brèche disparaissent d'un coup
 quand Poséidon la referme. Les duels n'ont pas de scène de bataille. Piste à creuser : faire progresser le chef, et le laisser combattre.
@@ -555,7 +583,7 @@ et ce qui le fait bouger. Et tout menu se referme de trois façons : sa **croix*
 | **Contenu** | **41 dilemmes**, **55 missions** en 5 actes verrouillés, **54 hauts faits**, campagne en 5 actes |
 | **Modes** | bac à sable, **campagne « La Chute »**, **siège sans fin**, **défi hebdomadaire** à graine partagée, plus **Nouvelle Partie +** |
 | **Temps** | saisons × 6 météos, cycle jour/nuit, vitesses ×1→×8, résolution hors-ligne jusqu'à 8 h |
-| **Tests** | **1 882 tests** Vitest et **7 parcours** Playwright de bout en bout |
+| **Tests** | **1 910 tests** Vitest et **7 parcours** Playwright de bout en bout |
 | **Sauvegarde** | `localStorage`, 3 emplacements, export/import en texte - aucun serveur, aucun compte |
 
 ## Stack
@@ -579,7 +607,7 @@ npm run dev:test  # mode test : ressources illimitées, chantiers/recrues instan
                   #    bouton « Attaque » pour déclencher un assaut à la demande
 npm run build     # production dans dist/ (châssis, art et récit en trois morceaux)
 npm run preview   # tester le build
-npm test          # 1 882 tests Vitest sur les règles du jeu
+npm test          # 1 910 tests Vitest sur les règles du jeu
 ```
 
 Les sept parcours de bout en bout sont en Playwright **Python** - la technologie déjà présente au

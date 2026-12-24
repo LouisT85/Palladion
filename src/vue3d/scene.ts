@@ -24,6 +24,7 @@ import { BETES, Betail, rangDe, souches, vivrePeuAPeu, type Vie } from './cite/v
 import { Atelier } from './cite/commun'
 import { Finitions } from './cite/finitions'
 import { Maillage } from './maillage'
+import { seRanger, Saluts } from './egards'
 import { cerneVoulu, contoursVoulus, LEGENDE } from './etiquettes'
 import { hex, MAT } from './maillage'
 import { borne, inverse, lisse, projeter, type V3 } from './maths'
@@ -674,8 +675,12 @@ export class Scene3D {
     for (let i = 0; o && i <= n; i++) if (!o.libre(ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n, 0)) return false
     return true
   }
+  private saluts = new Saluts()
   private flaner(dt: number): void {
     const { px, pz, mode } = this.regard
+    const chef = mode === 'pied' && !this.regard.perche
+    const oeil = this.cam?.oeil
+    const vise = this.proche?.genre === 'habitant' ? this.proche.id : ''
     for (const p of this.passants) {
       // chacun garde ses distances : personne ne se tient dans un autre
       for (const q of this.passants) {
@@ -689,8 +694,17 @@ export class Scene3D {
         p.z += az * u
       }
       if (p.x > 31) p.z = borne(p.z, -1.4, 1.4)
-      // on lui parle, ou on lui barre le chemin : il s'arrête et nous regarde
-      if (this.parle === p.id || (mode === 'pied' && !this.regard.perche && Math.hypot(p.x - px, p.z - pz) < 1.1)) {
+      const loin = chef ? Math.hypot(p.x - px, p.z - pz) : 99
+      // il ne reste ni dans nos jambes ni dans notre dos, où il nous cacherait
+      if (loin < 9 && oeil && this.parle !== p.id) {
+        const [vx, vz] = seRanger([p.x, p.z], p.pause > 0 ? null : [Math.sin(p.lacet), Math.cos(p.lacet)], [px, pz], [oeil[0], oeil[2]])
+        if ((vx || vz) && this.regard.obstacles?.libre(p.x + vx * dt, p.z + vz * dt, 0) !== false) {
+          p.x += vx * dt
+          p.z += vz * dt
+        }
+      }
+      // on lui parle, ou on le croise : il s'arrête un instant et nous regarde
+      if (this.parle === p.id || (chef && this.saluts.saluer(p.id, loin, vise === p.id, dt))) {
         const a = Math.atan2(px - p.x, pz - p.z)
         p.lacet += Math.atan2(Math.sin(a - p.lacet), Math.cos(a - p.lacet)) * (1 - Math.exp(-dt * 8))
         p.pause = Math.max(p.pause, 0.4)
@@ -732,7 +746,8 @@ export class Scene3D {
       // le pont est étroit : on s'y range au lieu de marcher sur l'eau
       const dz = (Math.max(p.x, bx) > 31 ? borne(bz, -1.3, 1.3) : bz) - p.z
       const d = Math.hypot(dx, dz)
-      if (d < 0.2) p.i = j
+      // le chef se tient au coin où il allait : il passe au suivant
+      if (d < 0.2 || (d < 1.6 && Math.hypot(bx - px, bz - pz) < 1.2 && chef)) p.i = j
       else {
         p.x += (dx / d) * p.v * dt
         p.z += (dz / d) * p.v * dt
@@ -1094,7 +1109,8 @@ export class Scene3D {
     this.dosage.regarder(this.regard.mode === 'pied' || this.regard.mode === 'portrait' ? 'pied' : 'ciel')
     this.dosage.doser(brut)
     this.m.dimensionner(...tailler(w, h, this.dosage.echelle, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1))
-    this.m.trait = (1.35 * this.m.canvas.width) / w
+    // jamais plus fin qu'un pixel et demi : sur un écran d'ordinateur il se casserait en pointillés
+    this.m.trait = Math.max(1.6, (1.35 * this.m.canvas.width) / w)
     const s = useGame.getState()
     // le store bat à 4 Hz : on prolonge son horloge entre deux battements
     if (this.horloge.tic !== s.lastSeen) this.horloge = { tic: s.lastSeen, a: ms }

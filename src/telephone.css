@@ -690,6 +690,12 @@ body:has(.app.tel) .plan-zone-jetons {
   text-align: center;
   pointer-events: none;
 }
+/* derrière le chef, l'action du moment attend le pouce droit : l'aide lui laisse la place, et le stick aussi */
+.tel-geste.chef {
+  left: 124px;
+  max-width: 44vw;
+  transform: none;
+}
 .app.tel .v3d-touches {
   right: 100px;
   bottom: 12px;

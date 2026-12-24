@@ -25,9 +25,9 @@ import { Atelier } from './cite/commun'
 import { Finitions } from './cite/finitions'
 import { Maillage } from './maillage'
 import { seRanger, Saluts } from './egards'
-import { cerneVoulu, contoursVoulus, LEGENDE } from './etiquettes'
+import { LEGENDE } from './etiquettes'
 import { hex, MAT } from './maillage'
-import { borne, inverse, lisse, projeter, type V3 } from './maths'
+import { borne, inverse, projeter, type V3 } from './maths'
 import { Bataille, BLEU } from './bataille'
 import { apparent, Casse } from './casse'
 import { Effroi } from './effroi'
@@ -1175,21 +1175,17 @@ export class Scene3D {
     this.m.rendre(c, this.amb, this.t)
   }
 
-  /** les contours de couleur qui disent quel édifice est lequel ; le joueur peut s'en passer */
-  contours = contoursVoulus()
+  /** le lieu dont le chef a ouvert le dialogue */
+  lieu: BuildingId | null = null
   private forces: Partial<Record<BuildingId, number>> = {}
+  /** l'édifice que l'on vient de toucher se cerne de sa couleur, et lui seul ; le rempart, lui, s'éclaire : son trait ferait le tour de tout */
   private cerner(s: Etat, dt: number): void {
-    const r = this.regard
-    const f = 1 - Math.exp(-dt * 6)
-    // ni dans la mêlée, ni pendant qu'on se parle, ni devant le miroir
-    const voulu = this.contours && !s.battle && !this.parle && !this.essai
+    const f = 1 - Math.exp(-dt * 9)
     this.m.reperes = BUILDING_IDS.flatMap((b) => {
-      const e = s.buildings[b]
-      const l = T.LIEUX[b]
-      const but = voulu ? cerneVoulu({ mode: r.mode, id: b, niveau: e.level, ruine: !!e.ruine, distance: Math.hypot(l.x - r.px, l.z - r.pz), rayon: l.r, designe: this.survol === b || s.selected === b }) : 0
+      const but = b !== 'remparts' && !this.essai && (s.selected === b || this.lieu === b) ? 1 : 0
       const force = (this.forces[b] = (this.forces[b] ?? 0) + (but - (this.forces[b] ?? 0)) * f)
       // la nuit, le même trait crierait : il baisse avec le jour
-      return force > 0.01 ? [{ cle: b, c: TEINTES[b], force: force * (1 - 0.45 * this.amb.nuit) }] : []
+      return force > 0.01 ? [{ cle: this.m.objet(`futur-${b}`) ? `futur-${b}` : b, c: TEINTES[b], force: force * (1 - 0.35 * this.amb.nuit) }] : []
     })
   }
 
@@ -1261,10 +1257,5 @@ export class Scene3D {
       }
     }
     return mieux
-  }
-
-  /** opacité d'une étiquette selon l'éloignement */
-  static fondu(w: number): number {
-    return lisse(210, 150, w)
   }
 }

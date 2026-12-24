@@ -232,7 +232,7 @@ trompait. Depuis :
 Ces mesures viennent du PC de développement, au format du téléphone. Le gain sur le téléphone même reste à lire
 dans un prochain journal, qui donne maintenant le coût de chaque finesse.
 
-![À gauche, la finesse où le jeu était tombé sur le téléphone ; à droite, la plus haute, avec les contours de couleur](docs/telephone-finesse.jpg)
+![À gauche, la finesse où le jeu était tombé sur le téléphone ; à droite, la plus haute](docs/telephone-finesse.jpg)
 
 **Deux parties d'essai**, l'une au téléphone (748 × 330), l'autre à l'ordinateur, par des agents
 qui pilotaient un vrai navigateur, ont ensuite relevé une trentaine de défauts. Les plus gênants :
@@ -266,9 +266,22 @@ pas des yeux. Pousser le stick lui rend la main ; « Suivre » la reprend. Le su
 faire défiler, de même que les actes de « La Chute » et le bilan d'une absence. Ce que l'on perd s'y lit en rouge,
 ce que l'on gagne en vert, avec le dessin de la ressource.
 
-**Chaque édifice est cerné de sa couleur**, celle du plan, et son nom porte la même : caserne, forge, temple et
-agora ne se confondent plus, sans une icône sur l'image. Le trait s'efface quand on est au pied du mur, pendant
-la bataille et les dialogues, et baisse la nuit ; « Contours de couleur », dans le menu, le retire.
+**Rien n'est écrit sur l'image** : ni nom, ni icône. L'édifice que l'on touche, et lui seul, est cerné de sa
+couleur, celle du plan, le temps que sa fiche ou son dialogue reste ouvert. Le bouton « Lieux » et le plan
+donnent les noms à qui les cherche.
+
+**Le chef ne colle plus aux murs.** Un enregistrement d'écran fait sur le téléphone montrait soixante images par
+seconde, sans une de perdue, et pourtant une marche saccadée : elle l'était par elle-même.
+
+- contre un mur de biais ou une hutte ronde, il s'arrêtait à la première case qui dépassait. Il suit maintenant
+  la vraie pente de l'obstacle, ralentit à l'approche et se tourne vers où il va. Sur quatre cents trajets tirés
+  au hasard dans la cité, le temps passé à l'arrêt tombe de 8,9 à 3,3 % au début du jeu, de 19,6 à 9,3 % au
+  niveau 3 ;
+- au pied des escaliers du rempart, il était déplacé de 0,5 à 1,3 m en une image ; à la porte, de 27 cm ;
+- la vue suit le pouce par un ressort : sa vitesse varie quatre fois moins d'une image à l'autre pour le même
+  geste, et elle finit son mouvement quand le doigt se lève, au lieu de s'arrêter net ;
+- la caméra passe derrière qui court de côté même si le stick penche un peu vers le bas : elle s'arrêtait
+  jusque-là d'un coup en passant l'horizontale.
 
 ![Un dilemme, le bilan d'une absence, la légende de la cité, trois fronts suivis en direct, et le chef devant un fort puis dans la mêlée](docs/telephone-batailles.jpg)
 

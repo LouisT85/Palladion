@@ -55,6 +55,7 @@ export class Doigts {
     if (r) {
       r.tenu = e.pointerType !== 'mouse'
       if (r.tenu) r.saisir(...this.point(e.clientX, e.clientY))
+      if (r.tenu && r.mode === 'pied') r.filer(0.07)
     }
   }
 
@@ -112,6 +113,7 @@ export class Doigts {
     const r = this.regard()
     const doigt = e.pointerType !== 'mouse'
     if (r && !this.poses.size) r.tenu = false
+    if (r && doigt && !this.poses.size && r.mode === 'pied') r.filer()
     // de deux doigts à un seul : celui qui reste reprend la plaine là où il est
     if (r && doigt) for (const q of this.poses.values()) r.saisir(...this.point(q.x, q.y))
     if (r && seul && doigt && r.mode === 'survol' && this.vite.t && e.timeStamp - this.vite.t < 60) r.lancer(this.vite.x, this.vite.y)

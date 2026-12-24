@@ -199,7 +199,7 @@ Townsfolk no longer pile up behind him: they greet him, walk around him and move
 These figures come from the development PC at phone size: the gain on the phone itself is still to be read in the
 next log.
 
-![Left, the detail the game had fallen to on the phone; right, the finest one, with the coloured outlines](docs/telephone-finesse.jpg)
+![Left, the detail the game had fallen to on the phone; right, the finest one](docs/telephone-finesse.jpg)
 
 ![The phone, before and after: walls, assault, breach and end of an expedition](docs/telephone.jpg)
 
@@ -214,9 +214,15 @@ Pushing the stick hands control back; "Suivre" resumes. The same follow exists f
 **Everything reads at a glance**: all 223 dilemma, outcome and hero-arc windows fit a 748 × 330 screen without
 scrolling. Losses show in red and gains in green, next to the resource icon.
 
-**Every building is outlined in its own colour**, the one used on the map, and its name wears the same: no icons on
-the picture. The line fades when you stand at the wall, during battles and conversations, and softens at night;
-"Contours de couleur" in the menu removes it.
+**Nothing is written on the picture**: no names, no icons. Only the building you touch is outlined in its own colour,
+the one used on the map, for as long as its panel or conversation stays open.
+
+**The chief no longer sticks to walls.** A screen recording from the phone showed a steady sixty frames per second
+and still a jerky walk: the walk itself was jerky. He now follows the true slope of whatever stops him, round huts
+included (time spent stuck over four hundred random walks: 8.9% down to 3.3% early on, 19.6% down to 9.3% at level
+3); he is no longer moved by up to 1.3 m in one frame at the foot of the rampart stairs; the view follows the thumb
+through a spring and finishes its turn when the finger lifts; and the camera swings behind a sideways run even when
+the stick dips slightly downwards.
 
 ![A dilemma, an absence report, the city legend, three fronts followed live, and the chief at a fort then in the melee](docs/telephone-batailles.jpg)
 

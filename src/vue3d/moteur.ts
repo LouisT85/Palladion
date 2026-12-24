@@ -115,6 +115,8 @@ interface Groupe {
   mort?: boolean
   d: Decoupe
   legers?: Leger[]
+  /** ce que son nom dit de lui : on ne le relit pas à chaque passe */
+  traits: { haute: boolean; touffe: boolean; menue: boolean; de: string | null }
 }
 /** ce qu'une passe dessine : les pleins, avec le programme qui ne troue jamais ; le reste ; ou tout d'un trait */
 type Passe = 'solide' | 'reste' | 'arbre' | 'tout'
@@ -229,12 +231,23 @@ const ETABLI = 4
 
 /** ce qu'une caméra, ou un soleil, peut voir : la boîte touche-t-elle son cadre ? */
 function voit(vp: M4): (b: Boite) => boolean {
-  const plans = [0, 1, 2].flatMap((k) => [1, -1].map((s) => [3, 7, 11, 15].map((c) => vp[c] + s * vp[c - 3 + k])))
+  // les six plans à la suite : on pose la question des milliers de fois par image
+  const p = Float64Array.from([0, 1, 2].flatMap((k) => [1, -1].flatMap((s) => [3, 7, 11, 15].map((c) => vp[c] + s * vp[c - 3 + k]))))
   return (b) => {
-    for (const [x, y, z, w] of plans) if (x * b[x > 0 ? 3 : 0] + y * b[y > 0 ? 4 : 1] + z * b[z > 0 ? 5 : 2] + w <= 0) return false
+    for (let i = 0; i < 24; i += 4) {
+      const x = p[i]
+      const y = p[i + 1]
+      const z = p[i + 2]
+      if (x * b[x > 0 ? 3 : 0] + y * b[y > 0 ? 4 : 1] + z * b[z > 0 ? 5 : 2] + p[i + 3] <= 0) return false
+    }
     return true
   }
 }
+const long = (x: number, y: number, z: number): number => Math.sqrt(x * x + y * y + z * z)
+/** de l'œil au bord d'une boîte ; zéro dedans */
+const auBord = (b: Boite, o: V3): number => long(Math.max(b[0] - o[0], 0, o[0] - b[3]), Math.max(b[1] - o[1], 0, o[1] - b[4]), Math.max(b[2] - o[2], 0, o[2] - b[5]))
+/** de l'œil au milieu d'une boîte */
+const auMilieu = (b: Boite, o: V3): number => long((b[0] + b[3]) / 2 - o[0], (b[1] + b[4]) / 2 - o[1], (b[2] + b[5]) / 2 - o[2])
 
 type Prog = { p: WebGLProgram; u: Record<string, WebGLUniformLocation> }
 interface Cible {
@@ -253,6 +266,20 @@ export class Moteur {
   private enCours: { nom: string; p: WebGLProgram; sh: WebGLShader[] }[] = []
   private objets = new Map<string, Objet>()
   private groupes = new Map<string, Groupe>()
+  /** ce que montre l'image en cours, par genre : une quinzaine de passes y puisent, sans relire à chacune les trois cents groupes du monde */
+  private etals = new Map<Genre, [string, Objet][]>()
+  private foules = new Map<Genre, [string, Groupe][]>()
+  private recenser(): void {
+    for (const l of this.etals.values()) l.length = 0
+    for (const l of this.foules.values()) l.length = 0
+    const mettre = <T>(m: Map<Genre, T[]>, genre: Genre, q: T) => {
+      const l = m.get(genre)
+      if (l) l.push(q)
+      else m.set(genre, [q])
+    }
+    for (const q of this.objets) mettre(this.etals, q[1].genre, q)
+    for (const q of this.groupes) if (q[1].nb) mettre(this.foules, q[1].genre, q)
+  }
   private eaux = new Map<string, { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; ibo: WebGLBuffer; n: number }>()
   private vide: WebGLVertexArrayObject
   private partVao: WebGLVertexArrayObject
@@ -1002,7 +1029,9 @@ export class Moteur {
       gl.vertexAttribDivisor(5 + i, 1)
     }
     gl.bindVertexArray(null)
-    const g: Groupe = { ...o, arbre: 'arbre' in o && o.arbre === true, genre: genre ?? o.genre, inst, nb: ancien?.nb ?? 0, ombre, bande, carres: ancien?.carres ?? [], ou: ancien?.ou, fixe: ancien?.fixe }
+    const g: Groupe = { ...o, arbre: 'arbre' in o && o.arbre === true, genre: genre ?? o.genre, inst, nb: ancien?.nb ?? 0, ombre, bande, carres: ancien?.carres ?? [], ou: ancien?.ou, fixe: ancien?.fixe,
+      // l'ombre d'un pavé ou d'une herbe haute ne se lit qu'aux pieds du chef : ailleurs, elle coûtait autant que celle des maisons
+      traits: { haute: cle === 'haute', touffe: cle.startsWith('touffe'), menue: /^(haute|pave|dalles|galets)/.test(cle), de: cle.endsWith('~') ? cle.slice(0, -1) : null } }
     this.groupes.set(cle, g)
     this.promettre(g, m)
   }
@@ -1524,11 +1553,13 @@ export class Moteur {
     const { yeux } = this
     // au-delà, clous et joints passent sous le pixel ; leur ombre, bien avant ; un téléphone s'en lasse plus tôt
     const detail = [13, 18, 34, 44][this.qualite] * (ombre ? 0.35 : 1)
-    const ecart = (b: Boite) => Math.hypot(...[0, 1, 2].map((k) => Math.max(b[k] - yeux[k], 0, yeux[k] - b[k + 3])))
+    const ecart = (b: Boite) => auBord(b, yeux)
     // ce qui se dresse entre l'œil et le chef s'efface en fondu : seul le programme qui troue sait le faire
     const { sujet } = this
     const nette = ombre || !(sujet[3] > 0) || genre !== 'bati' ? () => true : (b: Boite) => !frole(b, yeux, sujet, sujet[3] + 0.05)
-    const etal = passe === 'arbre' ? [] : [...this.objets].filter(([, o]) => (o.genre === genre || (ombre && genre === 'bati' && o.genre === 'herbe')) && vu(o.boite))
+    const etal: [string, Objet][] = []
+    if (passe !== 'arbre')
+      for (const g of ombre && genre === 'bati' ? (['bati', 'herbe'] as const) : [genre]) for (const q of this.etals.get(g) ?? []) if (vu(q[1].boite)) etal.push(q)
     // du plus proche au plus lointain : ce que l'on peint d'abord cache le reste ; à égalité, le plus petit, qui est devant
     if (!ombre && etal.length > 1) {
       const rang = new Map(etal.map(([, o]) => [o, ecart(o.boite) + (o.boite[3] - o.boite[0]) * 1e-3]))
@@ -1551,20 +1582,21 @@ export class Moteur {
     if (fond) return
     if (p.u.uSurvol) gl.uniform1f(p.u.uSurvol, 0)
     if (p.u.uFondu) gl.uniform3f(p.u.uFondu, 0, 1, 0)
-    for (const [cle, g] of this.groupes) {
-      if (!g.nb || (ombre && !g.ombre) || (g.genre !== genre && !(ombre && genre === 'bati' && (g.genre === 'herbe' || (g.genre === 'fleur' && !this.tranche))))) continue
+    for (const rayon of ombre && genre === 'bati' ? (this.tranche ? (['bati', 'herbe'] as const) : (['bati', 'herbe', 'fleur'] as const)) : [genre]) for (const [cle, g] of this.foules.get(rayon) ?? []) {
+      if (ombre && !g.ombre) continue
       if (passe !== 'tout') {
         // un groupe se dessine d'un trait : tout plein, ou avec le programme qui troue
         const l = g.d.base[1]
         const plein = g.genre === 'bati' && l[0][0] === l[3][1] && (ombre || g.carres.every((c) => nette(c.boite)))
         if ((plein ? 'solide' : g.arbre && !ombre ? 'arbre' : 'reste') !== passe) continue
       }
-      if (ombre && !this.ombrage(cle)) continue
+      const { haute, menue, de: aine } = g.traits
+      if (ombre && menue && !(this.qualite > 2 && !this.tranche)) continue
       // quand le modèle détaillé n'a pas d'ombre à lui, le léger lui prête la sienne : une fleur n'en porte qu'à deux pas
-      const prete = ombre && cle.endsWith('~') && !this.groupes.get(cle.slice(0, -1))?.ombre
-      const touffe = cle.startsWith('touffe') || g.genre === 'fleur'
+      const prete = ombre && aine !== null && !this.groupes.get(aine)?.ombre
+      const touffe = g.traits.touffe || g.genre === 'fleur'
       // passé la portée, le shader enfonce ces plantes dans le sol : les envoyer ne servait qu'à occuper la carte
-      const courte = touffe || cle === 'haute'
+      const courte = touffe || haute
       if (p.u.uSujet && genre === 'gens') gl.uniform4f(p.u.uSujet, 0, 0, 0, cle === 'chef' ? 0 : -this.frole)
       let lie = false
       let modele: Leger | undefined
@@ -1601,12 +1633,12 @@ export class Moteur {
             if (!b0) continue
           } else {
             // un carré de terrain est trop large pour changer d'un bloc : on compte arbre par arbre
-            const [dx, dy, dz] = [0, 1, 2].map((k) => (c.boite[k] + c.boite[k + 3]) / 2 - yeux[k])
-            const [d, r] = [Math.hypot(dx, dy, dz), Math.hypot(...[0, 1, 2].map((k) => (c.boite[k + 3] - c.boite[k]) / 2))]
+            const d = auMilieu(c.boite, yeux)
+            const r = long(c.boite[3] - c.boite[0], c.boite[4] - c.boite[1], c.boite[5] - c.boite[2]) / 2
             if (d + r < b0 || d - r >= b1) continue
             if (d - r < b0 || d + r >= b1) {
               for (let i = c.de; i < c.de + c.nb; i++) {
-                const q = Math.hypot(g.ou![i * 12] - yeux[0], g.ou![i * 12 + 1] - yeux[1], g.ou![i * 12 + 2] - yeux[2])
+                const q = long(g.ou![i * 12] - yeux[0], g.ou![i * 12 + 1] - yeux[1], g.ou![i * 12 + 2] - yeux[2])
                 if (q < b0 || q >= b1) continue
                 if (nb && de + nb === i) nb++
                 else {
@@ -1619,7 +1651,7 @@ export class Moteur {
             }
           }
         } else if (g.bande && !prete) {
-          const d = Math.hypot((c.boite[0] + c.boite[3]) / 2 - yeux[0], (c.boite[1] + c.boite[4]) / 2 - yeux[1], (c.boite[2] + c.boite[5]) / 2 - yeux[2])
+          const d = auMilieu(c.boite, yeux)
           if (d < g.bande[0] * net || d >= g.bande[1] * net) continue
         }
         if (courte) {
@@ -1628,10 +1660,10 @@ export class Moteur {
         }
         if (touffe) n = Math.ceil(n * herbe)
         // les herbes hautes se clairsèment en s'éloignant : à trente mètres, une sur deux fait la même frange
-        if (cle === 'haute') n = Math.ceil(n * (1 - 0.65 * borne((ecart(c.boite) - 10) / 32, 0, 1)))
+        if (haute) n = Math.ceil(n * (1 - 0.65 * borne((ecart(c.boite) - 10) / 32, 0, 1)))
         if (!ombre && g.legers) {
           // celui qui est seul de son espèce, le chef surtout, sait où il est : le carré, lui, commence à trois mètres de ses pieds
-          const l = this.leger(g, (g.nb === 1 ? Math.max(0, Math.hypot(...[0, 1, 2].map((k) => (c.boite[k] + c.boite[k + 3]) / 2 - yeux[k])) - 1) : ecart(c.boite)) * this.parMetre)
+          const l = this.leger(g, (g.nb === 1 ? Math.max(0, auMilieu(c.boite, yeux) - 1) : ecart(c.boite)) * this.parMetre)
           if (l !== modele) {
             if (nb) jeter(de, nb)
             nb = 0
@@ -1702,11 +1734,6 @@ export class Moteur {
     return true
   }
   private teintes = new Float32Array(0)
-
-  /** l'ombre d'un pavé ou d'une herbe haute ne se lit qu'aux pieds du chef : ailleurs, elle coûtait autant que celle des maisons */
-  private ombrage(cle: string): boolean {
-    return !/^(haute|pave|dalles|galets)/.test(cle) || (this.qualite > 2 && !this.tranche)
-  }
 
   /** l'herbe qui pousse autour de l'œil : voir gazon.ts */
   private semer(a: Ambiance, cam: Camera, t: number): void {
@@ -2013,6 +2040,7 @@ export class Moteur {
       c.file.push(r)
       c.actif = true
     }
+    this.recenser()
     if (this.toitsVieux) this.relever(a)
     this.rebondir(a)
     this.peindreSol(a, cam)

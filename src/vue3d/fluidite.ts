@@ -351,6 +351,30 @@ export function contexte(vue: string): Contexte {
   }
 }
 
+const PRESSIONS: Record<string, string> = { nominal: 'à l’aise', fair: 'occupé', serious: 'sous pression', critical: 'à bout' }
+type Guetteur = new (f: (l: { state: string }[]) => void) => { observe: (source: string, o: { sampleInterval: number }) => Promise<void>; disconnect: () => void }
+/**
+ * Quand le navigateur sait dire que le processeur chauffe ou s'essouffle, on le note : une cadence qui
+ * baisse au bout de dix minutes, sans rien de neuf à l'écran, ne se comprend pas autrement.
+ */
+function ausculter(): () => void {
+  const G = (globalThis as { PressureObserver?: Guetteur }).PressureObserver
+  if (!G) return () => {}
+  let avant = ''
+  try {
+    const g = new G((l) => {
+      const etat = l[l.length - 1]?.state
+      if (!etat || etat === avant) return
+      avant = etat
+      journal.evenement(`processeur ${PRESSIONS[etat] ?? etat}`)
+    })
+    g.observe('cpu', { sampleInterval: 5000 }).catch(() => {})
+    return () => g.disconnect()
+  } catch {
+    return () => {}
+  }
+}
+
 /** les fautes, les blocages et la fermeture de la page ; rend de quoi tout débrancher */
 export function ecouter(): () => void {
   const faute = (e: ErrorEvent) => journal.erreur('page', e.error ?? e.message)
@@ -370,7 +394,9 @@ export function ecouter(): () => void {
     vigie = new PerformanceObserver((l) => l.getEntries().forEach((e) => journal.tacheLongue(e.startTime, e.duration)))
     vigie.observe({ entryTypes: ['longtask'] })
   }
+  const debrancher = ausculter()
   return () => {
+    debrancher()
     window.removeEventListener('error', faute)
     window.removeEventListener('unhandledrejection', promesse)
     window.removeEventListener('pagehide', part)

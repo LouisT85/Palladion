@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { Fluidite, MAX_FAITS, MAX_RELEVES_FLUIDITE, type Contexte, type Source } from './fluidite'
+import { ecouter, Fluidite, journal, MAX_FAITS, MAX_RELEVES_FLUIDITE, type Contexte, type Source } from './fluidite'
 
 const calme: Contexte = { vue: 'chef', bataille: false, chantiers: 0, fenetre: null, vitesse: 1 }
 const scene = (): Source => ({ m: { gpu: 5, qualite: 3, puce: 'Carte d’essai', traine: { phase: 0 } }, dosage: { echelle: 1 }, regard: { mode: 'pied', px: 0, pz: 0, allure: 0 } })
@@ -79,6 +79,26 @@ describe('le journal de fluidité', () => {
     expect(s.releves).toHaveLength(MAX_RELEVES_FLUIDITE)
     expect(s.evenements).toHaveLength(MAX_FAITS)
     expect(localStorage.getItem('palladion-fluidite')!.length).toBeLessThan(300000)
+  })
+  it('note l’essoufflement du processeur quand le navigateur sait le dire, une fois par état', () => {
+    let dire: (l: { state: string }[]) => void = () => {}
+    const debrancher = vi.fn()
+    vi.stubGlobal('PressureObserver', class {
+      constructor(f: typeof dire) { dire = f }
+      observe = () => Promise.reject(new Error('refusé'))
+      disconnect = debrancher
+    })
+    const note = vi.spyOn(journal, 'evenement').mockImplementation(() => {})
+    const fin = ecouter()
+    for (const state of ['nominal', 'nominal', 'serious', 'serious', 'nominal']) dire([{ state }])
+    dire([])
+    expect(note.mock.calls.map(([q]) => q)).toEqual(['processeur à l’aise', 'processeur sous pression', 'processeur à l’aise'])
+    fin()
+    expect(debrancher).toHaveBeenCalledOnce()
+    vi.unstubAllGlobals()
+    note.mockRestore()
+    // un navigateur qui ne sait rien en dire n'empêche rien
+    expect(() => ecouter()()).not.toThrow()
   })
   it('un stockage plein ne casse rien', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {

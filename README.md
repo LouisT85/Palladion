@@ -284,9 +284,28 @@ figeait encore. Le PC, sans frein, met le même temps que le téléphone sur ces
 - **un tiers de calcul en moins à chaque image** (3,65 à 2,42 ms vu du ciel) : la liste de ce qui se dessine se fait
   une fois par image et non une fois par passe.
 
-La cadence baissait aussi après sept minutes, de 60 à 50 images par seconde, même à la finesse la plus basse. L'échauffement
-du téléphone est l'explication la plus probable, sans preuve : le journal note désormais la charge du processeur quand le
-navigateur sait la dire, et le passage par le plan dessiné.
+La cadence baissait aussi après sept minutes, de 60 à 50 images par seconde. On avait d'abord soupçonné l'échauffement du
+téléphone ; tout indique maintenant que c'était la pluie.
+
+**Le journal du soir** (24 décembre 2026, 18 h 55, douze minutes de jeu) confirme les corrections sur le téléphone : 18 à-coups
+au lieu de 73, plus aucun arrêt au-dessus de 200 ms, 166 ms au pire au lieu de 4,7 s. Il montre aussi deux chutes, de 60 à
+45 images par seconde, séparées de quatre minutes de jeu exactement : la durée d'un temps qu'il fait. Le journal ne notait
+pas encore la météo, mais la mesure sur une puce Intel ne laisse guère de doute :
+
+| Une image, en ms | Temps sec | Sous la pluie, avant | Après |
+| --- | --- | --- | --- |
+| Vue du ciel | 70 | 122 | 79 |
+| Derrière le chef | 87 | 125 | 95 |
+
+- **la pluie ne calcule plus que ce qui se voit** : les ronds dans les flaques de près seulement, le reflet des murs là où
+  une flaque brille assez, et les feux du voisinage au lieu de tous (`shaders.ts`, `mouillure`) ;
+- **la première goutte tombe derrière le rideau** : elle faisait repeindre tout le sol sous les yeux du joueur, un arrêt de
+  0,6 s sur la puce Intel, 0,06 s désormais ;
+- **la finesse revient en une vingtaine de secondes** quand la pluie ou la bataille cesse, au lieu de trois minutes ;
+- **les panneaux défilent sans accroc** au téléphone (de 30 à plus de 130 images par seconde sur la puce Intel) : la cité
+  qu'ils cachent ne se redessine qu'une image sur dix, et les vignettes figées ne se réveillent plus ;
+- **les pans de mur touchés pendant un assaut** se bâtissent sur un autre fil, et l'agora se dalle par poignées de pierres ;
+- **le journal dit le temps qu'il fait**, et quand le jeu quitte l'écran ou y revient.
 
 ![À gauche, la finesse où le jeu restait sur le téléphone ; à droite, celle qu'il devrait tenir](docs/telephone-finesse.jpg)
 
@@ -654,7 +673,7 @@ et ce qui le fait bouger. Et tout menu se referme de trois façons : sa **croix*
 | **Contenu** | **41 dilemmes**, **55 missions** en 5 actes verrouillés, **54 hauts faits**, campagne en 5 actes |
 | **Modes** | bac à sable, **campagne « La Chute »**, **siège sans fin**, **défi hebdomadaire** à graine partagée, plus **Nouvelle Partie +** |
 | **Temps** | saisons × 6 météos, cycle jour/nuit, vitesses ×1→×8, pause dès qu'on quitte le jeu, récoltes d'absence jusqu'à 8 h |
-| **Tests** | **1 935 tests** Vitest et **7 parcours** Playwright de bout en bout |
+| **Tests** | **1 945 tests** Vitest et **7 parcours** Playwright de bout en bout |
 | **Sauvegarde** | `localStorage`, 3 emplacements, export/import en texte - aucun serveur, aucun compte |
 
 ## Stack

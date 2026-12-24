@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { champ } from './champ'
 import { couvre, marge, type Cascade } from './cascade'
 import moteur from './moteur.ts?raw'
 
-const carte = (o: Partial<Cascade> = {}): Cascade => ({ vp: new Float32Array(16), r: 23, x: 0, y: 0, z: 0, quand: 0, fixe: true, couche: 0, ...o })
+const carte = (o: Partial<Cascade> = {}): Cascade => ({ vp: new Float32Array(16), r: 23, x: 0, y: 0, z: 0, quand: 0, fixe: true, couche: 0, champ: champ([0, 0, 0], [0, 0, -1], 1, 1), lum: new Float32Array(16), ...o })
 
 describe('une carte d’ombre qui ressert', () => {
   it('ressert tant qu’elle couvre ce que l’on regarde', () => {
@@ -21,7 +22,7 @@ describe('une carte d’ombre qui ressert', () => {
 
   it('le moteur ne reprend la réserve qu’après s’en être assuré', () => {
     // à pied, une carte peinte du ciel n'a rien laissé en réserve : elle ne passe pas pour une carte « encore bonne »
-    expect(moteur).toMatch(/!\(couvre\(v, r, m, fixe\) \|\| \([^\n]*\(!fixe \|\| v\.fixe\)\)\)/)
+    expect(moteur).toMatch(/!\(\(couvre\(v, r, m, fixe\) && reste > 0\) \|\| \([^\n]*\(!fixe \|\| v\.fixe\)\)\)/)
     expect(moteur).toMatch(/if \(this\.cascades\[0\]\.fixe && vues\[0\]\.fixe\) this\.reprendreOmbre/)
     expect(moteur).toMatch(/quand: this\.image, fixe, couche/)
   })

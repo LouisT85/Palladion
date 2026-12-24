@@ -2,10 +2,11 @@ import { alea } from '../components/map/alea'
 import { allegerPeuAPeu, type Loin } from './allege'
 import { CASES, porteeFeu, reperer } from './lueurs'
 import { MAT, orienterBois, PAS, type Maillage } from './maillage'
-import { add, borne, cross, dUnTrait, inverse, mix, mul, norm, ortho, perspective, produit, projeter, regarder, sub, type M4, type V3 } from './maths'
+import { add, borne, cross, dot, dUnTrait, inverse, mix, mix3, mul, norm, ortho, perspective, produit, projeter, regarder, sub, type M4, type V3 } from './maths'
 import { decouper, frole, maniere, ranger, recoller, type Boite, type Decoupe, type Rangs } from './morceaux'
 import { COUCHES, ETENDUE, FS_CUISSON, FS_GUIDE, FS_PENTE, herbier, RAMEAUX, type Couche } from './matieres'
 import { AISANCE, couvre, marge, type Cascade } from './cascade'
+import { aisance, champ, porter, type Champ } from './champ'
 import { fondre, partager } from './flux'
 import { choisir, couper, doser, type Etat } from './tour'
 import * as Peau from './peau'
@@ -231,8 +232,13 @@ const REPOS = [
   [[1, 2, 4], [3, 3, 3]],
 ]
 
-/** une carte qui découvre un peu le bord de ce que l'on regarde sert encore : au-delà de son bord, le shader lit la suivante */
-const TOLERANCE = 0.1
+/** une carte qui découvre un peu le bord de ce que l'on regarde sert encore, le temps que la suivante soit prête ; en parts de son aisance */
+const TOLERANCE = 0.25
+/** de combien on élargit le regard pour choisir ce qui entre dans une carte : en radians, et en mètres vers l'arrière pour chacune */
+const JEU = 0.24
+const RECUL = [2, 4, 8]
+/** entre quelles cotes une ombre peut se poser, et jusqu'à quelle distance on la cherche */
+const COTES = [-12, 40, 450] as const
 
 /**
  * Les paliers, du plus sobre au plus beau. `reglages` est public : on peut les
@@ -344,8 +350,12 @@ export class Moteur {
   /** ce que pèse chaque carte, peinte d'un trait ; et en combien d'images on la peint */
   private poids = [1, 1, 1]
   private durees = { cle: '', l: [1, 1, 1] }
-  /** où l'on regardait à l'image d'avant, vu du soleil : une carte se commence là où l'on va */
-  private visees: { v?: Cascade; x: number; y: number; reste: number; vx: number; vy: number; use: number }[] = []
+  /** où l'on regardait à l'image d'avant, et vers où cela va : une carte se commence là où l'on sera */
+  private elan: { oeil: V3; avant: V3; vo: V3; va: V3 } | null = null
+  /** ce qui reste de large à chaque carte, de 1 à 0, et ce qu'elle en perd par image */
+  private visees: { v?: Cascade; reste: number; use: number }[] = []
+  /** ce dont l'ombre se verra, quand on dessine une carte : voir champ.ts */
+  private utile: ((b: Boite) => boolean) | null = null
   /** les dessins d'ombre, quand on les note au lieu de les faire */
   private carnet: Trait[] | null = null
   /** combien de fois a changé ce qui porte ombre sans bouger */
@@ -799,6 +809,7 @@ export class Moteur {
   private oublierOmbres(): void {
     this.cascades = []
     this.visees = []
+    this.elan = null
     this.ouvrage = null
     this.ombreFixe = 3
     this.ombreLibre = 4
@@ -1686,7 +1697,9 @@ export class Moteur {
   /** dessine ce qui est d'un genre donné et que `vp` peut voir ; `ombre` : seulement ce qui en porte */
   private dessiner(p: Prog, a: Ambiance, genre: Genre, vp: M4, ombre: boolean, tranche = 0, fond = false, passe: Passe = 'tout', zone?: Zone): void {
     const gl = this.gl
-    const vu = voit(vp)
+    const dans = voit(vp)
+    const utile = ombre ? this.utile : null
+    const vu = utile ? (b: Boite) => dans(b) && utile(b) : dans
     if (p.u.uPans) this.panser(p)
     if (p.u.uFondu) gl.uniform3f(p.u.uFondu, 0, 1, 0)
     const { herbe, portee } = PALIERS[this.qualite]
@@ -2040,26 +2053,39 @@ export class Moteur {
     const cle = `${this.qualite}/${enHaut}/${repos}/${this.poids.map((p) => Math.round(Math.log2(p + 1) * 3))}`
     if (this.durees.cle !== cle) this.durees = { cle, l: doser(this.poids.slice(0, nb), repos) }
     const durees = this.durees.l
+    const vu = champ(cam.oeil, avant, (t * this.W) / this.H, t)
 
     const vues = Array.from({ length: nb }, (_, i) => {
       const n = bornes[i]
       const f = bornes[i + 1]
       const c = Math.min(f, ((n + f) * (1 + k * k)) / 2)
       const r = Math.ceil(Math.max(Math.hypot(f - c, f * k), Math.hypot(c - n, n * k)) * 1.03)
-      return { r, m: projeter(lum, add(cam.oeil, mul(avant, c))), fixe: !i && reserve, large: i > 0 || enHaut || reserve }
+      return { c, r, m: projeter(lum, add(cam.oeil, mul(avant, c))), fixe: !i && reserve, large: i > 0 || enHaut || reserve }
     })
+    // où va le regard, d'une image à l'autre
+    let { elan } = this
+    // la vue a sauté d'un lieu à l'autre : ce n'est pas un élan
+    if (elan && (Math.hypot(...sub(cam.oeil, elan.oeil)) > 6 || dot(avant, elan.avant) < 0.8)) elan = null
+    if (elan) {
+      elan.vo = mix3(elan.vo, sub(cam.oeil, elan.oeil), 0.4)
+      elan.va = mix3(elan.va, sub(avant, elan.avant), 0.4)
+    }
+    this.elan = { oeil: cam.oeil, avant, vo: elan?.vo ?? [0, 0, 0], va: elan?.va ?? [0, 0, 0] }
     /** une carte neuve ; `devant` : de combien d'images on prend les devants */
     const tracer = (i: number, devant: number): Cascade => {
-      const { r, m, fixe, large } = vues[i]
+      const { c, r, fixe, large } = vues[i]
       const R = large ? r * AISANCE : r
+      const [jeu, recul] = [JEU, RECUL[i]]
+      const { vo, va } = this.elan!
+      // pas plus loin que la carte ne le permet : elle doit aussi couvrir ce que l'on voit à présent
+      const pousse = Math.max((Math.hypot(...add(vo, mul(va, c))) * devant) / ((R - r) * 0.6 || 1), (Math.hypot(...va) * devant) / (jeu * 0.6), (Math.hypot(...vo) * devant) / (recul * 0.6), 1)
+      const oeil = add(cam.oeil, mul(vo, devant / pousse))
+      const vers = norm(add(avant, mul(va, devant / pousse)))
+      const m = projeter(lum, add(oeil, mul(vers, c)))
       const pas = (2 * R) / this.ombreCote
-      const q = this.visees[i]
-      let [dx, dy] = q && devant ? [q.vx * devant, q.vy * devant] : [0, 0]
-      const trop = Math.hypot(dx, dy) / ((R - r) * 0.7 || 1)
-      if (trop > 1) [dx, dy] = [dx / trop, dy / trop]
-      const x = Math.round((m[0] + dx) / pas) * pas
-      const y = Math.round((m[1] + dy) / pas) * pas
-      return { vp: produit(ortho(x - R, x + R, y - R, y + R, -m[2] - 190, -m[2] + 190), lum), r: R, x, y, z: m[2], quand: this.image, fixe, couche: -1 }
+      const x = Math.round(m[0] / pas) * pas
+      const y = Math.round(m[1] / pas) * pas
+      return { vp: produit(ortho(x - R, x + R, y - R, y + R, -m[2] - 190, -m[2] + 190), lum), r: R, x, y, z: m[2], quand: this.image, fixe, couche: -1, champ: champ(oeil, vers, (t * this.W) / this.H, t, jeu, recul), lum }
     }
     /** d'un trait, et à sa place : personne n'a encore lu cette carte à cette image */
     const dUnCoup = (i: number) => {
@@ -2067,26 +2093,19 @@ export class Moteur {
       const v = tracer(i, 0)
       v.couche = this.cascades[i]?.couche ?? i
       this.cascades[i] = v
-      const o = this.ouvrir(i, v, a, heure)
-      this.avancer(o, a, heure, v.fixe ? this.ombreFixe : v.couche)
+      this.avancer(this.ouvrir(i, v, a, heure), a, heure, v.fixe ? this.ombreFixe : v.couche)
     }
 
     let lointaine = false
     for (let i = nb - 1; i >= 0; i--) {
       const { r, m, fixe, large } = vues[i]
       const v = this.cascades[i]
-      const q = this.visees[i]
       // ce qui lui reste de large, et à quelle vitesse il fond
-      const reste = v ? marge(v, r, m) : 0
-      if (q) {
-        if (q.v === v) q.use = mix(q.use, Math.max(0, q.reste - reste), 0.5)
-        q.v = v
-        q.vx = mix(q.vx, m[0] - q.x, 0.5)
-        q.vy = mix(q.vy, m[1] - q.y, 0.5)
-        q.x = m[0]
-        q.y = m[1]
-        q.reste = reste
-      } else this.visees[i] = { v, x: m[0], y: m[1], reste, vx: 0, vy: 0, use: 0 }
+      const reste = v ? Math.min(aisance(v.champ, vu), marge(v, r, m) / (v.r - v.r / AISANCE)) : 0
+      const q = (this.visees[i] ??= { reste, use: 0 })
+      q.use = !elan ? 0 : q.v === v ? mix(q.use, Math.max(0, q.reste - reste), 0.5) : q.use * 0.9
+      q.v = v
+      q.reste = reste
       if (!v || !large) {
         dUnCoup(i)
         lointaine ||= i > 0
@@ -2095,7 +2114,7 @@ export class Moteur {
       const age = this.image - v.quand
       const garde = enHaut ? nb : 2 * i
       // elle ne vaut plus rien, et son tour ne viendrait pas à temps ; jamais deux cartes lointaines à la fois
-      const perdue = this.hate === true || !(couvre(v, r, m, fixe) || (reste > -TOLERANCE * r && v.r < r * AISANCE * 1.6 && (!fixe || v.fixe)))
+      const perdue = this.hate === true || !((couvre(v, r, m, fixe) && reste > 0) || (reste > -TOLERANCE && v.r < r * AISANCE * 1.6 && (!fixe || v.fixe)))
       if (!perdue || age < garde || (!fixe && lointaine && age < 30)) continue
       dUnCoup(i)
       lointaine ||= i > 0 || enHaut
@@ -2103,39 +2122,32 @@ export class Moteur {
 
     // celle que l'on peint, un peu plus ; ou la suivante
     if (this.hate !== true) {
-      if (!this.ouvrage) {
+      let o = this.ouvrage
+      // on a tourné la tête entre-temps : celle-ci ne servirait plus
+      if (o?.faites && !(couvre(o.v, vues[o.i].r, vues[o.i].m, vues[o.i].fixe) && aisance(o.v.champ, vu) > 0)) o = null
+      if (!o) {
         const i = choisir(vues.map(({ r, m, fixe, large }, i): Etat | null => {
           const v = this.cascades[i]
           if (!large || v.quand === this.image) return null
           const q = this.visees[i]
-          return { age: this.image - v.quand, repos: repos[i], duree: durees[i], reste: couvre(v, r, m, fixe) ? Math.max(0, q.reste) / Math.max(1e-4, q.use) : 0 }
+          return { age: this.image - v.quand, repos: repos[i], duree: durees[i], reste: couvre(v, r, m, fixe) ? Math.max(0, q.reste) / Math.max(1e-5, q.use) : 0 }
         }), this.hate === 'marche')
-        if (i >= 0) this.ouvrage = this.ouvrir(i, tracer(i, durees[i] + 3), a, heure, durees[i])
-      }
-      let o = this.ouvrage
-      // on a tourné la tête entre-temps : celle-ci ne servirait plus
-      if (o && !couvre(o.v, vues[o.i].r, vues[o.i].m, vues[o.i].fixe) && o.faites) o = this.ouvrage = null
-      if (o) {
+        if (i >= 0) o = this.ouvrir(i, tracer(i, durees[i] + 3), a, heure, durees[i])
         // la cité a changé sous nos pinceaux : on reprend tout, d'un trait
-        if (o.cite !== this.cite) this.ouvrage = this.ouvrir(o.i, o.v, a, heure)
-        const q = this.ouvrage!
-        if (this.avancer(q, a, heure, this.ombreLibre)) {
-          this.ouvrage = null
-          // la neuve prend la place de l'ancienne, dont la couche servira à la suivante
-          const libre = this.ombreLibre
-          if (q.v.fixe) {
-            this.ombreLibre = this.ombreFixe
-            this.ombreFixe = libre
-            q.v.couche = this.cascades[q.i].couche
-          } else {
-            this.ombreLibre = this.cascades[q.i].couche
-            q.v.couche = libre
-          }
-          this.cascades[q.i] = q.v
-        }
+      } else if (o.cite !== this.cite) o = this.ouvrir(o.i, o.v, a, heure)
+      this.ouvrage = o
+      if (o && this.avancer(o, a, heure, this.ombreLibre)) {
+        this.ouvrage = null
+        // la neuve prend la place de l'ancienne, dont la couche servira à la suivante
+        const { couche } = this.cascades[o.i]
+        o.v.couche = o.v.fixe ? couche : this.ombreLibre
+        const rendue = o.v.fixe ? this.ombreFixe : couche
+        if (o.v.fixe) this.ombreFixe = this.ombreLibre
+        this.ombreLibre = rendue
+        this.cascades[o.i] = o.v
       }
     }
-    if (this.cascades[0].fixe && vues[0].fixe) this.reprendreOmbre(a, heure)
+    if (this.cascades[0].fixe && vues[0].fixe) this.reprendreOmbre(a, heure, vu)
   }
 
   private lierTraine(p: Prog): void {
@@ -2144,7 +2156,7 @@ export class Moteur {
     if (p.u.uChef) this.gl.uniform2f(p.u.uChef, c?.x ?? 0, c?.z ?? 0)
   }
   /** l'ombre proche : la part immobile, recopiée de sa réserve, et les gens d'aujourd'hui par-dessus */
-  private reprendreOmbre(a: Ambiance, t: number): void {
+  private reprendreOmbre(a: Ambiance, t: number, vu: Champ): void {
     const gl = this.gl
     const n = this.ombreCote
     const v = this.cascades[0]
@@ -2152,15 +2164,17 @@ export class Moteur {
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.ombreFbs[v.couche])
     gl.blitFramebuffer(0, 0, n, n, 0, 0, n, n, gl.DEPTH_BUFFER_BIT, gl.NEAREST)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.ombreFbs[v.couche])
-    this.peupler(0, v, a, t)
+    this.peupler(0, v, a, t, vu)
   }
   /** les gens, dans la carte déjà branchée */
-  private peupler(i: number, v: Cascade, a: Ambiance, t: number): void {
+  private peupler(i: number, v: Cascade, a: Ambiance, t: number, vu: Champ): void {
     const n = this.ombreCote
     this.gl.viewport(0, 0, n, n)
     this.tranche = i
     this.maille = (2 * v.r) / n
+    this.utile = porter(vu, v.lum, ...COTES)
     this.dessiner(this.ombrer('ombreGens', v, a, t), a, 'gens', v.vp, true, i)
+    this.utile = null
   }
   /** branche un programme d'ombre et ce qu'il lui faut */
   private ombrer(nom: string, v: Cascade, a: Ambiance, t: number): Prog {
@@ -2179,9 +2193,10 @@ export class Moteur {
   private ouvrir(i: number, v: Cascade, a: Ambiance, t: number, parts = 1): Ouvrage {
     this.tranche = i
     this.maille = (2 * v.r) / this.ombreCote
+    this.utile = porter(v.champ, v.lum, ...COTES)
     const notes: Trait[] = (this.carnet = [])
     for (const passe of ['solide', 'reste'] as const) this.dessiner(SANS_PROGRAMME, a, 'bati', v.vp, true, i, false, passe)
-    this.carnet = null
+    this.carnet = this.utile = null
     // un même programme peint d'affilée tout ce qui lui revient
     const rang = (c: Trait) => (c.plein ? 0 : 2) + (c.flux ? 0 : 1)
     notes.sort((x, y) => rang(x) - rang(y))
@@ -2242,7 +2257,7 @@ export class Moteur {
     }
     if (++o.faites < o.fins.length) return false
     // les gens en dernier, là où ils sont à présent ; la carte proche d'un chef à pied les reçoit à chaque image
-    if (!o.v.fixe) this.peupler(o.i, o.v, a, t)
+    if (!o.v.fixe) this.peupler(o.i, o.v, a, t, o.v.champ)
     return true
   }
 

@@ -1,3 +1,4 @@
+import type { Champ } from './champ'
 import type { M4 } from './maths'
 
 /** une carte d'ombre déjà peinte */
@@ -13,6 +14,10 @@ export interface Cascade {
   fixe: boolean
   /** où elle est rangée dans la texture des ombres */
   couche: number
+  /** le regard, un peu élargi, pour lequel on l'a peinte : ce dont l'ombre n'y tombe pas n'y est pas */
+  champ: Champ
+  /** la vue du soleil d'alors */
+  lum: M4
 }
 
 /** de combien on élargit une carte pour qu'elle couvre longtemps */

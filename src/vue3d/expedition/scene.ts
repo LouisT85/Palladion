@@ -26,6 +26,7 @@ import * as G from '../personnages'
 import * as B from '../plantes'
 import { Dosage, tailler } from '../dosage'
 import { lireManette } from '../manette'
+import { Ouverture, PATIENCE } from '../ouverture'
 import { promener, Regard, type Mode, type Pose } from '../regard'
 import { CARREAUX, daller } from '../rues'
 import { maillerDouve, R_MUR, SOL_PX, Y_DOUVE, Y_EAU } from '../terrain'
@@ -513,7 +514,7 @@ export class SceneExpedition {
     if (!exp || exp.villageId !== this.v.id) return
     if (!this.pret) {
       const prets = [this.dresser(s, exp), this.divin.preparer(), this.m.pret()]
-      if (prets.includes(false)) return
+      if (prets.includes(false)) return this.ouverture.chantier(ms)
       if (!this.etalonner(ms, w, h, exp)) return
       this.tirer(ms, w, h, exp)
       if (this.prise) this.m.repeter(this.prise.cam, this.amb, this.prise.t)
@@ -536,16 +537,17 @@ export class SceneExpedition {
   private passage = 0
   private essais: Generator<void, void> | null = null
   private prise: { cam: Camera; t: number } | null = null
-  private depuis = 0
+  ouverture = new Ouverture('La colonne approche…')
   /** comme dans la cité : la première fois, on mesure derrière le rideau ce que cette carte sait faire ici */
   private etalonner(ms: number, w: number, h: number, exp: ExpeditionEnCours): boolean {
     if (!this.essais) {
-      if (!this.dosage.ignore(this.m.puce, w * h * devicePixelRatio ** 2, ['expedition'])) return true
-      this.depuis ||= ms
-      if (this.m.enTravaux && ms - this.depuis < 4000) return false
+      const mesurer = this.dosage.ignore(this.m.puce, w * h * devicePixelRatio ** 2, ['expedition'])
+      if (!this.ouverture.tailler(ms, this.m.aPolir, mesurer ? PATIENCE.mesure : this.m.chronometree ? PATIENCE.ordinateur : PATIENCE.telephone)) return false
+      if (!mesurer) return true
       this.tirer(ms, w, h, exp)
       this.essais = this.dosage.etalonner([{ vue: 'expedition', dessiner: (k) => this.prise && this.m.rendre(promener(this.prise.cam, k), this.amb, this.prise.t + k / 60) }], () => this.m.dimensionner(...tailler(w, h, this.dosage.echelle, devicePixelRatio)), () => this.m.finir())
     }
+    this.ouverture.mesurer()
     if (!this.essais.next().done) return false
     this.essais = null
     return true

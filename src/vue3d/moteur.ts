@@ -563,7 +563,7 @@ export class Moteur {
    */
   pret(): boolean {
     // les modèles de loin se préparent pendant que l'on bâtit
-    if (!this.sansTailleur) this.tailler(2)
+    if (!this.sansTailleur) this.tailler(6)
     const lies = this.relier()
     if (!this.cuit && !this.enCours.some((e) => e.nom.startsWith('c-'))) {
       this.cuit = true
@@ -942,6 +942,10 @@ export class Moteur {
   }
   private enMain = new Map<number, ATailler>()
   /** reste-t-il des modèles à réduire ? Tant que oui, la cadence ne dit rien de vrai */
+  /** combien de modèles attendent leur version de loin */
+  get aPolir(): number {
+    return this.aTailler.length + (this.enTaille ? 1 : 0)
+  }
   get enTravaux(): boolean {
     return this.aTailler.length > 0 || !!this.enTaille
   }

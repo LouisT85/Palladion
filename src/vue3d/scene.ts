@@ -45,6 +45,7 @@ import type { Cible } from './paroles'
 import { enPaix, OEUVRE, PAR_RADIAN } from './animation'
 import { cadence, foulee, modelerOutil, OUTILS, poseDe, type Tache } from './travail'
 import { Obstacles } from './obstacles'
+import { Ouverture, PATIENCE } from './ouverture'
 import { auMur, promener, Regard, VUES_TYPES, type But } from './regard'
 import { Cadreur, Relief } from './suivi'
 import * as B from './plantes'
@@ -1095,7 +1096,7 @@ export class Scene3D {
     if (!this.pret) {
       // les trois chantiers avancent de front : aucun n'attend l'autre
       const prets = [this.dresser(), this.divin.preparer(), this.m.pret()]
-      if (prets.includes(false)) return
+      if (prets.includes(false)) return this.ouverture.chantier(ms)
       if (!this.etalonner(ms, w, h)) return
       this.tirer(ms, w, h)
       this.m.repeter(this.cam, this.amb, this.t)
@@ -1105,18 +1106,20 @@ export class Scene3D {
     this.tirer(ms, w, h)
   }
   private essais: Generator<void, void> | null = null
-  private depuis = 0
+  /** ce qui se passe derrière le rideau : voir ouverture.ts */
+  ouverture = new Ouverture('On taille la pierre…')
   /** la première fois, derrière le rideau, on mesure ce que cette carte sait faire ; vrai quand c'est su */
   private etalonner(ms: number, w: number, h: number): boolean {
     if (!this.essais) {
-      if (!this.dosage.ignore(this.m.puce, w * h * devicePixelRatio ** 2, ['pied', 'ciel'])) return true
+      const mesurer = this.dosage.ignore(this.m.puce, w * h * devicePixelRatio ** 2, ['pied', 'ciel'])
       // les modèles de loin d'abord : sans eux, l'image coûte le double
-      this.depuis ||= ms
-      if (this.m.enTravaux && ms - this.depuis < 4000) return false
+      if (!this.ouverture.tailler(ms, this.m.aPolir, mesurer ? PATIENCE.mesure : this.m.chronometree ? PATIENCE.ordinateur : PATIENCE.telephone)) return false
+      if (!mesurer) return true
       this.tirer(ms, w, h)
       const prise = (vue: 'pied' | 'ciel') => ({ vue, dessiner: (k: number) => this.m.rendre(promener(VUES_TYPES[vue], k), this.amb, this.t + k / 60) })
       this.essais = this.dosage.etalonner([prise('pied'), prise('ciel')], () => this.m.dimensionner(...tailler(w, h, this.dosage.echelle, devicePixelRatio)), () => this.m.finir())
     }
+    this.ouverture.mesurer()
     if (!this.essais.next().done) return false
     this.essais = null
     return true

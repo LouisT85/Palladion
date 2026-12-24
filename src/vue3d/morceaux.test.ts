@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { batir } from './cite'
 import { PAS, type Maillage } from './maillage'
-import { orienterBois } from './moteur'
+import { orienterBois } from './maillage'
 import { type Boite, type Decoupe, decouper, frole, recoller } from './morceaux'
 import moteur from './moteur.ts?raw'
 import * as SHADERS from './shaders'

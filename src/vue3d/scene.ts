@@ -325,7 +325,13 @@ export class Scene3D {
         }
       }
       const venus = yield* B.semerPeuAPeu(niv, s.saison, sol, this.vie?.plantes)
-      if (niv.carriere > 0) venus.touffe = new Float32Array([...venus.touffe, ...herbeDeButte(niv.carriere)])
+      if (niv.carriere > 0) {
+        yield
+        const [plaine, butte] = [venus.touffe, herbeDeButte(niv.carriere)]
+        venus.touffe = new Float32Array(plaine.length + butte.length)
+        venus.touffe.set(plaine)
+        venus.touffe.set(butte, plaine.length)
+      }
       yield
       // au-delà de la plaine, on fait place aux champs et l'on plante ce que des mains ont planté
       const v = yield* L.reboiserPeuAPeu(venus)
@@ -1110,7 +1116,7 @@ export class Scene3D {
     this.dosage.doser(brut)
     this.m.dimensionner(...tailler(w, h, this.dosage.echelle, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1))
     // jamais plus fin qu'un pixel et demi : sur un écran d'ordinateur il se casserait en pointillés
-    this.m.trait = Math.max(1.6, (1.35 * this.m.canvas.width) / w)
+    this.m.trait = Math.max(1.6, (1.6 * this.m.canvas.width) / w)
     const s = useGame.getState()
     // le store bat à 4 Hz : on prolonge son horloge entre deux battements
     if (this.horloge.tic !== s.lastSeen) this.horloge = { tic: s.lastSeen, a: ms }

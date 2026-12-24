@@ -3,7 +3,7 @@ import { alleger } from './allege'
 import { batir } from './cite'
 import { MAT, Maillage, PAS } from './maillage'
 import { plante } from './plantes'
-import { orienterBois } from './moteur'
+import { orienterBois } from './maillage'
 import { maillerTerrain } from './terrain'
 
 const floats = (o: Uint8Array) => new Float32Array(o.buffer, o.byteOffset, o.byteLength / 4)

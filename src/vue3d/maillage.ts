@@ -1,6 +1,7 @@
 import { alea } from '../components/map/alea'
 import { bouquet, cloche, lits, rampant, selle } from './chaume'
 import { cross, dot, norm, sub, type V3 } from './maths'
+import type { Decoupe } from './morceaux'
 import { MAT, PAS } from './codes'
 export { MAT, PAS } from './codes'
 
@@ -96,7 +97,7 @@ export class Maillage {
   /** les rives du sommet en cours, posées par `quad` : octet 15 */
   private rive = 0
   /** déjà prêt pour la carte graphique : le téléversement n'a plus rien à calculer */
-  appret?: { boite: [number, number, number, number, number, number]; idx: Uint32Array }
+  appret?: { boite: [number, number, number, number, number, number]; idx: Uint32Array; d?: Decoupe }
   /** le fil du bois est déjà écrit dans les sommets */
   oriente = false
   /** la liste va de ce qui ne sert que de loin à ce qui ne sert que de près : [début du commun, sa fin, longueur totale, fin de ce qui porte ombre] */
@@ -617,4 +618,50 @@ export class Maillage {
   indices(): Uint32Array {
     return new Uint32Array(this.idx)
   }
+}
+
+/**
+ * Le bois rond n'est pas bordé de planches : son fil court d'un bout à l'autre.
+ * Rien ne le dit dans le maillage, mais une surface ronde se reconnaît à ses
+ * normales qui tournent ; le fil suit celle des deux coordonnées où elles ne
+ * tournent pas. Le code va dans l'octet 30, que personne n'écrit.
+ */
+export function orienterBois(m: Maillage): void {
+  if (m.oriente) return
+  m.oriente = true
+  const o = m.tampon()
+  const f = new Float32Array(o.buffer, o.byteOffset, m.n * (PAS / 4))
+  const s = new Int8Array(o.buffer, o.byteOffset, m.n * PAS)
+  let feuilles = 0
+  for (let i = 0; i < m.n; i++) if (o[i * PAS + 28] === MAT.FEUILLE) feuilles++
+  const arbre = feuilles > m.n * 0.3
+  for (let i = 0; i < m.idx.length; i += 3) {
+    const a = m.idx[i]
+    if (o[a * PAS + 28] !== MAT.BOIS || o[a * PAS + 30] & 128) continue // l'écorce d'un arbre sait déjà son fil, fût-il planté dans une cour
+    const b = m.idx[i + 1]
+    const c = m.idx[i + 2]
+    const d = (k: number, j: number) => f[k * 8 + j] - f[a * 8 + j]
+    const [u1, v1, u2, v2] = [d(b, 5), d(b, 6), d(c, 5), d(c, 6)]
+    const det = u1 * v2 - u2 * v1
+    let du = 0
+    let dv = 0
+    if (Math.abs(det) > 1e-9)
+      for (let k = 12; k < 15; k++) {
+        const n1 = (s[b * PAS + k] - s[a * PAS + k]) / 127
+        const n2 = (s[c * PAS + k] - s[a * PAS + k]) / 127
+        du += ((n1 * v2 - n2 * v1) / det) ** 2
+        dv += ((n2 * u1 - n1 * u2) / det) ** 2
+      }
+    const tour = Math.sqrt(Math.max(du, dv)) // l'inverse du rayon
+    let code = 0
+    if (tour > 0.5) {
+      const v = du > dv
+      // l'axe : le long du fil, de combien monte-t-on ?
+      const monte = Math.abs(v ? (d(c, 1) * u1 - d(b, 1) * u2) / det : (d(b, 1) * v2 - d(c, 1) * v1) / det)
+      const ecorce = arbre ? tour < 25 : tour < 7.5 && monte < 0.35
+      code = (v ? 2 : 1) + (ecorce ? 2 : 0)
+    } else if (Math.max(Math.abs(u1), Math.abs(u2), Math.abs(u2 - u1), Math.abs(v1), Math.abs(v2), Math.abs(v2 - v1)) < 0.45) code = 1 // un bout, trop petit pour deux planches
+    for (const k of [a, b, c]) if (code || !o[k * PAS + 30]) o[k * PAS + 30] = code
+  }
+  for (let i = 0; i < m.n; i++) o[i * PAS + 30] &= 127
 }

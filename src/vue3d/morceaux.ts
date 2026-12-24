@@ -31,6 +31,16 @@ export interface Decoupe {
   pare: boolean
   /** dans quel morceau tombe ce point */
   ou: (x: number, z: number) => number
+  /** ce que `ou` consulte quand on a retrouvé des maisons : un autre fil peut l'envoyer, et `lieu` en refait la réponse */
+  grille?: Grille
+}
+export interface Grille {
+  rang: Int32Array
+  nx: number
+  nz: number
+  cote: number
+  x: number
+  z: number
 }
 
 /** ce que le programme des pleins ne sait pas peindre */
@@ -42,6 +52,12 @@ const MENU = 1200
 const QUARTIER = 14
 /** le sol n'a pas de maisons : on le coupe en carrés */
 const CARRE_SOL = 28
+
+/** en deçà, un modèle ne vaut pas qu'on le sépare en maisons */
+const MORCELER = 9000
+/** un modèle assez grand et assez lourd se coupe : `n` est la longueur de sa liste */
+export const maniere = (b: Boite, n: number, genre: string): 'maisons' | 'carres' | 'un' =>
+  Math.max(b[3] - b[0], b[5] - b[2]) <= 9 || n < MORCELER ? 'un' : genre === 'sol' ? 'carres' : genre === 'bati' ? 'maisons' : 'un'
 
 /** trie `idx` : par genre, puis par couche, puis par morceau. `couche(t)` dit celle du t-ième triangle */
 export function ranger(idx: ArrayLike<number>, n: number, k: number, couches: number, separer: boolean, mat: (i: number) => number, couche: (t: number) => number, morceau: (i: number) => number, base = 0): { idx: Uint32Array; rangs: Rangs } {
@@ -82,6 +98,7 @@ export function decouper(o: Uint8Array, idx: ArrayLike<number>, n: number, boite
   const couche = (t: number) => (t * 3 < e ? 0 : t * 3 < corps ? 1 : t * 3 < z ? 2 : 3)
   let ou: Decoupe['ou'] = () => 0
   let k = 1
+  let grille: Grille | undefined
   if (mode === 'carres') {
     // l'horizon s'étend sur un kilomètre : de plus grands carrés, mais des carrés ; d'un seul tenant, ses montagnes se dessinaient jusque dans notre dos
     const [large, long] = [boite[3] - boite[0], boite[5] - boite[2]]
@@ -90,7 +107,10 @@ export function decouper(o: Uint8Array, idx: ArrayLike<number>, n: number, boite
     const nz = Math.max(1, Math.ceil(long / c))
     k = nx * nz
     ou = (x, z) => Math.min(nx - 1, Math.max(0, Math.floor((x - boite[0]) / c))) + nx * Math.min(nz - 1, Math.max(0, Math.floor((z - boite[2]) / c)))
-  } else if (mode === 'maisons') [k, ou] = quartiers(f, idx, n, boite)
+  } else if (mode === 'maisons') {
+    ;[k, grille] = quartiers(f, idx, n, boite)
+    ou = lieu(grille)
+  }
   const morceau = (i: number) => ou(f[i * 8], f[i * 8 + 2])
   const r = ranger(idx, n, k, 4, separer, mat, couche, morceau)
   const boites = Array.from({ length: k }, (): Boite => [1e9, 1e9, 1e9, -1e9, -1e9, -1e9])
@@ -105,11 +125,11 @@ export function decouper(o: Uint8Array, idx: ArrayLike<number>, n: number, boite
           if (v > b[c + 3]) b[c + 3] = v
         }
     }
-  return { idx: r.idx, boites, base: r.rangs, pare: pare !== undefined, ou }
+  return { idx: r.idx, boites, base: r.rangs, pare: pare !== undefined, ou, grille }
 }
 
 /** ce qui se touche au sol ne fait qu'un : des cases qu'on réunit de proche en proche, triangle par triangle */
-function quartiers(f: Float32Array, idx: ArrayLike<number>, n: number, b: Boite): [number, Decoupe['ou']] {
+function quartiers(f: Float32Array, idx: ArrayLike<number>, n: number, b: Boite): [number, Grille | undefined] {
   const cote = Math.max(CASE, (b[3] - b[0]) / 400, (b[5] - b[2]) / 400)
   const nx = Math.ceil((b[3] - b[0]) / cote) + 1
   const nz = Math.ceil((b[5] - b[2]) / cote) + 1
@@ -153,22 +173,26 @@ function quartiers(f: Float32Array, idx: ArrayLike<number>, n: number, b: Boite)
     nom.set(cle, [...(nom.get(cle) ?? []), c])
   }
   const l = [...nom.values()].map((cs) => ({ cs, a: Math.atan2(poids.get(cs[0])![2] / poids.get(cs[0])![0], poids.get(cs[0])![1] / poids.get(cs[0])![0]) })).sort((p, q) => p.a - q.a)
-  if (l.length < 2) return [1, () => 0]
+  if (l.length < 2) return [1, undefined]
   const rang = new Int32Array(nx * nz).fill(-1)
   const deChef = new Map(l.flatMap(({ cs }, i) => cs.map((c): [number, number] => [c, i])))
   for (let c = 0; c < rang.length; c++) if (pere[c] >= 0) rang[c] = deChef.get(chef(c)) ?? -1
-  return [
-    l.length,
-    (x, z) => {
-      const [i, j] = [cx(x), cz(z)]
-      // un panneau de feuillage élargi peut déborder de la maison qu'il couvre : on prend la plus proche
-      for (let r = 0; r < 12; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx += Math.abs(dz) === r ? 1 : 2 * r || 1) {
-        const [u, v] = [i + dx, j + dz]
-        if (u >= 0 && v >= 0 && u < nx && v < nz && rang[u + nx * v] >= 0) return rang[u + nx * v]
-      }
-      return 0
-    },
-  ]
+  return [l.length, { rang, nx, nz, cote, x: b[0], z: b[2] }]
+}
+/** dans quelle maison de la grille tombe un point */
+export function lieu(g: Grille | undefined): Decoupe['ou'] {
+  if (!g) return () => 0
+  const { rang, nx, nz, cote } = g
+  return (x, z) => {
+    const i = Math.min(nx - 1, Math.max(0, Math.floor((x - g.x) / cote)))
+    const j = Math.min(nz - 1, Math.max(0, Math.floor((z - g.z) / cote)))
+    // un panneau de feuillage élargi peut déborder de la maison qu'il couvre : on prend la plus proche
+    for (let r = 0; r < 12; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx += Math.abs(dz) === r ? 1 : 2 * r || 1) {
+      const [u, v] = [i + dx, j + dz]
+      if (u >= 0 && v >= 0 && u < nx && v < nz && rang[u + nx * v] >= 0) return rang[u + nx * v]
+    }
+    return 0
+  }
 }
 
 /** le segment qui va de `a` à `b`, épaissi de `r`, touche-t-il la boîte ? Il vaut mieux se tromper en disant oui */

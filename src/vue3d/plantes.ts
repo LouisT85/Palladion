@@ -5,7 +5,7 @@ import { RAMEAUX, type Rameau } from './matieres'
 import { borne, bruit, cross, dUnTrait, fbm, mix, norm, sub, type V3 } from './maths'
 import { arbre, FORMES } from './vergers'
 import { border as margeller, MARGELLES, pierrer } from './rues'
-import { CLOTURES, clore, courbe, DEMI_VOIE, ecart, VARIANTES, type Point } from './voirie'
+import { abords, CLOTURES, clore, courbe, DEMI_VOIE, ecart, VARIANTES, type Point } from './voirie'
 import { fleurir, fleurirPre, FLEURS, herbesFolles, lame } from './fleurs'
 import { ROUTES, surPont, LIEUX, auLarge, hauteur, lit, parcelles, ENCLOS, versRoute, voirie, type PlanSol } from './terrain'
 import type { Voirie } from './rues'
@@ -226,8 +226,9 @@ export function* semerPeuAPeu(niv: Record<BuildingId, number>, saison: Saison3D,
     l[e].push(x, y, z, R() * 6.28, t, t, t * (0.9 + R() * 0.2), k, R() * 6.28, 0, 0, 0)
   }
   const batis = Object.entries(LIEUX).filter(([b]) => b !== 'remparts').map(([, v]) => v)
+  const labours = parcelles(4)
   const champ = (x: number, z: number) =>
-    (Math.abs(x - ENCLOS.x) < 4.5 && Math.abs(z - ENCLOS.z) < 4) || parcelles(4).some((p) => Math.abs(x - p.x) < p.w / 2 + 1.4 && Math.abs(z - p.z) < p.d / 2 + 1.4)
+    (Math.abs(x - ENCLOS.x) < 4.5 && Math.abs(z - ENCLOS.z) < 4) || labours.some((p) => Math.abs(x - p.x) < p.w / 2 + 1.4 && Math.abs(z - p.z) < p.d / 2 + 1.4)
   // une clairière s'ouvre devant la scierie, sinon sa propre forêt la cache
   const clairiere = (x: number, z: number) => Math.abs(x - LIEUX.scierie.x + 2) < 11 && z > LIEUX.scierie.z - 5 && z < LIEUX.scierie.z + 17
   const libre = (x: number, z: number, marge: number) =>
@@ -328,28 +329,31 @@ function* border(l: Record<string, number[]>, niv: Record<BuildingId, number>, s
   const axe = courbe(route, 0.1)
   // la vieille voie a perdu des pierres ; la cité la relève en grandissant, et pave ses rues à son tour
   const v = sol.voirie ?? voirie(niv)
-  pierrer(l, v, ROUTES as Point[][], y, niv.remparts, (x, z) => douve && surPont(x, z, 0.36))
+  yield* pierrer(l, v, ROUTES as Point[][], y, niv.remparts, (x, z) => douve && surPont(x, z, 0.36))
   yield
   margeller(l, v, y)
   yield
   caillouter(l, v, douve)
   yield
   // rien ne pousse sur une autre route, dans un champ, au pied des autels de la porte, ni dans la ville
-  const champs = (x: number, z: number) => parcelles(4).some((p) => Math.abs(x - p.x) < p.w / 2 + 1 && Math.abs(z - p.z) < p.d / 2 + 1)
-  const autres = ROUTES.slice(1).map((r) => courbe(r, 0.4))
-  const herbeux = (x: number, z: number) => Math.hypot(x, z) > 40.5 && !champs(x, z) && auLarge(x, z) < -7 && autres.every((c) => ecart(c, x, z).d > 1.6)
-  fleurir(l, route, saison, { y, libre: (x, z) => herbeux(x, z) && ecart(axe, x, z).d > DEMI_VOIE - 0.1, demi: DEMI_VOIE, large: 2.6, dense: 24 }, 51)
+  const labours = parcelles(4)
+  const champs = (x: number, z: number) => labours.some((p) => Math.abs(x - p.x) < p.w / 2 + 1 && Math.abs(z - p.z) < p.d / 2 + 1)
+  const surAutre = abords(ROUTES.slice(1).map((r) => courbe(r, 0.4)), 1.6)
+  // la grand-route, de plus en plus large : ses pavés, son talus, le pré
+  const [surVoie, surTalus, surPre] = [DEMI_VOIE - 0.1, 2.6, DEMI_VOIE + 0.4].map((r) => abords([axe], r))
+  const herbeux = (x: number, z: number) => Math.hypot(x, z) > 40.5 && !champs(x, z) && auLarge(x, z) < -7 && !surAutre(x, z)
+  fleurir(l, route, saison, { y, libre: (x, z) => herbeux(x, z) && !surVoie(x, z), demi: DEMI_VOIE, large: 2.6, dense: 24 }, 51)
   for (const i of [6, 7, 8]) {
     yield
-    const moi = courbe(ROUTES[i], 0.4)
-    fleurir(l, ROUTES[i], saison, { y, libre: (x, z) => Math.hypot(x, z) > 40.5 && !champs(x, z) && auLarge(x, z) < -7 && ecart(moi, x, z).d > 1.1 && ecart(axe, x, z).d > 2.6 && sol.herbe(x, z), demi: 1.15, large: 1.7, dense: 5 }, 52 + i)
+    const surMoi = abords([courbe(ROUTES[i], 0.4)], 1.1)
+    fleurir(l, ROUTES[i], saison, { y, libre: (x, z) => Math.hypot(x, z) > 40.5 && !champs(x, z) && auLarge(x, z) < -7 && !surMoi(x, z) && !surTalus(x, z) && sol.herbe(x, z), demi: 1.15, large: 1.7, dense: 5 }, 52 + i)
   }
   yield
   fleurirPre(l, saison, 9000, (r) => {
     const a = r() * 6.28
     const q = 41 + r() * 50
     return [Math.cos(a) * q, Math.sin(a) * q]
-  }, (x, z) => herbeux(x, z) && ecart(axe, x, z).d > DEMI_VOIE + 0.4 && sol.herbe(x, z), y, 60)
+  }, (x, z) => herbeux(x, z) && !surPre(x, z) && sol.herbe(x, z), y, 60)
   // ceux du pays, et eux seuls : l'olivier d'abord, le cyprès qui jalonne, le chêne, le pin parasol, le grenadier et le laurier-rose
   const planter = (e: string, x: number, z: number, k: number) => {
     l[e].push(x, y(x, z), z, R() * 6.28, 1, 1, 1, k, R() * 6.28, 0, 0, 0)

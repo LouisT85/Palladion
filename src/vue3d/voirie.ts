@@ -76,6 +76,32 @@ export function ecart(l: readonly Pas[], x: number, z: number): { d: number; cot
   return { d: Math.sqrt(m), cote: Math.sign((x - p.x) * -p.dz + (z - p.z) * p.dx) || 1, i }
 }
 
+/**
+ * « Suis-je à moins de `r` d'une de ces routes ? » : la question de chaque fleur du pré, posée quatre-vingt mille
+ * fois quand un chantier s'achève. Chaque pas de route s'inscrit dans les neuf cases qu'il peut atteindre ;
+ * on ne lit donc que la sienne, presque toujours vide.
+ */
+export function abords(routes: readonly (readonly Pas[])[], r: number): (x: number, z: number) => boolean {
+  const cases = new Map<number, Pas[]>()
+  const cle = (i: number, j: number) => i * 65536 + j
+  for (const l of routes)
+    for (const p of l) {
+      const [i, j] = [Math.floor(p.x / r), Math.floor(p.z / r)]
+      for (let a = -1; a <= 1; a++)
+        for (let b = -1; b <= 1; b++) {
+          const k = cle(i + a, j + b)
+          const q = cases.get(k)
+          if (q) q.push(p)
+          else cases.set(k, [p])
+        }
+    }
+  return (x, z) => {
+    const l = cases.get(cle(Math.floor(x / r), Math.floor(z / r)))
+    if (l) for (const p of l) if (Math.sqrt((p.x - x) ** 2 + (p.z - z) ** 2) <= r) return true
+    return false
+  }
+}
+
 export type Point = [number, number]
 /** un rang du profil d'une pierre : retrait depuis le bord, cote, clarté, poli (0 à 1) */
 export type Rang = [retrait: number, y: number, clarte: number, poli: number]

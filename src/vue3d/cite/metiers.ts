@@ -1269,8 +1269,10 @@ function relief(gradins: number): { butte: (x: number, z: number) => number; zh:
   return { butte, zh, assise }
 }
 
-/** l'herbe du dos de la butte : les mêmes touffes que la plaine, au même format que `semer` */
-export function herbeDeButte(n: number): number[] {
+let butteHerbue: { n: number; l: Float32Array } | null = null
+/** l'herbe du dos de la butte : les mêmes touffes que la plaine, au même format que `semer` ; tant que la carrière ne change pas, la même herbe */
+export function herbeDeButte(n: number): Float32Array {
+  if (butteHerbue?.n === n) return butteHerbue.l
   const R = alea(6900 + n)
   const { assise } = relief(n + 1)
   const { x: lx, z: lz, lacet } = LIEUX.carriere
@@ -1281,7 +1283,8 @@ export function herbeDeButte(n: number): number[] {
     const y = assise(u, v)
     if (y !== null && y > 0.4) l.push(lx + u * c + v * s, y0 + y, lz - u * s + v * c, R() * TAU, 1, 1, 1, 1.1 + R() * 0.9, R() * TAU, 0, 0, 0)
   }
-  return l
+  butteHerbue = { n, l: new Float32Array(l) }
+  return butteHerbue.l
 }
 
 /** la butte naturelle, et la taille en gradins qu'on y a ouverte : une seule nappe */

@@ -5,7 +5,7 @@ export function Attente({ mot, boite }: { mot: string; boite: RefObject<HTMLDivE
   return (
     <div className="v3d-attente" ref={boite} role="status">
       <p>{mot}</p>
-      <div className="v3d-jauge" aria-hidden="true">
+      <div className="v3d-attente-jauge" aria-hidden="true">
         <i />
       </div>
     </div>

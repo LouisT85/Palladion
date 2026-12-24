@@ -175,7 +175,8 @@ export function pave(v: number, fin = true, infime = false): Maillage {
     ? [[0, -0.15, 0.3, 0], [-0.012, -0.066, 0.52, 0], [0.004, -0.03, 0.82, 0.05], [0.03, -0.008, 1, 0.35], [0.085, 0.005, 1.05, 0.8], [0.24, 0.014, 1, 1]]
     : infime
       ? [[0, -0.06, 0.55, 0.05], [0.05, 0.002, 1.02, 0.7]]
-      : [[0.01, -0.12, 0.34, 0], [0, -0.032, 0.8, 0.1], [0.07, 0.002, 1.02, 0.7]]
+      : // le dessus reste plat : sans son dernier rang, l'épaule gagnait toute la pierre et la route s'assombrissait
+        [[0.01, -0.12, 0.34, 0], [0, -0.032, 0.82, 0.1], [0.035, -0.004, 1.01, 0.5], [0.12, 0.008, 1.03, 0.85]]
   const ton: Teinte = [205, 194, 176]
   if (v !== FENDU) {
     tailler(m, bord, profil, ton, { relief })

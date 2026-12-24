@@ -6,7 +6,9 @@ import { add, borne, cross, inverse, mix, mul, norm, ortho, perspective, produit
 import { decouper, frole, maniere, ranger, recoller, type Boite, type Decoupe, type Rangs } from './morceaux'
 import { COUCHES, ETENDUE, FS_CUISSON, FS_GUIDE, FS_PENTE, herbier, RAMEAUX, type Couche } from './matieres'
 import { AISANCE, couvre, type Cascade } from './cascade'
+import { Masque, Sondeur } from './masque'
 import * as Peau from './peau'
+import type { Plein } from './pleins'
 import { enEntiers } from './precision'
 import * as G from './gazon'
 import * as S from './shaders'
@@ -82,6 +84,8 @@ export interface Objet {
   legers?: Leger[]
   /** pour un sol : jusqu'où il monte et descend, case par case */
   releve?: Peau.Hauteurs
+  /** ce qu'il a de plein, qui cache le reste : voir pleins.ts */
+  plein?: Plein
 }
 /** le modèle de loin (voir allege.ts) : la maille de ses cases, et ses deux couches, ce qui porte ombre puis le reste */
 interface Leger {
@@ -381,6 +385,9 @@ export class Moteur {
   champ = 0
   /** embrasement du ciel par la foudre, 0..1 */
   flash = 0
+  /** ce que les murs cachent à l'œil : voir masque.ts */
+  readonly masque = new Masque()
+  readonly sondeur = new Sondeur()
   vp: M4 = new Float32Array(16)
   inv: M4 = new Float32Array(16)
 
@@ -823,6 +830,7 @@ export class Moteur {
     }
     this.objets.set(cle, o)
     this.promettre(o, m)
+    if (cle === 'terrain' || (o.genre === 'bati' && o.n > 1500)) this.sondeur.demander(cle, o, m)
     return o
   }
   /** un modèle assez lourd aura sa version de loin ; elle se taille plus tard, sans retarder l'ouverture */
@@ -837,7 +845,7 @@ export class Moteur {
   }
   /** taille les versions de loin en attente, `ms` millisecondes par image au plus */
   private tailler(ms: number): void {
-    if (!this.aTailler.length && !this.enTaille) return
+    if (!this.aTailler.length && !this.enTaille) return this.sondeur.avancer()
     this.confier()
     const fin = performance.now() + ms
     while (performance.now() < fin) {
@@ -980,7 +988,7 @@ export class Moteur {
    * Ce qu'on dessine d'un objet, en plages de sa liste : chaque maison qui se voit, au modèle que sa
    * distance demande. `franche(b)` : rien n'y est à effacer entre l'œil et le chef.
    */
-  private plages(o: Objet, passe: Passe, vu: (b: Boite) => boolean, ecart: (b: Boite) => number, detail: number, ombre: boolean, pare: boolean, franche: (b: Boite) => boolean, zone: Zone): number[] {
+  private plages(o: Objet, passe: Passe, vu: (b: Boite) => boolean, masque: Masque | null, ecart: (b: Boite) => number, detail: number, ombre: boolean, pare: boolean, franche: (b: Boite) => boolean, zone: Zone): number[] {
     const l: number[] = []
     const { boites, base } = o.d
     // le sol se recoud d'un carré à l'autre : tous au même modèle, sans quoi une fente s'ouvrirait
@@ -996,7 +1004,15 @@ export class Moteur {
       const rangs = q ? q.rangs : base
       // de loin, l'esquisse remplace ce qui ne se lit que de près
       const [de, fin] = q ? [0, pare ? 0 : 1] : e > detail ? [0, pare ? 1 : 2] : [1, pare ? 1 : 3]
-      for (let g = passe === 'reste' && libre ? 1 : 0; g < (passe === 'solide' ? 1 : 2); g++) for (let c = de; c <= fin; c++) l.push(rangs[g][c][k], rangs[g][c][k + 1])
+      // un mur le cache-t-il ? On ne le demande que s'il y a quelque chose à dessiner
+      let su = !masque || boites.length < 2 || !!o.chute
+      morceau: for (let g = passe === 'reste' && libre ? 1 : 0; g < (passe === 'solide' ? 1 : 2); g++)
+        for (let c = de; c <= fin; c++) {
+          if (rangs[g][c][k] >= rangs[g][c][k + 1]) continue
+          if (!su && masque!.cache(b)) break morceau
+          su = true
+          l.push(rangs[g][c][k], rangs[g][c][k + 1])
+        }
     }
     return recoller(l)
   }
@@ -1546,7 +1562,10 @@ export class Moteur {
   /** dessine ce qui est d'un genre donné et que `vp` peut voir ; `ombre` : seulement ce qui en porte */
   private dessiner(p: Prog, a: Ambiance, genre: Genre, vp: M4, ombre: boolean, tranche = 0, fond = false, passe: Passe = 'tout', zone?: Zone): void {
     const gl = this.gl
-    const vu = voit(vp)
+    const dans = voit(vp)
+    // ce qu'un mur cache ne part pas à la carte ; les ombres, elles, viennent d'ailleurs que de l'œil
+    const masque = ombre || !this.masque.actif || genre === 'voile' || genre === 'dieu' ? null : this.masque
+    const vu = masque ? (b: Boite) => dans(b) && !masque.cache(b) : dans
     if (p.u.uPans) {
       const d = new Float32Array(16)
       d.set((this.divin?.pans ?? []).slice(0, 16))
@@ -1564,7 +1583,7 @@ export class Moteur {
     const nette = ombre || !(sujet[3] > 0) || genre !== 'bati' ? () => true : (b: Boite) => !frole(b, yeux, sujet, sujet[3] + 0.05)
     const etal: [string, Objet][] = []
     if (passe !== 'arbre')
-      for (const g of ombre && genre === 'bati' ? (['bati', 'herbe'] as const) : [genre]) for (const q of this.etals.get(g) ?? []) if (vu(q[1].boite)) etal.push(q)
+      for (const g of ombre && genre === 'bati' ? (['bati', 'herbe'] as const) : [genre]) for (const q of this.etals.get(g) ?? []) if ((q[1].chute ? dans : vu)(q[1].boite)) etal.push(q)
     // du plus proche au plus lointain : ce que l'on peint d'abord cache le reste ; à égalité, le plus petit, qui est devant
     if (!ombre && etal.length > 1) {
       const rang = new Map(etal.map(([, o]) => [o, ecart(o.boite) + (o.boite[3] - o.boite[0]) * 1e-3]))
@@ -1575,7 +1594,7 @@ export class Moteur {
       const entier = o.genre === 'bati' && o.coupe > 9e3 && !o.chute
       if (passe === 'solide' && !entier) continue
       // ce qui double un volume n'a pas besoin d'ombre à soi
-      const l = this.plages(o, passe, vu, ecart, detail, ombre, (ombre || fond) && o.d.pare, entier ? nette : () => false, zone)
+      const l = this.plages(o, passe, dans, masque, ecart, detail, ombre, (ombre || fond) && o.d.pare, entier ? nette : () => false, zone)
       if (!l.length) continue
       gl.uniform4f(p.u.uMod, o.montee, o.coupe, a.vent, o.chute)
       if (p.u.uSurvol) gl.uniform1f(p.u.uSurvol, o.survol)
@@ -1640,7 +1659,7 @@ export class Moteur {
         modele = l
       }
       for (const c of g.carres) {
-        if (!vu(c.boite) || (zone && ecart(c.boite) > LOIN_BATI[this.qualite] !== (zone === 'loin'))) {
+        if ((zone && ecart(c.boite) > LOIN_BATI[this.qualite] !== (zone === 'loin')) || !vu(c.boite)) {
           trou += zone ? 1e9 : c.nb
           continue
         }
@@ -2085,6 +2104,7 @@ export class Moteur {
     }
 
     // ── 2. La scène : le bâti d'abord, il cache beaucoup de sol
+    this.masque.lever(cam.oeil, cam.cible, cam.fov, this.W / this.H, this.sujet, this.etals.get('bati'), this.objets)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.ms.fb)
     gl.viewport(0, 0, this.W, this.H)
     gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT)
@@ -2353,6 +2373,7 @@ export class Moteur {
   detruire(): void {
     this.tailleur?.terminate()
     this.tailleur = null
+    this.sondeur.fermer()
     this.aTailler = []
     this.jeterCibles()
     for (const o of this.objets.values()) this.jeter(o)

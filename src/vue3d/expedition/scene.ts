@@ -9,10 +9,11 @@ import type { HeroId, UnitId } from '../../game/types'
 import { border } from '../abords'
 import { ambianceDe } from '../ambiance'
 import { Bataille, type Lieu } from '../bataille'
-import { batirRemparts, enMer, navire, RONDE, type Decor } from '../cite'
+import { enMer, navire, RONDE, type Decor } from '../cite'
 import { Atelier } from '../cite/commun'
 import { Finitions } from '../cite/finitions'
 import { tracer } from '../cite/murs'
+import { remparer } from '../cite/relais'
 import { souches } from '../cite/vie'
 import { Divin } from '../divin'
 import { MODELES } from '../engins'
@@ -52,6 +53,7 @@ function pavoiser(m: Maillage): void {
   const b = m.tampon()
   for (let o = 16; o < m.n * PAS; o += PAS) if (b[o] === 0x3d && b[o + 1] === 0x66 && b[o + 2] === 0x88) b.set(C.rouge, o)
 }
+const abattu = (exp: ExpeditionEnCours, id: string): boolean => (exp.ouvrages?.find((o) => o.id === id)?.hp ?? 1) <= 0
 /** jusqu'où l'on distingue l'arête abattue d'un pavé, au palier 2 */
 const PRES = 15
 /** le temps qu'un édifice met à s'abattre */
@@ -90,12 +92,12 @@ export class SceneExpedition {
   private debout = new Map<string, Decor & { m: Maillage }>()
   private ruines = new Map<string, Decor & { m: Maillage }>()
   private chutes = new Map<string, number>()
-  private fixe: Atelier
-  private camp: Atelier
+  private fixe = new Atelier(new Maillage(31))
+  private camp = new Atelier(new Maillage(32))
   /** ce qui dépend de la saison au pied des maisons, et les troncs de la place, que l'on ne dessine pas */
   private cours = new Atelier(new Maillage(33))
   private troncs = new Maillage(1)
-  private flotte: Quad[]
+  private flotte: Quad[] = []
   /** le petit mobilier des maisons, que l'on ne voit que de près */
   private finitions: Finitions
 
@@ -105,51 +107,14 @@ export class SceneExpedition {
     const m = (this.m = new Moteur(canvas))
     this.dosage = new Dosage(m)
     this.dosage.regarder('expedition')
-    for (const [k, f, ombre] of MODELES) m.grouper(k, f(), ombre)
-    // ceux qui poussent les béliers
-    m.grouper('civil', G.incarner(G.personnage('civil')))
-    m.grouper('civil~', G.incarner(G.avecFinesse(0, () => G.personnage('civil'))))
-    m.grouper('navire', navire())
-    m.grouper('rocher', B.rocher())
-    m.grouper('touffe', B.touffe(), false, undefined, [0, 28])
-    m.grouper('touffe~', B.touffe(true), false, undefined, [28, 1e9])
-    // les pierres, les fleurs et les clôtures de nos routes, puis ce que ce pays-ci a de plus
-    border(m)
-    // ici la troupe est partout dans l'image, et c'est elle qui coûte : la pierre passe plus tôt à son modèle léger
-    for (let i = 0; i < VARIANTES; i++) {
-      m.grouper(`pave${i}`, pave(i, true), true, undefined, [0, PRES])
-      m.grouper(`pave${i}~`, pave(i, false), false, undefined, [PRES, 1e9])
-    }
-    for (const [k, a, ombre, bande] of [...bornes(), ...(t === 'cote' || t === 'ile' ? laisse() : [])]) m.grouper(k, a, ombre, undefined, bande)
     this.finitions = new Finitions(m)
-    if (t !== 'ile') m.poserPays(peindrePays(t))
-    const feu = new Atelier(new Maillage(3))
-    feu.flamme(0, 0, 0, 1, 0)
-    m.grouper('brasier', feu.m, false)
     for (const k of FILES) this.files[k] = new File12()
-
     const douve = v.mur >= 3
-    const mer = S.maillerMer(t)
-    if (mer) m.poserEau('mer', ...mer)
-    // sur l'éperon, le fossé est sec : l'eau n'y monterait pas
-    if (douve && t !== 'colline') m.poserEau('douve', ...maillerDouve())
-
     this.bourg = bourgDe(v)
-    this.fixe = new Atelier(new Maillage(31))
-    this.bourg.fixe(this.fixe)
-    m.poser('bourg', this.fixe.m)
-    this.camp = new Atelier(new Maillage(32))
-    this.tentes = camper(this.camp, t)
-    this.bati = [...this.bourg.pieces, ...this.bourg.bati, ...this.tentes]
-    m.poser('camp', this.camp.m)
-    this.plan = voirieDe(v, [...this.bourg.pieces, ...this.bourg.bati])
-    m.poser('terrain', S.maillerTerrain(t, douve, this.plan))
-    this.daller()
-    this.flotte = navires(v)
-    this.m.coques = this.flotte.map(([x, z, a, k]) => enMer('navire', x, z, a, k))
+    this.taches.set('place', this.batir())
 
     const r = this.regard
-    r.pays = { hauteur: (x, z, d) => (this.bute(x, z) ? -9999 : S.hauteur(t, x, z, d)), eau: mer ? Y_EAU : -999, fond: -99 }
+    r.pays = { hauteur: (x, z, d) => (this.bute(x, z) ? -9999 : S.hauteur(t, x, z, d)), eau: S.maillerMer(t) ? Y_EAU : -999, fond: -99 }
     r.douve = douve
     r.mur = v.mur > 0
     r.mode = 'pied'
@@ -201,6 +166,101 @@ export class SceneExpedition {
       },
     })
   }
+  /**
+   * Ce qui ne tient pas dans une image : la place à bâtir, l'enceinte à refaire, les obstacles à relire. Chacun
+   * avance un peu à chaque image, dans l'ordre où on l'a demandé ; une demande neuve remplace l'ancienne du même nom.
+   */
+  private taches = new Map<string, Generator<void | 'attend', void>>()
+  /** travaille `ms` millisecondes au plus ; vrai s'il ne reste rien à faire */
+  private travailler(ms: number): boolean {
+    const fin = performance.now() + ms
+    for (const [k, g] of this.taches) {
+      for (;;) {
+        const q = g.next()
+        if (q.done && this.taches.get(k) === g) this.taches.delete(k)
+        if (q.done || q.value === 'attend') break
+        if (performance.now() >= fin) return false
+      }
+      if (performance.now() >= fin) break
+    }
+    return !this.taches.size
+  }
+  /** ce que toute place demande, quelle que soit la saison ; d'un trait, le rideau restait figé une demi-seconde */
+  private *batir(): Generator<void, void> {
+    const { m, v, bourg } = this
+    const t = v.terrain
+    for (const [k, f, ombre] of MODELES) {
+      m.grouper(k, f(), ombre)
+      yield
+    }
+    // ceux qui poussent les béliers
+    m.grouper('civil', G.incarner(G.personnage('civil')))
+    m.grouper('civil~', G.incarner(G.avecFinesse(0, () => G.personnage('civil'))))
+    yield
+    m.grouper('navire', navire())
+    m.grouper('rocher', B.rocher())
+    m.grouper('touffe', B.touffe(), false, undefined, [0, 28])
+    m.grouper('touffe~', B.touffe(true), false, undefined, [28, 1e9])
+    yield
+    // les pierres, les fleurs et les clôtures de nos routes, puis ce que ce pays-ci a de plus
+    border(m)
+    yield
+    // ici la troupe est partout dans l'image, et c'est elle qui coûte : la pierre passe plus tôt à son modèle léger
+    for (let i = 0; i < VARIANTES; i++) {
+      m.grouper(`pave${i}`, pave(i, true), true, undefined, [0, PRES])
+      m.grouper(`pave${i}~`, pave(i, false), false, undefined, [PRES, 1e9])
+      yield
+    }
+    for (const [k, a, ombre, bande] of [...bornes(), ...(t === 'cote' || t === 'ile' ? laisse() : [])]) m.grouper(k, a, ombre, undefined, bande)
+    yield
+    if (t !== 'ile') m.poserPays(peindrePays(t))
+    const feu = new Atelier(new Maillage(3))
+    feu.flamme(0, 0, 0, 1, 0)
+    m.grouper('brasier', feu.m, false)
+    yield
+    const douve = v.mur >= 3
+    const mer = S.maillerMer(t)
+    if (mer) m.poserEau('mer', ...mer)
+    // sur l'éperon, le fossé est sec : l'eau n'y monterait pas
+    if (douve && t !== 'colline') m.poserEau('douve', ...maillerDouve())
+    yield
+    bourg.fixe(this.fixe)
+    yield
+    m.poser('bourg', this.fixe.m)
+    yield
+    this.tentes = camper(this.camp, t)
+    this.bati = [...bourg.pieces, ...bourg.bati, ...this.tentes]
+    m.poser('camp', this.camp.m)
+    yield
+    this.plan = voirieDe(v, [...bourg.pieces, ...bourg.bati])
+    yield
+    const sol = S.maillerTerrain(t, douve, this.plan)
+    yield
+    m.poser('terrain', sol)
+    yield
+    yield* this.daller()
+    this.flotte = navires(v)
+    m.coques = this.flotte.map(([x, z, a, k]) => enMer('navire', x, z, a, k))
+    // chaque ouvrage, debout ou déjà en ruine si l'on rouvre la vue en pleine bataille
+    const exp = useGame.getState().expedition
+    for (const p of bourg.pieces) {
+      const tombe = !!exp && abattu(exp, p.id)
+      const a = this.modeler(p, tombe)
+      yield
+      ;(tombe ? this.ruines : this.debout).set(p.id, a)
+      m.poser(`${tombe ? 'r' : 'p'}-${p.id}`, a.m)
+      yield
+    }
+    this.dressee = true
+  }
+  private dressee = false
+  /** ce qui arrête les pas a changé : on relit la place, sans arrêter l'image */
+  private relire(): void {
+    this.taches.set('obstacles', this.relever())
+  }
+  private *relever(): Generator<void, void> {
+    this.regard.obstacles = yield* Obstacles.dresser([this.fixe.m, this.camp.m, this.cours.m, this.troncs, ...[...this.debout.values(), ...this.ruines.values()].map((d) => d.m)])
+  }
   /** tous ceux qui tiennent debout, là où on les voit */
   private hommes(exp: ExpeditionEnCours): Homme[] {
     return exp.battle.fighters.flatMap((f) => {
@@ -215,9 +275,9 @@ export class SceneExpedition {
     const p = o && this.bourg.pieces.find((q) => q.id === o.id)
     return p ? [p.x, p.z] : [0, 0]
   }
-  private bati: S.Emprise[]
-  private plan: Plan
-  private tentes: S.Emprise[]
+  private bati: S.Emprise[] = []
+  private plan!: Plan
+  private tentes: S.Emprise[] = []
   private oeil: V3 | null = null
   private cape = new Traine()
   /** à qui le chef parle */
@@ -289,7 +349,7 @@ export class SceneExpedition {
   }
 
   /** la place dallée pierre à pierre : à neuf dans son lit, ou de vieilles dalles que l'herbe a disjointes, posées sur la terre */
-  private daller(): void {
+  private *daller(): Generator<void, void> {
     const { m, plan, bourg } = this
     const { belle, teinte } = plan.voie
     // sous un temple, un donjon, une maison, nulle dalle ne se voit
@@ -300,6 +360,7 @@ export class SceneExpedition {
     }, (x, z) => Math.max(lisse(3.4, 0.6, Math.abs(z - 1)), 0.4 * bruit(x * 0.4, z * 0.4))) : []
     for (let i = 0; i < CARREAUX; i++) {
       if (!l[i]) continue
+      yield
       const d = new Float32Array([l[i].x, belle ? 0 : 0.028, l[i].z, 0, ...teinte, 1, 1, 1, 0, 0])
       for (const [k, a, bande] of [[`dalles${i}`, l[i].pres, [0, PRES]], [`dalles${i}~`, l[i].loin, [PRES, 1e9]]] as const) {
         m.grouper(k, a, false, undefined, [...bande])
@@ -314,6 +375,57 @@ export class SceneExpedition {
     return a
   }
 
+  /** ce que la saison change : le sol, ce qui y pousse, le désordre des cours */
+  private *semer(saison: Etat['saison']): Generator<void, void> {
+    const { v, m, bourg } = this
+    const sol = (this.sol ??= yield* S.dessinerSol(v.terrain, v.mur, this.plan, this.bati))
+    yield
+    m.poserSol(sol.px, SOL_PX)
+    yield
+    const brut = S.semer(v.terrain, v.id.length * 13 + v.id.charCodeAt(0), v.mur >= 3, saison, sol, bourg.arbres, this.bati)
+    yield
+    const { semis, solides } = orner(v, saison, sol, this.bati, brut)
+    yield
+    this.ranger(solides)
+    for (const [k, a, ombre, bande] of vivants(saison, (e) => VIVANTS.some((f) => f === e) && Object.keys(semis).some((q) => q.startsWith(e)))) m.grouper(k, a, ombre, undefined, bande)
+    yield
+    if (semis.ble) {
+      m.grouper('ble', B.moisson(saison), false, undefined, [0, 26])
+      m.grouper('ble~', B.moisson(saison, true), true, undefined, [26, 1e9])
+      yield
+    }
+    for (const [k, d] of Object.entries(semis)) {
+      if ((B.ESSENCES as readonly string[]).includes(k))
+        for (const [q, a, bande] of B.modeler(k as B.Essence, saison)) {
+          m.grouper(q, a, true, undefined, bande)
+          yield
+        }
+      for (const [q, v] of B.partager(k, d)) m.repartir(q, v, v.length / 12, true)
+    }
+    yield
+    this.regard.haies = new Haies(semis)
+    this.cours = new Atelier(new Maillage(33))
+    bourg.parure(this.cours, saison)
+    yield
+    m.poser('cours', this.cours.m.n ? this.cours.m : null)
+    this.pousse = saison
+    // les arbres de la place arrêtent le pas comme le reste
+    this.troncs = souches(Object.fromEntries(Object.entries(semis).map(([k, d]) => [k, d.filter((_, i) => Math.hypot(d[i - (i % 12)], d[i - (i % 12) + 2]) < 33)])))
+    this.relire()
+  }
+  /** la terre ne change pas avec la saison : on ne la peint qu'une fois */
+  private sol: S.PlanSol | null = null
+  /** la saison que montrent les cours */
+  private pousse = ''
+
+  private *murer(...o: Parameters<typeof remparer>): Generator<void | 'attend', void> {
+    const murs = yield* remparer(...o)
+    pavoiser(murs.m)
+    yield
+    this.murs = murs
+    this.m.poser('murs', murs.m)
+  }
+
   private accorder(s: Etat, exp: ExpeditionEnCours, dt: number): void {
     const change = (k: string, v: string): boolean => {
       if (this.cles[k] === v) return false
@@ -322,31 +434,7 @@ export class SceneExpedition {
     }
     const { v, m, bourg } = this
     const r = this.regard
-    let neuf = false
-    if (change('saison', s.saison)) {
-      const douve = v.mur >= 3
-      const sol = S.dessinerSol(v.terrain, v.mur, this.plan, this.bati)
-      m.poserSol(sol.px, SOL_PX)
-      const brut = S.semer(v.terrain, v.id.length * 13 + v.id.charCodeAt(0), douve, s.saison, sol, bourg.arbres, this.bati)
-      const { semis, solides } = orner(v, s.saison, sol, this.bati, brut)
-      this.ranger(solides)
-      for (const [k, a, ombre, bande] of vivants(s.saison, (e) => VIVANTS.some((f) => f === e) && Object.keys(semis).some((q) => q.startsWith(e)))) m.grouper(k, a, ombre, undefined, bande)
-      if (semis.ble) {
-        m.grouper('ble', B.moisson(s.saison), false, undefined, [0, 26])
-        m.grouper('ble~', B.moisson(s.saison, true), true, undefined, [26, 1e9])
-      }
-      for (const [k, d] of Object.entries(semis)) {
-        if ((B.ESSENCES as readonly string[]).includes(k)) for (const [q, a, bande] of B.modeler(k as B.Essence, s.saison)) m.grouper(q, a, true, undefined, bande)
-        for (const [q, v] of B.partager(k, d)) m.repartir(q, v, v.length / 12, true)
-      }
-      r.haies = new Haies(semis)
-      this.cours = new Atelier(new Maillage(33))
-      bourg.parure(this.cours, s.saison)
-      m.poser('cours', this.cours.m.n ? this.cours.m : null)
-      // les arbres de la place arrêtent le pas comme le reste
-      this.troncs = souches(Object.fromEntries(Object.entries(semis).map(([k, d]) => [k, d.filter((_, i) => Math.hypot(d[i - (i % 12)], d[i - (i % 12) + 2]) < 33)])))
-      neuf = true
-    }
+    if (change('saison', s.saison)) this.taches.set('saison', this.semer(s.saison))
     const breche = exp.battle.breche && v.mur > 0
     // qui vient délivrer trouve la porte forcée ; qui vient piller la trouve close
     const barree = !breche && !exp.result
@@ -356,25 +444,13 @@ export class SceneExpedition {
     const mal = v.mur > 0 && q && !breche ? Math.min(2, Math.floor((1 - q.hp / q.max) * 3)) : 0
     if (change('murs', `${breche}/${barree}/${mal}`) && v.mur > 0) {
       const br = breche ? [0] : []
-      const murs = batirRemparts(v.mur, 0, br, barree, mal ? [[0, 0.5, mal * 0.4]] : [])
-      pavoiser(murs.m)
-      this.murs = murs
-      m.poser('murs', murs.m)
+      this.taches.set('murs', this.murer(v.mur, br, barree, mal ? [[0, 0.5, mal * 0.4]] : []))
       r.ronde = tracer(v.mur, 0, br)
     }
-    const premier = !this.debout.size && !this.ruines.size
     for (const p of bourg.pieces) {
-      const o = exp.ouvrages?.find((q) => q.id === p.id)
-      const tombe = !!o && o.hp <= 0
-      if (!tombe && !this.debout.has(p.id)) {
-        const a = this.modeler(p, false)
-        this.debout.set(p.id, a)
-        m.poser(`p-${p.id}`, a.m)
-        neuf = true
-      }
-      if (tombe && !this.ruines.has(p.id) && !this.chutes.has(p.id)) {
-        this.chutes.set(p.id, premier ? CHUTE : 0)
-        if (!premier) this.bataille.ebouler(p.x, p.z, p.r * 0.8, p.h, !MACONNES.test(p.id))
+      if (abattu(exp, p.id) && !this.ruines.has(p.id) && !this.chutes.has(p.id)) {
+        this.chutes.set(p.id, 0)
+        this.bataille.ebouler(p.x, p.z, p.r * 0.8, p.h, !MACONNES.test(p.id))
       }
       const c = this.chutes.get(p.id)
       if (c === undefined) continue
@@ -387,7 +463,7 @@ export class SceneExpedition {
         this.ruines.set(p.id, a)
         this.debout.delete(p.id)
         m.poser(`r-${p.id}`, a.m)
-        neuf = true
+        this.relire()
       }
       if (u >= 1) {
         m.poser(`p-${p.id}`, null)
@@ -396,16 +472,15 @@ export class SceneExpedition {
     }
     // il vient après les murs, et tombe avec eux
     this.finitions.montrer('bourg', '', true, () => this.fixe)
-    this.finitions.montrer('cours', s.saison, true, () => this.cours)
+    if (this.pousse) this.finitions.montrer('cours', this.pousse, true, () => this.cours)
     for (const p of bourg.pieces) this.finitions.montrer(p.id, '', this.debout.has(p.id) && !this.chutes.has(p.id), () => this.debout.get(p.id))
-    if (neuf) r.obstacles = new Obstacles([this.fixe.m, this.camp.m, this.cours.m, this.troncs, ...[...this.debout.values(), ...this.ruines.values()].map((d) => d.m)])
     const al = assainirAllure(s.dynastie.allure)
     if (change('chef', JSON.stringify(al))) {
       m.grouper('chef', G.incarner(G.avecFinesse(m.qualite > 2 ? 3 : 2, () => G.habiller(al))))
       this.teinteChef = hex(al.tunique).map((c) => c / 255)
     }
   }
-  private murs: Decor | null = null
+  private murs: Pick<Decor, 'feux' | 'fumees'> | null = null
 
   private ecouter(): Allie | null {
     const r = this.regard
@@ -437,7 +512,7 @@ export class SceneExpedition {
     const exp = s.expedition
     if (!exp || exp.villageId !== this.v.id) return
     if (!this.pret) {
-      const prets = [this.divin.preparer(), this.m.pret()]
+      const prets = [this.dresser(s, exp), this.divin.preparer(), this.m.pret()]
       if (prets.includes(false)) return
       if (!this.etalonner(ms, w, h, exp)) return
       this.pret = true
@@ -445,6 +520,18 @@ export class SceneExpedition {
     }
     this.tirer(ms, w, h, exp)
   }
+  /** bâtit derrière le rideau pendant que la carte compile ; dix millisecondes par image laissent la page répondre, voir Scene3D.dresser */
+  private dresser(s: Etat, exp: ExpeditionEnCours): boolean {
+    const t = performance.now()
+    const budget = Math.min(70, Math.max(10, (t - this.passage) * 0.66))
+    this.passage = t
+    if (!this.travailler(budget)) return false
+    if (!this.dressee) return false
+    // la place est là : on la met au goût de la bataille, ce qui peut demander encore de l'ouvrage
+    this.accorder(s, exp, 0)
+    return !this.taches.size
+  }
+  private passage = 0
   private essais: Generator<void, void> | null = null
   private prise: { cam: Camera; t: number } | null = null
   private depuis = 0
@@ -475,6 +562,7 @@ export class SceneExpedition {
     const now = s.lastSeen + Math.min(400, ms - this.horloge.a)
     this.amb = { ...ambianceDe(this.heure ?? phaseJour(now, s.createdAt, DAY_MS), s.saison, s.meteo), plage: S.plageDe(this.v.terrain) }
     this.accorder(s, exp, dt)
+    this.travailler(4)
 
     if (!this.arrive) this.arriver(exp)
     // le chef marche avant qu'on le dessine : voir Scene3D.image

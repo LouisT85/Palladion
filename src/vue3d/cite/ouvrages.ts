@@ -493,17 +493,17 @@ export const PIECES_DEFENSE: [string, () => Maillage, boolean][] = [
 /** ce que le bélier a fait aux vantaux : entiers, fendus, éventrés */
 export const ETATS = [0, 0.45, 0.95]
 export const VANTAUX = ETATS.flatMap((_, i) => [`d-vantail${i}`, `d-vantail${i}b`])
-export const vantauxDe = (n: number): [string, Maillage][] => [
-  ...VANTAUX.map((nom, i): [string, Maillage] => {
+export function* vantauxDe(n: number): Generator<[string, Maillage], void> {
+  for (const [i, nom] of VANTAUX.entries()) {
     const m = new Maillage(29)
     vantail(m, n, ETATS[i >> 1], undefined, i % 2 > 0)
     // des planches debout : le fil court de bas en haut
     const o = m.tampon()
     for (let j = 0; j < m.n; j++) if (o[j * PAS + 28] === MAT.BOIS) o[j * PAS + 30] = 2
-    return [nom, m]
-  }),
-  ['d-poterne', poterneDe(n)],
-]
+    yield [nom, m]
+  }
+  yield ['d-poterne', poterneDe(n)]
+}
 /** un seul vantail ferme la poterne : le gond à l'origine, deux rayons de large */
 function poterneDe(n: number): Maillage {
   const m = new Maillage(31)

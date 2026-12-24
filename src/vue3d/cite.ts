@@ -8,7 +8,7 @@ import { Maillage, USURE } from './maillage'
 import { hauteur, LIEUX } from './terrain'
 
 export type { Decor }
-export { arpenter, assise, echafauder, inachever, ouvriers, palier, piqueter, planter, RELAIS } from './cite/chantier'
+export { arpenter, assise, echafauder, inachever, ouvriers, palier, piqueter, plantes, RELAIS } from './cite/chantier'
 export { batirRemparts } from './cite/enceintes'
 export { coupures, ESCALIERS, RONDE } from './cite/murs'
 export { aFlot, animerRivage, enMer, navire, PIECES, TREUIL } from './cite/navires'

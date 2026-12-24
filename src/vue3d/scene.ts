@@ -9,7 +9,7 @@ import type { BuildingId, UnitId } from '../game/types'
 import { phaseJour } from '../components/map/Terrain'
 import { ambianceDe } from './ambiance'
 import { herbeDeButte } from './cite/metiers'
-import { aFlot, animerRivage, arpenter, assise, batir, batirRemparts, echafauder, enMer, inachever, ouvriers, palier, PIECES, piqueter, planter, RELAIS, RONDE, TREUIL, type Decor } from './cite'
+import { aFlot, animerRivage, arpenter, assise, batir, echafauder, enMer, ouvriers, palier, PIECES, piqueter, plantes, RELAIS, RONDE, TREUIL, type Decor } from './cite'
 import { animerAtelier, MODELES_ATELIER } from './cite/metiers'
 import { tracer, type Enceinte } from './cite/murs'
 import { dansCiterne, degager, elever, VANTAUX, paysCreuse, percerTerrain, PIECES_DEFENSE, vantauxDe } from './cite/ouvrages'
@@ -19,7 +19,7 @@ import { CARREAUX, daller, passages, seuils } from './rues'
 import { FLAMME_FANAL, Haies, type Point } from './voirie'
 import { Defense } from './defense'
 import { mouette, mouton } from './cite/betes'
-import { preparer } from './cite/relais'
+import { echafauderRemparts, poursuivre, preparer } from './cite/relais'
 import { BETES, Betail, rangDe, souches, vivrePeuAPeu, type Vie } from './cite/vie'
 import { Atelier } from './cite/commun'
 import { Finitions } from './cite/finitions'
@@ -51,6 +51,7 @@ import * as B from './plantes'
 import * as G from './personnages'
 import * as T from './terrain'
 import * as L from './lointains'
+import { dessinerSolPeuAPeu } from './fresque'
 
 const TAU = Math.PI * 2
 const PARLER = 20 + OEUVRE.PARLER
@@ -92,11 +93,7 @@ function repere(): Maillage {
   return m
 }
 
-
 const TEINTES = Object.fromEntries(BUILDING_IDS.map((b) => [b, hex(LEGENDE[b].couleur).map((v) => v / 255)])) as Record<BuildingId, number[]>
-
-/** le même modèle, dont on peut réduire la liste sans toucher à l'original */
-const copie = (m: Maillage): Maillage => Object.assign(Object.create(m) as Maillage, { appret: undefined })
 
 export class Scene3D {
   readonly m: Moteur
@@ -232,13 +229,14 @@ export class Scene3D {
   private pose: Generator<void | 'attend', void> | null = null
   private retard = 0
   /** les plans des édifices, chacun pour un niveau : le chantier qui avance n'en redessine pas un à chaque assise */
-  private plans = new Map<BuildingId, { cle: string; d: Decor }>()
+  private plans = new Map<BuildingId, { cle: string; d: Decor; bois?: Maillage }>()
   private *dresserPlan(b: Exclude<BuildingId, 'remparts'>, n: number, saison: Etat['saison']): Generator<void | 'attend', Decor> {
     const cle = `${n}/${b === 'ferme' ? saison : ''}`
     const p = this.plans.get(b)
     if (p?.cle === cle) return p.d
-    const d = this.casse.futur(b, n) ?? (this.pret && n > 0 ? (yield* preparer(b, n, saison)).decor : batir(b, n, saison))
-    this.plans.set(b, { cle, d })
+    const su = this.casse.futur(b, n)
+    const { decor: d, bois } = su ? { decor: su, bois: undefined } : this.pret && n > 0 ? yield* preparer(b, n, saison) : { decor: batir(b, n, saison), bois: undefined }
+    this.plans.set(b, { cle, d, bois })
     return d
   }
 
@@ -308,7 +306,7 @@ export class Scene3D {
     }
     yield
     if (change('sol', JSON.stringify([niv, s.saison]))) {
-      const sol = T.dessinerSol(niv)
+      const sol = this.pret ? yield* dessinerSolPeuAPeu(niv) : T.dessinerSol(niv)
       yield
       if (sol !== this.plan) this.m.poserSol((this.plan = sol).px, T.SOL_PX)
       if (change('saison', s.saison)) {
@@ -336,15 +334,19 @@ export class Scene3D {
       // au-delà de la plaine, on fait place aux champs et l'on plante ce que des mains ont planté
       const v = yield* L.reboiserPeuAPeu(venus)
       this.semis = v.semis
-      for (const e of L.LOINTAINS) this.m.repartir(L.nomLoin(e), v.loin[e], v.loin[e].length / 12, true)
-      yield
+      for (const e of L.LOINTAINS) {
+        this.m.repartir(L.nomLoin(e), v.loin[e], v.loin[e].length / 12, true)
+        yield
+      }
       this.m.poserPays(L.peindrePays(v.pieds))
     }
     yield
     if (change('semis', `${this.cles.sol}/${creuse}`)) {
       const semis = creuse ? degager(this.semis) : this.semis
-      for (const [e, l] of Object.entries(semis)) for (const [k, v] of B.partager(e, l)) this.m.repartir(k, v, v.length / 12, true)
-      yield
+      for (const [e, l] of Object.entries(semis)) {
+        for (const [k, v] of B.partager(e, l)) this.m.repartir(k, v, v.length / 12, true)
+        yield
+      }
       this.troncs = souches(semis)
       yield
       this.relief.planter(semis)
@@ -384,13 +386,18 @@ export class Scene3D {
           this.decors[b] = this.pans.decor
           this.m.poser(b, e.level > 0 || e.targetLevel !== undefined ? null : piqueter(b))
         }
-        if (e.level > 0 && change('vantaux', `${e.level}`)) for (const [k, m] of vantauxDe(e.level)) this.m.grouper(k, m)
+        if (e.level > 0 && change('vantaux', `${e.level}`))
+          for (const [k, m] of vantauxDe(e.level)) {
+            this.m.grouper(k, m)
+            yield
+          }
         this.pans.avancer(dt, undefined, (a, y) => {
           if (this.R() > dt * 14) return
           const [x, z] = [Math.cos(a + (this.R() - 0.5) * 0.3) * T.R_MUR, Math.sin(a + (this.R() - 0.5) * 0.3) * T.R_MUR]
           this.gerbe(x, y, z, 2, [0.72, 0.68, 0.58], 1, 0.5, 0.7)
         })
-      } else if (change(b, `${niv[b]}/${chantier && !ruine}/${b === 'ferme' ? s.saison : ''}`)) {
+        // ouvrir un chantier ne change rien à l'édifice qui est là : on ne le renvoie pas à la carte, on ne relit pas les rues
+      } else if (change(b, `${niv[b]}/${niv[b] > 0 ? '' : chantier && !ruine}/${b === 'ferme' ? s.saison : ''}`) || (this.travaux.has(b) && (!chantier || ruine))) {
         // en chantier d'un premier niveau, il n'y a encore rien à montrer que l'échafaud
         const d = yield* this.dresserPlan(b, niv[b], s.saison)
         yield
@@ -405,18 +412,25 @@ export class Scene3D {
       const monte = ruine ? this.casse.releve(b) : chantier
       const but = (e.ruine || !ruine ? e.targetLevel : undefined) ?? e.level
       if (change(`ech-${b}`, `${monte ? but : 0}`)) {
-        // l'échafaud suit les murs à venir : on en demande le plan au fil d'à côté
-        if (monte && b !== 'remparts' && !(ruine && this.casse.echafaud(b))) yield* this.dresserPlan(b, but, s.saison)
-        this.m.poser(`echafaud-${b}`, monte ? ((ruine && this.casse.echafaud(b)) || echafauder(b, but, this.corps(b, but, s.saison))) : null)
+        let bois = (monte && ruine && this.casse.echafaud(b)) || null
+        // l'échafaud suit les murs à venir : le fil d'à côté le livre avec leur plan
+        if (monte && !bois && b !== 'remparts') {
+          yield* this.dresserPlan(b, but, s.saison)
+          bois = this.plans.get(b)?.bois ?? null
+        } else if (monte && !bois && this.pret) bois = yield* echafauderRemparts(but)
+        this.m.poser(`echafaud-${b}`, monte ? (bois ?? echafauder(b, but, this.corps(b, but, s.saison))) : null)
       }
       // ce qui est tombé se relève autrement : voir casse.ts
       if (ruine) {
         this.travaux.delete(b)
         continue
       }
-      // la palissade se plante pieu à pieu ; un édifice monte assise par assise, puis on le couvre
-      if (change(`ch-${b}`, chantier ? `${e.targetLevel}/${s.saison}/${b === 'remparts' ? Math.floor(p * 30) : palier(p)}` : '')) {
-        const ouvrage = !chantier ? null : b === 'remparts' ? (neuf ? planter(batirRemparts(e.targetLevel!, 0, []).m, p) : null) : neuf || p >= RELAIS ? inachever(copie((yield* this.dresserPlan(b, e.targetLevel!, s.saison)).m), p) : null
+      // la palissade se plante pieu à pieu, puis ses tranches définitives la relèvent une à une : elle tient jusqu'à la dernière
+      const releve = b === 'remparts' && !chantier && e.level > 0 && this.pans.enTravaux
+      // un édifice monte assise par assise, puis on le couvre ; un rempart déjà debout se reprend par tranches, voir pans.ts
+      const visible = chantier && (neuf || (b !== 'remparts' && p >= RELAIS))
+      if (!releve && change(`ch-${b}`, chantier ? `${e.targetLevel}/${s.saison}/${b === 'remparts' ? '' : palier(p)}` : '')) {
+        const ouvrage = visible ? yield* poursuivre(b, e.targetLevel!, s.saison, p, !this.pret) : null
         this.m.poser(`futur-${b}`, neuf ? ouvrage : null)
         if (!neuf && ouvrage) {
           this.m.poser(b, ouvrage)
@@ -424,10 +438,9 @@ export class Scene3D {
         }
         if (!chantier) this.travaux.delete(b)
       }
-      if (chantier && b !== 'remparts') {
-        const f = this.m.objet(neuf ? `futur-${b}` : b)
-        if (f && (neuf || p >= RELAIS)) f.coupe = assise(b, p)
-      }
+      const f = visible ? this.m.objet(neuf ? `futur-${b}` : b) : undefined
+      if (f && b === 'remparts') f.leves = plantes(p)
+      else if (f) f.coupe = assise(b, p)
     }
     if (change('seuils', [rues.cle, ...BUILDING_IDS, 'vie'].map((b) => this.cles[b] ?? b).join())) {
       const l = seuils(rues, [...(this.vie?.dur.seuils ?? []), ...BUILDING_IDS.flatMap((b) => (niv[b] > 0 && this.decors[b]?.seuils) || [])])

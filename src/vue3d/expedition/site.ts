@@ -259,8 +259,8 @@ export interface PlanSol {
 }
 /** le lit de pose des vraies pierres, que FS_SOL reconnaît à sa valeur : voir terrain.ts */
 const LIT = '#333333'
-/** même code que la cité : r terre battue, g dallage, b ornières, a labours */
-export function dessinerSol(t: Terrain, mur: number, plan: Plan, lieux: readonly Emprise[]): PlanSol {
+/** même code que la cité : r terre battue, g dallage, b ornières, a labours ; un calque par image */
+export function* dessinerSol(t: Terrain, mur: number, plan: Plan, lieux: readonly Emprise[]): Generator<void, PlanSol> {
   const V = plan.voie
   const calque = (f: (g: CanvasRenderingContext2D) => void): Uint8ClampedArray => {
     const c = document.createElement('canvas')
@@ -275,15 +275,19 @@ export function dessinerSol(t: Terrain, mur: number, plan: Plan, lieux: readonly
     f(g)
     return g.getImageData(0, 0, SOL_PX, SOL_PX).data
   }
-  const rond = (g: CanvasRenderingContext2D, e: Emprise, k = 1) => {
+  // un flou repasse sur toute la toile à chaque trait de pinceau : on réunit donc ce qui a la même force, et l'on ne peint qu'une fois
+  const ronds = (g: CanvasRenderingContext2D, l: readonly Emprise[], k: (e: Emprise) => number = () => 1) => {
     g.beginPath()
-    g.arc(e.x, e.z, e.r * k, 0, 7)
+    for (const e of l) {
+      g.moveTo(e.x + e.r * k(e), e.z)
+      g.arc(e.x, e.z, e.r * k(e), 0, 7)
+    }
     g.fill()
   }
-  const trait = (g: CanvasRenderingContext2D, p: [number, number][], l: number) => {
-    g.lineWidth = l
+  const traits = (g: CanvasRenderingContext2D, l: readonly [number, number][][], large: number) => {
+    g.lineWidth = large
     g.beginPath()
-    p.forEach((q, i) => (i ? g.lineTo(...q) : g.moveTo(...q)))
+    for (const p of l) p.forEach((q, i) => (i ? g.lineTo(...q) : g.moveTo(...q)))
     g.stroke()
   }
   /** la même courbe que `courbe` dans voirie.ts : la terre suit les pierres */
@@ -307,20 +311,35 @@ export function dessinerSol(t: Terrain, mur: number, plan: Plan, lieux: readonly
     g.fillRect(-p.w / 2 - m, -p.d / 2 - m, p.w + 2 * m, p.d + 2 * m)
     g.restore()
   }
+  /** des îlots d'herbe, plus ou moins francs, en trois traits : tache par tache, il y en avait cinq cents, et l'expédition s'ouvrait sur quatre secondes d'image arrêtée */
+  const ilots = () => {
+    const l = [new Path2D(), new Path2D(), new Path2D()]
+    return {
+      /** `u` : de 0, à peine, à 1, franc */
+      mettre: (u: number, x: number, z: number, rx: number, rz: number, a: number) => {
+        const p = l[Math.min(2, Math.floor(u * 3))]
+        p.moveTo(x + rx * Math.cos(a), z + rx * Math.sin(a))
+        p.ellipse(x, z, rx, rz, a, 0, 7)
+      },
+      peindre: (g: CanvasRenderingContext2D, de: number, a: number) =>
+        l.forEach((p, i) => {
+          g.fillStyle = `rgba(0,0,0,${de + ((i + 0.5) / 3) * (a - de)})`
+          g.fill(p)
+        }),
+    }
+  }
   const [route, rue] = [V.dehors > 0.75, V.dedans > 0.75]
   const terre = calque((g) => {
     g.filter = 'blur(4px)'
     suivre(g, CHEMIN, route ? V.demi * 2 + 0.7 : 4, 30)
     suivre(g, CHEMIN, rue ? V.rue * 2 + 1 : 3.8, -90, 30.5)
     for (const r of plan.allees) suivre(g, r, V.belle ? 1.9 : 1.2)
-    for (const l of lieux) {
-      if (l.r < 2.2 && Math.hypot(l.x, l.z) < 30) trait(g, [[Math.max(8, Math.min(28, l.x)), 0.5], [l.x, l.z]], 1.1)
-      rond(g, l, l.r < 2.2 ? 1.1 : 1)
-    }
+    traits(g, lieux.filter((l) => l.r < 2.2 && Math.hypot(l.x, l.z) < 30).map((l) => [[Math.max(8, Math.min(28, l.x)), 0.5], [l.x, l.z]]), 1.1)
+    ronds(g, lieux, (l) => (l.r < 2.2 ? 1.1 : 1))
     g.filter = 'blur(10px)'
     // la troupe a couché l'herbe devant la porte et sur la place
     g.fillStyle = '#8e8e8e'
-    rond(g, { x: 9, z: 2, r: 11 })
+    ronds(g, [{ x: 9, z: 2, r: 11 }])
     g.fillStyle = '#7a7a7a'
     g.beginPath()
     g.ellipse(43, 3, 9, 12, 0, 0, 7)
@@ -328,26 +347,24 @@ export function dessinerSol(t: Terrain, mur: number, plan: Plan, lieux: readonly
     // l'herbe tient encore par îlots, à l'écart des pas
     const R = alea(77)
     g.filter = 'blur(2px)'
+    const ville = ilots()
     for (let i = 0; i < 230; i++) {
       const a = R() * 6.28
       const q = 7 + R() * 22
       const [x, z] = [Math.cos(a) * q, Math.sin(a) * q]
       if (x > 4 && Math.abs(z) < 3.2) continue
-      g.fillStyle = `rgba(0,0,0,${0.55 + R() * 0.45})`
-      g.beginPath()
-      g.ellipse(x, z, 0.6 + R() * 2.1, 0.4 + R() * 1.2, R() * 3, 0, 7)
-      g.fill()
+      ville.mettre(R(), x, z, 0.6 + R() * 2.1, 0.4 + R() * 1.2, R() * 3)
     }
+    ville.peindre(g, 0.55, 1)
     // devant la porte aussi, l'herbe revient entre deux sièges
     const Q = alea(1978)
+    const dehors = ilots()
     for (let i = 0; i < 260; i++) {
       const [x, z] = [36.5 + Q() * 22, (Q() - 0.5) * 32 + 2]
       if (versChemin(x, z) < 2.6) continue
-      g.fillStyle = `rgba(0,0,0,${0.4 + Q() * 0.5})`
-      g.beginPath()
-      g.ellipse(x, z, 0.5 + Q() * 1.9, 0.4 + Q() * 1.1, Q() * 3, 0, 7)
-      g.fill()
+      dehors.mettre(Q(), x, z, 0.5 + Q() * 1.9, 0.4 + Q() * 1.1, Q() * 3)
     }
+    dehors.peindre(g, 0.4, 0.9)
     // et entre les roues, là où nul sabot ne passe
     if (!route) {
       g.strokeStyle = 'rgba(0,0,0,.75)'
@@ -370,6 +387,7 @@ export function dessinerSol(t: Terrain, mur: number, plan: Plan, lieux: readonly
       g.stroke()
     }
   })
+  yield
   const dalles = calque((g) => {
     g.filter = 'blur(0.6px)'
     g.fillStyle = g.strokeStyle = LIT
@@ -381,14 +399,16 @@ export function dessinerSol(t: Terrain, mur: number, plan: Plan, lieux: readonly
     if (rue) suivre(g, CHEMIN, (V.rue - (V.belle ? 0 : 0.28)) * 2, -90, SEUIL_PORTE[0])
   })
   // les roues ont creusé deux sillons jusqu'à la place, puis vers chaque bâtisse : là où il y a des pierres, elles n'ont rien creusé
+  yield
   const ornieres = calque((g) => {
     g.filter = 'blur(1px)'
     for (const s of [-0.75, 0.75]) {
       if (!route) suivre(g, CHEMIN.map(([x, z]) => [x, z + s]), 0.46, 30)
       if (!rue) suivre(g, CHEMIN.map(([x, z]) => [x, z + s]), 0.46, -90, 30)
-      if (V.dedans < 0.3) lieux.forEach((l, i) => l.r < 1.9 || i % 2 || trait(g, [[13, 1 + s], [l.x * 0.6 + 6, l.z * 0.45 + s], [l.x, l.z + s]], 0.36))
+      if (V.dedans < 0.3) traits(g, lieux.filter((l, i) => l.r >= 1.9 && i % 2 === 0).map((l) => [[13, 1 + s], [l.x * 0.6 + 6, l.z * 0.45 + s], [l.x, l.z + s]]), 0.36)
     }
   })
+  yield
   const labours = calque((g) => {
     g.filter = 'blur(1px)'
     for (const p of CHAMPS[t]) {
@@ -399,6 +419,7 @@ export function dessinerSol(t: Terrain, mur: number, plan: Plan, lieux: readonly
       g.restore()
     }
   })
+  yield
   const px = new Uint8Array(SOL_PX * SOL_PX * 4)
   for (let i = 0; i < px.length; i += 4) {
     px[i] = terre[i]

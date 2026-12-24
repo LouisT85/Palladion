@@ -10,6 +10,7 @@
 import type { BuildingId } from '../../game/types'
 import { C, MAT, Maillage, PAS, type Teinte } from '../maillage'
 import type { V3 } from '../maths'
+import { PIEUX } from '../morceaux'
 import { hauteur, LIEUX, R_MUR } from '../terrain'
 import { GESTE, type Tache } from '../travail'
 import { Atelier, cos, nuancer, P, PI, sin } from './commun'
@@ -56,16 +57,8 @@ export function assise(id: BuildingId, p: number): number {
   const [f, u] = ETAPES
   return p >= u ? 1e4 : hauteur(l.x, l.z) + (p < f ? 0.12 + (p / f) * 0.3 : 0.42 + ((p - f) / (u - f)) * l.h)
 }
-/** une palissade se plante pieu après pieu, en partant des deux côtés de la porte */
-export function planter(m: Maillage, p: number): Maillage {
-  const { x, z } = sommets(m)
-  const garde: number[] = []
-  for (let i = 0; i < m.idx.length; i += 3) {
-    if (Math.abs(Math.atan2(z(m.idx[i]), x(m.idx[i]))) / PI <= 0.03 + p) garde.push(m.idx[i], m.idx[i + 1], m.idx[i + 2])
-  }
-  m.idx = garde
-  return m
-}
+/** combien d'étapes de la palissade sont plantées à la part `p` : ses pieux sont rangés dans cet ordre, voir morceaux.ts */
+export const plantes = (p: number): number => Math.min(PIEUX, Math.floor(p * PIEUX) + 1)
 
 /** un corps de bâtiment, dans le repère de l'édifice */
 export interface Corps {

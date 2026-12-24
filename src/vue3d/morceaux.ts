@@ -33,6 +33,8 @@ export interface Decoupe {
   ou: (x: number, z: number) => number
   /** ce que `ou` consulte quand on a retrouvé des maisons : un autre fil peut l'envoyer, et `lieu` en refait la réponse */
   grille?: Grille
+  /** rangé dans l'ordre où cela se plante : voir `pieu` */
+  pieux?: boolean
 }
 export interface Grille {
   rang: Int32Array
@@ -53,10 +55,16 @@ const QUARTIER = 14
 /** le sol n'a pas de maisons : on le coupe en carrés */
 const CARRE_SOL = 28
 
+/** une palissade se plante pieu après pieu, en partant des deux côtés de la porte : en tant d'étapes */
+export const PIEUX = 30
+/** l'étape où se plante ce qui est là */
+export const pieu = (x: number, z: number): number => Math.min(PIEUX - 1, Math.floor((Math.abs(Math.atan2(z, x)) / Math.PI) * PIEUX))
+export type Mode = 'maisons' | 'carres' | 'pieux' | 'un'
+
 /** en deçà, un modèle ne vaut pas qu'on le sépare en maisons */
 const MORCELER = 9000
 /** un modèle assez grand et assez lourd se coupe : `n` est la longueur de sa liste */
-export const maniere = (b: Boite, n: number, genre: string): 'maisons' | 'carres' | 'un' =>
+export const maniere = (b: Boite, n: number, genre: string): Mode =>
   Math.max(b[3] - b[0], b[5] - b[2]) <= 9 || n < MORCELER ? 'un' : genre === 'sol' ? 'carres' : genre === 'bati' ? 'maisons' : 'un'
 
 /** trie `idx` : par genre, puis par couche, puis par morceau. `couche(t)` dit celle du t-ième triangle */
@@ -89,8 +97,8 @@ export function ranger(idx: ArrayLike<number>, n: number, k: number, couches: nu
   return { idx: v, rangs }
 }
 
-/** retrouve les morceaux d'un modèle et range ses triangles ; `mode` : une maison par morceau, des carrés de terrain, ou rien à séparer */
-export function decouper(o: Uint8Array, idx: ArrayLike<number>, n: number, boite: Boite, bornes: readonly [number, number, number, number?] | undefined, mode: 'maisons' | 'carres' | 'un', separer: boolean): Decoupe {
+/** retrouve les morceaux d'un modèle et range ses triangles ; `mode` : une maison par morceau, des carrés de terrain, les étapes d'une palissade, ou rien à séparer */
+export function decouper(o: Uint8Array, idx: ArrayLike<number>, n: number, boite: Boite, bornes: readonly [number, number, number, number?] | undefined, mode: Mode, separer: boolean): Decoupe {
   const f = new Float32Array(o.buffer, o.byteOffset, o.byteLength >> 2)
   const mat = (i: number) => o[i * PAS + 28]
   const [e, z, , pare] = bornes ?? [0, n, n, undefined]
@@ -107,6 +115,9 @@ export function decouper(o: Uint8Array, idx: ArrayLike<number>, n: number, boite
     const nz = Math.max(1, Math.ceil(long / c))
     k = nx * nz
     ou = (x, z) => Math.min(nx - 1, Math.max(0, Math.floor((x - boite[0]) / c))) + nx * Math.min(nz - 1, Math.max(0, Math.floor((z - boite[2]) / c)))
+  } else if (mode === 'pieux') {
+    k = PIEUX
+    ou = pieu
   } else if (mode === 'maisons') {
     ;[k, grille] = quartiers(f, idx, n, boite)
     ou = lieu(grille)
@@ -125,7 +136,7 @@ export function decouper(o: Uint8Array, idx: ArrayLike<number>, n: number, boite
           if (v > b[c + 3]) b[c + 3] = v
         }
     }
-  return { idx: r.idx, boites, base: r.rangs, pare: pare !== undefined, ou, grille }
+  return { idx: r.idx, boites, base: r.rangs, pare: pare !== undefined, ou, grille, pieux: mode === 'pieux' }
 }
 
 /** ce qui se touche au sol ne fait qu'un : des cases qu'on réunit de proche en proche, triangle par triangle */

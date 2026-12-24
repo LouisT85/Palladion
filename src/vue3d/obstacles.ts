@@ -154,7 +154,7 @@ function* lire(m: Maillage, g: Fenetre): Generator<void> {
   const [wx0, wz0, wx1, wz1] = [g.i0 * C - DEMI, g.j0 * C - DEMI, (g.i0 + g.w) * C - DEMI, (g.j0 + g.h) * C - DEMI]
   let travail = 0
   for (let t = 0; t < m.idx.length; t += 3) {
-    if (++travail > 1500) {
+    if (++travail > 500) {
       travail = 0
       yield
     }

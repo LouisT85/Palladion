@@ -75,6 +75,8 @@ export interface Objet {
   /** depuis combien de secondes l'édifice s'effondre */
   chute: number
   survol: number
+  /** combien de ses morceaux sont déjà debout ; tous, si l'on n'en dit rien */
+  leves?: number
   /** ses maisons, et pour chacune ce qui se lit de loin, de près, ce qui est plein ou découpé : voir morceaux.ts */
   d: Decoupe
   legers?: Leger[]
@@ -956,7 +958,7 @@ export class Moteur {
     const { boites, base } = o.d
     // le sol se recoud d'un carré à l'autre : tous au même modèle, sans quoi une fente s'ouvrirait
     const uni = o.genre === 'sol' ? ecart(o.boite) : -1
-    for (let k = 0; k < boites.length; k++) {
+    for (let k = 0; k < Math.min(boites.length, o.leves ?? boites.length); k++) {
       const b = boites[k]
       if (boites.length > 1 && !o.chute && !vu(b)) continue
       const libre = passe !== 'tout' && franche(b)
@@ -1037,7 +1039,7 @@ export class Moteur {
       const b: Boite = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]
       const de = n
       for (const i of cases.get(k)!) {
-        v.set(d.subarray(i * 12, i * 12 + 12), n++ * 12)
+        for (let c = 0, de = i * 12, a = n++ * 12; c < 12; c++) v[a + c] = d[de + c]
         const e = R * Math.max(0.2, d[i * 12 + 7])
         for (let c = 0; c < 3; c++) {
           b[c] = Math.min(b[c], d[i * 12 + c] - e)
@@ -1689,7 +1691,7 @@ export class Moteur {
       const g = o.legers?.filter((q) => q.maille < MAILLE_OMBRE).pop()
       const k = o.d.boites.length
       // son corps suffit : ni clous, ni étoffes, ni feuillage
-      const [de, fin] = g ? [g.rangs[0][0][0], g.rangs[0][0][k]] : [o.d.base[0][0][0], o.d.base[0][1][k]]
+      const [de, fin] = g ? [g.rangs[0][0][0], g.rangs[0][0][o.leves ?? k]] : o.leves !== undefined ? [o.d.base[0][1][0], o.d.base[0][1][o.leves]] : [o.d.base[0][0][0], o.d.base[0][1][k]]
       gl.drawElements(gl.TRIANGLES, fin - de, gl.UNSIGNED_INT, de * 4)
     }
     gl.disable(gl.DEPTH_TEST)

@@ -234,38 +234,50 @@ export interface PlanSol {
 /** la valeur du calque des dalles qui veut dire « lit de pose » : voir FS_SOL */
 const LIT = '#333333'
 
+/** un des quatre calques d'un plan : ce dont il dépend, et comment on le peint */
+interface Calque {
+  cle: string
+  peindre: (g: CanvasRenderingContext2D) => void
+}
 /** les quatre calques du dernier plan, chacun avec ce dont il dépendait */
 const peints: { cle: string; v: Uint8Array }[] = []
-let dernierPlan: PlanSol | null = null
+let dernierPlan: { plan: PlanSol; cles: string[] } | null = null
 
-/**
- * Peindre un calque prend soixante-dix millisecondes. La saison n'en change aucun,
- * et un édifice qui monte n'en touche qu'un ou deux : on ne repeint que ceux-là, et
- * le même plan revient, inchangé, quand rien n'a bougé.
- */
-export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
-  let refait = false
-  const calque = (rang: number, cle: unknown, f: (g: CanvasRenderingContext2D) => void): void => {
-    const c = JSON.stringify(cle)
-    if (peints[rang]?.cle === c) return
-    refait = true
-    const d = peindre(f)
-    const v = new Uint8Array(SOL_PX * SOL_PX)
-    for (let i = 0; i < v.length; i++) v[i] = d[i * 4]
-    peints[rang] = { cle: c, v }
-  }
-  const peindre = (f: (g: CanvasRenderingContext2D) => void): Uint8ClampedArray => {
-    const c = document.createElement('canvas')
-    c.width = c.height = SOL_PX
-    const g = c.getContext('2d', { willReadFrequently: true })!
+/** une toile que personne ne voit, dans la page comme sur un fil à part, où il n'y a pas de document */
+function toile(cote: number): CanvasRenderingContext2D {
+  if (typeof document === 'undefined') return new OffscreenCanvas(cote, cote).getContext('2d', { willReadFrequently: true }) as unknown as CanvasRenderingContext2D
+  const c = document.createElement('canvas')
+  c.width = c.height = cote
+  return c.getContext('2d', { willReadFrequently: true })!
+}
+
+/** lesquels des quatre calques ne sont plus à jour */
+export const calquesPerimes = (niv: Record<BuildingId, number>): number[] => calquesDe(niv).flatMap((c, i) => (peints[i]?.cle === c.cle ? [] : [i]))
+/** peint les calques demandés, un nombre par point */
+export function peindreCalques(niv: Record<BuildingId, number>, rangs: readonly number[]): Uint8Array[] {
+  const l = calquesDe(niv)
+  return rangs.map((r) => {
+    const g = toile(SOL_PX)
     g.fillStyle = '#000'
     g.fillRect(0, 0, SOL_PX, SOL_PX)
     const k = SOL_PX / SOL_U
     g.setTransform(k, 0, 0, k, SOL_PX / 2, SOL_PX / 2)
     g.lineCap = g.lineJoin = 'round'
-    f(g)
-    return g.getImageData(0, 0, SOL_PX, SOL_PX).data
-  }
+    l[r].peindre(g)
+    const d = g.getImageData(0, 0, SOL_PX, SOL_PX).data
+    const v = new Uint8Array(SOL_PX * SOL_PX)
+    for (let i = 0; i < v.length; i++) v[i] = d[i * 4]
+    return v
+  })
+}
+/** retient des calques peints ailleurs : voir fresque.ts */
+export function garderCalques(niv: Record<BuildingId, number>, rangs: readonly number[], v: readonly Uint8Array[]): void {
+  const l = calquesDe(niv)
+  rangs.forEach((r, i) => (peints[r] = { cle: l[r].cle, v: v[i] }))
+}
+
+function calquesDe(niv: Record<BuildingId, number>): Calque[] {
+  const calque = (cle: unknown, peindre: Calque['peindre']): Calque => ({ cle: JSON.stringify(cle), peindre })
   const tracer = (g: CanvasRenderingContext2D, r: [number, number][]) => {
     g.beginPath()
     g.moveTo(...r[0])
@@ -291,7 +303,7 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
   const bati = ids.reduce((n, b) => n + Math.min(1, niv[b]), 0) / ids.length
   const V = voirie(niv)
   // la rue mène à la porte et s'use à mesure qu'on y passe : large en ville, piste au dehors
-  calque(0, [ids.map((b) => niv[b] > 0), niv.remparts > 0, V.cle], (g) => {
+  const chemins = calque([ids.map((b) => niv[b] > 0), niv.remparts > 0, V.cle], (g) => {
     // le sol foulé de la ville : l'herbe n'y tient que par îlots
     const gris = Math.round(55 + 50 * bati)
     g.filter = flou(3)
@@ -352,7 +364,7 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
     for (const p of V.places) rect(g, p.x, p.z, p.w + 0.5, p.d + 0.5, p.a)
   })
   // le dallage de volume repose sur un lit de terre noire que FS_SOL reconnaît à sa valeur ; au-delà, il peindrait des dalles à plat
-  calque(1, V.cle, (g) => {
+  const dalles = calque(V.cle, (g) => {
     g.filter = flou(0.1)
     g.fillStyle = g.strokeStyle = LIT
     for (const p of V.places) rect(g, p.x, p.z, p.w + 0.2, p.d + 0.2, p.a)
@@ -371,7 +383,7 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
     else if (V.rang) rue(ROUTES[0], DEMI_VOIE - 0.28, 12, PORTE)
   })
   // les ornières : deux sillons à l'écart d'un essieu, là où passent les chars
-  calque(2, 0, (g) => {
+  const ornieres = calque(0, (g) => {
     g.filter = flou(0.12)
     for (const r of ROUTES.slice(6)) {
       g.strokeStyle = '#fff'
@@ -382,21 +394,33 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
       tracer(g, r)
     }
   })
-  calque(3, parcelles(niv.ferme), (g) => {
+  const labours = calque(parcelles(niv.ferme), (g) => {
     g.filter = flou(0.2)
     g.fillStyle = '#fff'
     for (const p of parcelles(niv.ferme)) rect(g, p.x, p.z, p.w, p.d, p.a)
   })
-  if (!refait && dernierPlan) return dernierPlan
-  const [chemins, dalles, ornieres, labours] = peints.map((c) => c.v)
-  const px = new Uint8Array(SOL_PX * SOL_PX * 4)
-  for (let i = 0, k = 0; k < chemins.length; i += 4, k++) {
-    px[i] = chemins[k]
-    px[i + 1] = dalles[k]
-    px[i + 2] = ornieres[k]
-    px[i + 3] = labours[k]
+  return [chemins, dalles, ornieres, labours]
+}
+
+/**
+ * Peindre un calque prend de vingt à deux cents millisecondes. La saison n'en change aucun,
+ * et un édifice qui monte n'en touche qu'un ou deux : on ne repeint que ceux-là, et le même
+ * plan revient, inchangé, quand rien n'a bougé. En pleine partie, un autre fil s'en charge :
+ * voir fresque.ts.
+ */
+export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
+  const rangs = calquesPerimes(niv)
+  if (rangs.length) garderCalques(niv, rangs, peindreCalques(niv, rangs))
+  const avant = dernierPlan
+  const cles = peints.map((c) => c.cle)
+  const neufs = [0, 1, 2, 3].filter((r) => cles[r] !== avant?.cles[r])
+  if (!neufs.length && avant) return avant.plan
+  const px = avant ? avant.plan.px.slice() : new Uint8Array(SOL_PX * SOL_PX * 4)
+  for (const r of neufs) {
+    const { v } = peints[r]
+    for (let i = r, k = 0; k < v.length; i += 4, k++) px[i] = v[k]
   }
-  return (dernierPlan = {
+  const plan: PlanSol = {
     px,
     herbe: (x, z) => {
       const u = Math.floor((x / SOL_U + 0.5) * SOL_PX)
@@ -405,6 +429,8 @@ export function dessinerSol(niv: Record<BuildingId, number>): PlanSol {
       const i = (v * SOL_PX + u) * 4
       return px[i] < 118 && px[i + 1] < 40 && px[i + 3] < 60
     },
-    voirie: V,
-  })
+    voirie: voirie(niv),
+  }
+  dernierPlan = { plan, cles }
+  return plan
 }

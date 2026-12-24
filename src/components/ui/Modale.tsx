@@ -141,12 +141,21 @@ export function Modale({
     // le filtre n'est pas de la coquetterie : jsdom, qui fait tourner les tests
     // de rendu de ces mêmes panneaux, ne connaît pas l'horloge SMIL
     const horloges = () => Array.from(el.querySelectorAll('svg')).filter((s) => typeof s.pauseAnimations === 'function')
-    const rendre = () => horloges().forEach((s) => s.unpauseAnimations())
+    // on ne rend que ce qu'on a pris : les dessins figés exprès (voir Vignette) se
+    // réveillaient au premier défilement, et le panneau des missions coûtait alors
+    // à lui seul trois fois le travail du jeu, jusqu'à ce qu'on le ferme
+    const arretees = new Set<SVGSVGElement>()
+    const rendre = () => {
+      arretees.forEach((s) => s.unpauseAnimations())
+      arretees.clear()
+    }
     const onDefile = () => {
       // on requête à chaque cran : React peut remonter une vignette en cours de
       // route, et une horloge neuve repartirait sans qu'on le sache
       horloges().forEach((s) => {
-        if (!s.animationsPaused()) s.pauseAnimations()
+        if (s.animationsPaused()) return
+        s.pauseAnimations()
+        arretees.add(s)
       })
       window.clearTimeout(repos)
       repos = window.setTimeout(rendre, 180)

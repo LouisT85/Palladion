@@ -36,6 +36,8 @@ export interface Contexte {
   chantiers: number
   fenetre: string | null
   vitesse: number
+  /** le temps qu'il fait et la saison : une averse a longtemps coûté les trois quarts d'une image */
+  ciel: string
 }
 export interface Releve extends Contexte {
   /** secondes depuis l'ouverture de la session */
@@ -100,11 +102,11 @@ function ajouter<T>(l: T[], v: T, max: number): void {
   if (l.length > max) l.splice(0, l.length - max)
 }
 
-/** par vue et par situation : ce qu'on lit d'abord */
+/** par vue et par situation : ce qu'on lit d'abord ; les sessions d'avant ne disaient pas le temps qu'il faisait */
 export function resumer(releves: Releve[]) {
   const groupes = new Map<string, Releve[]>()
   for (const r of releves) {
-    const k = `${r.vue}${r.bataille ? ', bataille' : ''}`
+    const k = `${r.vue}${r.bataille ? ', bataille' : ''}${r.ciel ? `, ${r.ciel}` : ''}`
     groupes.set(k, [...(groupes.get(k) ?? []), r])
   }
   return [...groupes].map(([situation, l]) => {
@@ -273,6 +275,7 @@ export class Fluidite {
     if (a.c.vue !== c.vue) this.evenement(`vue : ${a.c.vue} vers ${c.vue}`)
     if (a.c.bataille !== c.bataille) this.evenement(c.bataille ? 'la bataille commence' : 'la bataille finit')
     if (a.c.chantiers !== c.chantiers) this.evenement(c.chantiers > a.c.chantiers ? 'un chantier s’ouvre' : 'un chantier s’achève')
+    if (a.c.ciel !== c.ciel) this.evenement(`ciel : ${c.ciel}`)
     if (a.c.fenetre !== c.fenetre) this.evenement(c.fenetre ? `ouvre : ${c.fenetre}` : `ferme : ${a.c.fenetre}`)
     if (a.qualite !== qualite || a.echelle !== echelle) this.evenement(`qualité ${a.qualite} (x${a.echelle}) vers ${qualite} (x${echelle}), ${qualiteChoisie() === 'auto' ? 'réglage automatique' : 'choix du joueur'}`)
   }
@@ -281,6 +284,13 @@ export class Fluidite {
   suspendre(): void {
     this.dernier = 0
     this.chef = null
+  }
+  /** le jeu quitte l'écran, ou y revient : l'à-coup du retour s'explique alors tout seul */
+  ecran(parti: boolean): void {
+    this.suspendre()
+    if (!this.session) return
+    this.evenement(parti ? 'le jeu quitte l’écran' : 'le jeu revient à l’écran')
+    if (parti) this.ecrire()
   }
   evenement(quoi: string): void {
     const s = this.ouvrir()
@@ -348,6 +358,7 @@ export function contexte(vue: string): Contexte {
     chantiers: BUILDING_IDS.filter((b) => s.buildings[b].targetLevel !== undefined).length,
     fenetre: s.panel ?? (s.selected ? `fiche ${s.selected}` : null),
     vitesse: s.vitesse,
+    ciel: `${s.meteo}, ${s.saison}`,
   }
 }
 
@@ -380,10 +391,7 @@ export function ecouter(): () => void {
   const faute = (e: ErrorEvent) => journal.erreur('page', e.error ?? e.message)
   const promesse = (e: PromiseRejectionEvent) => journal.erreur('promesse', e.reason)
   // un onglet caché ne dessine plus : son absence n'est pas une lenteur
-  const cache = () => {
-    journal.suspendre()
-    if (document.visibilityState === 'hidden') journal.ecrire()
-  }
+  const cache = () => journal.ecran(document.visibilityState === 'hidden')
   const part = () => journal.ecrire()
   window.addEventListener('error', faute)
   window.addEventListener('unhandledrejection', promesse)

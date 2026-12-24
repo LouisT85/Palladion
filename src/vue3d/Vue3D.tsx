@@ -166,10 +166,16 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
       if (relance.tenter()) journal.evenement('la vue 3D se rouvre')
       else setPanne({ dit: 'La vue 3D s’est arrêtée plusieurs fois de suite. Votre partie, elle, continue.', rouvrable: true })
     }
+    const voiles = document.getElementsByClassName('voile')
+    let passe = false
     const boucle = (ms: number) => {
       id = requestAnimationFrame(boucle)
       const b = boite.current
       if (pause.current || !b || !b.clientWidth) return
+      // derrière une fenêtre, au téléphone, la cité ne fait que s'apercevoir : une image sur deux lui suffit, et la fenêtre défile sans accroc
+      sc.voilee = sc.pret && telephone.current && voiles.length > 0 && !useGame.getState().battle
+      passe = sc.voilee && !passe
+      if (passe) return journal.image(ms, 0, sc, contexte(VUES[sc.regard.mode]))
       const avant = performance.now()
       const etaitPret = sc.pret
       try {

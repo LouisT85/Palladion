@@ -1080,7 +1080,7 @@ export class Moteur {
     gl.bindVertexArray(null)
     const g: Groupe = { ...o, arbre: 'arbre' in o && o.arbre === true, genre: genre ?? o.genre, inst, nb: ancien?.nb ?? 0, ombre, bande, carres: ancien?.carres ?? [], ou: ancien?.ou, fixe: ancien?.fixe,
       // l'ombre d'un pavé ou d'une herbe haute ne se lit qu'aux pieds du chef : ailleurs, elle coûtait autant que celle des maisons
-      traits: { haute: cle === 'haute', touffe: cle.startsWith('touffe'), menue: /^(haute|pave|dalles|galets)/.test(cle), de: cle.endsWith('~') ? cle.slice(0, -1) : null } }
+      traits: { haute: /^haute~?$/.test(cle), touffe: cle.startsWith('touffe'), menue: /^(haute|pave|dalles|galets)/.test(cle), de: cle.endsWith('~') ? cle.slice(0, -1) : null } }
     this.groupes.set(cle, g)
     this.promettre(g, m)
   }

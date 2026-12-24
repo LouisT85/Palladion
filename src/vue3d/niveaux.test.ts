@@ -194,12 +194,35 @@ describe('la ville', () => {
         const m = new Map([...modeler(e, s)].map(([k, a]) => [k, mesurer(a)]))
         for (const [k, pres] of m) {
           const loin = m.get(`${k}~`)
-          if (!loin) continue
+          if (!loin || e === 'haute') continue
           expect(Math.abs(loin.haut / pres.haut - 1), `${k} ${s}, hauteur`).toBeLessThan(0.1)
           expect(Math.abs(loin.large / pres.large - 1), `${k} ${s}, largeur`).toBeLessThan(0.14)
           expect(Math.abs(loin.ton - pres.ton), `${k} ${s}, teinte`).toBeLessThan(14)
         }
       }
+  })
+
+  it('donne à l’herbe folle du lointain la même frange, deux fois plus légère', () => {
+    const emprise = (m: Maillage) => {
+      const f = new Float32Array(m.tampon().buffer, 0, m.n * (PAS / 4))
+      let [haut, large] = [0, 0]
+      for (let i = 0; i < m.n; i++) {
+        haut = Math.max(haut, f[i * 8 + 1])
+        large = Math.max(large, Math.hypot(f[i * 8], f[i * 8 + 2]))
+      }
+      return [haut, large]
+    }
+    for (const s of ['printemps', 'ete', 'automne', 'hiver'] as const) {
+      const [pres, loin] = [...modeler('haute', s)]
+      expect([pres[0], loin[0]]).toEqual(['haute', 'haute~'])
+      expect(loin[2]![0], 'l’un commence où l’autre finit').toBe(pres[2]![1])
+      expect(loin[1].n * 2, s).toBeLessThan(pres[1].n)
+      const [a, b] = [emprise(pres[1]), emprise(loin[1])]
+      a.forEach((x, i) => expect(Math.abs(b[i] / x - 1), `${s} ${i ? 'largeur' : 'hauteur'}`).toBeLessThan(0.12))
+    }
+    // les mêmes pieds dans les deux lots : chacun n'en montre que sa bande
+    const v = Float32Array.from({ length: 6 * 40 }, (_, i) => i)
+    expect(partager('haute', v).map(([k, d]) => [k, d.length])).toEqual([['haute', v.length], ['haute~', v.length]])
   })
 
   it('partage chaque essence entre ses silhouettes sans perdre un arbre', () => {

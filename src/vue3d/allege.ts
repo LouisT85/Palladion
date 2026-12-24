@@ -42,7 +42,7 @@ const SOUFFLE = 1500
 /** le feuillage : à partir de cette maille, un panneau pour tant d'autres, élargi d'autant */
 const ECLAIRCIE: readonly [maille: number, un: number, large: number][] = [[0.2, 6, 2.05], [0, 3, 1.5]]
 /** en dessous, le feuillage est déjà clair : un arbre des coteaux n'a que soixante panneaux */
-const PEU = 90
+export const PEU = 90
 /** l'écorce (voir orienterBois), et la part d'une case sous laquelle une branche se perd dans son feuillage */
 const ECORCE = 3
 const BRINDILLE = 0.6
@@ -72,7 +72,7 @@ export function bords(n: number, idx: ArrayLike<number>, fin = idx.length): Int3
 }
 
 /** où commencent, dans la liste, les panneaux de feuillage : deux triangles sur quatre sommets de suite */
-function panneaux(o: Uint8Array, idx: ArrayLike<number>, de: number, fin: number): number[] {
+export function panneaux(o: Uint8Array, idx: ArrayLike<number>, de: number, fin: number): number[] {
   const l: number[] = []
   for (let t = de; t + 5 < fin; t += 3) {
     const i = idx[t]
@@ -81,6 +81,31 @@ function panneaux(o: Uint8Array, idx: ArrayLike<number>, de: number, fin: number
     t += 3
   }
   return l
+}
+
+/** de `un` panneaux qui se suivent sur leur branche, celui du milieu reste, élargi, au ton moyen des siens ; `base` : le numéro du premier sommet créé */
+export function clairsemer(o: Uint8Array, idx: ArrayLike<number>, l: number[], un: number, large: number, base: number): { sommets: Uint8Array[]; idx: number[] } {
+  const sommets: Uint8Array[] = []
+  const r: number[] = []
+  for (let k = 0; k < l.length; k += un) {
+    const lot = l.slice(k, k + un)
+    const i = idx[lot[lot.length >> 1]]
+    const q = o.slice(i * PAS, (i + 4) * PAS)
+    const v = new Float32Array(q.buffer)
+    const e = Math.sqrt(1 + ((large * large - 1) * (lot.length - 1)) / (un - 1))
+    for (let c = 0; c < 3; c++) {
+      const mil = (v[c] + v[8 + c] + v[16 + c] + v[24 + c]) / 4
+      const ton = Math.round(lot.reduce((s, t) => s + o[idx[t] * PAS + 16 + c], 0) / lot.length)
+      for (let j = 0; j < 4; j++) {
+        v[j * 8 + c] = mil + (v[j * 8 + c] - mil) * e
+        q[j * PAS + 16 + c] = ton
+      }
+    }
+    const b = base + sommets.length * 4
+    sommets.push(q)
+    r.push(b, b + 1, b + 2, b, b + 2, b + 3)
+  }
+  return { sommets, idx: r }
 }
 
 /**
@@ -186,27 +211,6 @@ export function* allegerPeuAPeu(m: Pick<Maillage, 'n' | 'tampon'>, idx: ArrayLik
   }
   const [, un, large] = ECLAIRCIE.find(([c]) => cote >= c)!
   const neufs: Uint8Array[] = []
-  /** de `un` panneaux qui se suivent sur leur branche, celui du milieu reste, élargi, au ton moyen des siens */
-  const eclaircir = (l: number[]): void => {
-    for (let k = 0; k < l.length; k += un) {
-      const lot = l.slice(k, k + un)
-      const i = idx[lot[lot.length >> 1]]
-      const q = o.slice(i * PAS, (i + 4) * PAS)
-      const v = new Float32Array(q.buffer)
-      const e = Math.sqrt(1 + ((large * large - 1) * (lot.length - 1)) / (un - 1))
-      for (let c = 0; c < 3; c++) {
-        const mil = (v[c] + v[8 + c] + v[16 + c] + v[24 + c]) / 4
-        const ton = Math.round(lot.reduce((s, t) => s + o[idx[t] * PAS + 16 + c], 0) / lot.length)
-        for (let j = 0; j < 4; j++) {
-          v[j * 8 + c] = mil + (v[j * 8 + c] - mil) * e
-          q[j * PAS + 16 + c] = ton
-        }
-      }
-      const b = base + neufs.length * 4
-      neufs.push(q)
-      for (const j of [0, 1, 2, 0, 2, 3]) r[n++] = b + j
-    }
-  }
   let ombre = 0
   for (const [de, a] of [[0, porte], [porte, fin]]) {
     const l = sol ? [] : panneaux(o, idx, de, a)
@@ -214,7 +218,11 @@ export function* allegerPeuAPeu(m: Pick<Maillage, 'n' | 'tampon'>, idx: ArrayLik
     // l'arbre d'une cour garde ses branches : à côté de lui, la même écorce est un rondin de la charpente
     arbre = trop && l.length * 4 > m.n * 0.3
     yield* tasser(de, a, new Set(trop ? l : []))
-    if (trop) eclaircir(l)
+    if (trop) {
+      const e = clairsemer(o, idx, l, un, large, base + neufs.length * 4)
+      neufs.push(...e.sommets)
+      for (const i of e.idx) r[n++] = i
+    }
     if (!de) ombre = n
   }
   if (n >= fin * 0.8) return null

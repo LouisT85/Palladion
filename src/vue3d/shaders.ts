@@ -1,5 +1,6 @@
 import { DEPLACEMENT } from './animation'
 import { CASES } from './lueurs'
+import { ENTREES_FINES } from './flux'
 import { ETENDUE, GLSL_COUCHES } from './matieres'
 import { MAT } from './maillage'
 import { OCTETS } from './octets'
@@ -64,7 +65,7 @@ vec3 voiler(vec3 col, vec3 V, float dist, float brume){
 `
 
 /**
- * Trois cartes d'ombre côte à côte dans une seule texture. Le filtre à neuf
+ * Trois cartes d'ombre, une par couche d'une même texture ; uCasc dit laquelle. Le filtre à neuf
  * lectures pondérées (tente de 5 x 5) est lisse sans tirage au sort : rien ne grouille.
  *
  * Le soleil n'est pas un point : ce qui touche le sol y porte une ombre franche,
@@ -72,25 +73,27 @@ vec3 voiler(vec3 col, vec3 V, float dist, float brume){
  * fois plus larges, donne ce flou sans une lecture de trop au même endroit.
  */
 export const OMBRES = /* glsl */ `
-uniform sampler2DShadow uOmbre;
+uniform highp sampler2DArrayShadow uOmbre;
+// la carte n'a qu'un niveau : texture() n'a pas de finesse à choisir, et GLSL n'offre pas textureLod() pour des ombres à couches
+#define LIRE(x,y,k,z) texture(uOmbre,vec4(x,y,k,z))
 uniform mat4 uVPO[3];
-uniform vec4 uCasc[3];   // décalage le long de la normale, biais en profondeur, texel, -
+uniform vec4 uCasc[3];   // décalage le long de la normale, biais en profondeur, texel, couche
 uniform int uNbCasc;
 uniform int uQualite;
 // quatre lectures bien placées : la pénombre la plus étroite, au prix d'une seule sur toutes les cartes qui filtrent d'elles-mêmes
 float carteMolle(vec3 c, float k, float px){
   vec2 uv=c.xy/px, b=floor(uv+.5), st=uv+.5-b; b=(b-.5)*px; vec2 w0=3.-2.*st, w1=1.+2.*st, d0=((2.-st)/w0-1.)*px, d1=(st/w1+1.)*px;
-  return (w0.x*w0.y*textureLod(uOmbre,vec3((b.x+d0.x+k)/3.,b.y+d0.y,c.z),0.)+w1.x*w0.y*textureLod(uOmbre,vec3((b.x+d1.x+k)/3.,b.y+d0.y,c.z),0.)
-    +w0.x*w1.y*textureLod(uOmbre,vec3((b.x+d0.x+k)/3.,b.y+d1.y,c.z),0.)+w1.x*w1.y*textureLod(uOmbre,vec3((b.x+d1.x+k)/3.,b.y+d1.y,c.z),0.))/16.;
+  return (w0.x*w0.y*LIRE(b.x+d0.x,b.y+d0.y,k,c.z)+w1.x*w0.y*LIRE(b.x+d1.x,b.y+d0.y,k,c.z)
+    +w0.x*w1.y*LIRE(b.x+d0.x,b.y+d1.y,k,c.z)+w1.x*w1.y*LIRE(b.x+d1.x,b.y+d1.y,k,c.z))/16.;
 }
 float carte(vec3 c, float k, float px){
-  if(uQualite<1) return textureLod(uOmbre,vec3((c.x+k)/3.,c.y,c.z),0.);
+  if(uQualite<1) return LIRE(c.x,c.y,k,c.z);
   if(uQualite<3) return carteMolle(c,k,px);
   float n=1./px; vec2 uv=c.xy*n; vec2 b=floor(uv+.5); vec2 st=uv+.5-b; b=(b-.5)*px;
   vec3 wu=vec3(4.-3.*st.x,7.,1.+3.*st.x), wv=vec3(4.-3.*st.y,7.,1.+3.*st.y);
   vec3 du=vec3((3.-2.*st.x)/wu.x-2.,(3.+st.x)/7.,st.x/wu.z+2.)*px, dv=vec3((3.-2.*st.y)/wv.x-2.,(3.+st.y)/7.,st.y/wv.z+2.)*px;
   float s=0.;
-  for(int j=0;j<3;j++) for(int i=0;i<3;i++) s+=wu[i]*wv[j]*textureLod(uOmbre,vec3((b.x+du[i]+k)/3.,b.y+dv[j],c.z),0.);
+  for(int j=0;j<3;j++) for(int i=0;i<3;i++) s+=wu[i]*wv[j]*LIRE(b.x+du[i],b.y+dv[j],k,c.z);
   return s/144.;
 }
 const float HAUT=.0082;
@@ -101,14 +104,14 @@ float ombre(vec3 P, vec3 N){
     if(i>=uNbCasc||reste<=0.) break;
     vec3 c=(uVPO[i]*vec4(P+N*uCasc[i].x,1.)).xyz*.5+.5; vec2 m=abs(c.xy-.5); float bord=max(m.x,m.y);
     if(bord>.49||c.z>1.) continue;
-    float w=1.-smoothstep(.44,.49,bord), net=carte(vec3(c.xy,c.z-uCasc[i].y),float(i),uCasc[i].z);
+    float w=1.-smoothstep(.44,.49,bord), net=carte(vec3(c.xy,c.z-uCasc[i].y),uCasc[i].w,uCasc[i].z);
     if(uQualite>1&&i+1<uNbCasc){
       vec3 e=(uVPO[i+1]*vec4(P+N*uCasc[i+1].x,1.)).xyz*.5+.5; vec2 q=abs(e.xy-.5); float dans=1.-smoothstep(.42,.48,max(q.x,q.y));
       // HAUT : on ne compte plus que ce qui se dresse à plus de trois mètres
-      float mou=dans>0.?carteMolle(vec3(e.xy,e.z-uCasc[i+1].y-HAUT),float(i+1),uCasc[i+1].z):1.;
+      float mou=dans>0.?carteMolle(vec3(e.xy,e.z-uCasc[i+1].y-HAUT),uCasc[i+1].w,uCasc[i+1].z):1.;
       // sans seuil sur mou : là où la carte lointaine ne voit plus rien, la fine garderait son ombre dure, en marches d'escalier
       // au grand jour comme en pleine ombre haute, rien à départager : on s'épargne la dernière lecture
-      if(dans>0.) net=mix(net,min(mou,net>.998||mou<.002?1.:1.-clamp(carteMolle(vec3(c.xy,c.z-uCasc[i].y-HAUT),float(i),uCasc[i].z)-net,0.,1.)),dans);
+      if(dans>0.) net=mix(net,min(mou,net>.998||mou<.002?1.:1.-clamp(carteMolle(vec3(c.xy,c.z-uCasc[i].y-HAUT),uCasc[i].w,uCasc[i].z)-net,0.,1.)),dans);
     }
     s-=reste*w*(1.-net); reste*=1.-w;
   }
@@ -125,15 +128,15 @@ float ombre(vec3 P, vec3 N){
  * par SampleCmp, que Direct3D n'admet qu'au pixel ; le contexte tombe au premier dessin.
  */
 export const OMBRE_SOMMET = /* glsl */ `
-uniform sampler2DShadow uOmbre;
+uniform highp sampler2DArrayShadow uOmbre;
 uniform mat4 uVPO[3];
 uniform vec4 uCasc[3];
 uniform int uNbCasc;
 uniform vec3 uNues, uSoleil;
 float ombreSommet(vec3 P){
   vec3 a=(uVPO[0]*vec4(P+vec3(0.,uCasc[0].x,0.),1.)).xyz*.5+.5, b=(uVPO[1]*vec4(P+vec3(0.,uCasc[1].x,0.),1.)).xyz*.5+.5, c=(uVPO[2]*vec4(P+vec3(0.,uCasc[2].x,0.),1.)).xyz*.5+.5;
-  bool A=max(abs(a.x-.5),abs(a.y-.5))<.475, B=max(abs(b.x-.5),abs(b.y-.5))<.475||uNbCasc<3; vec3 q=A?a:B?b:c; float k=A?0.:B?1.:2., pr=A?uCasc[0].y:B?uCasc[1].y:uCasc[2].y;
-  float s=texture(uOmbre,vec3((clamp(q.x,.004,.996)+k)/3.,q.y,min(q.z-pr,1.))); s=max(s,smoothstep(.47,.49,max(abs(q.x-.5),abs(q.y-.5))));
+  bool A=max(abs(a.x-.5),abs(a.y-.5))<.475, B=max(abs(b.x-.5),abs(b.y-.5))<.475||uNbCasc<3; vec3 q=A?a:B?b:c; float k=A?uCasc[0].w:B?uCasc[1].w:uCasc[2].w, pr=A?uCasc[0].y:B?uCasc[1].y:uCasc[2].y;
+  float s=texture(uOmbre,vec4(clamp(q.x,.004,.996),q.y,k,min(q.z-pr,1.))); s=max(s,smoothstep(.47,.49,max(abs(q.x-.5),abs(q.y-.5))));
   return s*(1.-uNues.z*smoothstep(uNues.y-.02,uNues.y+.13,masse((P.xz+uSoleil.xz/max(uSoleil.y,.25)*80.)*.0181+vec2(uNues.x,0.)))); }
 `
 
@@ -185,10 +188,11 @@ vec3 lueurs(vec3 P, vec3 N){
  * propre placement. Le compilateur met plusieurs secondes sur celui des gens ;
  * autant ne le lui donner que deux fois, et l'ombre des murs y gagne aussi.
  */
-const PLACER_FIXE = /* glsl */ `
+const ENTREES_FIXES = /* glsl */ `
 layout(location=0) in vec3 aPos;
 layout(location=3) in vec2 aUv;
-${OCTETS}
+${OCTETS}`
+const POSER_FIXE = /* glsl */ `
 layout(location=5) in vec4 iPos;
 layout(location=6) in vec4 iCol;
 layout(location=7) in vec4 iAnim;
@@ -211,6 +215,7 @@ void placer(out vec3 P, out vec3 N){
   P=p; N=n;
 }
 `
+const PLACER_FIXE = ENTREES_FIXES + POSER_FIXE
 
 /** un garde ou une torche posés sur un pan qui remonte : on ne les montre qu'une fois la pierre arrivée sous eux */
 const APPUI = /* glsl */ `
@@ -247,6 +252,8 @@ void main(){ deballer(); vec3 P,N; placer(P,N); P.y=ras(P.y); vP=P; vUv=aUv; vMa
 
 export const VS_SCENE = vsScene(PLACER_FIXE)
 export const VS_OMBRE = vsOmbre(PLACER_FIXE)
+/** la même ombre, tirée d'un flux quatre fois plus léger : voir flux.ts */
+export const VS_OMBRE_FINE = vsOmbre(ENTREES_FINES + POSER_FIXE)
 export const VS_GENS = vsScene(DEPLACEMENT)
 export const VS_OMBRE_GENS = vsOmbre(DEPLACEMENT)
 

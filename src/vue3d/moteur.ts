@@ -182,6 +182,8 @@ const MAILLES_SOL = [0.01, 0.03, 0.08, 0.2]
 const LOIN_BATI = [16, 18, 26, 30]
 /** au-delà de cette distance au sujet, on regarde la cité d'en haut : les trois cartes d'ombre se relaient, une par image */
 const D_EN_HAUT = 45
+/** la carte de la teinte du pré : ses points par côté, et en combien de bandes elle se repeint */
+const [PRAIRIE, BANDES] = [1024, 16]
 /** quand on regarde si la carte a fini son image, en ms : serré là où la réponse compte */
 const REVEILS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 19, 22, 26, 32, 45]
 /** une carte d'ombre qui couvre encore ce que l'on voit peut resservir tant d'images au plus : à chaque palier, de près, puis du ciel */
@@ -478,6 +480,7 @@ export class Moteur {
     P('herbe', S.VS_HERBE, S.FS_VERDURE)
     P('gazon', G.VS_GAZON, S.FS_VERDURE)
     P('semis', G.VS_SEMIS, G.FS_SEMIS)
+    P('prairie', S.VS_PLEIN, S.FS_PRAIRIE)
     P('fleur', S.VS_FLEUR, S.FS_VERDURE)
     P('toits', S.VS_OMBRE, S.FS_TOITS)
     P('voute', S.VS_PLEIN, S.FS_VOUTE)
@@ -1311,6 +1314,8 @@ export class Moteur {
     if (u.uMatA) this.lierMatieres(p)
     if (u.uToits) this.lier(4, this.toits.tex, u.uToits)
     if (u.uVoute) this.lier(5, this.voute.tex, u.uVoute)
+    // les touffes et les fleurs ne lisent pas les toits : l'unité est libre
+    if (u.uPrairie) this.lier(4, this.prairie!.tex, u.uPrairie)
     if (u.uRebond) this.lier(8, this.rebond[0].tex, u.uRebond)
     if (u.uSol) this.lier(1, this.sol, u.uSol)
     if (u.uGuide) this.lier(6, this.guide!, u.uGuide)
@@ -1797,6 +1802,39 @@ export class Moteur {
   }
   private teintes = new Float32Array(0)
 
+  /** la teinte du pré, pour les touffes et les fleurs. Quand elle change, elle se repeint par bandes : la saison tourne sans qu'une image le paie */
+  private prairie: (Cible & { cle: string; bande: number; reste: number }) | null = null
+  private verdir(a: Ambiance): void {
+    const gl = this.gl
+    const q = (this.prairie ??= { ...this.cible(PRAIRIE, PRAIRIE, gl.RGBA8), cle: '', bande: 0, reste: 0 })
+    const cle = [...a.herbeA, ...a.herbeB, a.sec].map((c) => Math.round(c * 200)).join()
+    const neuve = !q.cle
+    if (q.cle !== cle) {
+      q.cle = cle
+      q.reste = BANDES
+    }
+    if (!q.reste) return
+    const { p, u } = this.progs.prairie
+    gl.useProgram(p)
+    gl.uniform3f(u.uHerbeA, ...a.herbeA)
+    gl.uniform3f(u.uHerbeB, ...a.herbeB)
+    gl.uniform1f(u.uSec, a.sec)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, q.fb)
+    gl.viewport(0, 0, PRAIRIE, PRAIRIE)
+    gl.disable(gl.DEPTH_TEST)
+    gl.disable(gl.BLEND)
+    gl.disable(gl.CULL_FACE)
+    gl.bindVertexArray(this.vide)
+    const h = PRAIRIE / BANDES
+    gl.enable(gl.SCISSOR_TEST)
+    // chacune à son tour, même si la teinte change encore avant la dernière
+    gl.scissor(0, neuve ? 0 : q.bande * h, PRAIRIE, neuve ? PRAIRIE : h)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    gl.disable(gl.SCISSOR_TEST)
+    q.bande = (q.bande + 1) % BANDES
+    q.reste = neuve ? 0 : q.reste - 1
+  }
+
   /**
    * L'herbe qui pousse autour de l'œil : quels carreaux sont en vue, et le semis de ceux qui viennent d'y entrer
    * (voir gazon.ts). Avant les ombres et la scène : une carte de téléphone paie cher chaque changement de toile.
@@ -2206,6 +2244,7 @@ export class Moteur {
     if (this.toitsVieux) this.relever(a)
     this.rebondir(a)
     this.peindreSol(a, cam)
+    this.verdir(a)
     this.semer(a, cam)
 
     // ── 1. L'ombre, en trois tranches de plus en plus larges

@@ -383,6 +383,18 @@ vec3 corolles(vec2 W, float h){ float k=bruit(W*.075+vec2(5.,60.))*1.5-.25+(h-.5
   return k<.56?vec3(.6,.34,.66):vec3(.82,.52,.07); }
 float floraison(){ return uSec<.4?1.:uSec>.9?.6:uSec>.6?.5:0.; }
 `
+/** la teinte du pré, peinte une fois pour toute la prairie : une lecture au lieu de seize. Hors de la carte, on la calcule. Demande BRUIT et PRE. */
+const TEINTE_DU_PRE = /* glsl */ `
+uniform sampler2D uPrairie;
+vec3 pre(vec2 W){ if(max(abs(W.x),abs(W.y))<84.){ vec3 c=textureLod(uPrairie,W/170.+.5,0.).rgb; return c*c; }
+  float n2=fbm(W*.55+9.); return verdure(fbm(W*.07),n2,fbm(W*2.1+3.),nappes(W,n2)); }
+`
+export const FS_PRAIRIE = /* glsl */ `#version 300 es
+precision highp float; in vec2 vQ; out vec4 o; uniform vec3 uHerbeA, uHerbeB; uniform float uSec;
+${BRUIT}
+${PRE}
+void main(){ vec2 W=(vQ-.5)*170.; float n2=fbm(W*.55+9.); o=vec4(sqrt(max(verdure(fbm(W*.07),n2,fbm(W*2.1+3.),nappes(W,n2)),0.)),1.); }`
+
 /** un brin : il prend le soleil debout, le laisse passer en jaune quand on regarde vers lui, et son pied reste dans l'ombre des autres. Demande CIEL et LUMIERE. */
 export const BRIN = /* glsl */ `
 vec3 brin(vec3 A, vec3 N, vec3 V, float s, float h, float pied, float petale){
@@ -881,14 +893,14 @@ ${PLACER_FIXE}
 ${BRUIT}
 ${OMBRE_SOMMET}
 ${PRE}
+${TEINTE_DU_PRE}
 out vec3 vP; out vec3 vA; out vec3 vN; out vec4 vH; // hauteur dans la touffe, clarté du pied, 1 pour un pétale, part de soleil
 void main(){
   deballer(); vec3 P,N; placer(P,N); vec2 W=iPos.xz; float g=fract(iAnim.x*3.7);
   // le blé garde sa couleur et se voit de partout ; le reste, passé la portée, rentre dans le sol au lieu de disparaître d'un coup
   bool ble=iCol.r>1.5; float d=length(uOeil-iPos.xyz); if(!ble) P.y-=(P.y-iPos.y)*smoothstep(uPortee*(.55+.35*g),uPortee*(.65+.35*g),d);
-  float n1=fbm(W*.07), n2=fbm(W*.55+9.), n3=fbm(W*2.1+3.); vec4 q=nappes(W,n2);
   // une teinte blanche prend la couleur du pré ; toute autre est celle d'un épi ou d'une tige morte
-  vec3 propre=pow(aCol.rgb,vec3(2.2)), h=mix(propre,verdure(n1,n2,n3,q)*(.84+.34*g),ble?0.:step(.985,min(aCol.r,aCol.b)));
+  vec3 h=!ble&&min(aCol.r,aCol.b)>=.985?pre(W)*(.84+.34*g):pow(aCol.rgb,vec3(2.2));
   if(ble) h*=mix(vec3(.9,.86,.8),vec3(1.1,1.08,1.),bruit(W*.6+3.));
   vA=mix(h*mix(.8,1.22,aCol.a),vec3(.8,.85,.93),uNeige*smoothstep(.35,1.,aCol.a)*.55)*(1.-uMouille*.3); vN=N; vP=P;
   vH=vec4(aCol.a,mix(ble?.42:.36,1.,smoothstep(0.,ble?.75:.6,aCol.a)),ble&&uSec>.6?.42:0.,ombreSommet(P+vec3(0.,.02,0.))); gl_Position=uVP*vec4(P,1.);
@@ -902,13 +914,13 @@ ${PLACER_FIXE}
 ${BRUIT}
 ${OMBRE_SOMMET}
 ${PRE}
+${TEINTE_DU_PRE}
 out vec3 vP; out vec3 vA; out vec3 vN; out vec4 vH; // hauteur dans la touffe, clarté du pied, 1 pour un pétale, part de soleil
 void main(){
   deballer(); vec3 P,N; placer(P,N); vec2 W=iPos.xz; float g=fract(iAnim.x*3.7), d=length(uOeil-iPos.xyz);
   P=mix(P,iPos.xyz-vec3(0.,.02,0.),smoothstep(uPortee*(.6+.3*g),uPortee*(.7+.3*g),d));
   vec2 e=P.xz-uPied.xz; float le=length(e), foule=smoothstep(.5,.12,le)*step(abs(iPos.y-uPied.y),.4)*aCol.a; P.xz+=e/max(le,.03)*foule*.22; P.y-=(P.y-iPos.y)*foule*.7;
-  float pet=step(17.,aMat.x), n1=fbm(W*.07), n2=fbm(W*.55+9.), n3=fbm(W*2.1+3.);
-  vec3 h=verdure(n1,n2,n3,nappes(W,n2)); h=mix(h,vec3(.46,.36,.15),uSec*.4*smoothstep(.4,.95,g));
+  float pet=step(17.,aMat.x); vec3 h=pet>0.?vec3(0.):pre(W); h=mix(h,vec3(.46,.36,.15),uSec*.4*smoothstep(.4,.95,g));
   vec3 A=mix(h*aCol.rgb*mix(.82,1.3,aCol.a),pow(aCol.rgb,vec3(2.2))*iCol.rgb,pet); A=mix(A,vec3(.8,.85,.93),uNeige*smoothstep(.3,1.,aCol.a)*.6)*(1.-uMouille*.25);
   // au pied, tiges et feuilles se font de l'ombre : c'est elle qui assoit la touffe
   vA=A; vN=N; vP=P; vH=vec4(aCol.a,mix(mix(.2,1.,smoothstep(0.,.16,P.y-iPos.y)),1.,pet*.85),pet,ombreSommet(P+vec3(0.,.03,0.))); gl_Position=uVP*vec4(P,1.);

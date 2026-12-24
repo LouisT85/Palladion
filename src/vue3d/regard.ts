@@ -108,6 +108,12 @@ const VISITE: (Pose & { d: number })[] = [
   { x: -16, y: 1, z: 40, lacet: -0.35, site: 0.27, dist: 62, d: 8 },
 ]
 
+/** les deux vues que l'on mesure à l'ouverture (voir Dosage.etalonner) : la cité entière, et la grand-place derrière le chef */
+export const VUES_TYPES: { ciel: Camera; pied: Camera } = {
+  ciel: { oeil: [DEPART.x + Math.sin(DEPART.lacet) * Math.cos(DEPART.site) * DEPART.dist, DEPART.y + Math.sin(DEPART.site) * DEPART.dist, DEPART.z + Math.cos(DEPART.lacet) * Math.cos(DEPART.site) * DEPART.dist], cible: [DEPART.x, DEPART.y, DEPART.z], fov: FOV },
+  pied: { oeil: [5.26, 2.05, 10.6], cible: [1.13, 0.41, 4.55], fov: 0.95 },
+}
+
 export class Regard {
   pays: Pays = TROADE
   mode: Mode = 'survol'

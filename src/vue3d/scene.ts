@@ -42,7 +42,7 @@ import type { Cible } from './paroles'
 import { enPaix, OEUVRE, PAR_RADIAN } from './animation'
 import { cadence, foulee, modelerOutil, OUTILS, poseDe, type Tache } from './travail'
 import { Obstacles } from './obstacles'
-import { auMur, Regard, type But } from './regard'
+import { auMur, Regard, VUES_TYPES, type But } from './regard'
 import { Cadreur, Relief } from './suivi'
 import * as B from './plantes'
 import * as G from './personnages'
@@ -1021,9 +1021,32 @@ export class Scene3D {
       // les trois chantiers avancent de front : aucun n'attend l'autre
       const prets = [this.dresser(), this.divin.preparer(), this.m.pret()]
       if (prets.includes(false)) return
+      if (!this.etalonner(ms, w, h)) return
       this.pret = true
       this.dernier = 0
     }
+    this.tirer(ms, w, h)
+  }
+  private essais: Generator<void, void> | null = null
+  private depuis = 0
+  /** la première fois, derrière le rideau, on mesure ce que cette carte sait faire ; vrai quand c'est su */
+  private etalonner(ms: number, w: number, h: number): boolean {
+    if (!this.essais) {
+      const cle = `${this.m.puce}|${Math.max(w, h)}x${Math.min(w, h)}@${devicePixelRatio}`
+      if (!this.dosage.ignore(cle, ['pied', 'ciel'])) return true
+      // les modèles de loin d'abord : sans eux, l'image coûte le double
+      this.depuis ||= ms
+      if (this.m.enTravaux && ms - this.depuis < 4000) return false
+      this.tirer(ms, w, h)
+      const prise = (vue: 'pied' | 'ciel') => ({ vue, dessiner: () => this.m.rendre(VUES_TYPES[vue], this.amb, this.t) })
+      this.essais = this.dosage.etalonner(cle, [prise('pied'), prise('ciel')], () => this.m.dimensionner(...tailler(w, h, this.dosage.echelle, devicePixelRatio)), () => this.m.finir())
+    }
+    if (!this.essais.next().done) return false
+    this.essais = null
+    return true
+  }
+
+  private tirer(ms: number, w: number, h: number): void {
     const brut = this.dernier ? ms - this.dernier : 16
     this.dernier = ms
     const dt = borne(brut / 1000, 0, 0.06)

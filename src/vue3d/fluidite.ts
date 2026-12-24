@@ -27,7 +27,7 @@ const ACOUP = 50
 /** ce qu'on lit d'une scène 3D, la cité comme l'expédition */
 export interface Source {
   m: { gpu: number | null; qualite: number; puce: string; traine: { phase: number } | null }
-  dosage: { echelle: number }
+  dosage: { echelle: number; etalon?: unknown }
   regard: { mode: string; px: number; pz: number; allure: number }
 }
 export interface Contexte {
@@ -75,6 +75,8 @@ interface Fait {
 export interface Session {
   debut: string
   machine: Record<string, string | number | null>
+  /** ce que la carte met à dessiner chaque vue, mesuré à l'ouverture : voir Dosage.etalonner */
+  etalon?: unknown
   releves: Releve[]
   acoups: Acoup[]
   evenements: Fait[]
@@ -181,6 +183,7 @@ export class Fluidite {
   image(ms: number, cpu: number, src: Source, c: Contexte): void {
     const s = this.ouvrir()
     s.machine.carte = src.m.puce
+    s.etalon = src.dosage.etalon
     this.changements(c, src)
     this.vu = performance.now()
     const d = this.dernier ? ms - this.dernier : 0

@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { Dosage, ECHELONS, tailler } from './dosage'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { Dosage, ECHELONS, tailler, trancher } from './dosage'
 
 /** une carte d'une puissance donnée : son temps suit le palier et le nombre de pixels */
 function carte(force: number, chrono = true) {
@@ -141,5 +141,93 @@ describe('le réglage automatique', () => {
     c.m.force = true
     c.jouer(20)
     expect(c.bouge()).toBe(0)
+  })
+})
+
+/** une carte qui ne donne pas son temps, sous une horloge que l'on fait avancer nous-mêmes */
+function etalonner(cout: (palier: number, pixels: number) => number) {
+  const m = { qualite: 2, force: false, gpu: null as number | null, chronometree: false, regler: (q: number) => void (m.qualite = q), oublierMesures: () => {} }
+  const d = new Dosage(m)
+  let t = 0
+  const horloge = vi.spyOn(performance, 'now').mockImplementation(() => t)
+  const mesurer = d.ignore('puce', ['pied', 'ciel'])
+  let images = 0
+  const prise = (vue: string, k: number) => ({ vue, dessiner: () => { images++; t += cout(m.qualite, d.echelle ** 2) * k } })
+  if (mesurer) for (const _ of d.etalonner('puce', [prise('pied', 1), prise('ciel', 1.6)], () => {}, () => {})) void _
+  horloge.mockRestore()
+  return { d, m, mesurer, images }
+}
+/** joue `s` secondes à raison d'une image toutes les `ms(i)` ; rend le nombre de changements */
+function jouer(d: Dosage, s: number, ms: (i: number) => number): number {
+  let [n, i] = [0, 0]
+  for (let t = 0; t < s; i++) {
+    const avant = d.echelon
+    const pas = ms(i)
+    d.doser(pas)
+    if (avant >= 0 && avant !== d.echelon) n++
+    t += pas / 1000
+  }
+  return n
+}
+
+describe('un téléphone, que l’on mesure à l’ouverture', () => {
+  beforeEach(() => localStorage.clear())
+  const puissant = (q: number, k: number) => (1.5 + q) * k + 2
+  it('puissant, il part au plus beau que sa carte tienne, et n’en bouge plus', () => {
+    const { d } = etalonner(puissant)
+    d.regarder('pied')
+    expect(jouer(d, 300, () => 16.7)).toBe(0)
+    expect(d.echelon).toBeLessThanOrEqual(1)
+    // la vue du ciel coûte plus : elle a son propre échelon
+    d.regarder('ciel')
+    expect(d.echelon).toBeGreaterThan(1)
+    expect(jouer(d, 300, () => 16.7)).toBe(0)
+  })
+  it('une image en retard de temps en temps ne lui coûte rien', () => {
+    const { d } = etalonner(puissant)
+    d.regarder('pied')
+    expect(jouer(d, 300, (i) => (i % 8 ? 16.7 : 33.3))).toBe(0)
+  })
+  it('s’il chauffe et manque une image sur deux, il descend ; puis remonte sans dépasser sa mesure', () => {
+    const { d } = etalonner(puissant)
+    d.regarder('pied')
+    d.doser(16)
+    const haut = d.echelon
+    // il ne tient plus que deux échelons plus bas
+    expect(jouer(d, 60, (i) => (d.echelon < haut + 2 && i % 2 ? 33.3 : 16.7))).toBeLessThanOrEqual(3)
+    expect(d.echelon).toBe(haut + 2)
+    jouer(d, 900, () => 16.7)
+    expect(d.echelon).toBe(haut)
+  })
+  it('une lenteur qui ne vient pas de l’image ne le fait pas sombrer', () => {
+    const { d } = etalonner(puissant)
+    d.regarder('pied')
+    d.doser(16)
+    const haut = d.echelon
+    let bas = 0
+    jouer(d, 600, () => {
+      bas = Math.max(bas, d.echelon)
+      return 33.3
+    })
+    expect(bas).toBeLessThanOrEqual(haut + 3)
+    expect(d.echelon).toBeLessThanOrEqual(haut + 1)
+  })
+  it('quand baisser ne rend rien, on garde ce qui est beau', () => {
+    expect(trancher(new Map([[3, 21], [4, 20.4], [6, 20], [10, 19]]))).toBe(3)
+    expect(trancher(new Map([[3, 40], [5, 24], [7, 15], [6, 11]]))).toBe(6)
+  })
+  it('on ne mesure qu’une fois, jamais une carte qui dit son temps, ni contre l’avis du joueur', () => {
+    expect(etalonner(puissant).images).toBeGreaterThan(10)
+    const b = etalonner(puissant)
+    expect(b.mesurer).toBe(false)
+    b.d.regarder('pied')
+    b.d.doser(16)
+    expect(b.d.echelon).toBeLessThanOrEqual(1)
+    // rendre la main au jeu, c'est lui demander de mesurer de nouveau
+    b.d.choisir('auto')
+    expect(etalonner(puissant).mesurer).toBe(true)
+    b.d.choisir('fine')
+    localStorage.removeItem('palladion-etalon')
+    expect(etalonner(puissant).mesurer).toBe(false)
   })
 })

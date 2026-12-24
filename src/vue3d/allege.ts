@@ -1,4 +1,5 @@
-import { MAT, PAS, type Maillage } from './maillage'
+import { MAT, PAS } from './codes'
+import type { Maillage } from './maillage'
 
 /*
  * ═══════════════════════════ LE MODÈLE DE LOIN ═══════════════════════════
@@ -80,7 +81,7 @@ export function alleger(...a: Parameters<typeof allegerPeuAPeu>): Loin | null {
 }
 
 /** la même, qui rend la main tous les quelques milliers de facettes : les plus gros modèles prendraient cent millisecondes d'un trait */
-export function* allegerPeuAPeu(m: Maillage, idx: ArrayLike<number>, cote: number, porte = idx.length, fin = idx.length, base = m.n): Generator<void, Loin | null> {
+export function* allegerPeuAPeu(m: Pick<Maillage, 'n' | 'tampon'>, idx: ArrayLike<number>, cote: number, porte = idx.length, fin = idx.length, base = m.n): Generator<void, Loin | null> {
   const o = m.tampon()
   const f = new Float32Array(o.buffer, o.byteOffset, (m.n * PAS) / 4)
   const s = new Int8Array(o.buffer, o.byteOffset, m.n * PAS)

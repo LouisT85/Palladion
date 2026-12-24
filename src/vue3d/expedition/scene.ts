@@ -19,7 +19,7 @@ import { MODELES } from '../engins'
 import { File12 } from '../file'
 import { C, hex, Maillage, PAS } from '../maillage'
 import { borne, bruit, inverse, lisse, projeter, type V3 } from '../maths'
-import { Moteur, type Ambiance } from '../moteur'
+import { Moteur, type Ambiance, type Camera } from '../moteur'
 import { Obstacles } from '../obstacles'
 import * as G from '../personnages'
 import * as B from '../plantes'
@@ -439,9 +439,32 @@ export class SceneExpedition {
     if (!this.pret) {
       const prets = [this.divin.preparer(), this.m.pret()]
       if (prets.includes(false)) return
+      if (!this.etalonner(ms, w, h, exp)) return
       this.pret = true
       this.dernier = 0
     }
+    this.tirer(ms, w, h, exp)
+  }
+  private essais: Generator<void, void> | null = null
+  private prise: { cam: Camera; t: number } | null = null
+  private depuis = 0
+  /** comme dans la cité : la première fois, on mesure derrière le rideau ce que cette carte sait faire ici */
+  private etalonner(ms: number, w: number, h: number, exp: ExpeditionEnCours): boolean {
+    if (!this.essais) {
+      const cle = `${this.m.puce}|${Math.max(w, h)}x${Math.min(w, h)}@${devicePixelRatio}`
+      if (!this.dosage.ignore(cle, ['expedition'])) return true
+      this.depuis ||= ms
+      if (this.m.enTravaux && ms - this.depuis < 4000) return false
+      this.tirer(ms, w, h, exp)
+      this.essais = this.dosage.etalonner(cle, [{ vue: 'expedition', dessiner: () => this.prise && this.m.rendre(this.prise.cam, this.amb, this.prise.t) }], () => this.m.dimensionner(...tailler(w, h, this.dosage.echelle, devicePixelRatio)), () => this.m.finir())
+    }
+    if (!this.essais.next().done) return false
+    this.essais = null
+    return true
+  }
+
+  private tirer(ms: number, w: number, h: number, exp: ExpeditionEnCours): void {
+    const s = useGame.getState()
     const brut = this.dernier ? ms - this.dernier : 16
     this.dernier = ms
     const dt = borne(brut / 1000, 0, 0.06)
@@ -506,6 +529,7 @@ export class SceneExpedition {
 
     this.m.feux = foyers(lumieres, cam.oeil[0] * 0.35 + cam.cible[0] * 0.65, cam.oeil[2] * 0.35 + cam.cible[2] * 0.65)
     this.m.pied = this.regard.mode === 'pied' ? [this.regard.px, this.regard.py, this.regard.pz] : [0, -99, 0]
+    this.prise = { cam, t }
     this.m.rendre(cam, this.amb, t)
   }
 

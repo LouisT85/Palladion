@@ -67,6 +67,8 @@ export interface Objet {
   genre: Genre
   montee: number
   coupe: number
+  /** remplacé depuis : plus rien à y tailler */
+  mort?: boolean
   /** depuis combien de secondes l'édifice s'effondre */
   chute: number
   survol: number
@@ -79,7 +81,7 @@ interface Leger {
   maille: number
   rangs: Rangs
 }
-type ATailler = { o: Objet | Groupe; m: Maillage; idx: ArrayLike<number> }
+type ATailler = { o: Objet | Groupe; m: Maillage; idx: ArrayLike<number>; /** ce qu'en a fait le tailleur (voir tailleur.ts), et s'il l'a en main */ loins?: (Loin | null)[]; parti?: boolean }
 export type Bande = [number, number, number?]
 interface Groupe {
   vao: WebGLVertexArrayObject
@@ -101,6 +103,7 @@ interface Groupe {
   de?: number
   /** ils ne bougent pas : des arbres, des pierres */
   fixe?: boolean
+  mort?: boolean
   d: Decoupe
   legers?: Leger[]
 }
@@ -502,6 +505,8 @@ export class Moteur {
    * compilent encore, et le lancement y gagne trois secondes.
    */
   pret(): boolean {
+    // les modèles de loin se préparent pendant que l'on bâtit
+    if (!this.sansTailleur) this.tailler(2)
     const lies = this.relier()
     if (!this.cuit && !this.enCours.some((e) => e.nom.startsWith('c-'))) {
       this.cuit = true
@@ -786,11 +791,15 @@ export class Moteur {
   }
   /** taille les versions de loin en attente, `ms` millisecondes par image au plus */
   private tailler(ms: number): void {
+    if (!this.aTailler.length && !this.enTaille) return
+    this.confier()
     const fin = performance.now() + ms
     while (performance.now() < fin) {
       if (!this.enTaille) {
-        const q = this.aTailler.shift()
-        if (!q) return
+        // ce que le tailleur a rendu d'abord ; sans lui, on taille soi-même
+        const i = this.aTailler.findIndex((q) => q.loins || !this.tailleur)
+        if (i < 0) return
+        const [q] = this.aTailler.splice(i, 1)
         this.enTaille = { q, g: this.degrossir(q) }
       }
       if (!this.enTaille.g.next().done) continue
@@ -798,20 +807,81 @@ export class Moteur {
       this.enTaille = null
     }
   }
-  private *degrossir({ o, m, idx }: ATailler): Generator<void, void> {
-    const gl = this.gl
-    // un chantier a pu retailler le modèle depuis : sa liste ne dirait plus la vérité
-    const perime = () => idx !== (m.appret?.idx ?? m.idx) || idx.length < o.n
-    if (perime()) return
+  /** ce qu'il faut réduire d'un modèle, et jusqu'où ; null si un chantier l'a changé depuis : sa liste ne dirait plus la vérité */
+  private mesurer({ o, m, idx }: ATailler): { mailles: readonly number[]; porte: number; fin: number } | null {
+    if (o.mort || idx !== (m.appret?.idx ?? m.idx) || idx.length < o.n) return null
     const b = 'nb' in o || m.bornes?.[2] !== idx.length ? undefined : m.bornes
-    const [a, z] = [b?.[3] || b?.[1] || o.n, b?.[1] || o.n]
-    const mailles = o.genre === 'sol' ? MAILLES_SOL : o.genre === 'gens' ? MAILLES_GENS : MAILLES
+    return { mailles: o.genre === 'sol' ? MAILLES_SOL : o.genre === 'gens' ? MAILLES_GENS : MAILLES, porte: b?.[3] || b?.[1] || o.n, fin: b?.[1] || o.n }
+  }
+  /** le fil à part qui réduit les modèles ; il ne reste que tant qu'on lui doit de l'ouvrage */
+  private tailleur: Worker | null = null
+  private sansTailleur = typeof Worker === 'undefined'
+  private cles = 0
+  private confier(): void {
+    if (this.sansTailleur) return
+    const congedier = () => {
+      this.tailleur?.terminate()
+      this.tailleur = null
+    }
+    if (this.tailleur && !this.enTaille && !this.aTailler.length) return congedier()
+    const attente = this.enMain
+    // quelques-uns d'avance, pas tous : chacun emporte une copie de son modèle
+    for (const q of this.aTailler) {
+      if (attente.size >= 6) return
+      if (q.parti) continue
+      q.parti = true
+      const t = this.mesurer(q)
+      if (!t) {
+        q.loins = []
+        continue
+      }
+      try {
+        if (!this.tailleur) {
+          const w = (this.tailleur = new Worker(new URL('./tailleur.ts', import.meta.url), { type: 'module' }))
+          w.onmessage = ({ data: [cle, l] }: MessageEvent<[number, (Loin | null)[]]>) => {
+            const r = attente.get(cle)
+            attente.delete(cle)
+            if (r) r.loins = l
+            if (!attente.size && this.aTailler.every((a) => a.parti)) congedier()
+            else this.confier()
+          }
+          // pas de fil à part ici : on taillera sur celui de l'image, comme avant
+          w.onerror = () => {
+            this.sansTailleur = true
+            attente.clear()
+            congedier()
+          }
+        }
+        const cle = ++this.cles
+        const tampon = q.m.tampon().slice()
+        const idx = Uint32Array.from(q.idx)
+        attente.set(cle, q)
+        this.tailleur.postMessage({ cle, tampon, n: q.m.n, idx, ...t }, [tampon.buffer, idx.buffer])
+      } catch {
+        this.sansTailleur = true
+        attente.clear()
+        return congedier()
+      }
+    }
+  }
+  private enMain = new Map<number, ATailler>()
+  /** reste-t-il des modèles à réduire ? Tant que oui, la cadence ne dit rien de vrai */
+  get enTravaux(): boolean {
+    return this.aTailler.length > 0 || !!this.enTaille
+  }
+  private *degrossir(q: ATailler): Generator<void, void> {
+    const { o, m, idx } = q
+    const gl = this.gl
+    const t = this.mesurer(q)
+    if (!t) return
+    const { mailles, porte: a, fin: z } = t
+    const perime = () => !this.mesurer(q)
     const nb = m.n
     let base = nb
     const listes: (Loin | null)[] = []
     const bases: number[] = []
-    for (const c of mailles) {
-      const l = yield* allegerPeuAPeu(m, idx, c, a, z, base)
+    for (const [i, c] of mailles.entries()) {
+      const l = q.loins ? (q.loins[i] ?? null) : yield* allegerPeuAPeu(m, idx, c, a, z, base)
       bases.push(base)
       base += (l?.sommets.length ?? 0) / PAS
       listes.push(l)
@@ -822,14 +892,14 @@ export class Moteur {
     v.set(o.d.idx)
     let de = o.n
     const legers: Leger[] = []
-    const t = m.tampon()
-    const f = new Float32Array(t.buffer, t.byteOffset, t.byteLength >> 2)
+    const u = m.tampon()
+    const f = new Float32Array(u.buffer, u.byteOffset, u.byteLength >> 2)
     for (const [i, l] of listes.entries()) {
       if (!l) continue
       yield
       // un panneau élargi n'est pas dans le modèle : ses sommets sont ceux de la liste
       const s = new Float32Array(l.sommets.buffer, l.sommets.byteOffset, l.sommets.byteLength >> 2)
-      const mat = (k: number) => (k < nb ? t[k * PAS + 28] : l.sommets[(k - bases[i]) * PAS + 28])
+      const mat = (k: number) => (k < nb ? u[k * PAS + 28] : l.sommets[(k - bases[i]) * PAS + 28])
       const ici = (k: number) => (k < nb ? o.d.ou(f[k * 8], f[k * 8 + 2]) : o.d.ou(s[(k - bases[i]) * 8], s[(k - bases[i]) * 8 + 2]))
       const r = ranger(l.idx, l.idx.length, o.d.boites.length, 2, o.genre === 'bati', mat, (q) => (q * 3 < l.ombre ? 0 : 1), ici, de)
       v.set(r.idx, de)
@@ -982,7 +1052,8 @@ export class Moteur {
     this.eaux.set(cle, { vao, vbo, ibo, n: idx.length })
   }
 
-  private jeter(o: { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; ibo: WebGLBuffer }): void {
+  private jeter(o: { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; ibo: WebGLBuffer; mort?: boolean }): void {
+    o.mort = true
     this.aTailler = this.aTailler.filter((q) => q.o !== o)
     if (this.enTaille?.q.o === o) this.enTaille = null
     this.gl.deleteVertexArray(o.vao)
@@ -1311,8 +1382,13 @@ export class Moteur {
       // l'ombre, elle, n'a pas à se fondre : un seul des deux modèles la porte, et le léger suffit dès la deuxième tranche
       const [b0, b1] = !g.bande ? [0, 0] : [g.bande[0] * net + (ombre && g.bande[0] ? w / 2 : 0), g.bande[1] * net - (ombre && !g.bande[0] ? w / 2 : 0)]
       if (p.u.uFondu) gl.uniform3f(p.u.uFondu, ...((w ? (g.bande![0] ? [b0, b0 + w / 2, -1] : [b1 - w / 2, b1, 1]) : [0, 1, 0]) as V3))
+      // un carré hors du cadre entre deux autres : quelques exemplaires de trop coûtent moins qu'un second dessin
+      let trou = 0
       for (const c of g.carres) {
-        if (!vu(c.boite)) continue
+        if (!vu(c.boite)) {
+          trou += c.nb
+          continue
+        }
         let n = c.nb
         if (w) {
           if (ombre && tranche > 0) {
@@ -1355,12 +1431,13 @@ export class Moteur {
             modele = l
           }
         }
-        if (nb && de + nb === c.de) nb += n
+        if (nb && de + nb + trou === c.de && trou * g.n < 9000) nb += trou + n
         else {
           if (nb) jeter(de, nb)
           de = c.de
           nb = n
         }
+        trou = 0
         if (n < c.nb) {
           jeter(de, nb)
           nb = 0
@@ -1579,6 +1656,18 @@ export class Moteur {
       if (c.ms.length >= 8) this.gpu = [...c.ms].sort((x, y) => x - y)[c.ms.length >> 1]
     }
   }
+
+  /** la carte dit-elle d'elle-même le temps qu'elle met ? */
+  get chronometree(): boolean {
+    return this.chrono !== null
+  }
+  /** attend que la carte ait tout rendu : lire un pixel l'y oblige */
+  finir(): void {
+    const gl = this.gl
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.temoin)
+  }
+  private temoin = new Uint8Array(4)
 
   /** après un changement de réglage, les anciennes mesures ne valent plus rien */
   oublierMesures(): void {
@@ -1912,6 +2001,9 @@ export class Moteur {
   }
 
   detruire(): void {
+    this.tailleur?.terminate()
+    this.tailleur = null
+    this.aTailler = []
     this.jeterCibles()
     for (const o of this.objets.values()) this.jeter(o)
     for (const g of this.groupes.values()) this.jeter(g)

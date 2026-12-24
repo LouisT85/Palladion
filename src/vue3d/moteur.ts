@@ -1415,7 +1415,8 @@ export class Moteur {
       const loin = Math.max(Math.abs(c.i * t + t / 2), Math.abs(c.j * t + t / 2)) + t / 2
       return v.fois * 1e6 + (loin - t < TOITS_U / 2 ? (v.voute % 1000) * 1000 : 0) + (loin > 90 ? soleil : 0)
     }
-    const l = this.hate ? registre.choisir(voulus, version, 1e4) : registre.choisir(voulus, version, borne(Math.ceil(registre.manque / 10), q.main, 48), q.main)
+    // une image un peu longue à l'ouverture se remarque moins qu'un sol flou sous les pieds du chef pendant une seconde
+    const l = this.hate ? registre.choisir(voulus, version, 1e4) : registre.choisir(voulus, version, registre.coupe(voulus) ? 1e4 : borne(Math.ceil(registre.manque / 10), q.main, 48), q.main)
     if (l.length) this.peindreCarreaux(l, sols, a, borne(v.haut, 4, 30))
     if (registre.change.size) {
       const gl = this.gl

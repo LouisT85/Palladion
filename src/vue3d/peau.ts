@@ -233,6 +233,13 @@ export class Registre {
     return l
   }
 
+  /** l'image change d'un coup (une ouverture, une autre contrée) : plus de la moitié de ce qu'elle demande n'a jamais été peint */
+  coupe(voulus: readonly Carreau[]): boolean {
+    let n = 0
+    for (const c of voulus) if (!this.ou.has(cleDe(c.n, c.i, c.j))) n++
+    return n > voulus.length / 2
+  }
+
   /** ce que le shader trouverait en ce point, à ce niveau : pour les tests */
   lire(n: number, x: number, z: number): number {
     const [i, j] = [Math.floor(x / coteDe(n)), Math.floor(z / coteDe(n))]

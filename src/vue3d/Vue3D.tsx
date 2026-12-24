@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useReducer, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { BUILDING_IDS, BUILDINGS, GOD_IDS, RES, SECTEURS } from '../game/data'
 import { useGame } from '../game/store'
@@ -16,6 +16,7 @@ import { contexte, journal } from './fluidite'
 import { Marques } from './marques'
 import { Plan } from './Plan'
 import { LOIN, memePose, type But, type Mode, type Pose } from './regard'
+import { Relance } from './relance'
 import { Scene3D } from './scene'
 import { devant, etatPan, posteDe, vuesDe, type Destination, type Vue } from './suivi'
 import { SuiviBataille, type Filme } from './SuiviBataille'
@@ -70,8 +71,20 @@ function Cadence({ scene }: { scene: RefObject<Scene3D | null> }) {
   return <p className="v3d-cadence">{dit}</p>
 }
 
-/** la cité en relief : même partie, mêmes clics, un autre regard */
-export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPause: boolean }) {
+interface Props {
+  quitter: () => void
+  enPause: boolean
+}
+
+/** la cité en relief, qui se rouvre d'elle-même si elle s'arrête : voir relance.ts */
+export default function Vue3D(props: Props) {
+  const [essai, rouvrir] = useReducer((n: number) => n + 1, 0)
+  const [relance] = useState(() => new Relance(rouvrir))
+  return <Relief key={essai} {...props} relance={relance} />
+}
+
+/** même partie, mêmes clics, un autre regard */
+function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
   const boite = useRef<HTMLDivElement>(null)
   const toile = useRef<HTMLCanvasElement>(null)
   const etiquettes = useRef<Partial<Record<BuildingId, HTMLButtonElement | null>>>({})
@@ -120,7 +133,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
   /** le nom touché au téléphone : la toile prend le geste, au cas où l'on ferait glisser */
   const nomme = useRef<BuildingId | null>(null)
   const assaut = useGame((s) => s.battle !== null)
-  const [panne, setPanne] = useState<string | null>(null)
+  const [panne, setPanne] = useState<{ dit: string; rouvrable: boolean } | null>(null)
 
   useEffect(() => {
     const c = toile.current!
@@ -131,7 +144,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     } catch (e) {
       console.warn('Vue 3D indisponible :', e)
       journal.erreur('vue 3D indisponible', e)
-      setPanne('Ce navigateur ne sait pas afficher la vue 3D (WebGL 2 requis). La carte, elle, marche partout.')
+      setPanne({ dit: 'Ce navigateur ne sait pas afficher la vue 3D (WebGL 2 requis). La carte, elle, marche partout.', rouvrable: false })
       return
     }
     scene.current = sc
@@ -147,6 +160,12 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     }
     if (import.meta.env.DEV) (window as unknown as { __vue3d?: Scene3D }).__vue3d = sc
     let id = 0
+    const arreter = () => {
+      cancelAnimationFrame(id)
+      setPret(false)
+      if (relance.tenter()) journal.evenement('la vue 3D se rouvre')
+      else setPanne({ dit: 'La vue 3D s’est arrêtée plusieurs fois de suite. Votre partie, elle, continue.', rouvrable: true })
+    }
     const boucle = (ms: number) => {
       id = requestAnimationFrame(boucle)
       const b = boite.current
@@ -158,8 +177,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       } catch (e) {
         console.warn('Vue 3D interrompue :', e)
         journal.erreur('vue 3D interrompue', e)
-        cancelAnimationFrame(id)
-        setPanne('La vue 3D n’a pas pu démarrer sur cette carte graphique. La carte, elle, marche partout.')
+        arreter()
         return
       }
       if (!sc.pret) return
@@ -175,9 +193,8 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     id = requestAnimationFrame(boucle)
     const perdu = (e: Event) => {
       e.preventDefault()
-      cancelAnimationFrame(id)
       journal.erreur('vue 3D', 'contexte graphique perdu')
-      setPanne('La carte graphique a repris la main. Revenez à la carte, puis rouvrez la vue 3D.')
+      arreter()
     }
     c.addEventListener('webglcontextlost', perdu)
     return () => {
@@ -788,7 +805,8 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       {!pret && !panne && <div className="v3d-attente">On taille la pierre…</div>}
       {panne && (
         <div className="v3d-panne">
-          <p>{panne}</p>
+          <p>{panne.dit}</p>
+          {panne.rouvrable && <button onClick={() => relance.forcer()}>Rouvrir la vue 3D</button>}
           <button onClick={quitter}>Revenir à la carte</button>
         </div>
       )}

@@ -1,3 +1,4 @@
+import { maintenant } from '../../game/horloge'
 import { GODS } from '../../game/data'
 import {
   COUT_FAVEUR_HECATOMBE,
@@ -43,7 +44,7 @@ import { Picto } from './Picto'
 function BandeauSaison() {
   const saison = useGame((s) => s.saison)
   const createdAt = useGame((s) => s.createdAt)
-  const now = Date.now()
+  const now = maintenant()
   const reste = resteDeSaison(now, createdAt)
   const part = Math.max(0, Math.min(1, reste / SAISON_MS))
   const tard = reste < RESTE_MINIMUM_MS
@@ -110,7 +111,7 @@ function CarteRite({ dieu, onOffrir }: { dieu: GodId; onOffrir: (d: GodId) => vo
       relation: relationEffective(s, dieu),
       faveur: s.faveur,
       hecatombe: s.hecatombe,
-      now: Date.now(),
+      now: maintenant(),
       createdAt: s.createdAt,
     },
     dieu,
@@ -153,7 +154,7 @@ const DIEUX: GodId[] = ['zeus', 'poseidon', 'athena', 'ares']
 
 export function PanneauHecatombe({ onFermer }: { onFermer: () => void }) {
   const s = useGame()
-  const actif = riteActif(s.hecatombe, Date.now(), s.createdAt)
+  const actif = riteActif(s.hecatombe, maintenant(), s.createdAt)
   return (
     <Modale
       titre="L’hécatombe"

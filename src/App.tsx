@@ -33,6 +33,7 @@ import { Astuce } from './components/ui/Infobulle'
 import { Picto } from './components/ui/Picto'
 import { Compteur } from './components/ui/Compteur'
 import { ControleSon, useSons } from './components/ui/Son'
+import { veiller } from './game/veille'
 import { Tutoriel } from './components/ui/Tutoriel'
 import { AnimationVictoire } from './components/ui/Victoire'
 import { PanneauBatiment } from './components/ui/PanneauBatiment'
@@ -106,10 +107,7 @@ export default function App() {
 
   useEffect(() => {
     init()
-    const boucle = setInterval(() => useGame.getState().tick(), TICK_MS)
-    const onCache = () => {
-      if (document.visibilityState === 'hidden') useGame.getState().save()
-    }
+    const relever = veiller(useGame.getState, TICK_MS)
     // vitesses façon Sims : touches 1 à 4
     const onTouche = (e: KeyboardEvent) => {
       const vitesses: Record<string, number> = { '1': 1, '2': 2, '3': 4, '4': 8 }
@@ -117,12 +115,9 @@ export default function App() {
       if (e.target instanceof HTMLElement && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return
       if (e.key in vitesses) useGame.getState().setVitesse(vitesses[e.key])
     }
-    window.addEventListener('visibilitychange', onCache)
-    window.addEventListener('beforeunload', () => useGame.getState().save())
     window.addEventListener('keydown', onTouche)
     return () => {
-      clearInterval(boucle)
-      window.removeEventListener('visibilitychange', onCache)
+      relever()
       window.removeEventListener('keydown', onTouche)
     }
   }, [init])

@@ -71,7 +71,6 @@ import {
   genererVague,
   marqueDivine,
   pertesDefense,
-  resoudreHorsLigne,
   sonnerRetraite,
   tailleVague,
   tickBataille,
@@ -205,6 +204,7 @@ import {
   risqueDeMort,
   trouverParti,
 } from './lignees'
+import { endormi, endormir, maintenant, reprendreA, reveiller, vuA } from './horloge'
 import { HAUTS_FAITS, detailPrestige, prestige, titrePrestige, type SnapHautFait } from './hautsfaits'
 import { MISSIONS_PAR_ID, missionsActives, rangMission } from './missions'
 import {
@@ -291,7 +291,6 @@ import {
   porteOuverte,
   premiersCas,
   refusAliter,
-  resoudreAbsence,
   resoudreJournee,
   resumeEpidemie,
   risqueEntreeJournee,
@@ -1015,6 +1014,10 @@ export interface GameState {
   select: (b: BuildingId | null) => void
   openPanel: (p: GameState['panel']) => void
   ouvrirRecensement: (v: boolean) => void
+  /** le jeu quitte l'écran : le village s'endort, son horloge avec lui */
+  dormir: (depuis?: number) => void
+  /** il y revient : le village reprend où il en était, récoltes rentrées */
+  reveiller: () => void
   fermerOffline: () => void
   fermerBattleReport: () => void
   fermerVictoire: () => void
@@ -1671,7 +1674,7 @@ function appliquerFievre(s: GameState, issue: IssueJournee, jour: number, now: n
 /**
  * Production brute par minute : ateliers au prorata de leurs postes tenus,
  * ambiance du village, puis saison et ciel du jour. Source de vérité unique
- * pour le tick, l'affichage du HUD et la résolution hors-ligne.
+ * pour le tick, l'affichage du HUD et la récolte d'une absence.
  */
 export function productionParMinute(s: GameState, now: number): Record<ResourceId, number> {
   const m = multMorale(s.morale)
@@ -1764,7 +1767,7 @@ export function murMax(
    * additivement depuis toujours, et introduire un facteur séparé aurait changé
    * en silence les chiffres que `horsligne.test.ts` écrit en produits explicites.
    */
-  const hec = bonusHecatombe(s.hecatombe, Date.now(), s.createdAt ?? 0).murPct
+  const hec = bonusHecatombe(s.hecatombe, maintenant(), s.createdAt ?? 0).murPct
   // le bâtisseur et le prudent : un terme de plus dans la même somme
   const chef = effetsChef((s as Partial<GameState>).dynastie?.chef?.traits).murPct
   return Math.round(
@@ -2016,10 +2019,10 @@ function pushToast(s: GameState, emoji: string, msg: string): void {
   // le même message répété ne s'empile pas : il reste affiché un peu plus longtemps
   const deja = s.toasts.find((t) => t.msg === msg)
   if (deja) {
-    deja.until = Date.now() + 6000
+    deja.until = maintenant() + 6000
     return
   }
-  s.toasts.push({ id: uid('t'), emoji, msg, until: Date.now() + 6000 })
+  s.toasts.push({ id: uid('t'), emoji, msg, until: maintenant() + 6000 })
   if (s.toasts.length > 5) s.toasts.shift()
 }
 
@@ -2049,7 +2052,7 @@ function ordresDe(b: BattleState): OrdresBataille {
 }
 
 function pushReport(s: GameState, emoji: string, titre: string, lignes: string[]): Report {
-  const r: Report = { id: uid('r'), at: Date.now(), emoji, titre, lignes }
+  const r: Report = { id: uid('r'), at: maintenant(), emoji, titre, lignes }
   s.reports.unshift(r)
   if (s.reports.length > 30) s.reports.pop()
   return r
@@ -2143,29 +2146,6 @@ function frontsAnnonces(s: GameState): typeof SECTEURS {
     .map((id) => SECTEURS.find((x) => x.id === id))
     .filter((x): x is (typeof SECTEURS)[number] => !!x)
   return trouves.length > 0 ? trouves : choisirFronts(s.threat)
-}
-
-/**
- * Fronts d'un assaut nocturne. On préfère ceux que les éclaireurs avaient
- * annoncés ; à défaut - un assaut tombé pendant l'absence, sans alerte - on
- * reprend la règle du jeu : c'est la menace qui décide du nombre de colonnes.
- */
-function frontsDeLaNuit(s: GameState): typeof SECTEURS {
-  const annonces = (s.incomingFronts ?? [])
-    .map((id) => SECTEURS.find((x) => x.id === id))
-    .filter((x): x is (typeof SECTEURS)[number] => !!x)
-  return annonces.length > 0 ? annonces : SECTEURS.slice(0, nbFronts(s.threat))
-}
-
-/** « la porte de l'est », « la porte de l'est et le mur du nord » */
-function motPans(angles: number[]): string {
-  const noms = angles
-    .map((a) => SECTEURS.find((x) => Math.abs(x.angle - a) < 0.01)?.nom.toLowerCase())
-    .filter((n): n is string => !!n)
-    .map((n) => (n.startsWith('porte') ? `la ${n}` : `le ${n}`))
-  if (noms.length === 0) return 'un pan de mur'
-  if (noms.length === 1) return noms[0]
-  return `${noms.slice(0, -1).join(', ')} et ${noms[noms.length - 1]}`
 }
 
 function snap(s: GameState): GameSnap {
@@ -2432,6 +2412,8 @@ type ActionsOnly = {
   select: unknown
   openPanel: unknown
   ouvrirRecensement: unknown
+  dormir: unknown
+  reveiller: unknown
   fermerOffline: unknown
   fermerBattleReport: unknown
   fermerVictoire: unknown
@@ -3830,7 +3812,7 @@ function finirExpedition(s: GameState, v: VillageCible, victoire: boolean, now: 
         bonusHeros(s).butinPct +
         bonusFaveurs(s).butinPct +
         // le sang sur l'autel d'Arès : la saison où l'on pille
-        bonusHecatombe(s.hecatombe, Date.now(), s.createdAt).butinPct +
+        bonusHecatombe(s.hecatombe, maintenant(), s.createdAt).butinPct +
         // et le tempérament du chef : le pillard rapporte, le laboureur non
         effetsChef(s.dynastie?.chef?.traits).butinPct +
         // les cales de la flotte : on ne rapporte que ce qu'on peut charger, et sans
@@ -3970,7 +3952,7 @@ function journeeDeBlocus(s: GameState): void {
       id: uid('m'),
       label: 'Siège abandonné',
       delta: -6,
-      expiresAt: Date.now() + 8 * 60_000,
+      expiresAt: maintenant() + 8 * 60_000,
     })
   }
 }
@@ -3980,11 +3962,6 @@ function journeeDeBlocus(s: GameState): void {
  * ligne au loin, autrement qu'en arithmétique : un village pillé, et les hommes
  * s'en vont - on ne garde pas la porte des autres quand la sienne brûle. Un assaut
  * repoussé sans eux, au contraire, raffermit la ligne.
- *
- * ⚠️ DEUX APPELANTS, ET LE SECOND EST CELUI QU'ON OUBLIE : `finirBataille` pour
- * l'assaut qu'on joue, `simulerHorsLigne` pour ceux qui tombent pendant la nuit -
- * jusqu'à TROIS par absence. N'en câbler qu'un, c'est laisser un joueur revenir
- * devant un village pillé deux fois dont la ligne n'a jamais rien su.
  */
 function nouvelleAuCamp(s: GameState, victoire: boolean): void {
   const e = s.blocus
@@ -4007,63 +3984,31 @@ function nouvelleAuCamp(s: GameState, victoire: boolean): void {
     'Ils ont plié la palissade avant l’aube et pris la route du village. Il n’y a plus de blocus.',
   ])
 }
-// ── Hors-ligne ────────────────────────────────────────────────────────────────
-/** ce qui s'est passé sans vous : les nombres d'un côté, les phrases de l'autre */
+// ── L'absence ─────────────────────────────────────────────────────────────────
+/** ce que le village a rentré pendant que le joueur n'était pas là : voir horloge.ts */
 export interface ResumeAbsence {
-  duree: string
-  gains: { quoi: ResourceId | 'villageois'; n: number }[]
-  nouvelles: string[]
-  assauts: AssautNocturne[]
+  /** la durée réelle de l'absence */
+  ms: number
+  gains: { quoi: ResourceId | 'faveur'; n: number }[]
 }
-export interface AssautNocturne {
-  vague: string
-  repousse: boolean
-  champion: string | null
-  /** les pans enfoncés, prêts à lire ; vide si rien n'a cédé */
-  pans: string
-  vol: { quoi: ResourceId; n: number }[]
-  morts: number
-}
-function simulerHorsLigne(s: GameState, now: number): void {
-  const dt = Math.min(Math.max(0, now - s.lastSeen), OFFLINE_CAP_MS)
-  if (dt < 30_000) return
-  const resume: ResumeAbsence = { duree: fmtDuree(dt), gains: [], nouvelles: [], assauts: [] }
-  const { gains, nouvelles, assauts } = resume
+/** le temps d'un message : la récolte rentre, mais on n'ouvre pas une fenêtre pour cela */
+const ABSENCE_DITE_MS = 60_000
 
-  /*
-   * ── UNE FIÈVRE NE TRAVERSE PAS UNE ABSENCE ──
-   *
-   * Huit heures hors ligne avancent le calendrier de soixante journées. Les deux
-   * autres issues étaient mauvaises, et il faut les avoir en tête pour ne pas
-   * « corriger » celle-ci plus tard :
-   *  · rejouer soixante journées de contagion aurait rasé le village pendant une
-   *    nuit, en dépit de tout ce que le joueur avait bâti contre elle ;
-   *  · la laisser figée dans l'état l'aurait fait brûler des HEURES de jeu au
-   *    retour, puisque le crochet quotidien ne résout jamais plus d'une journée.
-   * On l'éteint donc : UNE seule journée de mortalité, les autres se sont
-   * relevés, les marques sont effacées, et le résumé de réveil le dit en clair.
-   * Le joueur perd une décision - le triage de la fin - et c'est le prix honnête
-   * d'être parti.
-   *
-   * Le seuil est UNE JOURNÉE DE JEU et non les trente secondes du garde-fou
-   * ci-dessus : un changement d'onglet de deux minutes ne doit pas éteindre une
-   * épidémie qu'on était en train de jouer.
-   */
-  if (dt >= DAY_MS && epidemieActive(s.epidemie)) {
-    const jourRetour = Math.floor((now - s.createdAt) / DAY_MS) + 1
-    const issue = resoudreAbsence({ ...snapEpidemie(s), jour: jourRetour }, Math.random)
-    appliquerFievre(s, issue, jourRetour, now)
-    nouvelles.push(...issue.lignes)
-  }
-
-  // production (au taux courant)
-  const minutes = dt / 60_000
+/**
+ * Le village dormait : ni assaut, ni fièvre, ni naissance, ni chantier. Il rentre ses
+ * récoltes, au taux que le HUD affiche, huit heures au plus. Une garnison qui mange plus
+ * que les champs ne donnent n'entame pas le grenier : partir ne coûte jamais rien.
+ *
+ * Le siège sans fin, lui, n'a pas de récolte d'absence : ses vagues attendent aussi, et
+ * huit heures de réserves entre deux d'entre elles vaudraient tous les records.
+ */
+function crediterAbsence(s: GameState, absence: number): void {
+  if (absence <= 0 || s.mode === null || s.siege) return
+  const minutes = Math.min(absence, OFFLINE_CAP_MS) / 60_000
+  const avant = { ...s.resources, faveur: s.faveur }
   const taux = tauxParMinute(s)
   for (const r of Object.keys(RES) as ResourceId[]) {
-    const avant = s.resources[r]
-    s.resources[r] = clampRes(s, r, s.resources[r] + taux[r] * minutes)
-    const delta = Math.round(s.resources[r] - avant)
-    if (delta !== 0) gains.push({ quoi: r, n: delta })
+    if (taux[r] > 0) s.resources[r] = clampRes(s, r, s.resources[r] + taux[r] * minutes)
   }
   s.faveur = Math.min(
     FAVEUR_MAX,
@@ -4072,123 +4017,15 @@ function simulerHorsLigne(s: GameState, now: number): void {
         minutes *
         (1 + bonusFaveurs(s).faveurPct + effetsChef(s.dynastie?.chef?.traits).faveurPct),
   )
-
-  panserStructures(s, dt)
-
-  // constructions terminées
-  for (const bId of BUILDING_IDS) {
-    const b = s.buildings[bId]
-    if (b.targetLevel !== undefined && b.busyUntil !== undefined && b.busyUntil <= now) {
-      const releve = b.ruine === true
-      b.level = b.targetLevel
-      if (bId === 'remparts') s.wallHp = murMax(s)
-      b.hp = structureMax(bId, b.level)
-      delete b.ruine
-      delete b.niveauAvant
-      nouvelles.push(
-        releve
-          ? `${BUILDINGS[bId].nom} de nouveau debout, au niveau ${b.level}`
-          : `${BUILDINGS[bId].nom} : niveau ${b.level} achevé`,
-      )
-      delete b.targetLevel
-      delete b.busyUntil
-    }
+  // reparti avant d'avoir lu : la fenêtre dit le tout
+  const deja = s.offlineSummary
+  const gains: ResumeAbsence['gains'] = []
+  for (const quoi of [...(Object.keys(RES) as ResourceId[]), 'faveur' as const]) {
+    const n = Math.round((quoi === 'faveur' ? s.faveur : s.resources[quoi]) - avant[quoi]) + (deja?.gains.find((g) => g.quoi === quoi)?.n ?? 0)
+    if (n > 0) gains.push({ quoi, n })
   }
-
-  // recrutements
-  let formes = 0
-  while (s.recruitQueue.length > 0 && s.recruitQueue[0].finishAt <= now) {
-    const job = s.recruitQueue[0]
-    s.army[job.unit]++
-    formes++
-    job.restant--
-    if (job.restant <= 0) s.recruitQueue.shift()
-    else job.finishAt += UNITS[job.unit].time * 1000
-  }
-  if (formes > 0) nouvelles.push(`${formes} recrue${formes > 1 ? 's ont' : ' a'} terminé ${formes > 1 ? 'leur' : 'sa'} formation`)
-
-  // croissance de population
-  const cap = popCap(s)
-  const gagnes = Math.min(Math.floor(dt / 45_000), Math.max(0, cap - s.pop))
-  if (gagnes > 0 && s.resources.grain > 0) {
-    s.pop += gagnes
-    gains.push({ quoi: 'villageois', n: gagnes })
-  }
-
-  // attaques survenues hors-ligne (max 3)
-  let n = 0
-  while (s.nextAttackAt <= now && n < 3) {
-    n++
-    const wave = s.incomingWave ?? genererVague(calcThreat(s, s.nextAttackAt))
-    // les fronts annoncés la veille, ou ceux que la menace commandait cette nuit-là
-    const fronts = frontsDeLaNuit(s)
-    /*
-     * Le champion annoncé mène la colonne, onglet fermé comme onglet ouvert.
-     * Sans cela, apprendre qu'Achille marche sur le village serait devenu une
-     * bonne raison de quitter la page - la nuit l'aurait effacé.
-     */
-    const champNuit = n === 1 ? s.incomingChampion : null
-    const res = resoudreHorsLigne(
-      wave,
-      s.army,
-      s.buildings.remparts.level,
-      s.wallHp,
-      s.tours,
-      fronts,
-      champNuit !== null,
-    )
-    const assaut: AssautNocturne = {
-      vague: descVague(wave),
-      repousse: res.victoire,
-      champion: champNuit ? ficheChampion(champNuit).nom : null,
-      pans: res.anglesOuverts.length > 0 ? motPans(res.anglesOuverts) : '',
-      vol: [],
-      morts: 0,
-    }
-    assauts.push(assaut)
-    for (const [u, p] of Object.entries(res.pertes) as [UnitId, number][]) {
-      s.army[u] = Math.max(0, s.army[u] - p)
-    }
-    s.wallHp = Math.max(0, s.wallHp - res.degatsRemparts)
-    // au réveil, on doit voir par où ils sont passés - et sur QUELS pans
-    if (res.anglesOuverts.length > 0) {
-      s.brechesMur = [...new Set([...s.brechesMur, ...res.anglesOuverts])]
-    }
-    if (res.victoire) {
-      s.stats.repousses++
-    } else {
-      s.stats.perdus++
-      const avant = { ...s.resources }
-      volerPct(s, res.volePct)
-      for (const r of Object.keys(RES) as ResourceId[]) {
-        const n = Math.round(avant[r] - s.resources[r])
-        if (n > 0) assaut.vol.push({ quoi: r, n })
-      }
-      s.moraleMods.push({ id: uid('m'), label: 'Pillé pendant la nuit', delta: -10, expiresAt: now + 8 * 60_000 })
-      // un sac coûte des vies, pas seulement des réserves
-      const civils = Math.min(Math.max(0, s.pop - 2), 1 + Math.floor(Math.random() * 2))
-      if (civils > 0) {
-        s.pop -= civils
-        noter(s, 'pertesCiviles', civils)
-        assaut.morts = civils
-      }
-    }
-    s.incomingWave = null
-    s.incomingFronts = null
-    s.incomingChampion = null
-    s.warned = false
-    s.defRecompense = null
-    // jusqu'à trois assauts par nuit : la ligne en entend parler autant de fois
-    nouvelleAuCamp(s, res.victoire)
-    s.nextAttackAt += ASSAUT_MIN_MS + Math.random() * (ASSAUT_MAX_MS - ASSAUT_MIN_MS)
-  }
-
-  // effets différés échus
-  const echus = s.pendingEffects.filter((e) => e.at <= now)
-  s.pendingEffects = s.pendingEffects.filter((e) => e.at > now)
-  for (const e of echus) appliquerEffetDiffere(s, e, now)
-
-  s.offlineSummary = resume
+  const ms = absence + (deja?.ms ?? 0)
+  if (gains.length > 0 && ms >= ABSENCE_DITE_MS) s.offlineSummary = { ms, gains }
 }
 
 /*
@@ -4210,7 +4047,7 @@ let panierConsomme: ChoixHeritage | null = null
 // ─────────────────────────────────────────────────────────────────────────────
 export const useGame = create<GameState>()(
   immer((set, get) => ({
-    ...etatInitial(Date.now()),
+    ...etatInitial(maintenant()),
 
     init: () => {
       /*
@@ -4223,10 +4060,16 @@ export const useGame = create<GameState>()(
       panierConsomme = null
       const cle = cleEmplacement(emplacementActif())
       const brut = localStorage.getItem(cle) ?? (cle === STORAGE_KEY ? localStorage.getItem(ANCIEN_STORAGE_KEY) : null)
-      const now = Date.now()
+      const reel = Date.now()
+      // la partie reprend à l'instant où elle s'est arrêtée : voir horloge.ts
+      let now = reprendreA(reel)
       if (brut) {
         try {
-          const data = JSON.parse(brut) as Partial<GameState>
+          const { vuLe, ...data } = JSON.parse(brut) as Partial<GameState> & { vuLe?: number }
+          const arret = Number.isFinite(data.lastSeen) ? data.lastSeen! : reel
+          // une sauvegarde d'avant l'horloge datait son dernier battement à l'heure réelle
+          const absence = reel - (Number.isFinite(vuLe) ? vuLe! : arret)
+          now = reprendreA(arret)
           set((s) => {
             Object.assign(s, etatInitial(now), data, {
               battle: null,
@@ -4536,9 +4379,7 @@ if (s.blocus) {
             s.heros = Object.fromEntries(
               HERO_IDS.map((h) => [h, { ...etatHeroInitial(), ...(s.heros?.[h] ?? {}) }]),
             ) as Record<HeroId, HeroState>
-            // la leçon retient l'ennemi, page fermée comme page ouverte
-            if (s.tutoriel !== null) s.nextAttackAt += Math.max(0, now - s.lastSeen)
-            simulerHorsLigne(s, now)
+            crediterAbsence(s, absence)
             s.lastSeen = now
             // ne jamais reprendre avec une attaque « dans le passé »
             if (s.nextAttackAt <= now + 30_000) s.nextAttackAt = now + 60_000
@@ -4556,13 +4397,28 @@ if (s.blocus) {
        * campagne). C'est `choisirMode` qui lance la leçon de Zeus ou l'acte I -
        * démarrer le tutoriel ici le ferait passer par-dessus l'écran de choix.
        */
+      now = reprendreA(reel)
       set((s) => {
         Object.assign(s, etatInitial(now))
       })
     },
 
+    dormir: (depuis) => {
+      if (endormi()) return
+      endormir(depuis)
+      get().save()
+    },
+
+    reveiller: () => {
+      const absence = reveiller()
+      if (absence === 0) return
+      set((s) => crediterAbsence(s, absence))
+      get().save()
+    },
+
     tick: () => {
-      const now = Date.now()
+      if (endormi()) return
+      const now = maintenant()
       set((s) => {
         const ecoule = Math.max(0, now - s.lastSeen)
         const dtMs = Math.min(2000, ecoule)
@@ -5151,11 +5007,8 @@ if (s.blocus) {
              *
              * Elle vit dans le MÊME crochet quotidien que les noces et les
              * enterrements, et elle hérite donc de sa règle : on ne rattrape
-             * jamais plus d'une journée. C'est délibéré et c'est vital ici -
-             * huit heures d'absence avancent le calendrier de soixante journées,
-             * et une contagion qui les rattraperait raserait le village pendant
-             * une nuit. Le retour d'absence est traité ailleurs, dans
-             * `simulerHorsLigne`, et il ÉTEINT la fièvre au lieu de la rejouer.
+             * jamais plus d'une journée. Absent, le joueur n'en perd même aucune :
+             * voir horloge.ts.
              *
              * Quand aucune fièvre ne brûle, on tire la QUATRIÈME porte : celle
              * que le joueur s'ouvre lui-même en laissant sa population coller au
@@ -5236,9 +5089,9 @@ if (s.blocus) {
          */
         const presse = Math.max(
           0.4,
-          1 - effetsTechnos(s.technos).chantierPct - bonusHecatombe(s.hecatombe, Date.now(), s.createdAt).chantierPct,
+          1 - effetsTechnos(s.technos).chantierPct - bonusHecatombe(s.hecatombe, maintenant(), s.createdAt).chantierPct,
         )
-        b.busyUntil = Date.now() + (MODE_TEST ? 1500 : def.times[cible - 1] * 1000 * presse)
+        b.busyUntil = maintenant() + (MODE_TEST ? 1500 : def.times[cible - 1] * 1000 * presse)
         pushToast(s, '🏗️', `${def.nom} : chantier du niveau ${cible} lancé.`)
       })
     },
@@ -5280,7 +5133,7 @@ if (s.blocus) {
         }
         s.pop -= n
         pushToast(s, def.emoji, `${noms.join(', ')} prend${n > 1 ? 'nent' : ''} les armes.`)
-        const now = Date.now()
+        const now = maintenant()
         const vitesse = MODE_TEST
           ? 0.03
           : (s.buildings.caserne.level >= 4 ? 0.75 : 1) *
@@ -5338,7 +5191,7 @@ if (s.blocus) {
 
     envoyerEspion: (mission, villageois, villageId) => {
       set((s) => {
-        const now = Date.now()
+        const now = maintenant()
         const snap = snapEspions(s, now)
         if ((s.espions ?? []).some((m) => m.type === mission)) {
           pushToast(s, '🔍', 'Un éclaireur est déjà parti pour cette mission.')
@@ -5381,7 +5234,7 @@ if (s.blocus) {
           pushToast(s, '❌', 'Ressources insuffisantes.')
           return
         }
-        s.recherche = { id, finAt: Date.now() + dureeTechno(id, snap) }
+        s.recherche = { id, finAt: maintenant() + dureeTechno(id, snap) }
         pushToast(s, '📜', 'Le conseil se met à l’étude.')
       })
       get().save()
@@ -5407,7 +5260,7 @@ if (s.blocus) {
           pushToast(s, '❌', 'Ressources insuffisantes.')
           return
         }
-        s.merveille = { id, finAt: Date.now() + dureeMerveille(id, s.technos), faite: false }
+        s.merveille = { id, finAt: maintenant() + dureeMerveille(id, s.technos), faite: false }
         pushToast(s, '🏛️', 'Le grand chantier du règne est ouvert.')
       })
       get().save()
@@ -5454,7 +5307,7 @@ if (s.blocus) {
 
     envoyerCaravane: (villageId, res, lots, escorte = 0) => {
       set((s) => {
-        const now = Date.now()
+        const now = maintenant()
         const snap = snapCommerce(s, now)
         if (s.buildings.port.level <= 0) {
           pushToast(s, '🐫', 'Il faut un port pour lever une caravane.')
@@ -5527,7 +5380,7 @@ if (s.blocus) {
      */
     batirNavire: (type) => {
       set((s) => {
-        const now = Date.now()
+        const now = maintenant()
         const defNav = NAVIRES[type]
         if (!defNav) return
         flotteSaine(s)
@@ -5583,7 +5436,7 @@ if (s.blocus) {
 
     poserQuestion: (q, cible) => {
       set((s) => {
-        const now = Date.now()
+        const now = maintenant()
         const c = consulterOracle(
           q,
           { ...s, now, jour: jourDe(s), etoilesTotal: totalEtoiles(s.expeditions), cible: cible ?? null },
@@ -5724,7 +5577,7 @@ if (s.blocus) {
      */
     offrirHecatombe: (g) => {
       set((s) => {
-        const now = Date.now()
+        const now = maintenant()
         const rite = RITES_HECATOMBE[g]
         if (!rite) return
         const refus = refusHecatombe(
@@ -6054,7 +5907,7 @@ if (s.blocus) {
     benir: (g) => {
       set((s) => {
         const dieu = GODS[g]
-        const now = Date.now()
+        const now = maintenant()
         const bataille = s.battle ?? (s.expedition && !s.expedition.result ? s.expedition.battle : null)
         if (s.buildings.temple.level < dieu.temple) return
         if (s.gods[g].cooldownUntil > now) return
@@ -6212,7 +6065,7 @@ if (s.blocus) {
         if (!b || b.result) return
         const o = ordresDe(b)
         if (o[quoi] === valeur) return
-        const now = Date.now()
+        const now = maintenant()
         if (now < o.prochainAt) return
         if (quoi === 'ligne') {
           o.ligne = valeur as OrdreLigne
@@ -6315,7 +6168,7 @@ if (s.blocus) {
           pushToast(s, '❌', 'Un pacte se scelle sur des présents que vous n’avez pas.')
           return
         }
-        const now = Date.now()
+        const now = maintenant()
         s.alliances[villageId] = { depuis: now, tributAt: now + TRIBUT_MS }
         noter(s, 'pactes')
         pushToast(s, '🤝', `Pacte scellé avec ${v.nom}.`)
@@ -6359,7 +6212,7 @@ if (s.blocus) {
           pushToast(s, '❌', 'Une dot ne se paie pas avec des promesses.')
           return
         }
-        const now = Date.now()
+        const now = maintenant()
         // le promis quitte le village : c'est LE coût, et il est définitif
         s.villageois = s.villageois.filter((x) => x.id !== villageoisId)
         s.pop = Math.max(0, s.pop - 1)
@@ -6399,7 +6252,7 @@ if (s.blocus) {
         e.impayes = 0
         e.inactif = 0
         // on le laisse d'abord servir : son premier dilemme attendra quelques minutes
-        e.prochainNoeudAt = Date.now() + DELAI_PREMIER_NOEUD_MS
+        e.prochainNoeudAt = maintenant() + DELAI_PREMIER_NOEUD_MS
         const ent = [
           def.entretien.grain ? `${def.entretien.grain} grain/min` : '',
           def.entretien.faveur ? `${def.entretien.faveur} faveur/min` : '',
@@ -6421,7 +6274,7 @@ if (s.blocus) {
       set((s) => {
         const def = HEROS[h]
         const e = s.heros[h]
-        const now = Date.now()
+        const now = maintenant()
         const bataille = s.battle ?? (s.expedition && !s.expedition.result ? s.expedition.battle : null)
         if (!e?.recrute || e.mort) return
         if (now < e.boudeJusqua) {
@@ -6529,7 +6382,7 @@ if (s.blocus) {
           pushToast(s, '❌', 'Ressources insuffisantes pour ce parti-là.')
           return
         }
-        const now = Date.now()
+        const now = maintenant()
         const f = opt.effets
         const lignes: string[] = [opt.issue]
 
@@ -6607,7 +6460,7 @@ if (s.blocus) {
         if (!choix) return
         if (choix.requiert && !choix.requiert(snap(s))) return
         if (choix.cout && !payer(s, choix.cout)) return
-        const now = Date.now()
+        const now = maintenant()
         const lignes = choix.apply(makeCtx(s, now), s.activeEvent.roll)
         s.eventOutcome = lignes
         s.eventCooldowns[def.id] = now + def.cooldown
@@ -6629,7 +6482,7 @@ if (s.blocus) {
       set((s) => {
         if (!s.warned || s.battle || s.expedition || !s.defRecompense) return
         s.defRecompense.bonus = true
-        s.nextAttackAt = Date.now()
+        s.nextAttackAt = maintenant()
         pushToast(s, '⚔️', 'Vous provoquez l’ennemi : il charge ! (récompense +25 %)')
       })
     },
@@ -6671,7 +6524,7 @@ if (s.blocus) {
          * la même chose.
          */
         const hommesEmbarques = UNIT_IDS.reduce((a, u) => a + Math.max(0, troupes[u] ?? 0), 0)
-        const traversee = verdictTraversee(snapFlotte(s, Date.now()), villageId, hommesEmbarques)
+        const traversee = verdictTraversee(snapFlotte(s, maintenant()), villageId, hommesEmbarques)
         if (!traversee.possible) {
           pushToast(
             s,
@@ -6687,7 +6540,7 @@ if (s.blocus) {
           return
         }
         const dernier = s.expeditions[villageId]?.dernierRaid ?? 0
-        const now = Date.now()
+        const now = maintenant()
         // porter secours n'attend pas la fin d'un cooldown de pillage
         if (!secours && now - dernier < RAID_COOLDOWN_MS / (MODE_TEST ? 10 : 1)) return
         /*
@@ -6902,7 +6755,7 @@ if (s.blocus) {
         const perdus = UNIT_IDS.filter((u) => (out.pertes[u] ?? 0) > 0)
           .map((u) => `${out.pertes[u]} ${UNITS[u].nom.toLowerCase()}${(out.pertes[u] ?? 0) > 1 ? 's' : ''}`)
           .join(', ')
-        const now = Date.now()
+        const now = maintenant()
         if (out.issue.victoire) {
           const butinTxt = (Object.entries(c.butin) as [ResourceId, number][]).map(([r, n]) => `+${n} ${RES[r].nom.toLowerCase()}`)
           const resteDehors = engranger(s, c.butin)
@@ -6984,7 +6837,7 @@ if (s.blocus) {
           prisTxt.push(`−${n} ${RES[res].nom.toLowerCase()}`)
         }
         s.duel = duelApresRapport(s.duel, r, cons, jourDe(s))
-        const now = Date.now()
+        const now = maintenant()
         if (r.issue.victoire) {
           s.moraleMods.push({ id: uid('m'), label: 'La cité pillée', delta: -6, expiresAt: now + 8 * 60_000 })
           pushReport(s, '🏴‍☠️', `Raid subi - ${r.cite}`, [
@@ -7150,12 +7003,12 @@ if (s.blocus) {
           id: uid('m'),
           label: 'Une place s’est rendue',
           delta: 10,
-          expiresAt: Date.now() + 10 * 60_000,
+          expiresAt: maintenant() + 10 * 60_000,
         })
         noter(s, 'redditions')
         gagnerXp(s, XP_EXPEDITION)
         s.battleReport = pushReport(s, '🕊️', `Reddition - ${v.nom}`, r.lignes)
-        s.victoire = { at: Date.now(), type: 'expedition', etoiles: 3, detail: `${v.nom} s’est rendu` }
+        s.victoire = { at: maintenant(), type: 'expedition', etoiles: 3, detail: `${v.nom} s’est rendu` }
       })
       get().save()
     },
@@ -7184,7 +7037,7 @@ if (s.blocus) {
           id: uid('m'),
           label: 'Siège levé pour rien',
           delta: l.morale,
-          expiresAt: Date.now() + 10 * 60_000,
+          expiresAt: maintenant() + 10 * 60_000,
         })
         s.gods.ares.relation = Math.max(-100, s.gods.ares.relation + l.ares)
         pushReport(s, '🏳️', `Siège levé - ${v.nom}`, l.lignes)
@@ -7234,7 +7087,7 @@ if (s.blocus) {
         return
       }
       const dernier = avant.expeditions[e.villageId]?.dernierRaid ?? 0
-      if (Date.now() - dernier < RAID_COOLDOWN_MS / (MODE_TEST ? 10 : 1)) {
+      if (maintenant() - dernier < RAID_COOLDOWN_MS / (MODE_TEST ? 10 : 1)) {
         set((s) => {
           pushToast(s, '⏳', `Vos hommes rentrent à peine de ${v.nom} : l’assaut attendra.`)
         })
@@ -7335,7 +7188,7 @@ if (s.blocus) {
          * l'état du monde, jamais.
          */
         const record = s.recordSiege ?? 0
-        Object.assign(s, etatInitial(Date.now()))
+        Object.assign(s, etatInitial(maintenant()))
         s.recordSiege = record
         /*
          * Et l'on rend son hasard au défi qu'on quitte. `poserAlea(null)` n'était
@@ -7383,7 +7236,7 @@ if (s.blocus) {
             s.relations = { ...s.relations, ...reportRelations(arch.dernier.relations) }
           }
           s.threatMod += modifs.malus.threatMod
-          s.nextAttackAt = Date.now() + modifs.malus.premierAssautMs
+          s.nextAttackAt = maintenant() + modifs.malus.premierAssautMs
           panierConsomme = enAttente
           oublierHeritageEnAttente()
           pushReport(s, '👑', 'L’héritage du règne précédent', [
@@ -7395,7 +7248,7 @@ if (s.blocus) {
           // l'acte I enseigne en jouant : la leçon de Zeus n'a pas sa place ici
           s.tutoriel = null
           s.tutorialDone = true
-          appliquerActe(s, 0, Date.now())
+          appliquerActe(s, 0, maintenant())
         } else if (m === 'defi') {
           /*
            * LE DÉFI DE LA SEMAINE. Une graine partagée : la même Troade, les mêmes
@@ -7419,8 +7272,7 @@ if (s.blocus) {
           s.tutoriel = null
           s.tutorialDone = true
           s.campagne = null
-          const maintenant = Date.now()
-          s.siege = demarrerSiege(maintenant, s.recordSiege ?? 0)
+          s.siege = demarrerSiege(maintenant(), s.recordSiege ?? 0)
           s.resources = { ...REGLES_SIEGE.ressourcesDepart }
           s.faveur = REGLES_SIEGE.faveurDepart
           s.pop = REGLES_SIEGE.popDepart
@@ -7447,7 +7299,7 @@ if (s.blocus) {
          * ouvre le prologue : lire ne doit rien coûter.
          */
         const acte = ACTES_CAMPAGNE[s.campagne.acte]
-        if (acte) s.nextAttackAt = Date.now() + acte.menace.premierAssautMs
+        if (acte) s.nextAttackAt = maintenant() + acte.menace.premierAssautMs
       })
       get().save()
     },
@@ -7470,7 +7322,7 @@ if (s.blocus) {
           pushToast(s, '👑', 'La Chute est achevée - votre village a survécu à la guerre de Troie.')
           return
         }
-        appliquerActe(s, prochain, Date.now())
+        appliquerActe(s, prochain, maintenant())
         // la récompense de l'acte accompli s'ajoute à la dot du suivant
         if (acte?.recompense.res) {
           for (const [r, n] of Object.entries(acte.recompense.res) as [ResourceId, number][]) {
@@ -7486,7 +7338,7 @@ if (s.blocus) {
     rejouerActe: () => {
       set((s) => {
         if (!s.campagne) return
-        appliquerActe(s, s.campagne.acte, Date.now())
+        appliquerActe(s, s.campagne.acte, maintenant())
       })
       get().save()
     },
@@ -7559,7 +7411,7 @@ if (s.blocus) {
       set((s) => {
         s.tutoriel = 0
         s.panel = null
-        s.nextAttackAt = Math.max(s.nextAttackAt, Date.now() + PREMIER_ASSAUT_MS)
+        s.nextAttackAt = Math.max(s.nextAttackAt, maintenant() + PREMIER_ASSAUT_MS)
       })
     },
 
@@ -7585,7 +7437,7 @@ if (s.blocus) {
         s.panel = null
         s.selected = null
         s.popOuvert = false
-        s.nextAttackAt = Math.max(s.nextAttackAt, Date.now() + 4 * 60_000)
+        s.nextAttackAt = Math.max(s.nextAttackAt, maintenant() + 4 * 60_000)
       })
       get().save()
     },
@@ -7618,7 +7470,7 @@ if (s.blocus) {
     attaqueTest: () => {
       set((s) => {
         if (!MODE_TEST || s.battle || s.expedition) return
-        s.nextAttackAt = Date.now() + 3000
+        s.nextAttackAt = maintenant() + 3000
         s.warned = false
         s.incomingWave = null
         s.incomingFronts = null
@@ -7799,7 +7651,7 @@ if (s.blocus) {
     resoudreFievre: (jour) => {
       set((s) => {
         if (!epidemieActive(s.epidemie)) return
-        appliquerFievre(s, resoudreJournee({ ...snapEpidemie(s), jour }, Math.random), jour, Date.now())
+        appliquerFievre(s, resoudreJournee({ ...snapEpidemie(s), jour }, Math.random), jour, maintenant())
       })
       get().save()
     },
@@ -7811,6 +7663,8 @@ if (s.blocus) {
       const s = get()
       const data: Record<string, unknown> = {}
       for (const k of CHAMPS_SAUVES) data[k] = s[k]
+      // l'heure du joueur, et non celle du village : c'est d'elle que se compte une absence
+      data.vuLe = vuA()
       try {
         localStorage.setItem(cleEmplacement(emplacementActif()), JSON.stringify(data))
       } catch {
@@ -7819,6 +7673,8 @@ if (s.blocus) {
     },
 
     reset: () => {
+      // un règne neuf n'hérite pas du retard de l'ancien
+      reprendreA(Date.now())
       // l'état mémoire est remis à neuf : ni l'autosave ni le `beforeunload`
       // ne peuvent ressusciter l'ancienne partie après ce point
       set((s) => {
@@ -7834,7 +7690,7 @@ if (s.blocus) {
         // le record de siège n'est pas un bien de la cité mais du joueur : il
         // traverse les règnes, sinon ce ne serait pas un record
         const record = s.recordSiege ?? 0
-        Object.assign(s, etatInitial(Date.now()))
+        Object.assign(s, etatInitial(maintenant()))
         s.recordSiege = record
         panierConsomme = null
         pushToast(s, '🏛️', 'Une nouvelle cité s’élève - tout est à rebâtir.')

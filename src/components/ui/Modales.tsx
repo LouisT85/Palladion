@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { EVENTS_BY_ID } from '../../game/events'
 import { HAUTS_FAITS } from '../../game/hautsfaits'
-import { bonusHeros, heureDesArmes, peutPayer, useGame, type AssautNocturne } from '../../game/store'
+import { bonusHeros, fmtDuree, heureDesArmes, peutPayer, useGame } from '../../game/store'
 import { Colore } from './Colore'
 import { useTelephone } from './feuille'
 import { Icone, Montant } from './Icones'
 import { Decision, Fenetre, Modale } from './Modale'
-import { RES } from '../../game/data'
+import { OFFLINE_CAP_MS, RES } from '../../game/data'
 import type { ResourceId } from '../../game/types'
 import { lie } from './nombre'
 import { Picto } from './Picto'
@@ -116,77 +116,32 @@ export function ModaleJournal() {
   )
 }
 
-function Nuit({ a }: { a: AssautNocturne }) {
-  return (
-    <div className={`nuit${a.repousse ? ' tenue' : ''}`}>
-      <h3>
-        <Picto id={a.repousse ? 'bouclier' : 'flamme'} /> {a.repousse ? 'Assaut repoussé' : 'Village pillé'}
-      </h3>
-      <p>
-        {a.vague}
-        {a.champion && `, menés par ${a.champion}`}
-      </p>
-      {a.pans && <p>{a.repousse ? `À relever : ${a.pans}.` : `Entrés par ${a.pans}.`}</p>}
-      {(a.vol.length > 0 || a.morts > 0) && (
-        <div className="nuit-pertes">
-          {a.vol.map((v) => (
-            <Montant key={v.quoi} n={-v.n} id={v.quoi} />
-          ))}
-          {a.morts > 0 && (
-            <span>
-              {a.morts} mort{a.morts > 1 ? 's' : ''}
-            </span>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
 export function ModaleHorsLigne() {
   const s = useGame()
-  if (!s.offlineSummary) return null
-  const { duree, gains, nouvelles, assauts } = s.offlineSummary
+  // revenu au milieu d'un combat : la récolte attendra qu'on l'ait fini
+  if (!s.offlineSummary || heureDesArmes(s)) return null
+  const { ms, gains } = s.offlineSummary
   return (
     <div className="voile">
       <Fenetre
         classe="absence"
         titre="Pendant votre absence…"
-        sous={duree}
+        sous={fmtDuree(ms)}
         pied={
           <button className="principal" onClick={() => s.fermerOffline()}>
             Reprendre les rênes
           </button>
         }
       >
-        {gains.length > 0 && (
-          <div className="absence-gains">
-            {gains.map((g) =>
-              g.quoi === 'villageois' ? (
-                <span key={g.quoi}>+{g.n} villageois</span>
-              ) : (
-                <Montant key={g.quoi} n={g.n} id={g.quoi} taille={19} signe />
-              ),
-            )}
-          </div>
-        )}
-        {nouvelles.length > 0 && (
-          <div className="absence-nouvelles">
-            {nouvelles.map((l, i) => (
-              <span key={i}>{lie(l)}</span>
-            ))}
-          </div>
-        )}
-        {assauts.length > 0 && (
-          <div className="absence-nuits">
-            {assauts.map((a, i) => (
-              <Nuit key={i} a={a} />
-            ))}
-          </div>
-        )}
-        {gains.length + nouvelles.length + assauts.length === 0 && (
-          <p>Rien à signaler - le village a dormi en paix.</p>
-        )}
+        <div className="absence-gains">
+          {gains.map((g) => (
+            <Montant key={g.quoi} n={g.n} id={g.quoi} taille={19} signe />
+          ))}
+        </div>
+        <p>
+          Le village vous a attendu, et rien d’autre n’a bougé : ni assaut, ni chantier.
+          {ms > OFFLINE_CAP_MS && ` Les réserves ne rentrent que ${OFFLINE_CAP_MS / 3_600_000} heures durant.`}
+        </p>
       </Fenetre>
     </div>
   )
@@ -259,7 +214,8 @@ export function ModaleAide() {
             <b>lancer l’assaut immédiatement (+25 % de butin)</b>. Les archers tirent depuis les remparts ; si la
             muraille cède, la mêlée se joue dans le village. Dès les remparts de niveau 2, bâtissez des{' '}
             <b>tours d’archers</b> sur l’enceinte : elles tirent d’elles-mêmes sur tout ennemi à portée - mais leur
-            silhouette attire des assauts plus fournis. Le jeu continue même onglet fermé.
+            silhouette attire des assauts plus fournis. Quittez le jeu et tout s’arrête : pas
+            d’assaut dans votre dos, seules les récoltes rentrent, huit heures au plus.
           </p>
           <p>
             Passé une certaine menace, un <b>nom</b> prend la tête de la colonne : Achille, Hector, Ajax, Agamemnon…

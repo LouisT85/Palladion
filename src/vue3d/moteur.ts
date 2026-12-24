@@ -5,7 +5,9 @@ import { MAT, orienterBois, PAS, type Maillage } from './maillage'
 import { add, borne, cross, inverse, mix, mul, norm, ortho, perspective, produit, projeter, regarder, sub, type M4, type V3 } from './maths'
 import { decouper, frole, maniere, ranger, recoller, type Boite, type Decoupe, type Rangs } from './morceaux'
 import { COUCHES, ETENDUE, FS_CUISSON, FS_GUIDE, FS_PENTE, herbier, RAMEAUX, type Couche } from './matieres'
+import { AISANCE, couvre, type Cascade } from './cascade'
 import * as Peau from './peau'
+import { enEntiers } from './precision'
 import * as G from './gazon'
 import * as S from './shaders'
 import * as D from './shaders-divins'
@@ -183,8 +185,6 @@ const REPOS = [
   [[3, 4, 10], [3, 5, 10]],
   [[1, 2, 4], [3, 3, 3]],
 ]
-/** et de combien on l'élargit pour qu'elle couvre longtemps */
-const AISANCE = 1.16
 
 /**
  * Les paliers, du plus sobre au plus beau. `reglages` est public : on peut les
@@ -262,7 +262,7 @@ export class Moteur {
   private ombreCote = 0
   /** la part immobile de l'ombre proche, gardée à part : on n'y ajoute que les gens à chaque image */
   private ombreFixe: { fb: WebGLFramebuffer; prof: WebGLRenderbuffer; cote: number } | null = null
-  private cascades: { vp: M4; r: number; /** son centre, vu du soleil, et l'image où elle fut peinte */ x: number; y: number; z: number; quand: number }[] = []
+  private cascades: Cascade[] = []
   private image = 0
   /** la tranche d'ombre que l'on peint : la plus proche est la seule où une fleur compte */
   private tranche = 0
@@ -495,7 +495,7 @@ export class Moteur {
     const p = gl.createProgram()!
     const sh = ([[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const).map(([t, src]) => {
       const s = gl.createShader(t)!
-      gl.shaderSource(s, src)
+      gl.shaderSource(s, enEntiers(src))
       gl.compileShader(s)
       gl.attachShader(p, s)
       return s
@@ -1863,9 +1863,8 @@ export class Moteur {
       // elle ne couvre plus ce que l'on regarde, ou qu'elle a trop vieilli ; jamais deux cartes lointaines à la fois
       const v = this.cascades[i]
       if (v && large) {
-        const couvre = v.r >= r && v.r < r * AISANCE * 1.3 && Math.hypot(v.x - m[0], v.y - m[1]) + r <= v.r && Math.abs(v.z - m[2]) < 90
         const age = this.image - v.quand
-        const garde = couvre && !this.hate ? repos[i] : enHaut ? nb : 2 * i
+        const garde = !this.hate && couvre(v, r, m, fixe) ? repos[i] : enHaut ? nb : 2 * i
         if (age < garde || (!fixe && lointaine && age < 30)) {
           if (fixe) this.reprendreOmbre(a, heure)
           continue
@@ -1877,7 +1876,7 @@ export class Moteur {
       const x = Math.round(m[0] / pas) * pas
       const y = Math.round(m[1] / pas) * pas
       const vp = produit(ortho(x - R, x + R, y - R, y + R, -m[2] - 190, -m[2] + 190), lum)
-      this.cascades[i] = { vp, r: R, x, y, z: m[2], quand: this.image }
+      this.cascades[i] = { vp, r: R, x, y, z: m[2], quand: this.image, fixe }
       if (fixe) {
         this.peindreOmbre(i, a, heure, 'fixe')
         this.reprendreOmbre(a, heure)

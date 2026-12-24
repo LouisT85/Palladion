@@ -1,3 +1,4 @@
+import { maintenant } from '../../game/horloge'
 import { PORT_MINIMUM } from '../../game/colonies'
 import { BlocColonies } from './Colonies'
 import { BlocDuel } from './Duel'
@@ -742,7 +743,7 @@ export function PanneauBatiment() {
             pour le vérifier.
           */}
           {(() => {
-            const rite = riteActif(s.hecatombe, Date.now(), s.createdAt)
+            const rite = riteActif(s.hecatombe, maintenant(), s.createdAt)
             return (
               <button style={{ width: '100%', marginTop: 6 }} onClick={() => s.openPanel('hecatombe')}>
                 {rite ? `Hécatombe : ${rite.nom}` : 'Offrir une hécatombe'}

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DAY_MS, OFFLINE_CAP_MS, STOCKAGE, WALL_HP } from './data'
 import { poserAlea } from './defi'
 import {
@@ -851,10 +851,9 @@ describe('les quatre gestes du duel, par le store', () => {
   it('⚠️ PIÈGE 4, POUR DE VRAI : huit heures d’absence ne résolvent rien du duel', () => {
     /*
      * Le cas structurel plus haut regarde les CHAMPS ; celui-ci fait tourner la
-     * machine. On applique un rapport, on ouvre une vengeance, puis on simule
-     * l'absence en reculant `lastSeen` de tout le rattrapage, et l'on RECHARGE - ce
-     * qui déclenche le rattrapage hors ligne et le crochet quotidien. Rien du duel ne
-     * doit avoir bougé : soixante journées passent, et la vengeance est toujours là.
+     * machine. On applique un rapport, on ouvre une vengeance, puis on ferme la page
+     * et on la rouvre huit heures après : pas une journée n'a passé au village, et la
+     * vengeance est toujours là.
      */
     regneAvecColonne()
     const cible = cibleTendre()
@@ -866,23 +865,17 @@ describe('les quatre gestes du duel, par le store', () => {
     expect(avant.revanches).toHaveLength(1)
     const jourAvant = jourDe(useGame.getState())
 
-    // l'absence : on sauvegarde, on recule la dernière visite de huit heures, on rentre
     useGame.getState().save()
-    const cle = 'palladion-save-v1'
-    const brut = JSON.parse(localStorage.getItem(cle) ?? '{}') as Record<string, unknown>
-    expect(brut.duel).toBeTruthy()
-    brut.lastSeen = (brut.lastSeen as number) - OFFLINE_CAP_MS
-    brut.createdAt = (brut.createdAt as number) - OFFLINE_CAP_MS
-    localStorage.setItem(cle, JSON.stringify(brut))
+    const plusTard = Date.now() + OFFLINE_CAP_MS
+    const horloge = vi.spyOn(Date, 'now').mockReturnValue(plusTard)
     useGame.getState().init()
+    horloge.mockRestore()
 
     const apres = useGame.getState()
-    expect(jourDe(apres) - jourAvant).toBeGreaterThanOrEqual(60)
+    expect(jourDe(apres)).toBe(jourAvant)
     expect(apres.duel.revanches).toHaveLength(1)
     expect(apres.duel.revanches[0].cite).toBe(avant.revanches[0].cite)
     expect(apres.duel.vus).toEqual(avant.vus)
     expect(apres.duel.honneur).toBe(avant.honneur)
-    // et le lendemain de tout cela, la colonne peut repartir : rien n'est resté bloqué
-    expect(apres.duel.dernierRaid).toBeLessThan(jourDe(apres))
   })
 })

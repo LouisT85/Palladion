@@ -390,7 +390,7 @@ export function JetonsEtat() {
           className="pastille"
           emoji="☀️"
           titre={`Jour ${jour} - ${phase}`}
-          resume="Une journée dure huit minutes réelles. Le jeu continue onglet fermé : au retour, un rapport raconte la nuit."
+          resume="Une journée dure huit minutes réelles, et le temps s’arrête quand vous quittez le jeu."
           lignes={[
             { label: 'Moment', valeur: phase },
             { label: 'Année', valeur: Math.floor((jour - 1) / 16) + 1 },

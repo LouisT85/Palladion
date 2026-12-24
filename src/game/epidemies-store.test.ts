@@ -32,9 +32,8 @@ import type { BuildingId, Villageois } from './types'
  *     dilemme `peste` qu'on remplace.
  *  2. ⚠️ LE MALADE ALITÉ NE DOIT PLUS RENDRE. Sinon la fièvre ne coûte rien tant
  *     qu'elle ne tue pas, et l'attente est toujours le meilleur coup.
- *  3. ⚠️ LE CROCHET QUOTIDIEN NE RATTRAPE JAMAIS PLUS D'UNE JOURNÉE, et huit
- *     heures d'absence en avancent soixante. Une fièvre ne traverse donc pas une
- *     absence : elle s'y éteint, en une journée de morts, et le résumé le dit.
+ *  3. ⚠️ LE CROCHET QUOTIDIEN NE RATTRAPE JAMAIS PLUS D'UNE JOURNÉE, et une absence
+ *     n'en fait passer aucune : la fièvre attend le retour du joueur.
  *  4. ⚠️ QUATRE LISTES POUR UN CHAMP. `epidemie` et `lazaret` doivent survivre à
  *     une sauvegarde et à une reprise, et les marques de maladie voyagent avec
  *     les habitants puisqu'elles vivent SUR eux.
@@ -324,8 +323,8 @@ describe('la fièvre pèse sur l’ambiance, et le poids s’en va avec elle', (
   })
 })
 
-describe('⚠️ une fièvre ne traverse pas une absence', () => {
-  it('huit heures d’absence l’éteignent, et le résumé de réveil le dit', () => {
+describe('⚠️ une fièvre attend le retour du joueur', () => {
+  it('huit heures d’absence ne lui font pas perdre une journée, ni prendre personne', () => {
     const jour = villageAuTravail(0)
     useGame.setState({
       epidemie: { souche: 'camp', jourEntree: jour, jourResolu: jour, cas: 3, morts: 0, gueris: 0 },
@@ -333,15 +332,15 @@ describe('⚠️ une fièvre ne traverse pas une absence', () => {
         i < 3 ? { ...v, malade: { depuis: jour, alite: false } } : v,
       ),
     })
+    const { epidemie, pop } = useGame.getState()
     useGame.getState().save()
-    // on repart huit heures : soixante journées de calendrier
-    useGame.setState({ lastSeen: Date.now() - 8 * 3_600_000 })
-    useGame.getState().save()
+    const plusTard = Date.now() + 8 * 3_600_000
+    vi.spyOn(Date, 'now').mockReturnValue(plusTard)
     useGame.getState().init()
     const s = useGame.getState()
-    expect(epidemieActive(s.epidemie)).toBe(false)
-    expect(s.villageois.some(estMalade)).toBe(false)
-    expect((s.offlineSummary?.nouvelles ?? []).join(' ')).toContain('fièvre')
+    expect(s.epidemie).toEqual(epidemie)
+    expect(s.villageois.filter(estMalade)).toHaveLength(3)
+    expect([s.pop, jourDe(s)]).toEqual([pop, jour])
   })
 
   it('et le crochet quotidien ne résout jamais deux journées d’un coup', () => {

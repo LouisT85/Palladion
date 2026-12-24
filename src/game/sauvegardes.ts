@@ -100,7 +100,8 @@ export function lireResume(i: number): ResumeEmplacement {
       niveaux,
       mode: (d.mode as ResumeEmplacement['mode']) ?? 'bac-a-sable',
       acte: campagne && !campagne.fini && typeof campagne.acte === 'number' ? campagne.acte + 1 : null,
-      vuLe: lastSeen,
+      // `lastSeen` est à l'heure du village, qui s'arrête quand on le quitte
+      vuLe: typeof d.vuLe === 'number' ? d.vuLe : lastSeen,
     }
   } catch {
     // un emplacement illisible se montre quand même : le joueur doit pouvoir

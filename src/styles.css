@@ -1306,9 +1306,9 @@ button.ordres-pli.actif {
   vertical-align: -3px;
 }
 
-/* le réveil : les récoltes sur une ligne, une carte par nuit d'assaut */
+/* le retour : les récoltes sur une ligne */
 .modale.absence {
-  max-width: 760px;
+  max-width: 520px;
 }
 .absence-gains {
   display: flex;
@@ -1320,51 +1320,6 @@ button.ordres-pli.actif {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.absence-nouvelles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 22px;
-  color: #cfc4a8;
-  line-height: 1.45;
-}
-.absence-nuits {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 10px;
-  margin-top: 10px;
-}
-.nuit {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: #3a1c18;
-}
-.nuit.tenue {
-  background: #173322;
-}
-.nuit h3 {
-  margin: 0 0 4px;
-  color: #ffb9a4;
-  font-size: 14px;
-}
-.nuit.tenue h3 {
-  color: #b4e3ae;
-}
-.nuit p {
-  margin: 0 0 4px;
-  color: #ddd5c0;
-  font-size: 13px;
-  line-height: 1.4;
-}
-.nuit-pertes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 12px;
-  color: #ffd9cb;
-  font-size: 13px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
 .modale.parchemin {
   background: linear-gradient(180deg, var(--parchemin), #e3d3ae);
   color: var(--parchemin-texte);

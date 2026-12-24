@@ -1,28 +1,23 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { resoudreHorsLigne } from './combat'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ANCIEN_STORAGE_KEY,
-  ASSAUT_MAX_MS,
-  ASSAUT_MIN_MS,
   BUILDING_IDS,
   FAVEUR_MAX,
   OFFLINE_CAP_MS,
-  POP_CAP,
   RES,
   STOCKAGE,
   STORAGE_KEY,
-  WALL_HP,
 } from './data'
 import { HERO_IDS } from './heros'
-import { murMax, rendement, tauxParMinute, useGame, type GameState } from './store'
-import type { BuildingId, BuildingState, ResourceId, Villageois, WaveUnit } from './types'
+import { maintenant } from './horloge'
+import { demarrerSiege } from './siege'
+import { jourDe, rendement, tauxParMinute, useGame, type GameState } from './store'
+import type { BuildingId, BuildingState, ResourceId, Villageois } from './types'
 
 /*
- * La résolution hors-ligne est la seule partie du jeu que le joueur ne voit pas
- * tourner : elle s'exécute une fois, au chargement, et ce qu'elle se trompe est
- * définitif - un grenier vidé ou un rempart abattu ne se rejoue pas. D'où ce
- * fichier, qui recharge de vraies sauvegardes et vérifie ce que le village
- * trouve à son réveil.
+ * Le village dort quand le joueur n'est pas là (voir horloge.ts) : au retour, ses
+ * récoltes sont rentrées et RIEN d'autre n'a bougé. Ce fichier recharge de vraies
+ * sauvegardes et vérifie les deux moitiés de cette promesse.
  *
  * Deux règles de conduite s'y appliquent :
  *
@@ -36,7 +31,7 @@ import type { BuildingId, BuildingState, ResourceId, Villageois, WaveUnit } from
  *
  * Note d'environnement : sous Vitest, `import.meta.env.MODE` vaut 'test', donc
  * MODE_TEST est VRAI. Cela ne concerne que `payer()` et le tick (qui remplit les
- * coffres à ras bord) ; `simulerHorsLigne` n'en tient aucun compte, et les
+ * coffres à ras bord) ; `crediterAbsence` n'en tient aucun compte, et les
  * montants exacts vérifiés plus bas le prouvent : si la résolution hors-ligne se
  * mettait à recopier le tick, les stocks sauteraient au plafond de l'agora et
  * la moitié de ce fichier rougirait.
@@ -54,7 +49,7 @@ function niveaux(n: Partial<Record<BuildingId, number>>): Record<BuildingId, Bui
  * l'horizon et une population déjà au plafond des maisons - de sorte que rien
  * ne bouge sinon ce que le test cherche à éprouver.
  *
- * Le ciel et la date de fondation sont posés explicitement : `simulerHorsLigne`
+ * Le ciel et la date de fondation sont posés explicitement : `crediterAbsence`
  * ne fait pas tourner le calendrier, toute la production d'une absence sort donc
  * à la saison et à la météo du moment du départ. Les figer est la seule façon
  * d'obtenir deux fois le même chiffre.
@@ -108,21 +103,28 @@ function reinitialiser(): void {
   localStorage.clear()
 }
 
-/**
- * Pose l'état voulu sur un village neuf, l'écrit dans localStorage comme le fait
- * l'autosave, puis recharge la partie après `absenceMs` d'absence. C'est
- * exactement le chemin du joueur qui rouvre son onglet le lendemain - et la
- * remise à zéro initiale garantit qu'un test peut en enchaîner plusieurs.
- */
-function rechargerApres(absenceMs: number, patch: Partial<GameState>): GameState {
-  reinitialiser()
-  useGame.setState({ ...patch, lastSeen: Date.now() - absenceMs })
+/** le joueur ferme la page, et la rouvre plus tard */
+function rouvrirApres(absenceMs: number): GameState {
   useGame.getState().save()
+  vi.setSystemTime(Date.now() + absenceMs)
   useGame.getState().init()
   return useGame.getState()
 }
 
-beforeEach(reinitialiser)
+/** pose l'état voulu sur un village neuf, puis l'abandonne pendant `absenceMs` */
+function rechargerApres(absenceMs: number, patch: Partial<GameState>): GameState {
+  reinitialiser()
+  useGame.setState({ mode: 'bac-a-sable', ...patch })
+  return rouvrirApres(absenceMs)
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  reinitialiser()
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('production pendant l’absence', () => {
   it('ne crédite jamais plus de huit heures de récolte', () => {
@@ -170,13 +172,11 @@ describe('production pendant l’absence', () => {
   it('rend exactement le taux par minute affiché dans le HUD', () => {
     const absence = 20 * 60_000
     reinitialiser()
-    useGame.setState({ ...socle(), lastSeen: Date.now() - absence })
+    useGame.setState({ ...socle(), mode: 'bac-a-sable' })
     // le HUD promet ce taux au joueur : l'absence doit tenir cette promesse
     const taux = tauxParMinute(useGame.getState())
     const avant = { ...useGame.getState().resources }
-    useGame.getState().save()
-    useGame.getState().init()
-    const apres = useGame.getState().resources
+    const apres = rouvrirApres(absence).resources
     for (const r of Object.keys(RES) as ResourceId[]) {
       expect(apres[r]).toBeCloseTo(avant[r] + taux[r] * 20, 1)
     }
@@ -217,22 +217,16 @@ describe('production pendant l’absence', () => {
     expect(vaste.resources.pierre).toBeLessThan(STOCKAGE[3])
   })
 
-  it('laisse une garnison affamée vider les greniers, sans jamais passer sous zéro', () => {
+  it('partir ne coûte jamais rien : une garnison affamée n’entame pas le grenier', () => {
     // quarante lanciers mangent 20 🌾/min : les champs ne suivent pas
     const s = rechargerApres(4 * 3_600_000, {
       ...socle(),
       resources: { bois: 50, pierre: 50, grain: 80, bronze: 0 },
       army: { lancier: 40, archer: 0, hoplite: 0, frondeur: 0, peltaste: 0, belier: 0, char: 0 },
     })
-    expect(s.resources.grain).toBe(0)
-    for (const r of Object.keys(RES) as ResourceId[]) {
-      expect(s.resources[r]).toBeGreaterThanOrEqual(0)
-    }
-    // le résumé annonce la perte réelle - 80, pas les milliers de grains
-    // théoriquement mangés : le joueur ne peut pas perdre ce qu'il n'avait pas
-    expect(s.offlineSummary!.gains).toContainEqual({ quoi: 'grain', n: -80 })
-    // la disette n'arrête pas les autres chantiers
-    expect(s.resources.bois).toBeGreaterThan(50)
+    expect(tauxParMinute(s).grain).toBeLessThan(0)
+    expect(s.resources.grain).toBe(80)
+    expect(s.offlineSummary!.gains.map((g) => g.quoi)).toEqual(['bois', 'pierre'])
   })
 
   it('écrête la faveur du temple à la jauge, et ne l’invente pas sans temple', () => {
@@ -283,331 +277,96 @@ describe('une réserve qui déborde l’entrepôt', () => {
   })
 })
 
-describe('assauts nocturnes', () => {
-  it('applique à la lettre les pertes et les dégâts de l’assaut échu', () => {
+describe('le village a dormi : rien d’autre n’a bougé', () => {
+  /** tout ce qui peut échoir pendant une nuit, échéances comprises */
+  function nuitChargee(): Partial<GameState> {
     const now = Date.now()
-    // combat volontairement serré : la garnison l'emporte mais y laisse des
-    // hommes. Une victoire écrasante ne prouverait rien - avec zéro perte, on
-    // pourrait supprimer l'application des pertes sans que rien ne rougisse.
-    const vague: WaveUnit[] = [{ enemy: 'guerrier', count: 9 }]
-    const army = { lancier: 10, archer: 0, hoplite: 0, frondeur: 0, peltaste: 0, belier: 0, char: 0 }
-    const attendu = resoudreHorsLigne(vague, army, 1, WALL_HP[1], 0)
-    expect(attendu.victoire).toBe(true)
-    const tombes = attendu.pertes.lancier ?? 0
-    expect(tombes).toBeGreaterThan(0)
-
-    const s = rechargerApres(90_000, {
+    const buildings = niveaux({ agora: 3, remparts: 1, caserne: 2, maisons: 2 })
+    buildings.remparts = { level: 1, targetLevel: 2, busyUntil: now + 60_000 }
+    return {
       ...socle(),
-      buildings: niveaux({ agora: 2, remparts: 1 }),
-      wallHp: WALL_HP[1],
-      army,
-      incomingWave: vague,
-      incomingFronts: ['porte', 'sud'],
-      defRecompense: { bronze: 30, faveur: 8, bonus: false },
+      buildings,
       tutoriel: null,
+      wallHp: 30,
+      army: { lancier: 6, archer: 0, hoplite: 5, frondeur: 0, peltaste: 0, belier: 0, char: 0 },
+      recruitQueue: [{ unit: 'archer', restant: 5, finishAt: now + 10_000 }],
+      incomingWave: [{ enemy: 'guerrier', count: 30 }],
+      incomingFronts: ['porte'],
+      incomingChampion: 'achille',
       warned: true,
-      nextAttackAt: now - 5_000,
-    })
+      nextAttackAt: now + 90_000,
+      nextPopAt: now + 20_000,
+      droughtUntil: now + 120_000,
+      pendingEffects: [{ at: now + 30_000, type: 'trahison-refugies' }],
+      moraleMods: [{ id: 'm-deuil', label: 'Deuil', delta: -10, expiresAt: now + 60_000 }],
+    }
+  }
 
-    expect(s.stats.repousses).toBe(1)
-    expect(s.stats.perdus).toBe(0)
-    // la garnison paie le prix exact annoncé par le résolveur
-    expect(s.army.lancier).toBe(10 - tombes)
-    expect(s.wallHp).toBe(WALL_HP[1] - attendu.degatsRemparts)
-    expect(s.wallHp).toBeGreaterThan(0)
-    expect(s.wallHp).toBeLessThanOrEqual(murMax(s))
-    // porte tenue : pas de brèche à dessiner, pas de pillage, pas de deuil
+  it('l’assaut attendait le joueur : ni mort, ni vol, ni brèche, et le même délai au retour', () => {
+    const s = rechargerApres(OFFLINE_CAP_MS, nuitChargee())
+    expect(s.stats).toMatchObject({ repousses: 0, perdus: 0 })
+    expect([s.army.lancier, s.army.hoplite, s.pop, s.wallHp]).toEqual([6, 5, 7, 30])
     expect(s.brechesMur).toEqual([])
-    expect(s.resources.bronze).toBe(100)
-    expect(s.moraleMods).toEqual([])
+    expect(s.incomingWave).toEqual([{ enemy: 'guerrier', count: 30 }])
+    expect(s.incomingChampion).toBe('achille')
+    expect(s.nextAttackAt - maintenant()).toBeCloseTo(90_000, -2)
 
-    // l'alerte est entièrement consommée : au réveil, ce n'est plus « une vague
-    // approche » - sinon la carte garderait ses flèches sur des fronts fantômes
-    expect(s.incomingWave).toBeNull()
-    expect(s.incomingFronts).toBeNull()
-    expect(s.defRecompense).toBeNull()
-    expect(s.warned).toBe(false)
-    /*
-     * Le prochain assaut est reporté par la boucle hors-ligne, dans la fenêtre
-     * normale de 8 à 16 minutes. Se contenter de « plus tard que maintenant »
-     * ne prouverait rien : le garde-fou de `init` repousse de toute façon une
-     * échéance restée dans le passé.
-     */
-    expect(s.nextAttackAt).toBeGreaterThanOrEqual(now - 5_000 + ASSAUT_MIN_MS)
-    expect(s.nextAttackAt).toBeLessThan(now - 5_000 + ASSAUT_MAX_MS)
+    // et le premier battement du retour ne rattrape rien non plus
+    useGame.getState().tick()
+    expect(useGame.getState().battle).toBeNull()
   })
 
-  it('attend la fin de la leçon : Zeus parle, l’ennemi patiente, page fermée comprise', () => {
-    const now = Date.now()
-    const s = rechargerApres(OFFLINE_CAP_MS, { ...socle(), tutoriel: 4, nextAttackAt: now - OFFLINE_CAP_MS + 60_000 })
-    expect(s.stats.perdus + s.stats.repousses).toBe(0)
-    // la minute qui restait en partant reste au retour
-    expect(s.nextAttackAt - Date.now()).toBeGreaterThan(55_000)
+  it('chantier, recrues, naissance, sécheresse et trahison reprennent où on les avait laissés', () => {
+    const s = rechargerApres(OFFLINE_CAP_MS, nuitChargee())
+    expect(s.buildings.remparts.level).toBe(1)
+    const restent = [s.buildings.remparts.busyUntil!, s.recruitQueue[0].finishAt, s.nextPopAt, s.droughtUntil, s.pendingEffects[0].at, s.moraleMods[0].expiresAt!]
+    expect(restent.map((t) => Math.round((t - maintenant()) / 1000))).toEqual([60, 10, 20, 120, 30, 60])
+    expect(s.recruitQueue[0].restant).toBe(5)
+    // le calendrier aussi : on rentre le jour où l'on est parti
+    expect(jourDe(s)).toBe(1)
   })
 
-  it('ne résout jamais plus de trois assauts, et montre par où ils sont entrés', () => {
-    const now = Date.now()
-    const s = rechargerApres(OFFLINE_CAP_MS, {
-      ...socle(),
-      // village vieux et gras : la menace est au maximum, les vagues énormes,
-      // et sans un seul soldat la palissade tombe à chaque fois
-      createdAt: now - 20 * 3_600_000,
-      buildings: niveaux({ agora: 2, remparts: 1 }),
-      wallHp: WALL_HP[1],
-      tutoriel: null,
-      nextAttackAt: now - OFFLINE_CAP_MS,
-    })
+  it('un assaut imminent laisse le temps de reprendre ses esprits', () => {
+    const s = rechargerApres(OFFLINE_CAP_MS, { ...nuitChargee(), nextAttackAt: Date.now() + 2_000 })
+    expect(s.nextAttackAt - maintenant()).toBeCloseTo(60_000, -2)
+  })
 
-    // huit heures laisseraient passer une trentaine de vagues : on s'arrête à 3
-    expect(s.stats.perdus).toBe(3)
-    expect(s.stats.repousses).toBe(0)
-    const { assauts } = s.offlineSummary!
-    expect(assauts).toHaveLength(3)
-    expect(assauts.every((a) => !a.repousse && a.vague !== '')).toBe(true)
-    // deux nuits usent la palissade, la troisième abat la porte : on ne nomme que ce qui est tombé
-    expect(assauts.map((a) => a.pans)).toEqual(['', '', 'la porte de l’est'])
-    // ce qu'ils ont pris est ce qui a été compté, ressource par ressource
-    expect(assauts[0].vol.length).toBeGreaterThan(0)
+  it('le siège sans fin ne récolte pas dans le dos de ses vagues', () => {
+    const s = rechargerApres(OFFLINE_CAP_MS, { ...socle(), mode: 'siege', siege: demarrerSiege(Date.now(), 0) })
+    expect(s.resources.bois).toBe(100)
+    expect(s.offlineSummary).toBeNull()
+  })
 
-    // la porte a cédé : la brèche reste ouverte jusqu'à réparation
-    expect(s.wallHp).toBe(0)
-    expect(s.brechesMur).toEqual([0])
-
-    const deuils = s.moraleMods.filter((m) => m.label === 'Pillé pendant la nuit')
-    expect(deuils).toHaveLength(3)
-    for (const d of deuils) expect(d.delta).toBe(-10)
-    /*
-     * Le moral lui-même n'est PAS recalculé hors-ligne (store.ts:1398 ne rappelle
-     * jamais `calcMorale`) : les trois pénalités ne se feront sentir qu'au premier
-     * battement d'horloge. Comportement RÉEL, divergence connue - voir le rapport.
-     */
-    expect(s.morale).toBe(52)
-
-    /*
-     * Trois pillages de 30 % sur un bronze que rien ne produit ici (ni forge ni
-     * port) : 100 → 70 → 49 → 35. Chaque assaut manquant se verrait au centime.
-     */
-    expect(s.resources.bronze).toBe(35)
-
-    // et l'on ne se réveille jamais avec un assaut déjà dû : `init` repousse
-    // d'une minute l'échéance restée loin derrière
-    expect(s.nextAttackAt).toBeGreaterThanOrEqual(now + 60_000)
-    expect(s.nextAttackAt).toBeLessThan(now + 65_000)
+  it('quitter et revenir dix fois rapporte autant qu’une seule absence', () => {
+    const une = rechargerApres(20 * 60_000, socle()).resources.bois
+    let s = rechargerApres(2 * 60_000, socle())
+    for (let i = 0; i < 9; i++) s = rouvrirApres(2 * 60_000)
+    expect(s.resources.bois).toBeCloseTo(une, 1)
   })
 })
 
-describe('famine et désertion au réveil', () => {
-  it('fait payer au moral la famine survenue pendant l’absence', () => {
-    /*
-     * `simulerHorsLigne` ne recalcule pas le moral : c'est le premier battement
-     * d'horloge qui constate le grenier vide et retranche ses vingt points. On
-     * éprouve donc la chaîne complète - absence, puis réveil - sur deux villages
-     * qui ne diffèrent que par le contenu de leur grenier.
-     */
-    const garnison = { lancier: 40, archer: 0, hoplite: 0, frondeur: 0, peltaste: 0, belier: 0, char: 0 }
-    const village = { ...socle(), army: garnison }
-
-    rechargerApres(60_000, { ...village, resources: { bois: 50, pierre: 50, grain: 2, bronze: 0 } })
-    expect(useGame.getState().resources.grain).toBe(0)
-    useGame.getState().tick()
-    const moralAffame = useGame.getState().morale
-
-    rechargerApres(60_000, { ...village, resources: { bois: 50, pierre: 50, grain: 600, bronze: 0 } })
-    expect(useGame.getState().resources.grain).toBeGreaterThan(0)
-    useGame.getState().tick()
-    const moralNourri = useGame.getState().morale
-
-    // 50 de base + 2 par niveau d'agora (4 ici) = 58, et la famine en coûte 20
-    expect(moralNourri).toBe(58)
-    expect(moralAffame).toBe(38)
-  })
-
-  it('ne coûte jamais un soldat à l’absence - la désertion attend le réveil', () => {
-    /*
-     * Le compte à rebours de désertion n'existe que dans le tick. Une nuit
-     * entière de moral à zéro ne fait donc perdre personne : c'est le
-     * comportement RÉEL, et une divergence connue avec la consigne (voir le
-     * rapport). Ce test le verrouille dans les deux sens - rien pendant
-     * l'absence, puis la mécanique complète au réveil.
-     */
-    const s = rechargerApres(OFFLINE_CAP_MS, {
-      ...socle(),
-      resources: { bois: 100, pierre: 100, grain: 600, bronze: 100 },
-      army: { lancier: 0, archer: 0, hoplite: 5, frondeur: 0, peltaste: 0, belier: 0, char: 0 },
-      moraleMods: [{ id: 'm-deuil', label: 'Deuil', delta: -80, expiresAt: null }],
-    })
-    // huit heures de désespoir, et pourtant la garnison est au complet
-    expect(s.army.hoplite).toBe(5)
-    expect(s.nextDesertAt).toBe(0)
-
-    useGame.getState().tick()
-    expect(useGame.getState().morale).toBe(0)
-    // le compte à rebours s'arme d'abord : personne ne s'évapore au réveil
-    expect(useGame.getState().nextDesertAt).toBeGreaterThan(Date.now())
-    expect(useGame.getState().army.hoplite).toBe(5)
-
-    useGame.setState({ nextDesertAt: Date.now() - 1 })
-    useGame.getState().tick()
-    expect(useGame.getState().army.hoplite).toBe(4)
-    // et le joueur l'apprend, sinon la garnison fondrait en silence
-    expect(useGame.getState().toasts.some((t) => t.msg.includes('déserte'))).toBe(true)
-    // le compteur se réarme pour la désertion suivante
-    expect(useGame.getState().nextDesertAt).toBeGreaterThan(Date.now())
-  })
-})
-
-describe('résumé de l’absence', () => {
-  it('se tait pour vingt-neuf secondes et parle pour trente et une', () => {
-    const bref = rechargerApres(29_000, socle())
-    // en deçà du seuil, la modale ne s'ouvre pas ET rien n'a poussé : une
-    // absence non racontée ne doit pas non plus être créditée en douce
+describe('la fenêtre du retour', () => {
+  it('se tait pour un message lu, mais la récolte rentre quand même', () => {
+    const bref = rechargerApres(50_000, socle())
     expect(bref.offlineSummary).toBeNull()
-    expect(bref.resources.bois).toBe(100)
-
-    const juste = rechargerApres(31_000, socle())
-    expect(juste.offlineSummary).not.toBeNull()
-    expect(juste.resources.bois).toBeGreaterThan(100)
+    expect(bref.resources.bois).toBeGreaterThan(100)
+    expect(rechargerApres(70_000, socle()).offlineSummary).not.toBeNull()
   })
 
   it('énumère ce qui a poussé, et rien d’autre', () => {
-    const s = rechargerApres(3 * 60_000, socle())
-    const { duree, gains, nouvelles, assauts } = s.offlineSummary!
-
-    expect(duree).toContain('3 min')
-    // trois ressources ont bougé, une seule mention chacune…
-    // …et le bronze, qui n'a pas bougé d'une unité, ne mérite pas sa ligne :
-    // un résumé qui annonce « +0 🪙 » fait douter le joueur de tout le reste
+    const { ms, gains } = rechargerApres(3 * 60_000, socle()).offlineSummary!
+    expect(ms).toBeCloseTo(3 * 60_000, -2)
+    // le bronze n'a pas bougé d'une unité : « +0 » ferait douter du reste
     expect(gains.map((g) => g.quoi)).toEqual(['bois', 'pierre', 'grain'])
-    expect(nouvelles).toEqual([])
-    expect(assauts).toEqual([])
   })
 
-  it('dit franchement que rien ne s’est passé quand le village a dormi en paix', () => {
-    // greniers pleins à ras bord (agora 1 = 350), population au plafond, ni
-    // chantier ni recrue ni assaut : aucune ligne ne peut être écrite
+  it('ne s’ouvre pas pour ne rien dire', () => {
     const s = rechargerApres(2 * 60_000, {
       ...socle(),
       buildings: niveaux({ agora: 1 }),
       resources: { bois: STOCKAGE[1], pierre: STOCKAGE[1], grain: STOCKAGE[1], bronze: STOCKAGE[1] },
     })
-    expect(s.offlineSummary).toMatchObject({ gains: [], nouvelles: [], assauts: [] })
-  })
-})
-
-describe('chantiers, recrues et effets différés échus', () => {
-  it('achève le chantier échu, laisse l’autre sur son échafaudage', () => {
-    const now = Date.now()
-    const buildings = niveaux({ agora: 2, remparts: 1 })
-    buildings.remparts = { level: 1, targetLevel: 2, busyUntil: now - 60_000 }
-    // second chantier, lui, à peine commencé : il doit être encore là au réveil
-    buildings.caserne = { level: 0, targetLevel: 1, busyUntil: now + 3_600_000 }
-    const s = rechargerApres(10 * 60_000, { ...socle(), buildings, wallHp: 30, brechesMur: [0] })
-
-    expect(s.buildings.remparts.level).toBe(2)
-    expect(s.buildings.remparts.targetLevel).toBeUndefined()
-    expect(s.buildings.remparts.busyUntil).toBeUndefined()
-    expect(s.offlineSummary!.nouvelles.some((l) => l.includes('Remparts : niveau 2 achevé'))).toBe(true)
-    // muraille neuve : tous ses points, y compris l'épaississement d'un héros
-    expect(s.wallHp).toBe(murMax(s))
-    expect(s.wallHp).toBe(WALL_HP[2])
-    /*
-     * Comportement RÉEL, et divergence connue avec le tick (store.ts:1660, qui
-     * vide `brechesMur` en même temps) : un rempart achevé hors-ligne retrouve
-     * tous ses points mais garde ses brèches à l'écran. Voir le rapport.
-     */
-    expect(s.brechesMur).toEqual([0])
-
-    expect(s.buildings.caserne.level).toBe(0)
-    expect(s.buildings.caserne.targetLevel).toBe(1)
-    expect(s.buildings.caserne.busyUntil).toBeGreaterThan(now)
-    expect(s.offlineSummary!.nouvelles.some((l) => l.includes('Caserne'))).toBe(false)
-  })
-
-  it('sort de la caserne les recrues formées, et seulement celles-là', () => {
-    const now = Date.now()
-    const s = rechargerApres(20 * 60_000, {
-      ...socle(),
-      buildings: niveaux({ agora: 2, caserne: 2 }),
-      army: { lancier: 1, archer: 0, hoplite: 0, frondeur: 0, peltaste: 0, belier: 0, char: 0 },
-      recruitQueue: [
-        // fournée entièrement écoulée : les trois lanciers sortent, la ligne part
-        { unit: 'lancier', restant: 3, finishAt: now - 15 * 60_000 },
-        /*
-         * Fournée à cheval sur le réveil : un archer se forme en 26 s, la file
-         * était échue depuis 30 s. Deux archers doivent donc sortir (à −30 s puis
-         * à −4 s) et le troisième attendre l'échéance suivante. C'est ce qui
-         * vérifie le report d'échéance `finishAt += temps de formation` : sans
-         * lui, les cinq archers sortiraient d'un bloc.
-         */
-        { unit: 'archer', restant: 5, finishAt: now - 30_000 },
-      ],
-    })
-
-    expect(s.army.lancier).toBe(4)
-    expect(s.army.archer).toBe(2)
-    expect(s.recruitQueue).toHaveLength(1)
-    expect(s.recruitQueue[0].unit).toBe('archer')
-    expect(s.recruitQueue[0].restant).toBe(3)
-    expect(s.recruitQueue[0].finishAt).toBeGreaterThan(now)
-    expect(s.offlineSummary!.nouvelles.some((l) => l.includes('5 recrues ont'))).toBe(true)
-  })
-
-  it('déclenche les effets différés échus et garde les autres pour plus tard', () => {
-    const now = Date.now()
-    const s = rechargerApres(5 * 60_000, {
-      ...socle(),
-      buildings: niveaux({ agora: 3 }),
-      resources: { bois: 10, pierre: 10, grain: 10, bronze: 0 },
-      pendingEffects: [
-        { at: now - 60_000, type: 'butin-troie' },
-        { at: now + 3_600_000, type: 'trahison-refugies' },
-      ],
-    })
-
-    // le butin de Troie tombe pendant la nuit : sans forge ni port, ces 120
-    // pièces de bronze ne peuvent venir que de là
-    expect(s.resources.bronze).toBe(120)
-    expect(s.reports[0].titre).toBe('La gratitude de Troie')
-    expect(s.reports[0].lignes.join(' ')).toContain('+120 bronze, +60 grain')
-
-    /*
-     * L'effet à échéance lointaine est conservé INTACT. Le vérifier par ses
-     * conséquences et non par sa seule présence dans la file : la trahison des
-     * réfugiés emporte quatre habitants et vingt points de moral, on doit donc
-     * retrouver le village entier.
-     */
-    expect(s.pendingEffects).toHaveLength(1)
-    expect(s.pendingEffects[0].type).toBe('trahison-refugies')
-    expect(s.pendingEffects[0].at).toBeGreaterThan(now)
-    expect(s.pop).toBe(7)
-    expect(s.moraleMods).toEqual([])
-    expect(s.reports).toHaveLength(1)
-  })
-
-  it('fait naître des villageois sans dépasser ce que les maisons peuvent loger', () => {
-    const nourri = rechargerApres(OFFLINE_CAP_MS, {
-      ...socle(),
-      buildings: niveaux({ agora: 3, maisons: 2 }),
-      resources: { bois: 10, pierre: 10, grain: 400, bronze: 0 },
-    })
-    // huit heures donneraient 640 naissances : les maisons en arrêtent 15
-    expect(nourri.pop).toBe(POP_CAP[2])
-    expect(nourri.offlineSummary!.gains).toContainEqual({ quoi: 'villageois', n: POP_CAP[2] - 7 })
-
-    /*
-     * Le même village le grenier vide : on ne fait pas d'enfants sur une
-     * disette. Sans cette seconde moitié, on pourrait supprimer la condition
-     * sur le grain sans qu'aucun test ne rougisse.
-     */
-    const affame = rechargerApres(OFFLINE_CAP_MS, {
-      ...socle(),
-      buildings: niveaux({ agora: 3, maisons: 2 }),
-      resources: { bois: 10, pierre: 10, grain: 0, bronze: 0 },
-      army: { lancier: 40, archer: 0, hoplite: 0, frondeur: 0, peltaste: 0, belier: 0, char: 0 },
-    })
-    expect(affame.resources.grain).toBe(0)
-    expect(affame.pop).toBe(7)
-    expect(affame.offlineSummary!.gains.some((g) => g.quoi === 'villageois')).toBe(false)
+    expect(s.offlineSummary).toBeNull()
   })
 })
 
@@ -642,24 +401,21 @@ describe('chargement de la sauvegarde', () => {
     expect(Object.keys(resauve.heros!).sort()).toEqual([...HERO_IDS].sort())
   })
 
-  it('simule l’absence même sur une sauvegarde réduite à trois champs', () => {
-    const now = Date.now()
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ lastSeen: now - 2 * 60_000, pop: 3, morale: 70 }))
+  it('compte l’absence d’une sauvegarde d’avant l’horloge, qui n’a que son dernier battement', () => {
+    const parti = Date.now() - 2 * 60_000
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ lastSeen: parti, pop: 3, morale: 70 }))
     useGame.getState().init()
     const s = useGame.getState()
 
-    expect(s.offlineSummary).not.toBeNull()
     /*
      * La cueillette tourne même sur un village entièrement neuf, et au moral
      * SAUVÉ (70 → ×1,025), pas à celui de l'état initial : 3,5 🪵/min × 1,025 ×
      * 1,05 de printemps, deux minutes durant.
      */
     expect(s.resources.bois).toBeCloseTo(330 + 3.5 * 1.025 * 1.05 * 2, 1)
-    // deux minutes = deux naissances (une toutes les 45 s), et le champ sauvé
-    // n'est pas écrasé - le moral n'est pas recalculé hors-ligne
-    expect(s.pop).toBe(5)
-    expect(s.morale).toBe(70)
-    expect(s.lastSeen).toBeGreaterThanOrEqual(now)
+    expect(s.offlineSummary!.ms).toBe(2 * 60_000)
+    expect([s.pop, s.morale]).toEqual([3, 70])
+    expect(s.lastSeen).toBe(parti)
   })
 
   it('reprend une sauvegarde de l’époque ILION et la migre sous la nouvelle clé', () => {

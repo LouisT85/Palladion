@@ -503,7 +503,7 @@ def _accueil(scene: Scene, neuve: bool) -> None:
     )
     # la fenêtre hors-ligne, si elle s'est invitée
     if scene.contient("Pendant votre absence"):
-        scene.clic_bouton("Reprendre le règne")
+        scene.clic_bouton("Reprendre les rênes")
     scene.respirer()
 
 

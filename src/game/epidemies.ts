@@ -35,11 +35,8 @@ import type { BuildingId, Cost } from './types'
  *    jeu à ×8, ou huit fois trop vite si l'on avait oublié une ligne. Un index
  *    de journée, lui, suit `jourDe(s)` - que le bloc de vitesse fait déjà
  *    avancer, puisqu'il recule `createdAt` ;
- *  · le rattrapage hors ligne fait bondir le calendrier de SOIXANTE journées.
- *    Une contagion qui aurait rattrapé son retard aurait expédié soixante
- *    journées de bûchers pendant une nuit d'absence. Voir `resoudreAbsence` :
- *    une fièvre NE TRAVERSE PAS une absence, elle s'y éteint, et l'on compte
- *    les morts d'UNE journée au réveil.
+ *  · le crochet quotidien ne rattrape jamais plus d'UNE journée. Et quand le
+ *    joueur s'absente, le calendrier l'attend, la fièvre avec lui : horloge.ts.
  *
  * ─────────────────────────────────────────────────────────────────────────────
  * II. LA DÉCISION NOUVELLE : LE TRIAGE
@@ -853,61 +850,6 @@ export function resoudreJournee(snap: SnapEpidemie, tirer: () => number): IssueJ
     )
   }
   return { morts, gueris, nouveaux, coutGrain, finie, lignes }
-}
-
-/**
- * CE QU'IL ADVIENT DE L'ÉPIDÉMIE AU RETOUR D'UNE ABSENCE.
- *
- * Une fièvre NE TRAVERSE PAS une absence. Huit heures hors ligne font avancer le
- * calendrier de soixante journées : une contagion qui aurait rattrapé son
- * retard aurait tué le village entier pendant une nuit, et le crochet quotidien
- * ne rattrape jamais plus d'UNE journée - la fièvre serait donc restée figée
- * dans l'état, à brûler huit minutes réelles par journée, pendant des heures.
- *
- * On la mène donc jusqu'à SON PROPRE TERME, et pas plus loin : chaque malade joue
- * les journées de fièvre qui lui restaient (trois par malade, six pour
- * l'épidémie, la plus courte des deux), une seule fois, et l'affaire est closée.
- *
- * ⚠️ CE N'EST PAS UN DÉTAIL D'ÉQUITÉ, C'EST UN EXPLOIT QU'ON FERME. Un seul
- * tirage par malade aurait fait de la fermeture de l'onglet le meilleur remède
- * du jeu : on quittait la partie au premier bûcher, on revenait dix minutes plus
- * tard avec une fièvre éteinte, les lits inutiles et le lazaret jamais bâti.
- * Une absence coûte maintenant EXACTEMENT ce que coûtait de ne rien faire - ni
- * plus (les soixante journées ne sont pas rejouées, la contagion ne prend
- * personne de plus, personne n'est là pour trier) ni moins. Ceux qu'on avait
- * couchés avant de partir gardent leur lit, leur soin et leur bouillon : c'est
- * la seule décision qui traverse l'absence, et c'est la bonne.
- */
-export function resoudreAbsence(snap: SnapEpidemie, tirer: () => number): IssueJournee {
-  const e = snap.epidemie
-  if (!epidemieActive(e)) return RIEN
-  const morts: string[] = []
-  const gueris: string[] = []
-  // la dernière journée RÉELLEMENT jouée, et non `snap.jour` : celui-ci est le
-  // jour du retour, à soixante journées de là, et il ne dit rien de la fièvre
-  const dernier = e!.jourResolu
-  let journees = 0
-  for (const v of malades(snap.villageois)) {
-    const restant = Math.max(
-      0,
-      Math.min(JOURS_FIEVRE - joursDeFievre(v, dernier), JOURS_MAX - (dernier - e!.jourEntree)),
-    )
-    journees = Math.max(journees, restant)
-    let mort = false
-    for (let j = 0; j < restant && !mort; j++) mort = tirer() < risqueMortJour(v, snap)
-    if (mort) morts.push(v.id)
-    else gueris.push(v.id)
-  }
-  // les lits ont mangé pendant tout ce temps-là : un lazaret qui soigne pendant
-  // une absence sans rien prélever ferait du départ un soin gratuit
-  const coutGrain = litsOccupes(snap.villageois) * GRAIN_PAR_LIT * journees
-  const lignes = [
-    morts.length > 0
-      ? `La fièvre a fait son temps pendant votre absence : ${morts.length} bûcher${morts.length > 1 ? 's' : ''}, ${gueris.length} relevé${gueris.length > 1 ? 's' : ''}.`
-      : 'La fièvre a fait son temps pendant votre absence, sans prendre personne.',
-  ]
-  if (coutGrain > 0) lignes.push(`${coutGrain} mesures de grain sont passées en bouillons et en linges bouillis.`)
-  return { morts, gueris, nouveaux: [], coutGrain, finie: true, lignes }
 }
 
 // ── L'ambiance ───────────────────────────────────────────────────────────────

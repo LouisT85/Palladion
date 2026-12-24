@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from 'react'
+import { maintenant } from '../../game/horloge'
 import { BUILDING_IDS, MARGE_PORT, RES } from '../../game/data'
 import {
   COURS_MAX,
@@ -96,10 +97,10 @@ function pourcent(x: number): string {
 
 /** une horloge locale : les caravanes doivent égrener leurs secondes */
 function useMaintenant(actif: boolean): number {
-  const [now, setNow] = useState(() => Date.now())
+  const [now, setNow] = useState(() => maintenant())
   useEffect(() => {
     if (!actif) return
-    const id = window.setInterval(() => setNow(Date.now()), 500)
+    const id = window.setInterval(() => setNow(maintenant()), 500)
     return () => clearInterval(id)
   }, [actif])
   return now

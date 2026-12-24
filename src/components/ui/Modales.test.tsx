@@ -4,7 +4,7 @@ import { HEROS } from '../../game/heros'
 import { useGame } from '../../game/store'
 import { monter, reinitialiser, type Montage } from '../test-utils'
 import { ModaleArcHeros } from './Heros'
-import { ModaleEvenement } from './Modales'
+import { ModaleEvenement, ModaleHorsLigne } from './Modales'
 
 /*
  * UNE DÉCISION NE COUVRE PAS UN COMBAT. Ouverte avant l'assaut, elle s'efface le
@@ -54,5 +54,19 @@ describe('les décisions attendent la fin du combat', () => {
     useGame.setState({ battle: null })
     m = monter(<ModaleArcHeros />)
     expect(m.qq('.modale')).toHaveLength(1)
+  })
+
+  it('la récolte de l’absence aussi, et elle ne parle que de ressources', () => {
+    useGame.setState({ battle: bataille(), offlineSummary: { ms: 9 * 3_600_000, gains: [{ quoi: 'bois', n: 120 }] } })
+    m = monter(<ModaleHorsLigne />)
+    expect(m.texte()).toBe('')
+    m.demonter()
+    useGame.setState({ battle: null })
+    m = monter(<ModaleHorsLigne />)
+    expect(m.texte()).toContain('9 h 00')
+    expect(m.texte()).toContain('+120')
+    expect(m.texte()).toContain('ni assaut')
+    // neuf heures dehors, huit de récolte : on le dit
+    expect(m.texte()).toContain('8 heures durant')
   })
 })

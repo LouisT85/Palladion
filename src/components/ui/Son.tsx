@@ -12,10 +12,8 @@ import {
   setVolumeMusique,
   type Ambiance,
 } from '../../game/audio'
-import { CHAMPION_PAR_ID, ficheChampion } from '../../game/champions'
 import { BUILDING_IDS } from '../../game/data'
-import { descVague, tailleVague } from '../../game/combat'
-import { avertir, basculerNotifs, etatNotifs, type EtatNotifs } from '../../game/notifications'
+import { endormi } from '../../game/horloge'
 import { useGame } from '../../game/store'
 import { Astuce } from './Infobulle'
 import { Picto } from './Picto'
@@ -57,34 +55,7 @@ export function useSons(): void {
       if (amb !== ambianceCourante()) setAmbiance(amb)
 
       // ── éclaireurs : les cors montent sur les murs ──
-      if (s.warned && !prec.warned) {
-        jouer('cor')
-        /*
-         * Et l'on prévient hors de l'onglet. C'est le seul endroit du code qui
-         * sache qu'une vague vient d'être ANNONCÉE - le tick, lui, ne connaît que
-         * des états, pas des transitions.
-         */
-        const champ = s.incomingChampion ? CHAMPION_PAR_ID[s.incomingChampion] : null
-        avertir(
-          'assaut',
-          // un nom en tête de colonne mérite d'être dit dans le titre : c'est ce
-          // qui décide si l'on revient tout de suite ou si l'on finit son café
-          champ ? `${ficheChampion(champ.id).nom} marche sur votre village` : 'Assaut annoncé sur votre village',
-          champ
-            ? champ.presage
-            : s.incomingWave
-              ? `${tailleVague(s.incomingWave)} assaillants - ${descVague(s.incomingWave)}.`
-              : 'Vos éclaireurs ont vu la poussière se lever.',
-        )
-      }
-      // ── un village implore votre aide : la fenêtre est courte ──
-      if (s.appelSecours && !prec.appelSecours) {
-        avertir(
-          'secours',
-          'Un village implore votre aide',
-          'Aucun butin à espérer - mais une alliance, et Zeus qui compte qui vient.',
-        )
-      }
+      if (s.warned && !prec.warned) jouer('cor')
       // ── l'assaut commence ──
       if (s.battle && !prec.battle) jouer('cor')
       // ── un pan de mur cède ──
@@ -121,7 +92,7 @@ export function useSons(): void {
 
     // fracas d'armes : irrégulier, tant que la mêlée dure
     const armes = window.setInterval(() => {
-      if (!audioPret()) return
+      if (!audioPret() || endormi()) return
       const s = useGame.getState()
       const b = s.battle ?? (s.expedition && !s.expedition.result ? s.expedition.battle : null)
       if (!b || b.phase === 'approche') return
@@ -142,7 +113,6 @@ export function useSons(): void {
 export function ControleSon() {
   const [reglages, setReglages] = useState(reglagesAudio)
   const [ouvert, setOuvert] = useState(false)
-  const [notifs, setNotifs] = useState<EtatNotifs>(etatNotifs)
 
   // Échap et le clic à côté ferment, comme partout ailleurs
   const cadre = useRef<HTMLSpanElement>(null)
@@ -175,8 +145,8 @@ export function ControleSon() {
         titre="Son et musique"
         resume={
           reglages.muet
-            ? 'Tout est coupé. Ouvrez pour régler le volume, l’ambiance du village et les alertes.'
-            : 'Volume, ambiance du village, bruits de bataille et notifications du navigateur.'
+            ? 'Tout est coupé. Ouvrez pour rétablir le son et régler les volumes.'
+            : 'Volume, ambiance du village et bruits de bataille.'
         }
       >
         <button
@@ -226,17 +196,6 @@ export function ControleSon() {
               onChange={(e) => maj(() => setVolumeMusique(Number(e.target.value) / 100))}
             />
           </label>
-          {/* les avertissements du navigateur : la seule chose qui prévienne
-              quand l'onglet n'est pas regardé, et le jeu continue sans nous */}
-          <button className="son-muet" onClick={() => void basculerNotifs().then(setNotifs)} disabled={notifs === 'indisponible' || notifs === 'refuse'}>
-            {notifs === 'allume'
-              ? 'Avertir hors de l’onglet - activé'
-              : notifs === 'refuse'
-                ? 'Avertissements bloqués par le navigateur'
-                : notifs === 'indisponible'
-                  ? 'Avertissements indisponibles ici'
-                  : 'Avertir hors de l’onglet (assauts, secours)'}
-          </button>
           <div className="son-note">
             Lyre, flûte de berger et bourdon chaud au village ; cors à l’alerte, tambour au siège. Tout est synthétisé,
             rien n’est téléchargé.

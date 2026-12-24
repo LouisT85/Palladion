@@ -11,10 +11,15 @@ export interface Cascade {
   quand: number
   /** sa part immobile est à l'abri dans la réserve : il suffit d'y remettre les gens */
   fixe: boolean
+  /** où elle est rangée dans la texture des ombres */
+  couche: number
 }
 
 /** de combien on élargit une carte pour qu'elle couvre longtemps */
 export const AISANCE = 1.16
+
+/** de combien de mètres elle déborde encore ce que l'on regarde ; négatif, il lui manque un bord */
+export const marge = (v: Cascade, r: number, m: readonly number[]): number => v.r - r - Math.hypot(v.x - m[0], v.y - m[1])
 
 /**
  * Cette carte peut-elle resservir telle quelle, et combien d'images encore la garderait-on ?
@@ -25,5 +30,5 @@ export const AISANCE = 1.16
  */
 export function couvre(v: Cascade | undefined, r: number, m: readonly number[], fixe: boolean): boolean {
   if (!v || (fixe && !v.fixe)) return false
-  return v.r >= r && v.r < r * AISANCE * 1.3 && Math.hypot(v.x - m[0], v.y - m[1]) + r <= v.r && Math.abs(v.z - m[2]) < 90
+  return v.r >= r && v.r < r * AISANCE * 1.3 && marge(v, r, m) >= 0 && Math.abs(v.z - m[2]) < 90
 }

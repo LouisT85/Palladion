@@ -2,10 +2,12 @@ import { alea } from '../components/map/alea'
 import { allegerPeuAPeu, type Loin } from './allege'
 import { CASES, porteeFeu, reperer } from './lueurs'
 import { MAT, orienterBois, PAS, type Maillage } from './maillage'
-import { add, borne, cross, inverse, mix, mul, norm, ortho, perspective, produit, projeter, regarder, sub, type M4, type V3 } from './maths'
+import { add, borne, cross, dUnTrait, inverse, mix, mul, norm, ortho, perspective, produit, projeter, regarder, sub, type M4, type V3 } from './maths'
 import { decouper, frole, maniere, ranger, recoller, type Boite, type Decoupe, type Rangs } from './morceaux'
 import { COUCHES, ETENDUE, FS_CUISSON, FS_GUIDE, FS_PENTE, herbier, RAMEAUX, type Couche } from './matieres'
-import { AISANCE, couvre, type Cascade } from './cascade'
+import { AISANCE, couvre, marge, type Cascade } from './cascade'
+import { fondre, partager } from './flux'
+import { choisir, couper, doser, type Etat } from './tour'
 import * as Peau from './peau'
 import { enEntiers } from './precision'
 import * as G from './gazon'
@@ -80,6 +82,8 @@ export interface Objet {
   /** ses maisons, et pour chacune ce qui se lit de loin, de près, ce qui est plein ou découpé : voir morceaux.ts */
   d: Decoupe
   legers?: Leger[]
+  /** ce que son ombre lit, à part et bien plus léger : voir flux.ts */
+  flux?: FluxPose
   /** pour un sol : jusqu'où il monte et descend, case par case */
   releve?: Peau.Hauteurs
 }
@@ -87,6 +91,42 @@ export interface Objet {
 interface Leger {
   maille: number
   rangs: Rangs
+  /** les mêmes, dans la liste de l'ombre */
+  fins?: Rangs
+}
+/** un flux d'ombre chez la carte ; `vaos` : les pleins, puis ce qui se troue */
+interface FluxPose {
+  vaos: [WebGLVertexArrayObject, WebGLVertexArrayObject]
+  tampons: WebGLBuffer[]
+  coupure: number
+  /** octets par indice */
+  mot: 2 | 4
+  coin: V3
+  grain: V3
+  base: Rangs
+  /** le premier exemplaire que lit chacun des deux */
+  de: [number, number]
+}
+/** un dessin d'ombre, noté pour plus tard : des plages d'un objet, ou des exemplaires d'un groupe */
+interface Trait {
+  plein: boolean
+  o: Objet | Groupe
+  flux?: FluxPose
+  l: number[]
+  /** pour un groupe : le premier exemplaire, et combien */
+  de: number
+  nb: number
+}
+/** la carte d'ombre que l'on peint, un peu à chaque image : voir tour.ts */
+interface Ouvrage {
+  i: number
+  v: Cascade
+  t: number
+  traits: Trait[]
+  fins: number[]
+  faites: number
+  /** la cité telle qu'elle était quand on a commencé */
+  cite: number
 }
 type ATailler = { o: Objet | Groupe; m: Maillage; idx: ArrayLike<number>; /** ce qu'en a fait le tailleur (voir tailleur.ts), et s'il l'a en main */ loins?: (Loin | null)[]; parti?: boolean }
 export type Bande = [number, number, number?]
@@ -115,6 +155,7 @@ interface Groupe {
   mort?: boolean
   d: Decoupe
   legers?: Leger[]
+  flux?: FluxPose
   /** ce que son nom dit de lui : on ne le relit pas à chaque passe */
   traits: { haute: boolean; touffe: boolean; menue: boolean; de: string | null }
 }
@@ -190,6 +231,9 @@ const REPOS = [
   [[1, 2, 4], [3, 3, 3]],
 ]
 
+/** une carte qui découvre un peu le bord de ce que l'on regarde sert encore : au-delà de son bord, le shader lit la suivante */
+const TOLERANCE = 0.1
+
 /**
  * Les paliers, du plus sobre au plus beau. `reglages` est public : on peut les
  * forcer (`moteur.forcer(0)`) pour voir ce que verra une puce modeste.
@@ -250,6 +294,8 @@ const auBord = (b: Boite, o: V3): number => long(Math.max(b[0] - o[0], 0, o[0] -
 const auMilieu = (b: Boite, o: V3): number => long((b[0] + b[3]) / 2 - o[0], (b[1] + b[4]) / 2 - o[1], (b[2] + b[5]) / 2 - o[2])
 
 type Prog = { p: WebGLProgram; u: Record<string, WebGLUniformLocation> }
+/** pour noter des dessins sans les faire : aucun uniforme à poser */
+const SANS_PROGRAMME: Prog = { p: null!, u: {} }
 interface Cible {
   fb: WebGLFramebuffer
   tex: WebGLTexture
@@ -286,12 +332,26 @@ export class Moteur {
   private partBuf: WebGLBuffer
   private eclairVao: WebGLVertexArrayObject
   private eclairBuf: WebGLBuffer
-  private ombreFb: WebGLFramebuffer
+  /** les cartes d'ombre : une couche chacune, une pour la part immobile de la proche, une de rechange où l'on peint la suivante */
+  private ombreFbs: WebGLFramebuffer[] = []
   private ombreTex: WebGLTexture | null = null
   private ombreCote = 0
   /** la part immobile de l'ombre proche, gardée à part : on n'y ajoute que les gens à chaque image */
-  private ombreFixe: { fb: WebGLFramebuffer; prof: WebGLRenderbuffer; cote: number } | null = null
+  private ombreFixe = 0
+  private ombreLibre = 0
   private cascades: Cascade[] = []
+  private ouvrage: Ouvrage | null = null
+  /** ce que pèse chaque carte, peinte d'un trait ; et en combien d'images on la peint */
+  private poids = [1, 1, 1]
+  private durees = { cle: '', l: [1, 1, 1] }
+  /** où l'on regardait à l'image d'avant, vu du soleil : une carte se commence là où l'on va */
+  private visees: { v?: Cascade; x: number; y: number; reste: number; vx: number; vy: number; use: number }[] = []
+  /** les dessins d'ombre, quand on les note au lieu de les faire */
+  private carnet: Trait[] | null = null
+  /** combien de fois a changé ce qui porte ombre sans bouger */
+  private cite = 0
+  /** ce que dure une image, en ms */
+  private rythme = 16.7
   private image = 0
   /** la tranche d'ombre que l'on peint : la plus proche est la seule où une fleur compte */
   private tranche = 0
@@ -324,8 +384,11 @@ export class Moteur {
   private releve: Peau.Hauteurs | null = null
   /** d'où l'on a peint, et combien de fois le sol a changé de couleur ; combien de fois la cité a changé autour de lui */
   private vueDuSol = { haut: 0, recul: 0, cle: '', fois: 0, voute: 0, plan: 0, large: 1 }
-  /** peindre tout le sol visible d'un trait, sans ménager l'image : derrière le rideau, avant de mesurer */
-  hate = false
+  /**
+   * peindre tout le sol visible d'un trait, sans ménager l'image, et refaire les ombres à chacune : derrière le rideau, avant de mesurer ;
+   * 'marche' : les ombres, elles, se refont sans relâche mais à leur tour, comme quand la caméra bouge
+   */
+  hate: boolean | 'marche' = false
   /** la caméra survole-t-elle la cité ? */
   private deHaut = false
   private sol: WebGLTexture
@@ -412,7 +475,6 @@ export class Moteur {
     gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 16, 0)
     gl.bindVertexArray(null)
 
-    this.ombreFb = gl.createFramebuffer()!
     this.toits = this.cible(TOITS_PX, TOITS_PX)
     this.voute = this.cible(TOITS_PX / 4, TOITS_PX / 4, gl.R8)
     this.rebond = [0, 1].map(() => this.cible(REBOND_PX, REBOND_PX, gl.RGBA8))
@@ -468,6 +530,8 @@ export class Moteur {
     P('c-pente', S.VS_PLEIN, FS_PENTE)
     P('ombre', S.VS_OMBRE, S.FS_OMBRE)
     P('ombreSolide', S.VS_OMBRE, S.FS_RIEN)
+    P('ombreFine', S.VS_OMBRE_FINE, S.FS_OMBRE)
+    P('ombreSolideFine', S.VS_OMBRE_FINE, S.FS_RIEN)
     if (this.devancer) P('fond', S.VS_OMBRE, S.FS_FOND)
     P('ombreGens', S.VS_OMBRE_GENS, S.FS_OMBRE)
     P('nuages', S.VS_PLEIN, S.FS_NUAGES)
@@ -512,7 +576,7 @@ export class Moteur {
     const avant = PALIERS[this.qualite]
     this.qualite = q
     const p = PALIERS[q]
-    this.cascades = []
+    this.oublierOmbres()
     // les matières déjà cuites restent : seules la définition des cibles et l'anisotropie changent
     if (p.echantillons !== avant.echantillons) this.H = -1
     if (this.matA) this.affiner()
@@ -703,7 +767,11 @@ export class Moteur {
     }
   }
 
-  /** les cartes d'ombre, côte à côte dans une même texture de profondeur */
+  /**
+   * Les cartes d'ombre, une par couche d'une même texture de profondeur. Côte à côte sur une seule image, il fallait en effacer
+   * une tranche : la puce Intel y passait 1,3 ms par carte (4,5 à 2048 points de côté), contre un vingtième pour une couche
+   * entière ; et une puce de téléphone relisait ce que l'on ne touchait pas.
+   */
   private dresserOmbres(cote: number): void {
     const gl = this.gl
     if (cote === this.ombreCote) return
@@ -711,14 +779,29 @@ export class Moteur {
     if (this.ombreTex) gl.deleteTexture(this.ombreTex)
     this.ombreTex = gl.createTexture()!
     gl.activeTexture(gl.TEXTURE0)
-    gl.bindTexture(gl.TEXTURE_2D, this.ombreTex)
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, cote * 3, cote)
-    for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.LINEAR)
-    for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, w, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.ombreFb)
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.ombreTex, 0)
-    gl.drawBuffers([gl.NONE])
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.ombreTex)
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.DEPTH_COMPONENT24, cote, cote, 5)
+    for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, f, gl.LINEAR)
+    for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, w, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE)
+    this.ombreFbs = [0, 1, 2, 3, 4].map((k) => {
+      const fb = this.ombreFbs[k] ?? gl.createFramebuffer()!
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, this.ombreTex, 0, k)
+      gl.drawBuffers([gl.NONE])
+      // une carte que rien n'a encore peinte ne fait d'ombre à personne
+      gl.clear(gl.DEPTH_BUFFER_BIT)
+      return fb
+    })
+    this.oublierOmbres()
+  }
+  /** toutes les cartes sont à refaire, et chacune retrouve sa couche */
+  private oublierOmbres(): void {
+    this.cascades = []
+    this.visees = []
+    this.ouvrage = null
+    this.ombreFixe = 3
+    this.ombreLibre = 4
   }
 
   /** le plan du sol, dessiné au canvas 2D : chemins, dallages, usure, labours */
@@ -822,13 +905,60 @@ export class Moteur {
       this.releve = null
     }
     this.objets.set(cle, o)
+    if (o.genre === 'bati') this.cite++
     this.promettre(o, m)
     return o
   }
   /** un modèle assez lourd aura sa version de loin ; elle se taille plus tard, sans retarder l'ouverture */
   private promettre(o: Objet | Groupe, m: Maillage): void {
     if (o.n > ('nb' in o ? 90 : 1500) && (o.genre === 'bati' || o.genre === 'gens' || o.genre === 'sol')) this.aTailler.push({ o, m, idx: m.appret?.idx ?? m.idx })
-    else this.oublier(o)
+    else {
+      // les petits n'auront pas de version de loin : leur ombre s'allège tout de suite
+      dUnTrait(this.alleger(o, [m.tampon()], o.d.idx, []))
+      this.oublier(o)
+    }
+  }
+  /** donne à un modèle le flux que son ombre lira : voir flux.ts. Tant qu'il ne l'a pas, elle lit ses sommets d'origine */
+  private *alleger(o: Objet | Groupe, octets: readonly Uint8Array[], idx: ArrayLike<number>, legers: readonly Leger[]): Generator<void, void> {
+    if (o.genre !== 'bati' || ('nb' in o && !o.ombre) || !idx.length) return
+    const x = yield* fondre({ octets, idx, base: o.d.base, legers: legers.map((l) => l.rangs), pare: o.d.pare && !('nb' in o) })
+    if (!x || o.mort || o.flux) return
+    const gl = this.gl
+    const tampons = [x.pleins, x.troues, x.idx].map((d, k) => {
+      const cible = k < 2 ? gl.ARRAY_BUFFER : gl.ELEMENT_ARRAY_BUFFER
+      const t = gl.createBuffer()!
+      gl.bindVertexArray(null)
+      gl.bindBuffer(cible, t)
+      gl.bufferData(cible, d, gl.STATIC_DRAW)
+      return t
+    })
+    const vaos = [8, 16].map((pas, k) => {
+      const vao = gl.createVertexArray()!
+      gl.bindVertexArray(vao)
+      gl.bindBuffer(gl.ARRAY_BUFFER, tampons[k])
+      gl.enableVertexAttribArray(0)
+      gl.vertexAttribIPointer(0, 4, gl.UNSIGNED_SHORT, pas, 0)
+      if (k) {
+        gl.enableVertexAttribArray(3)
+        gl.vertexAttribPointer(3, 2, gl.FLOAT, false, pas, 8)
+      }
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, tampons[2])
+      if ('nb' in o) this.exemplaires(o.inst)
+      return vao
+    }) as FluxPose['vaos']
+    gl.bindVertexArray(null)
+    legers.forEach((l, i) => (l.fins = x.legers[i]))
+    o.flux = { vaos, tampons, coupure: x.coupure, mot: x.idx.BYTES_PER_ELEMENT as 2 | 4, coin: x.coin, grain: x.grain, base: x.base, de: [0, 0] }
+  }
+  /** les douze nombres de chaque exemplaire, lus depuis le `de`-ième */
+  private exemplaires(inst: WebGLBuffer): void {
+    const gl = this.gl
+    gl.bindBuffer(gl.ARRAY_BUFFER, inst)
+    for (let i = 0; i < 3; i++) {
+      gl.enableVertexAttribArray(5 + i)
+      gl.vertexAttribPointer(5 + i, 4, gl.FLOAT, false, 48, i * 16)
+      gl.vertexAttribDivisor(5 + i, 1)
+    }
   }
   /** sa liste est chez la carte : on n'en garde pas une seconde ici */
   private oublier(o: Objet | Groupe): void {
@@ -933,7 +1063,8 @@ export class Moteur {
       listes.push(l)
     }
     const total = listes.reduce((s, l) => s + (l?.idx.length ?? 0), o.n)
-    if (total === o.n || perime() || m.n !== nb) return
+    if (perime() || m.n !== nb) return
+    if (total === o.n) return yield* this.alleger(o, [m.tampon()], o.d.idx, [])
     const v = new Uint32Array(total)
     v.set(o.d.idx)
     let de = o.n
@@ -968,6 +1099,7 @@ export class Moteur {
       }
     }
     o.legers = legers
+    yield* this.alleger(o, [m.tampon(), ...listes.flatMap((l) => (l?.sommets.length ? [l.sommets] : []))], v, legers)
   }
   /** la version de loin qui suffit quand un pixel, ou un point d'ombre, couvre `px` mètres */
   private leger(o: Objet | Groupe, px: number, ombre = false): Leger | undefined {
@@ -993,7 +1125,7 @@ export class Moteur {
       const e = uni < 0 ? ecart(b) : uni
       if (zone && e > LOIN_BATI[this.qualite] !== (zone === 'loin')) continue
       const q = this.leger(o, ombre ? this.maille : e * this.parMetre, ombre)
-      const rangs = q ? q.rangs : base
+      const rangs = ombre && o.flux ? (q ? q.fins! : o.flux.base) : q ? q.rangs : base
       // de loin, l'esquisse remplace ce qui ne se lit que de près
       const [de, fin] = q ? [0, pare ? 0 : 1] : e > detail ? [0, pare ? 1 : 2] : [1, pare ? 1 : 3]
       for (let g = passe === 'reste' && libre ? 1 : 0; g < (passe === 'solide' ? 1 : 2); g++) for (let c = de; c <= fin; c++) l.push(rangs[g][c][k], rangs[g][c][k + 1])
@@ -1022,12 +1154,7 @@ export class Moteur {
     const o = this.televerser(m, true)
     const inst = ancien?.inst ?? gl.createBuffer()!
     gl.bindVertexArray(o.vao)
-    gl.bindBuffer(gl.ARRAY_BUFFER, inst)
-    for (let i = 0; i < 3; i++) {
-      gl.enableVertexAttribArray(5 + i)
-      gl.vertexAttribPointer(5 + i, 4, gl.FLOAT, false, 48, i * 16)
-      gl.vertexAttribDivisor(5 + i, 1)
-    }
+    this.exemplaires(inst)
     gl.bindVertexArray(null)
     const g: Groupe = { ...o, arbre: 'arbre' in o && o.arbre === true, genre: genre ?? o.genre, inst, nb: ancien?.nb ?? 0, ombre, bande, carres: ancien?.carres ?? [], ou: ancien?.ou, fixe: ancien?.fixe,
       // l'ombre d'un pavé ou d'une herbe haute ne se lit qu'aux pieds du chef : ailleurs, elle coûtait autant que celle des maisons
@@ -1041,6 +1168,7 @@ export class Moteur {
     g.nb = nb
     g.carres = []
     g.fixe = fixe
+    if (fixe && g.ombre) this.cite++
     if (!fixe && g.genre === 'bati') g.genre = 'gens'
     if (!nb) return
     const v = this.ranger(g, d, nb)
@@ -1100,8 +1228,12 @@ export class Moteur {
     this.eaux.set(cle, { vao, vbo, ibo, n: idx.length })
   }
 
-  private jeter(o: { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; ibo: WebGLBuffer; mort?: boolean }): void {
+  private jeter(o: { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; ibo: WebGLBuffer; mort?: boolean; genre?: Genre; flux?: FluxPose }): void {
     o.mort = true
+    if (o.genre === 'bati') this.cite++
+    for (const v of o.flux?.vaos ?? []) this.gl.deleteVertexArray(v)
+    for (const b of o.flux?.tampons ?? []) this.gl.deleteBuffer(b)
+    o.flux = undefined
     this.aTailler = this.aTailler.filter((q) => q.o !== o)
     if (this.enTaille?.q.o === o) this.enTaille = null
     this.gl.deleteVertexArray(o.vao)
@@ -1241,7 +1373,7 @@ export class Moteur {
       this.cascades.forEach((q, i) => {
         const px = (2 * q.r) / this.ombreCote
         m.set(q.vp, i * 16)
-        c.set([px * 1.6 + 0.012, 0.00006 + px * 0.0011, 1 / this.ombreCote, 0], i * 4)
+        c.set([px * 1.6 + 0.012, 0.00006 + px * 0.0011, 1 / this.ombreCote, q.couche], i * 4)
       })
       gl.uniformMatrix4fv(u.uVPO, false, m)
       gl.uniform4fv(u.uCasc, c)
@@ -1250,7 +1382,9 @@ export class Moteur {
       const brin = p === this.progs.gazon || p === this.progs.herbe || p === this.progs.fleur
       // du ciel, un point d'ombre est plus petit qu'un pixel : fondre deux cartes l'une dans l'autre n'y change rien
       gl.uniform1i(u.uQualite, Math.min(brin || (this.deHaut && this.qualite < 3) ? 1 : 3, PALIERS[this.qualite].finesse))
-      this.lier(0, this.ombreTex!, u.uOmbre)
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.ombreTex)
+      gl.uniform1i(u.uOmbre, 0)
     }
     if (u.uMatA) this.lierMatieres(p)
     if (u.uToits) this.lier(4, this.toits.tex, u.uToits)
@@ -1543,15 +1677,17 @@ export class Moteur {
     return this.apres
   }
 
+  private panser(p: Prog): void {
+    const d = new Float32Array(16)
+    d.set((this.divin?.pans ?? []).slice(0, 16))
+    this.gl.uniform4fv(p.u.uPans, d)
+  }
+
   /** dessine ce qui est d'un genre donné et que `vp` peut voir ; `ombre` : seulement ce qui en porte */
   private dessiner(p: Prog, a: Ambiance, genre: Genre, vp: M4, ombre: boolean, tranche = 0, fond = false, passe: Passe = 'tout', zone?: Zone): void {
     const gl = this.gl
     const vu = voit(vp)
-    if (p.u.uPans) {
-      const d = new Float32Array(16)
-      d.set((this.divin?.pans ?? []).slice(0, 16))
-      gl.uniform4fv(p.u.uPans, d)
-    }
+    if (p.u.uPans) this.panser(p)
     if (p.u.uFondu) gl.uniform3f(p.u.uFondu, 0, 1, 0)
     const { herbe, portee } = PALIERS[this.qualite]
     const net = [0.5, 0.75, 1, 1.3][this.qualite]
@@ -1577,6 +1713,10 @@ export class Moteur {
       // ce qui double un volume n'a pas besoin d'ombre à soi
       const l = this.plages(o, passe, vu, ecart, detail, ombre, (ombre || fond) && o.d.pare, entier ? nette : () => false, zone)
       if (!l.length) continue
+      if (this.carnet) {
+        this.carnet.push({ plein: passe === 'solide', o, flux: o.flux, l, de: 0, nb: 0 })
+        continue
+      }
       gl.uniform4f(p.u.uMod, o.montee, o.coupe, a.vent, o.chute)
       if (p.u.uSurvol) gl.uniform1f(p.u.uSurvol, o.survol)
       if (p.u.uGraine) gl.uniform1f(p.u.uGraine, (cle.charCodeAt(0) * 7 + cle.length * 13) % 11)
@@ -1589,7 +1729,7 @@ export class Moteur {
     if (p.u.uFondu) gl.uniform3f(p.u.uFondu, 0, 1, 0)
     for (const rayon of ombre && genre === 'bati' ? (this.tranche ? (['bati', 'herbe'] as const) : (['bati', 'herbe', 'fleur'] as const)) : [genre]) for (const [cle, g] of this.foules.get(rayon) ?? []) {
       if (ombre && !g.ombre) continue
-      if (passe !== 'tout') {
+      if (passe !== 'tout' && !(ombre && g.flux)) {
         // un groupe se dessine d'un trait : tout plein, ou avec le programme qui troue
         const l = g.d.base[1]
         const plein = g.genre === 'bati' && l[0][0] === l[3][1] && (ombre || g.carres.every((c) => nette(c.boite)))
@@ -1606,6 +1746,15 @@ export class Moteur {
       let lie = false
       let modele: Leger | undefined
       const jeter = (de: number, nb: number) => {
+        if (this.carnet) {
+          const fx = g.flux
+          const r = fx ? (modele ? modele.fins! : fx.base) : modele ? modele.rangs : null
+          const fin = r?.[1][r[1].length - 1][1]
+          // le tronc et les feuilles se séparent : seul ce qui se troue demande le programme qui troue
+          const l = !fx ? [r ? r[0][0][0] : 0, r ? fin! : g.n] : passe === 'solide' ? [r![0][0][0], r![0][r![0].length - 1][1]] : [r![1][0][0], fin!]
+          if (l[1] > l[0]) this.carnet.push({ plein: passe === 'solide', o: g, flux: fx, l, de, nb })
+          return
+        }
         if (!lie) gl.bindVertexArray(g.vao)
         lie = true
         if (g.de !== de) {
@@ -1870,8 +2019,9 @@ export class Moteur {
   /**
    * Trois tranches du champ de vision, chacune dans sa sphère : une sphère ne
    * change pas de taille quand on tourne la tête, l'ombre ne grouille donc pas.
+   * Une carte se peint d'un trait si l'ancienne ne vaut plus rien, sinon à son tour : voir tour.ts.
    */
-  private cadrer(cam: Camera, a: Ambiance, heure:  number): void {
+  private cadrer(cam: Camera, a: Ambiance, heure: number): void {
     const nb = PALIERS[this.qualite].cascades
     const dist = Math.hypot(...sub(cam.oeil, cam.cible))
     const avant = norm(sub(cam.cible, cam.oeil))
@@ -1881,41 +2031,111 @@ export class Moteur {
     const t = Math.tan(cam.fov / 2)
     const k = Math.hypot(t, (t * this.W) / this.H)
     const enHaut = (this.deHaut = dist > D_EN_HAUT)
-    let lointaine = false
-    const repos = REPOS[this.qualite][enHaut ? 1 : 0]
-    for (let i = nb - 1; i >= 0; i--) {
-      // la carte proche, à pied : les gens y bougent à chaque image, les murs non
-      const fixe = !i && !enHaut && repos[0] > 1
-      const large = i > 0 || enHaut || fixe
+    const lum = regarder(mul(a.astre, 160), [0, 0, 0])
+    // au-delà de soixante images par seconde, une image dure moins : la carte en sert un peu plus
+    const lent = this.hate ? 1 : borne(16.7 / this.rythme, 1, 1.5)
+    const repos = REPOS[this.qualite][enHaut ? 1 : 0].slice(0, nb).map((n) => (n > 2 ? Math.round(n * lent) : n))
+    // la carte proche, à pied : les gens y bougent à chaque image, les murs non
+    const reserve = !enHaut && repos[0] > 1
+    const cle = `${this.qualite}/${enHaut}/${repos}/${this.poids.map((p) => Math.round(Math.log2(p + 1) * 3))}`
+    if (this.durees.cle !== cle) this.durees = { cle, l: doser(this.poids.slice(0, nb), repos) }
+    const durees = this.durees.l
+
+    const vues = Array.from({ length: nb }, (_, i) => {
       const n = bornes[i]
       const f = bornes[i + 1]
       const c = Math.min(f, ((n + f) * (1 + k * k)) / 2)
       const r = Math.ceil(Math.max(Math.hypot(f - c, f * k), Math.hypot(c - n, n * k)) * 1.03)
-      const lum = regarder(mul(a.astre, 160), [0, 0, 0])
-      const m = projeter(lum, add(cam.oeil, mul(avant, c)))
-      // de loin, une ombre peut avoir quelques images de retard sans que l'œil le voie : on ne repeint sa carte que si
-      // elle ne couvre plus ce que l'on regarde, ou qu'elle a trop vieilli ; jamais deux cartes lointaines à la fois
-      const v = this.cascades[i]
-      if (v && large) {
-        const age = this.image - v.quand
-        const garde = !this.hate && couvre(v, r, m, fixe) ? repos[i] : enHaut ? nb : 2 * i
-        if (age < garde || (!fixe && lointaine && age < 30)) {
-          if (fixe) this.reprendreOmbre(a, heure)
-          continue
-        }
-        lointaine ||= i > 0 || enHaut
-      }
+      return { r, m: projeter(lum, add(cam.oeil, mul(avant, c))), fixe: !i && reserve, large: i > 0 || enHaut || reserve }
+    })
+    /** une carte neuve ; `devant` : de combien d'images on prend les devants */
+    const tracer = (i: number, devant: number): Cascade => {
+      const { r, m, fixe, large } = vues[i]
       const R = large ? r * AISANCE : r
       const pas = (2 * R) / this.ombreCote
-      const x = Math.round(m[0] / pas) * pas
-      const y = Math.round(m[1] / pas) * pas
-      const vp = produit(ortho(x - R, x + R, y - R, y + R, -m[2] - 190, -m[2] + 190), lum)
-      this.cascades[i] = { vp, r: R, x, y, z: m[2], quand: this.image, fixe }
-      if (fixe) {
-        this.peindreOmbre(i, a, heure, 'fixe')
-        this.reprendreOmbre(a, heure)
-      } else this.peindreOmbre(i, a, heure)
+      const q = this.visees[i]
+      let [dx, dy] = q && devant ? [q.vx * devant, q.vy * devant] : [0, 0]
+      const trop = Math.hypot(dx, dy) / ((R - r) * 0.7 || 1)
+      if (trop > 1) [dx, dy] = [dx / trop, dy / trop]
+      const x = Math.round((m[0] + dx) / pas) * pas
+      const y = Math.round((m[1] + dy) / pas) * pas
+      return { vp: produit(ortho(x - R, x + R, y - R, y + R, -m[2] - 190, -m[2] + 190), lum), r: R, x, y, z: m[2], quand: this.image, fixe, couche: -1 }
     }
+    /** d'un trait, et à sa place : personne n'a encore lu cette carte à cette image */
+    const dUnCoup = (i: number) => {
+      if (this.ouvrage?.i === i) this.ouvrage = null
+      const v = tracer(i, 0)
+      v.couche = this.cascades[i]?.couche ?? i
+      this.cascades[i] = v
+      const o = this.ouvrir(i, v, a, heure)
+      this.avancer(o, a, heure, v.fixe ? this.ombreFixe : v.couche)
+    }
+
+    let lointaine = false
+    for (let i = nb - 1; i >= 0; i--) {
+      const { r, m, fixe, large } = vues[i]
+      const v = this.cascades[i]
+      const q = this.visees[i]
+      // ce qui lui reste de large, et à quelle vitesse il fond
+      const reste = v ? marge(v, r, m) : 0
+      if (q) {
+        if (q.v === v) q.use = mix(q.use, Math.max(0, q.reste - reste), 0.5)
+        q.v = v
+        q.vx = mix(q.vx, m[0] - q.x, 0.5)
+        q.vy = mix(q.vy, m[1] - q.y, 0.5)
+        q.x = m[0]
+        q.y = m[1]
+        q.reste = reste
+      } else this.visees[i] = { v, x: m[0], y: m[1], reste, vx: 0, vy: 0, use: 0 }
+      if (!v || !large) {
+        dUnCoup(i)
+        lointaine ||= i > 0
+        continue
+      }
+      const age = this.image - v.quand
+      const garde = enHaut ? nb : 2 * i
+      // elle ne vaut plus rien, et son tour ne viendrait pas à temps ; jamais deux cartes lointaines à la fois
+      const perdue = this.hate === true || !(couvre(v, r, m, fixe) || (reste > -TOLERANCE * r && v.r < r * AISANCE * 1.6 && (!fixe || v.fixe)))
+      if (!perdue || age < garde || (!fixe && lointaine && age < 30)) continue
+      dUnCoup(i)
+      lointaine ||= i > 0 || enHaut
+    }
+
+    // celle que l'on peint, un peu plus ; ou la suivante
+    if (this.hate !== true) {
+      if (!this.ouvrage) {
+        const i = choisir(vues.map(({ r, m, fixe, large }, i): Etat | null => {
+          const v = this.cascades[i]
+          if (!large || v.quand === this.image) return null
+          const q = this.visees[i]
+          return { age: this.image - v.quand, repos: repos[i], duree: durees[i], reste: couvre(v, r, m, fixe) ? Math.max(0, q.reste) / Math.max(1e-4, q.use) : 0 }
+        }), this.hate === 'marche')
+        if (i >= 0) this.ouvrage = this.ouvrir(i, tracer(i, durees[i] + 3), a, heure, durees[i])
+      }
+      let o = this.ouvrage
+      // on a tourné la tête entre-temps : celle-ci ne servirait plus
+      if (o && !couvre(o.v, vues[o.i].r, vues[o.i].m, vues[o.i].fixe) && o.faites) o = this.ouvrage = null
+      if (o) {
+        // la cité a changé sous nos pinceaux : on reprend tout, d'un trait
+        if (o.cite !== this.cite) this.ouvrage = this.ouvrir(o.i, o.v, a, heure)
+        const q = this.ouvrage!
+        if (this.avancer(q, a, heure, this.ombreLibre)) {
+          this.ouvrage = null
+          // la neuve prend la place de l'ancienne, dont la couche servira à la suivante
+          const libre = this.ombreLibre
+          if (q.v.fixe) {
+            this.ombreLibre = this.ombreFixe
+            this.ombreFixe = libre
+            q.v.couche = this.cascades[q.i].couche
+          } else {
+            this.ombreLibre = this.cascades[q.i].couche
+            q.v.couche = libre
+          }
+          this.cascades[q.i] = q.v
+        }
+      }
+    }
+    if (this.cascades[0].fixe && vues[0].fixe) this.reprendreOmbre(a, heure)
   }
 
   private lierTraine(p: Prog): void {
@@ -1927,47 +2147,103 @@ export class Moteur {
   private reprendreOmbre(a: Ambiance, t: number): void {
     const gl = this.gl
     const n = this.ombreCote
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.ombreFixe!.fb)
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.ombreFb)
+    const v = this.cascades[0]
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.ombreFbs[this.ombreFixe])
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.ombreFbs[v.couche])
     gl.blitFramebuffer(0, 0, n, n, 0, 0, n, n, gl.DEPTH_BUFFER_BIT, gl.NEAREST)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.ombreFb)
-    this.peindreOmbre(0, a, t, 'gens')
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.ombreFbs[v.couche])
+    this.peupler(0, v, a, t)
   }
-  private reserverOmbre(): WebGLFramebuffer {
-    const gl = this.gl
+  /** les gens, dans la carte déjà branchée */
+  private peupler(i: number, v: Cascade, a: Ambiance, t: number): void {
     const n = this.ombreCote
-    if (this.ombreFixe?.cote === n) return this.ombreFixe.fb
-    const { fb, prof } = this.ombreFixe ?? { fb: gl.createFramebuffer()!, prof: gl.createRenderbuffer()! }
-    gl.bindRenderbuffer(gl.RENDERBUFFER, prof)
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, n, n)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, prof)
-    gl.drawBuffers([gl.NONE])
-    this.ombreFixe = { fb, prof, cote: n }
-    return fb
-  }
-  private peindreOmbre(i: number, a: Ambiance, t: number, quoi: 'tout' | 'fixe' | 'gens' = 'tout'): void {
-    const gl = this.gl
-    const n = this.ombreCote
-    if (quoi === 'fixe') gl.bindFramebuffer(gl.FRAMEBUFFER, this.reserverOmbre())
-    gl.viewport(i * n, 0, n, n)
-    gl.scissor(i * n, 0, n, n)
-    gl.enable(gl.SCISSOR_TEST)
-    // le ciseau reste posé : une puce de téléphone ne relit et ne range alors que cette tranche
-    if (quoi !== 'gens') gl.clear(gl.DEPTH_BUFFER_BIT)
+    this.gl.viewport(0, 0, n, n)
     this.tranche = i
-    this.maille = (2 * this.cascades[i].r) / n
-    for (const [nom, genre, passe] of [['ombreSolide', 'bati', 'solide'], ['ombre', 'bati', 'reste'], ['ombreGens', 'gens', 'tout']] as const) {
-      if (quoi !== 'tout' && (genre === 'gens') !== (quoi === 'gens')) continue
-      const p = this.progs[nom]
-      gl.useProgram(p.p)
-      gl.uniform1f(p.u.uT, t)
-      this.lierTraine(p)
-      this.lierMatieres(p)
-      gl.uniformMatrix4fv(p.u.uVP, false, this.cascades[i].vp)
-      this.dessiner(p, a, genre, this.cascades[i].vp, true, i, false, passe)
+    this.maille = (2 * v.r) / n
+    this.dessiner(this.ombrer('ombreGens', v, a, t), a, 'gens', v.vp, true, i)
+  }
+  /** branche un programme d'ombre et ce qu'il lui faut */
+  private ombrer(nom: string, v: Cascade, a: Ambiance, t: number): Prog {
+    const gl = this.gl
+    const p = this.progs[nom]
+    gl.useProgram(p.p)
+    gl.uniform1f(p.u.uT, t)
+    this.lierTraine(p)
+    this.lierMatieres(p)
+    gl.uniformMatrix4fv(p.u.uVP, false, v.vp)
+    if (p.u.uPans) this.panser(p)
+    gl.uniform4f(p.u.uMod, 1, 1e4, a.vent, 0)
+    return p
+  }
+  /** note tout ce que cette carte aura à dessiner, et le partage en `parts` tranches de même poids */
+  private ouvrir(i: number, v: Cascade, a: Ambiance, t: number, parts = 1): Ouvrage {
+    this.tranche = i
+    this.maille = (2 * v.r) / this.ombreCote
+    const notes: Trait[] = (this.carnet = [])
+    for (const passe of ['solide', 'reste'] as const) this.dessiner(SANS_PROGRAMME, a, 'bati', v.vp, true, i, false, passe)
+    this.carnet = null
+    // un même programme peint d'affilée tout ce qui lui revient
+    const rang = (c: Trait) => (c.plein ? 0 : 2) + (c.flux ? 0 : 1)
+    notes.sort((x, y) => rang(x) - rang(y))
+    const peser = (c: Trait) => {
+      let n = 0
+      for (let k = 0; k < c.l.length; k += 2) n += c.l[k + 1] - c.l[k]
+      // un triangle qui se troue lit une texture à chaque point, et ce qui n'a pas de flux coûte le double
+      return (n / 3) * Math.max(1, c.nb) * (c.plein ? 1 : 3) * (c.flux ? 1 : 2)
     }
-    gl.disable(gl.SCISSOR_TEST)
+    const total = notes.reduce((s, c) => s + peser(c), 0)
+    this.poids[i] = total
+    if (parts < 2) return { i, v, t, traits: notes, fins: [notes.length], faites: 0, cite: this.cite }
+    // la rue entière tient dans un seul modèle : on la peint en plusieurs fois
+    const part = total / parts / 3
+    const traits = notes.flatMap((c) => {
+      if (c.nb || peser(c) < part * 1.5) return [c]
+      const l: Trait[] = []
+      const pas = Math.max(300, Math.round(part / (peser(c) / c.l.reduce((s, x, k) => s + (k % 2 ? x : -x), 0)) / 3) * 3)
+      for (let k = 0; k < c.l.length; k += 2) for (let d = c.l[k]; d < c.l[k + 1]; d += pas) l.push({ ...c, l: [d, Math.min(c.l[k + 1], d + pas)] })
+      return l
+    })
+    return { i, v, t, traits, fins: couper(traits.map(peser), parts), faites: 0, cite: this.cite }
+  }
+  /** peint la tranche suivante d'une carte, dans cette couche ; vrai quand elle est finie */
+  private avancer(o: Ouvrage, a: Ambiance, t: number, couche: number): boolean {
+    const gl = this.gl
+    const n = this.ombreCote
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.ombreFbs[couche])
+    gl.viewport(0, 0, n, n)
+    if (!o.faites) gl.clear(gl.DEPTH_BUFFER_BIT)
+    let nom = ''
+    let p = SANS_PROGRAMME
+    for (let k = o.faites ? o.fins[o.faites - 1] : 0; k < o.fins[o.faites]; k++) {
+      const { o: q, flux, plein, l, de, nb } = o.traits[k]
+      const m = `${plein ? 'ombreSolide' : 'ombre'}${flux ? 'Fine' : ''}`
+      if (m !== nom) p = this.ombrer((nom = m), o.v, a, o.t)
+      if ('nb' in q) gl.uniform4f(p.u.uMod, 1, 1e4, a.vent, 0)
+      else gl.uniform4f(p.u.uMod, q.montee, q.coupe, a.vent, q.chute)
+      if (flux) {
+        gl.uniform3f(p.u.uCoin, ...flux.coin)
+        gl.uniform3f(p.u.uGrain, ...flux.grain)
+      }
+      const mot = flux?.mot ?? 4
+      const type = mot === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT
+      for (const [k, s] of (flux ? partager(l, flux.coupure) : [l]).entries()) {
+        if (!s.length) continue
+        gl.bindVertexArray(flux ? flux.vaos[k] : q.vao)
+        if ('nb' in q && (flux ? flux.de[k] : (q.de ?? 0)) !== de) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, q.inst)
+          for (let i = 0; i < 3; i++) gl.vertexAttribPointer(5 + i, 4, gl.FLOAT, false, 48, i * 16 + de * 48)
+          if (flux) flux.de[k] = de
+          else q.de = de
+        }
+        for (let i = 0; i < s.length; i += 2)
+          if (nb) gl.drawElementsInstanced(gl.TRIANGLES, s[i + 1] - s[i], type, s[i] * mot, nb)
+          else gl.drawElements(gl.TRIANGLES, s[i + 1] - s[i], type, s[i] * mot)
+      }
+    }
+    if (++o.faites < o.fins.length) return false
+    // les gens en dernier, là où ils sont à présent ; la carte proche d'un chef à pied les reçoit à chaque image
+    if (!o.v.fixe) this.peupler(o.i, o.v, a, t)
+    return true
   }
 
   /** lit les chronomètres rendus par la carte, plusieurs images après les avoir lancés */
@@ -2036,6 +2312,7 @@ export class Moteur {
     // une image déjà longue peut en porter un peu plus : plus tôt les modèles sont prêts, plus tôt elle raccourcit
     const instant = performance.now()
     this.tailler(borne((instant - this.imageA) * 0.12, 2.5, 8))
+    if (this.imageA) this.rythme = mix(this.rythme, borne(instant - this.imageA, 4, 40), 0.1)
     this.imageA = instant
     const q = PALIERS[this.qualite]
     const c = this.chrono
@@ -2057,7 +2334,6 @@ export class Moteur {
     gl.depthMask(true)
     gl.disable(gl.BLEND)
     gl.disable(gl.CULL_FACE)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.ombreFb)
     gl.enable(gl.POLYGON_OFFSET_FILL)
     gl.polygonOffset(1.4, 2)
     this.cadrer(cam, a, t)
@@ -2353,9 +2629,7 @@ export class Moteur {
     for (const e of this.eaux.values()) this.jeter(e)
     for (const p of [...Object.values(this.progs), ...this.enCours]) this.gl.deleteProgram(p.p)
     for (const g of this.groupes.values()) this.gl.deleteBuffer(g.inst)
-    this.gl.deleteFramebuffer(this.ombreFb)
-    this.gl.deleteFramebuffer(this.ombreFixe?.fb ?? null)
-    this.gl.deleteRenderbuffer(this.ombreFixe?.prof ?? null)
+    for (const f of this.ombreFbs) this.gl.deleteFramebuffer(f)
     for (const c of [this.toits, this.voute, ...this.rebond]) this.gl.deleteFramebuffer(c.fb)
     for (const t of [this.ombreTex, this.matA, this.matN, this.guide, this.toits.tex, this.voute.tex, ...this.rebond.map((c) => c.tex)]) this.gl.deleteTexture(t)
     this.chrono?.file.forEach((q) => this.gl.deleteQuery(q))

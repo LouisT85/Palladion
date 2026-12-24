@@ -21,7 +21,7 @@ describe('les cartes du monde', () => {
 
   // deux ateliers qui prennent la même unité ne se voient pas l'un l'autre : le dernier branché gagne, et
   // l'autre lit une image qui n'est pas la sienne, sans une erreur. C'est arrivé au sol, à la réunion des branches.
-  it.each(['FS_SCENE', 'FS_SOL', 'FS_EAU', 'FS_VERDURE', 'VS_HERBE', 'VS_FLEUR'] as const)('%s ne branche jamais deux cartes sur la même unité', (nom) => {
+  it.each(['FS_SCENE', 'FS_SOLIDE', 'FS_SOL', 'FS_EAU', 'FS_VERDURE', 'VS_HERBE', 'VS_FLEUR'] as const)('%s ne branche jamais deux cartes sur la même unité', (nom) => {
     const prises = new Map<number, string>()
     for (const c of cartes(SHADERS[nom])) {
       const u = UNITES.get(c)

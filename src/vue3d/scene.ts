@@ -451,8 +451,10 @@ export class Scene3D {
     }
     this.casse.accorder(s, this.decors, dt, now, this.travaux, this.bataille.occupee)
     const al = this.essai ?? assainirAllure(s.dynastie.allure)
-    if (change('chef', JSON.stringify(al))) {
-      this.m.grouper('chef', G.incarner(G.avecFinesse(3, () => G.habiller(al))))
+    // devant le miroir, chaque pli compte ; de dos sur la place, quatre-vingt-dix mille facettes tiendraient sous un ongle
+    const pli = this.regard.mode === 'portrait' || this.m.qualite > 2 ? 3 : 2
+    if (change('chef', JSON.stringify(al) + pli)) {
+      this.m.grouper('chef', G.incarner(G.avecFinesse(pli, () => G.habiller(al))))
       this.teinteChef = hex(al.tunique).map((v) => v / 255)
     }
     if (change('passages', `${this.cles.eleves}/${n}/${douve}`)) this.regard.arpenter()

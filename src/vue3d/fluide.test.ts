@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { coin, TAPIS } from './gazon'
+import { brins, carreau, pousse, TAPIS, terresNues } from './gazon'
 import { lireManette } from './manette'
 import { Obstacles } from './obstacles'
 import { Regard, ressort, ressortMobile, SPRINT, TROT } from './regard'
@@ -77,28 +77,28 @@ describe('la marche du chef', () => {
 })
 
 describe('le gazon', () => {
-  it('le tapis avance d’une case à la fois : un brin reste où il a poussé', () => {
+  it('un carreau porte tous ses brins, une fois chacun, et le palier le plus sobre n’en a pas', () => {
+    expect(TAPIS[0]).toHaveLength(0)
     for (const t of TAPIS.flat()) {
-      let avant = coin(t, 0, 0, 1, 0)
-      for (let x = 0; x < 2; x += t.pas / 3) {
-        const c = coin(t, x, 0, 1, 0)
-        expect(c[0] - avant[0]).toBeGreaterThanOrEqual(0)
-        expect(c[0] - avant[0]).toBeLessThanOrEqual(1)
-        expect(c[1]).toBe(avant[1])
-        avant = c
-      }
+      const l = brins(t)
+      const s = t.seg * 2 + 1
+      expect(Math.max(...l)).toBe(carreau(t) ** 2 * s - 1)
+      expect(l.length).toBe(carreau(t) ** 2 * (s - 2) * 3)
+      // aucun triangle ne relie deux brins
+      for (let i = 0; i < l.length; i += 3) expect(Math.floor(l[i] / s)).toBe(Math.floor(l[i + 2] / s))
+      // tous les carreaux à portée tiennent dans la liste du moteur
+      expect((t.n * 1.1 / carreau(t) + 2) ** 2).toBeLessThan(4096)
     }
   })
-  it('l’œil reste toujours sur le tapis, et le palier le plus sobre n’en a pas', () => {
-    expect(TAPIS[0]).toHaveLength(0)
-    for (const t of TAPIS.flat())
-      for (let a = 0; a < 6.28; a += 0.3) {
-        const [x, z] = coin(t, 10, -4, Math.cos(a), Math.sin(a))
-        for (const [o, c] of [[10, x], [-4, z]]) {
-          expect(o).toBeGreaterThan(c * t.pas)
-          expect(o).toBeLessThan((c + t.n) * t.pas)
-        }
-      }
+  it('on ne sème pas sous les dalles, mais bien à leur bord', () => {
+    const cote = 340
+    const px = new Uint8Array(cote * cote * 4)
+    // tout dallé à l'ouest de zéro
+    for (let j = 0; j < cote; j++) for (let i = 0; i < cote / 2; i++) px[(j * cote + i) * 4 + 1] = 200
+    const t = terresNues(px, cote)
+    expect(pousse(t, 10, 10, 1)).toBe(true)
+    expect(pousse(t, -10, 10, 1)).toBe(false)
+    expect(pousse(t, -1.2, 10, 1)).toBe(true)
   })
 })
 

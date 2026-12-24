@@ -401,7 +401,7 @@ export class SceneExpedition {
     if (neuf) r.obstacles = new Obstacles([this.fixe.m, this.camp.m, this.cours.m, this.troncs, ...[...this.debout.values(), ...this.ruines.values()].map((d) => d.m)])
     const al = assainirAllure(s.dynastie.allure)
     if (change('chef', JSON.stringify(al))) {
-      m.grouper('chef', G.incarner(G.avecFinesse(3, () => G.habiller(al))))
+      m.grouper('chef', G.incarner(G.avecFinesse(m.qualite > 2 ? 3 : 2, () => G.habiller(al))))
       this.teinteChef = hex(al.tunique).map((c) => c / 255)
     }
   }

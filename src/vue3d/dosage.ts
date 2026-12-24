@@ -1,3 +1,4 @@
+import { DENSE } from './agrandir'
 import type { Moteur } from './moteur'
 
 /**
@@ -5,7 +6,7 @@ import type { Moteur } from './moteur'
  * À chaque palier on rogne d'abord la finesse : l'œil pardonne un peu de flou, il ne
  * pardonne pas l'herbe qui disparaît.
  */
-const dense = typeof devicePixelRatio === 'number' && devicePixelRatio > 2.4
+const dense = typeof devicePixelRatio === 'number' && devicePixelRatio > DENSE
 export const ECHELONS: readonly [palier: number, echelle: number][] = [[3, 1.5], [3, 1.25],
   // sur un écran de téléphone, un pixel de plus se voit mieux qu'un brin d'herbe de plus
   dense ? [2, 1.25] : [3, 1], [2, 1], [2, 0.85], [1, 1], [1, 0.85], [1, 0.7], [0, 0.85], [0, 0.7], [0, 0.55]]
@@ -46,15 +47,21 @@ function lireTenus(): Record<string, number> {
   }
 }
 
+/** ce qu'on accepte de calculer, en points */
+const POINTS = 4.6e6
 /**
  * La taille de la toile et ce qu'on calcule par pixel de toile. Un écran de téléphone
  * a trois pixels par point : on part de deux, et la finesse gagnée va à ses vrais pixels.
+ * Sa toile garde toujours la taille de l'écran : ce qui manque, l'agrandisseur le dessine
+ * (voir agrandir.ts), et changer de finesse ne refait plus la toile. Un portable à
+ * l'affichage grossi est dense lui aussi, mais il a trop de points pour s'y tromper.
  */
-export function tailler(w: number, h: number, echelle: number, dense: number): [w: number, h: number, k: number] {
+export function tailler(w: number, h: number, echelle: number, dense: number): [w: number, h: number, k: number, agrandit: boolean] {
   const base = Math.min(2, dense)
+  if (dense > DENSE && w * h * dense * dense <= POINTS) return [w * dense, h * dense, Math.min(1, (base * echelle) / dense), true]
   const dpr = Math.min(dense, base * Math.max(1, echelle))
   // un écran dense n'a pas besoin qu'on suréchantillonne en plus : on borne le nombre de pixels calculés
-  return [w * dpr, h * dpr, Math.min((base * echelle) / dpr, Math.sqrt(4.6e6 / (w * h * dpr * dpr)))]
+  return [w * dpr, h * dpr, Math.min((base * echelle) / dpr, Math.sqrt(POINTS / (w * h * dpr * dpr))), false]
 }
 
 type Reglable = Pick<Moteur, 'qualite' | 'force' | 'gpu' | 'regler' | 'oublierMesures'> & Partial<Pick<Moteur, 'chronometree' | 'hate'>>
@@ -68,7 +75,7 @@ type Reglable = Pick<Moteur, 'qualite' | 'force' | 'gpu' | 'regler' | 'oublierMe
  * puis on oblige la carte à finir. Le résultat se garde pour les visites suivantes.
  */
 /** à changer quand une image coûte autre chose qu'avant : les vieilles mesures ne valent plus */
-const ETALON = 3
+const ETALON = 4
 const CLE_ETALON = 'palladion-etalon'
 /** ce qu'une image peut prendre, en ms, sur les seize et demi d'un écran : le reste est pour le jeu, et pour un téléphone qui chauffe */
 const BUDGET = 12.5

@@ -32,14 +32,16 @@ const TRANCHES_MAX = 5
 /**
  * En combien d'images peindre chaque carte, pour que toutes tiennent leur rythme et que la plus
  * lourde des tranches soit la plus légère possible. `poids` : ce que coûte chacune, d'un trait.
+ * `plein` : un peu plus d'un, et le rythme de toutes s'allonge d'autant ; du ciel, où rien ne presse, deux
+ * tranches égales valent mieux qu'une carte entière toutes les trois images.
  */
-export function doser(poids: readonly number[], repos: readonly number[]): number[] {
+export function doser(poids: readonly number[], repos: readonly number[], plein = PLEIN): number[] {
   const n = poids.length
   let mieux = poids.map(() => 1)
   let pire = Infinity
   const l = new Array<number>(n).fill(1)
   const essayer = (i: number, pris: number) => {
-    if (pris > PLEIN && l.some((v, k) => k < i && v > 1)) return
+    if (pris > plein && l.some((v, k) => k < i && v > 1)) return
     if (i === n) {
       const lourd = Math.max(...poids.map((p, k) => p / l[k]))
       if (lourd < pire - 1e-9) {

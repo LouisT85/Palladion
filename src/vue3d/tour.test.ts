@@ -17,6 +17,11 @@ describe('le tour des ombres', () => {
     expect(doser([1, 1], [2, 2])).toEqual([1, 1])
     expect(doser([1, 1, 1], [1, 2, 4])).toEqual([1, 1, 1])
   })
+  it('du ciel, un rythme à peine plus lent partage la carte la plus lourde', () => {
+    expect(Math.max(...[290, 300, 170].map((p, i) => p / doser([290, 300, 170], [3, 7, 15])[i]))).toBeGreaterThan(250)
+    expect(doser([290, 300, 170], [3, 7, 15], 1.04)).toEqual([2, 2, 1])
+    expect(doser([660, 440, 170], [3, 5, 10], 1.04)).toEqual([2, 1, 1])
+  })
 
   it('rien n’est dû : on se repose, sauf en marche forcée', () => {
     const l = [etat({ age: 2 }), etat({ age: 5 }), etat({ age: 3, repos: 14 })]

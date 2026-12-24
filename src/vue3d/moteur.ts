@@ -6,6 +6,7 @@ import { add, borne, cross, dot, dUnTrait, inverse, mix, mix3, mul, norm, ortho,
 import { decouper, frole, maniere, ranger, recoller, type Boite, type Decoupe, type Rangs } from './morceaux'
 import { COUCHES, ETENDUE, FS_CUISSON, FS_GUIDE, FS_PENTE, herbier, RAMEAUX, type Couche } from './matieres'
 import { AISANCE, couvre, marge, type Cascade } from './cascade'
+import { assembler, COTE, fouler } from './carreaux'
 import { aisance, champ, porter, type Champ } from './champ'
 import { fondre, partager } from './flux'
 import { choisir, couper, doser, type Etat } from './tour'
@@ -153,6 +154,8 @@ interface Groupe {
   de?: number
   /** ils ne bougent pas : des arbres, des pierres */
   fixe?: boolean
+  /** pour ceux qui bougent : la place de chacun, dans l'ordre où la carte les lit, et jusqu'où va le plus grand */
+  places?: { v: Float32Array; large: number }
   mort?: boolean
   d: Decoupe
   legers?: Leger[]
@@ -342,8 +345,9 @@ export class Moteur {
   private ombreFbs: WebGLFramebuffer[] = []
   private ombreTex: WebGLTexture | null = null
   private ombreCote = 0
-  /** la part immobile de l'ombre proche, gardée à part : on n'y ajoute que les gens à chaque image */
+  /** où l'on met de côté ce que cache l'ombre des gens dans la carte proche ; et pour quelle carte, ce qu'on y a gardé, ce qui est à rendre : voir carreaux.ts */
   private ombreFixe = 0
+  private dessous: { v: Cascade; gardes: Uint8Array; foules: Uint8Array } | null = null
   private ombreLibre = 0
   private cascades: Cascade[] = []
   private ouvrage: Ouvrage | null = null
@@ -810,7 +814,7 @@ export class Moteur {
     this.cascades = []
     this.visees = []
     this.elan = null
-    this.ouvrage = null
+    this.ouvrage = this.dessous = null
     this.ombreFixe = 3
     this.ombreLibre = 4
   }
@@ -1167,7 +1171,7 @@ export class Moteur {
     gl.bindVertexArray(o.vao)
     this.exemplaires(inst)
     gl.bindVertexArray(null)
-    const g: Groupe = { ...o, arbre: 'arbre' in o && o.arbre === true, genre: genre ?? o.genre, inst, nb: ancien?.nb ?? 0, ombre, bande, carres: ancien?.carres ?? [], ou: ancien?.ou, fixe: ancien?.fixe,
+    const g: Groupe = { ...o, arbre: 'arbre' in o && o.arbre === true, genre: genre ?? o.genre, inst, nb: ancien?.nb ?? 0, ombre, bande, carres: ancien?.carres ?? [], ou: ancien?.ou, fixe: ancien?.fixe, places: ancien?.places,
       // l'ombre d'un pavé ou d'une herbe haute ne se lit qu'aux pieds du chef : ailleurs, elle coûtait autant que celle des maisons
       traits: { haute: cle === 'haute', touffe: cle.startsWith('touffe'), menue: /^(haute|pave|dalles|galets)/.test(cle), de: cle.endsWith('~') ? cle.slice(0, -1) : null } }
     this.groupes.set(cle, g)
@@ -1202,6 +1206,7 @@ export class Moteur {
     const v = new Float32Array(nb * 12)
     // un corps se penche, un bras se tend : on prend large autour du modèle
     const R = Math.max(...g.boite.map(Math.abs)) * 1.5 + 0.3
+    g.places = g.fixe ? undefined : { v, large: R }
     let n = 0
     for (const k of [...cases.keys()].sort((a, b) => a - b)) {
       const b: Boite = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]
@@ -1760,7 +1765,8 @@ export class Moteur {
       let modele: Leger | undefined
       const jeter = (de: number, nb: number) => {
         if (this.carnet) {
-          const fx = g.flux
+          // une charrette qui roule a gardé le flux d'un mur, que le programme des gens ne sait pas lire
+          const fx = genre === 'gens' ? undefined : g.flux
           const r = fx ? (modele ? modele.fins! : fx.base) : modele ? modele.rangs : null
           const fin = r?.[1][r[1].length - 1][1]
           // le tronc et les feuilles se séparent : seul ce qui se troue demande le programme qui troue
@@ -2051,7 +2057,7 @@ export class Moteur {
     // la carte proche, à pied : les gens y bougent à chaque image, les murs non
     const reserve = !enHaut && repos[0] > 1
     const cle = `${this.qualite}/${enHaut}/${repos}/${this.poids.map((p) => Math.round(Math.log2(p + 1) * 3))}`
-    if (this.durees.cle !== cle) this.durees = { cle, l: doser(this.poids.slice(0, nb), repos) }
+    if (this.durees.cle !== cle) this.durees = { cle, l: doser(this.poids.slice(0, nb), repos, enHaut ? 1.04 : undefined) }
     const durees = this.durees.l
     const vu = champ(cam.oeil, avant, (t * this.W) / this.H, t)
 
@@ -2093,7 +2099,7 @@ export class Moteur {
       const v = tracer(i, 0)
       v.couche = this.cascades[i]?.couche ?? i
       this.cascades[i] = v
-      this.avancer(this.ouvrir(i, v, a, heure), a, heure, v.fixe ? this.ombreFixe : v.couche)
+      this.avancer(this.ouvrir(i, v, a, heure), a, heure, v.couche)
     }
 
     let lointaine = false
@@ -2139,11 +2145,8 @@ export class Moteur {
       if (o && this.avancer(o, a, heure, this.ombreLibre)) {
         this.ouvrage = null
         // la neuve prend la place de l'ancienne, dont la couche servira à la suivante
-        const { couche } = this.cascades[o.i]
-        o.v.couche = o.v.fixe ? couche : this.ombreLibre
-        const rendue = o.v.fixe ? this.ombreFixe : couche
-        if (o.v.fixe) this.ombreFixe = this.ombreLibre
-        this.ombreLibre = rendue
+        o.v.couche = this.ombreLibre
+        this.ombreLibre = this.cascades[o.i].couche
         this.cascades[o.i] = o.v
       }
     }
@@ -2155,16 +2158,51 @@ export class Moteur {
     if (p.u.uTraine) this.gl.uniform4f(p.u.uTraine, c?.v ?? 0, c?.roulis ?? 0, c?.phase ?? 0, c ? 1 : 0)
     if (p.u.uChef) this.gl.uniform2f(p.u.uChef, c?.x ?? 0, c?.z ?? 0)
   }
-  /** l'ombre proche : la part immobile, recopiée de sa réserve, et les gens d'aujourd'hui par-dessus */
+  /** l'ombre proche : on rend aux murs les carreaux foulés à l'image d'avant, et l'on y remet les gens d'aujourd'hui */
   private reprendreOmbre(a: Ambiance, t: number, vu: Champ): void {
     const gl = this.gl
-    const n = this.ombreCote
     const v = this.cascades[0]
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.ombreFbs[this.ombreFixe])
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.ombreFbs[v.couche])
-    gl.blitFramebuffer(0, 0, n, n, 0, 0, n, n, gl.DEPTH_BUFFER_BIT, gl.NEAREST)
+    this.tranche = 0
+    this.maille = (2 * v.r) / this.ombreCote
+    this.utile = porter(vu, v.lum, ...COTES)
+    const traits: Trait[] = (this.carnet = [])
+    this.dessiner(SANS_PROGRAMME, a, 'gens', v.vp, true)
+    this.carnet = this.utile = null
+    const foules = new Uint8Array(COTE * COTE)
+    for (const { o, de, nb } of traits) {
+      if (!('nb' in o)) fouler(foules, v.vp, o.boite)
+      else if (!o.places) for (const c of o.carres) fouler(foules, v.vp, c.boite)
+      else
+        for (let k = de * 12; k < (de + nb) * 12; k += 12) {
+          const { v: p, large } = o.places
+          const e = large * Math.max(0.2, p[k + 7])
+          fouler(foules, v.vp, [p[k] - e, p[k + 1] - e, p[k + 2] - e, p[k] + e, p[k + 1] + e, p[k + 2] + e])
+        }
+    }
+    // une carte toute neuve n'a encore personne à effacer
+    if (this.dessous?.v !== v) this.dessous = { v, gardes: new Uint8Array(COTE * COTE), foules }
+    else this.recopier(this.ombreFixe, v.couche, assembler(this.dessous.foules))
+    this.dessous.foules = foules
+    // ce qu'on a mis de côté le reste tant que la carte sert : ses murs ne bougent pas
+    const { gardes } = this.dessous
+    this.recopier(v.couche, this.ombreFixe, assembler(foules, gardes))
+    foules.forEach((f, i) => f && (gardes[i] = 1))
+    if (!traits.length) return
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.ombreFbs[v.couche])
-    this.peupler(0, v, a, t, vu)
+    gl.viewport(0, 0, this.ombreCote, this.ombreCote)
+    this.tracer(traits, v, a, t, 'ombreGens')
+  }
+  /** des carreaux d'une couche des ombres vers une autre */
+  private recopier(de: number, vers: number, l: [number, number, number, number][]): void {
+    if (!l.length) return
+    const gl = this.gl
+    const c = this.ombreCote / COTE
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.ombreFbs[de])
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.ombreFbs[vers])
+    for (const r of l) {
+      const [x0, y0, x1, y1] = r.map((x) => x * c)
+      gl.blitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, gl.DEPTH_BUFFER_BIT, gl.NEAREST)
+    }
   }
   /** les gens, dans la carte déjà branchée */
   private peupler(i: number, v: Cascade, a: Ambiance, t: number, vu: Champ): void {
@@ -2227,12 +2265,20 @@ export class Moteur {
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.ombreFbs[couche])
     gl.viewport(0, 0, n, n)
     if (!o.faites) gl.clear(gl.DEPTH_BUFFER_BIT)
+    this.tracer(o.traits.slice(o.faites ? o.fins[o.faites - 1] : 0, o.fins[o.faites]), o.v, a, o.t)
+    if (++o.faites < o.fins.length) return false
+    // les gens en dernier, là où ils sont à présent ; la carte proche d'un chef à pied les reçoit à chaque image
+    if (!o.v.fixe) this.peupler(o.i, o.v, a, t, o.v.champ)
+    return true
+  }
+  /** dessine ce qu'on avait noté dans la carte déjà branchée ; `gens` : avec ce programme-là, et non celui que chaque dessin demande */
+  private tracer(traits: Trait[], v: Cascade, a: Ambiance, t: number, gens?: string): void {
+    const gl = this.gl
     let nom = ''
     let p = SANS_PROGRAMME
-    for (let k = o.faites ? o.fins[o.faites - 1] : 0; k < o.fins[o.faites]; k++) {
-      const { o: q, flux, plein, l, de, nb } = o.traits[k]
-      const m = `${plein ? 'ombreSolide' : 'ombre'}${flux ? 'Fine' : ''}`
-      if (m !== nom) p = this.ombrer((nom = m), o.v, a, o.t)
+    for (const { o: q, flux, plein, l, de, nb } of traits) {
+      const m = gens ?? `${plein ? 'ombreSolide' : 'ombre'}${flux ? 'Fine' : ''}`
+      if (m !== nom) p = this.ombrer((nom = m), v, a, t)
       if ('nb' in q) gl.uniform4f(p.u.uMod, 1, 1e4, a.vent, 0)
       else gl.uniform4f(p.u.uMod, q.montee, q.coupe, a.vent, q.chute)
       if (flux) {
@@ -2255,10 +2301,6 @@ export class Moteur {
           else gl.drawElements(gl.TRIANGLES, s[i + 1] - s[i], type, s[i] * mot)
       }
     }
-    if (++o.faites < o.fins.length) return false
-    // les gens en dernier, là où ils sont à présent ; la carte proche d'un chef à pied les reçoit à chaque image
-    if (!o.v.fixe) this.peupler(o.i, o.v, a, t, o.v.champ)
-    return true
   }
 
   /** lit les chronomètres rendus par la carte, plusieurs images après les avoir lancés */

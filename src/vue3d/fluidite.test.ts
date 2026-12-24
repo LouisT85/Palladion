@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ecouter, Fluidite, journal, MAX_FAITS, MAX_RELEVES_FLUIDITE, type Contexte, type Source } from './fluidite'
 
-const calme: Contexte = { vue: 'chef', bataille: false, chantiers: 0, fenetre: null, vitesse: 1 }
+const calme: Contexte = { vue: 'chef', bataille: false, chantiers: 0, fenetre: null, vitesse: 1, ciel: 'clair, ete' }
 const scene = (): Source => ({ m: { gpu: 5, qualite: 3, puce: 'Carte d’essai', traine: { phase: 0 } }, dosage: { echelle: 1 }, regard: { mode: 'pied', px: 0, pz: 0, allure: 0 } })
 
 describe('le journal de fluidité', () => {
@@ -26,7 +26,7 @@ describe('le journal de fluidité', () => {
     expect(s.releves).toHaveLength(2)
     expect(s.releves[0]).toMatchObject({ ips: 62.5, pire: 16, lentes: 0, gpu: 5, vue: 'chef' })
     expect(s.machine.carte).toBe('Carte d’essai')
-    expect(s.resume[0]).toMatchObject({ situation: 'chef', ips: 62.5 })
+    expect(s.resume[0]).toMatchObject({ situation: 'chef, clair, ete', ips: 62.5 })
   })
   it('retient un gros à-coup, même au-delà de 250 ms, et ce qui le précède', () => {
     jouer(50)
@@ -99,6 +99,27 @@ describe('le journal de fluidité', () => {
     note.mockRestore()
     // un navigateur qui ne sait rien en dire n'empêche rien
     expect(() => ecouter()()).not.toThrow()
+  })
+  it('dit le temps qu’il fait, et sépare l’averse du beau temps', () => {
+    jouer(320)
+    jouer(320, 25, { ...calme, ciel: 'pluie, ete' })
+    const [s] = lire()
+    expect(s.evenements.map((e: { quoi: string }) => e.quoi)).toEqual(['ciel : pluie, ete'])
+    expect(s.resume.map((r: { situation: string }) => r.situation)).toEqual(['chef, clair, ete', 'chef, pluie, ete'])
+  })
+  it('note que le jeu quitte l’écran puis y revient, sans compter le trou', () => {
+    // rien ne s'est encore dessiné : il n'y a pas de session à commenter
+    j.ecran(true)
+    jouer(5)
+    j.ecran(true)
+    t += 60000
+    j.ecran(false)
+    jouer(5)
+    jouer(1, 120)
+    const [s] = lire()
+    expect(s.evenements.map((e: { quoi: string }) => e.quoi)).toEqual(['le jeu quitte l’écran', 'le jeu revient à l’écran'])
+    expect(s.acoups).toHaveLength(1)
+    expect(s.acoups[0]).toMatchObject({ ms: 120, apres: 'le jeu revient à l’écran' })
   })
   it('un stockage plein ne casse rien', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {

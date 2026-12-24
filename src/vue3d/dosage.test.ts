@@ -199,6 +199,36 @@ describe('un téléphone, que l’on mesure à l’ouverture', () => {
     jouer(d, 900, () => 16.7)
     expect(d.echelon).toBe(haut)
   })
+  it('l’averse passée, il retrouve sa finesse en vingt secondes, pas en trois minutes', () => {
+    const { d } = etalonner(puissant)
+    d.regarder('ciel')
+    d.doser(16)
+    const haut = d.echelon
+    const averse = (i: number) => (d.echelon < haut + 2 && i % 2 ? 33.3 : 16.7)
+    jouer(d, 60, averse)
+    expect(d.echelon).toBe(haut + 2)
+    d.soulager()
+    jouer(d, 20, () => 16.7)
+    expect(d.echelon).toBe(haut)
+    // et si l'image manque encore son tour, l'élan retombe : on patiente comme avant
+    jouer(d, 60, averse)
+    d.soulager()
+    jouer(d, 20, averse)
+    expect(d.echelon).toBe(haut + 2)
+    jouer(d, 40, () => 16.7)
+    expect(d.echelon).toBe(haut + 2)
+  })
+  it('l’averse passée, la vue qu’on ne regardait pas repart près de sa mesure', () => {
+    const { d } = etalonner(puissant)
+    d.regarder('ciel')
+    d.doser(16)
+    const haut = d.echelon
+    jouer(d, 60, (i) => (d.echelon < haut + 3 && i % 2 ? 33.3 : 16.7))
+    d.regarder('pied')
+    d.soulager()
+    d.regarder('ciel')
+    expect(d.echelon).toBeLessThanOrEqual(haut + 1)
+  })
   it('une lenteur qui ne vient pas de l’image ne le fait pas sombrer', () => {
     const { d } = etalonner(puissant)
     d.regarder('pied')

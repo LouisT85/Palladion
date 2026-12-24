@@ -354,7 +354,7 @@ export class SceneExpedition {
     const { belle, teinte } = plan.voie
     // sous un temple, un donjon, une maison, nulle dalle ne se voit
     const caches = [...bourg.pieces, ...bourg.bati].filter((p) => p.r > 2.1)
-    const l = plan.places.length ? daller(plan, (p) => {
+    const l = plan.places.length ? yield* daller(plan, (p) => {
       const [x, z] = [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length]
       return caches.some((q) => Math.hypot(x - q.x, z - q.z) < q.r * 0.6) || (!belle && bruit(x * 0.42 + 9, z * 0.42 + 4) + 0.16 * Math.max(Math.abs((x - plan.places[0].x) / plan.places[0].w), Math.abs((z - plan.places[0].z) / plan.places[0].d)) * 2 > 0.62)
     }, (x, z) => Math.max(lisse(3.4, 0.6, Math.abs(z - 1)), 0.4 * bruit(x * 0.4, z * 0.4))) : []
@@ -515,6 +515,8 @@ export class SceneExpedition {
       const prets = [this.dresser(s, exp), this.divin.preparer(), this.m.pret()]
       if (prets.includes(false)) return
       if (!this.etalonner(ms, w, h, exp)) return
+      this.tirer(ms, w, h, exp)
+      if (this.prise) this.m.repeter(this.prise.cam, this.amb, this.prise.t)
       this.pret = true
       this.dernier = 0
     }

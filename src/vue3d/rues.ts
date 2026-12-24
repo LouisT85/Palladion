@@ -275,10 +275,11 @@ function emousser(p: readonly Point[], R: () => number): Point[] {
  * Dalle une place. Chaque pierre prend ce qui est plus près d'elle que de ses
  * voisines, un joint en moins : le dallage est jointif, et jamais deux pareilles.
  * `vide` : là où un socle, un escalier ou un bassin remplacent la dalle.
+ * Quelques pierres à la fois : d'un trait, l'agora qui s'achève arrêtait l'image.
  */
-export function daller(v: Voirie, vide: (p: readonly Point[]) => boolean, usee: (x: number, z: number) => number): Carreau[] {
+export function* daller(v: Voirie, vide: (p: readonly Point[]) => boolean, usee: (x: number, z: number) => number): Generator<void, Carreau[]> {
   const carreaux = new Map<string, Carreau>()
-  v.places.forEach((p, np) => {
+  for (const [np, p] of v.places.entries()) {
     const R = alea(4201 + np * 13)
     const cadre: Point[] = [[p.w / 2 - 0.13, -p.d / 2 + 0.13], [p.w / 2 - 0.13, p.d / 2 - 0.13], [-p.w / 2 + 0.13, p.d / 2 - 0.13], [-p.w / 2 + 0.13, -p.d / 2 + 0.13]]
     // les germes : des rangs croisés, bousculés, dont on retire un sur sept pour que ses voisines grandissent
@@ -293,7 +294,8 @@ export function daller(v: Voirie, vide: (p: readonly Point[]) => boolean, usee: 
         // et par endroits deux petites pierres pour une grande, là où l'on a réparé
         if (q > 0.84) g.push([u + 0.18 + R() * 0.2, w + (R() - 0.5) * 0.5])
       }
-    for (const [a, b] of g) {
+    for (const [i, [a, b]] of g.entries()) {
+      if (i % 8 === 7) yield
       const [x, z] = auMonde(p, a, b)
       const usure = usee(x, z)
       const joint = 0.016 + R() * 0.014 + (1 - usure) * 0.01
@@ -343,7 +345,7 @@ export function daller(v: Voirie, vide: (p: readonly Point[]) => boolean, usee: 
       } else tailler(q.pres, emousser(ici, R), profil, ton, { relief, y, pente, dalle: 0.1 + h2 * 0.9 })
       tailler(q.loin, ici, LOIN, ton, { y, dalle: 0.1 + h2 * 0.9 })
     }
-  })
+  }
   return [...carreaux.values()]
 }
 

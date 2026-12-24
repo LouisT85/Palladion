@@ -218,9 +218,16 @@ stops, and simplified terrain keeps its edges, which removes the black slivers a
 on a PC that takes as long as the phone on this work: rampart site 261 down to 26 ms (the palisade was rebuilt at every
 stake; it now arrives whole and only shows what is planted), a finished barracks 207 to 26 ms (the city ground is now
 painted on a background thread), an expedition opening 4.5 down to 0.23 s (the enemy ground was painted with five hundred
-separate blurs). Each frame also takes a third less computing, 3.65 down to 2.42 ms from the sky. The frame rate dropped
-from 60 to about 50 after seven minutes, most likely heat, which is unproven: the log now records processor pressure when
-the browser can report it.
+separate blurs). Each frame also takes a third less computing, 3.65 down to 2.42 ms from the sky. The frame rate also
+dropped from 60 to about 50 after seven minutes. Heat was the first suspect; everything now points to rain.
+
+**The evening log** confirms those fixes on the phone: 18 hitches instead of 73, none above 200 ms, 166 ms at worst instead
+of 4.7 s. It also shows two drops to about 45 frames per second exactly four game minutes apart, which is how long a spell
+of weather lasts. On an Intel chip, a rainy frame cost 122 ms from the sky against 70 when dry; it now costs 79 (125 down to
+95 behind the chief, 87 when dry). Rain now computes only what shows, its first drop is rehearsed behind the curtain, and
+detail comes back within about twenty seconds once rain or battle ends. On a phone, the city hidden behind a full-screen
+panel redraws one frame in ten, so panels scroll smoothly (30 to over 130 frames per second on that chip). Damaged wall sections are built on a
+background thread during an assault. The log now records the weather and when the game leaves the screen.
 
 ![Left, the detail the game stayed at on the phone; right, the one it should hold](docs/telephone-finesse.jpg)
 
@@ -556,7 +563,7 @@ moves it. And every menu closes three ways: its **cross**, the **Esc** key, or a
 | **Content** | **41 dilemmas**, **55 missions** across 5 gated acts, **54 feats**, a campaign in 5 acts |
 | **Modes** | sandbox, **"The Fall" campaign**, **endless siege**, **weekly challenge** on a shared seed, plus **New Game +** |
 | **Time** | 4 seasons × 6 weathers, day/night cycle, ×1→×8 speeds, paused whenever you leave, harvests for up to 8 h away |
-| **Tests** | **1,935** Vitest tests and **7** end-to-end Playwright journeys |
+| **Tests** | **1,945** Vitest tests and **7** end-to-end Playwright journeys |
 | **Saves** | `localStorage`, 3 slots, text export/import - no server, no account |
 
 ## Stack

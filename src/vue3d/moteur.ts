@@ -1313,17 +1313,19 @@ export class Moteur {
     gl.activeTexture(gl.TEXTURE11)
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, table)
     gl.uniform1i(u.uTable, 11)
-    for (const [i, n] of ['uPeauA', 'uPeauB', 'uPeauC'].entries()) this.lier(12 + i, cartes[i] ?? cartes[0], u[n])
+    for (const [i, n] of ['uPeauA', 'uPeauB', 'uPeauC'].entries()) this.lier(12 + i, cartes[i], u[n])
     const q = PEAUX[this.qualite]
     gl.uniform4f(u.uPeau, q.grain * this.vueDuSol.large, q.lectures, Peau.COLONNES, registre.places / Peau.COLONNES)
   }
 
-  /** de quoi ranger la peau : deux cartes, trois dès qu'il pleut ou qu'il neige */
-  private dresserPeau(places: number, nb: number): void {
+  /**
+   * De quoi ranger la peau : la couleur, le relief, et ce que la pluie ou la neige y trouve. Les trois
+   * d'emblée : créer la dernière à la première goutte faisait repeindre tout le sol sous les yeux du joueur.
+   */
+  private dresserPeau(places: number): void {
     const gl = this.gl
     const p = this.peau
-    if (p && p.registre.places >= places && p.cartes.length >= nb) return
-    const taille = Math.max(places, p?.registre.places ?? 0)
+    if (p && p.registre.places >= places) return
     gl.activeTexture(gl.TEXTURE0)
     const carte = (w: number, h: number) => {
       const t = gl.createTexture()!
@@ -1333,13 +1335,11 @@ export class Moteur {
       for (const e of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, e, gl.CLAMP_TO_EDGE)
       return t
     }
-    const garde = p?.registre.places === taille
-    if (p && !garde) p.cartes.forEach((t) => gl.deleteTexture(t))
-    const cartes = garde ? p!.cartes : []
-    while (cartes.length < nb) cartes.push(carte(Peau.COLONNES * Peau.CARREAU, (taille / Peau.COLONNES) * Peau.CARREAU))
+    p?.cartes.forEach((t) => gl.deleteTexture(t))
+    const trois = (w: number, h: number) => [0, 1, 2].map(() => carte(w, h))
+    const cartes = trois(Peau.COLONNES * Peau.CARREAU, (places / Peau.COLONNES) * Peau.CARREAU)
     const cote = ETABLI * Peau.CARREAU
-    const etabli = p?.etabli ?? []
-    while (etabli.length < nb) etabli.push(carte(cote, cote))
+    const etabli = p?.etabli ?? trois(cote, cote)
     let table = p?.table
     if (!table) {
       table = gl.createTexture()!
@@ -1357,7 +1357,12 @@ export class Moteur {
     }
     etabli.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0))
     gl.drawBuffers(etabli.map((_, i) => gl.COLOR_ATTACHMENT0 + i))
-    this.peau = { registre: garde ? p!.registre : new Peau.Registre(taille), cartes, table, fb, prof, etabli }
+    this.peau = { registre: new Peau.Registre(places), cartes, table, fb, prof, etabli }
+  }
+
+  /** une averse derrière le rideau : ce que la carte prépare au premier emploi l'est avant la première vraie goutte */
+  repeter(cam: Camera, a: Ambiance, t: number): void {
+    this.rendre(cam, { ...a, mouille: 1, chute: 1 }, t)
   }
 
   /** peint les carreaux de sol que cette vue demande et qui manquent, ou que la saison a changés : quelques-uns par image */
@@ -1370,8 +1375,8 @@ export class Moteur {
       v.plan++
     }
     const q = PEAUX[this.qualite]
-    this.dresserPeau(q.places, a.neige > 0 || a.mouille > 0 ? 3 : (this.peau?.cartes.length ?? 2))
-    const { registre, cartes } = this.peau!
+    this.dresserPeau(q.places)
+    const { registre } = this.peau!
 
     // ── ce que l'on voit, un peu plus large que l'image : en tournant la tête, le bord est déjà peint
     const avant = norm(sub(cam.cible, cam.oeil))
@@ -1389,7 +1394,7 @@ export class Moteur {
     const haut = cam.oeil[1] - a.plage!
     if (Math.abs(haut - v.haut) > 4) v.haut = haut
     if (!v.recul || Math.abs(Math.log2(this.parMetre / v.recul)) > 0.4) v.recul = this.parMetre
-    const cle = [...a.herbeA, ...a.herbeB].map((c) => Math.round(c * 200)).join() + [Math.round(a.sec * 40), Math.round((a.plage ?? 0) * 50), G.lisiere(this.qualite), borne(Math.round(v.haut / 3), 2, 9), v.recul, cartes.length, v.plan].join('|')
+    const cle = [...a.herbeA, ...a.herbeB].map((c) => Math.round(c * 200)).join() + [Math.round(a.sec * 40), Math.round((a.plage ?? 0) * 50), G.lisiere(this.qualite), borne(Math.round(v.haut / 3), 2, 9), v.recul, v.plan].join('|')
     if (cle !== v.cle) {
       v.cle = cle
       v.fois++

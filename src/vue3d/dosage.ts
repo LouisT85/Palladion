@@ -13,6 +13,8 @@ export const ECHELONS: readonly [palier: number, echelle: number][] = [[3, 1.5],
 const PATIENCE = 20
 /** descendre d'autant d'échelons divise le travail par deux au moins : si la cadence n'a pas bougé, la carte n'y est pour rien */
 const PREUVE = 4
+/** une carte mesurée sait où remonter : une fois passé ce qui pesait, on tient tant de secondes à chaque marche */
+const MARCHE = 6
 /** le temps pendant lequel on n'écoute plus une lenteur qui ne vient pas de l'image, en secondes ; il double aussi */
 const SURDITE = 90
 /** une image plus longue que cela, en ms, ne se rattrape pas d'un seul échelon : on en descend deux */
@@ -145,6 +147,8 @@ export class Dosage {
   etalon: Etalon = {}
   private puce = ''
   private mp = 0
+  /** ce qui pesait vient de cesser : on remonte sans patienter, jusqu'à la mesure ou au premier retard */
+  private elan = false
   /** la part des images en retard, lissée, et depuis combien de secondes on tient cet échelon */
   private part = 0
   constructor(private m: Reglable) {}
@@ -354,6 +358,7 @@ export class Dosage {
     if (this.tenu < 4) return
     if (this.part > 0.3) {
       this.calme = 0
+      this.elan = false
       if (this.sourd > 0) return
       const d = (this.depart ??= { echelon: this.echelon, ms: moyenne })
       // deux échelons plus bas et rien de gagné : ce n'est pas l'image qui est lente
@@ -371,13 +376,23 @@ export class Dosage {
     } else if (this.part < 0.06) {
       this.depart = null
       this.calme += passe
-      if (this.echelon <= haut || this.calme < this.attente * 3) return
+      if (this.echelon <= haut || this.calme < (this.elan ? MARCHE : this.attente * 3)) return
       this.calme = 0
       this.graduer(this.echelon - 1)
     } else {
       this.depart = null
       this.calme = 0
     }
+  }
+
+  /**
+   * L'averse est finie, la bataille aussi : ce qui a fait descendre n'est plus là, inutile d'attendre comme
+   * on attend qu'un téléphone refroidisse. Le joueur gardait trois minutes une image de temps de pluie.
+   */
+  soulager(): void {
+    this.elan = true
+    // l'autre vue a pu descendre pour la même raison : elle repartira de sa mesure
+    for (const [v, q] of this.vues) if (this.etalon[v]) this.vues.set(v, { ...q, echelon: Math.min(q.echelon, this.etalon[v].echelon + 1) })
   }
 
   private retenir(): void {

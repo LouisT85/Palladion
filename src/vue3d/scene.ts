@@ -360,7 +360,7 @@ export class Scene3D {
     if (change('dalles', `${rues.cle}/${niv.agora >= 4}/${creuse}`)) {
       const [lt, ct, st] = [T.LIEUX.temple, Math.cos(T.LIEUX.temple.lacet), Math.sin(T.LIEUX.temple.lacet)]
       const auTemple = ([x, z]: Point) => Math.abs((x - lt.x) * ct - (z - lt.z) * st) < 4.4 && Math.abs((x - lt.x) * st + (z - lt.z) * ct) < 6.2
-      const l = daller(rues, (p) => (niv.agora >= 4 && p.every(([x, z]) => Math.hypot(x + 1, z - 1.6) < 2.1)) || p.every(auTemple) || (creuse && p.some(([x, z]) => dansCiterne(x, z))), passages(rues, T.ROUTES as Point[][]))
+      const l = yield* daller(rues, (p) => (niv.agora >= 4 && p.every(([x, z]) => Math.hypot(x + 1, z - 1.6) < 2.1)) || p.every(auTemple) || (creuse && p.some(([x, z]) => dansCiterne(x, z))), passages(rues, T.ROUTES as Point[][]))
       for (let i = 0; i < CARREAUX; i++) {
         yield
         const d = l[i] && new Float32Array([l[i].x, 0, l[i].z, 0, 1, 1, 1, 1, 1, 1, 0, 0])
@@ -1097,6 +1097,8 @@ export class Scene3D {
       const prets = [this.dresser(), this.divin.preparer(), this.m.pret()]
       if (prets.includes(false)) return
       if (!this.etalonner(ms, w, h)) return
+      this.tirer(ms, w, h)
+      this.m.repeter(this.cam, this.amb, this.t)
       this.pret = true
       this.dernier = 0
     }
@@ -1120,17 +1122,24 @@ export class Scene3D {
     return true
   }
 
+  /** une fenêtre la couvre et l'on ne dessine qu'une image sur deux : cette cadence-là ne dit rien de la carte */
+  voilee = false
+  private lourd = false
   private tirer(ms: number, w: number, h: number): void {
     const brut = this.dernier ? ms - this.dernier : 16
     this.dernier = ms
     const dt = borne(brut / 1000, 0, 0.06)
     this.t += dt
     this.dosage.regarder(this.regard.mode === 'pied' || this.regard.mode === 'portrait' ? 'pied' : 'ciel')
-    this.dosage.doser(brut)
+    const s = useGame.getState()
+    // la pluie et la bataille pèsent sur chaque image : quand elles cessent, la finesse revient sans attendre
+    const lourd = !!s.battle || s.meteo === 'pluie' || s.meteo === 'orage' || s.meteo === 'neige'
+    if (this.lourd && !lourd) this.dosage.soulager()
+    this.lourd = lourd
+    if (!this.voilee) this.dosage.doser(brut)
     this.m.dimensionner(...tailler(w, h, this.dosage.echelle, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1))
     // jamais plus fin qu'un pixel et demi : sur un écran d'ordinateur il se casserait en pointillés
     this.m.trait = Math.max(1.6, (1.6 * this.m.canvas.width) / w)
-    const s = useGame.getState()
     // le store bat à 4 Hz : on prolonge son horloge entre deux battements
     if (this.horloge.tic !== s.lastSeen) this.horloge = { tic: s.lastSeen, a: ms }
     const now = s.lastSeen + Math.min(400, ms - this.horloge.a)

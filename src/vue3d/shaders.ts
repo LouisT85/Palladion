@@ -342,14 +342,22 @@ vec3 rebond(vec3 P, vec3 N, float pied){
 /**
  * Le film d'eau que la pluie laisse sur ce qui est à plat : il reflète le ciel,
  * les murs qui le cachent, et la nuit les braseros. Appelé sous la pluie seulement.
+ *
+ * Une averse coûtait les trois quarts d'une image en plus : partout six lectures du relevé et la revue de
+ * tous les feux. Or vu de haut, l'eau ne renvoie que trois centièmes du ciel : les murs ne s'y lisent que
+ * de près et de biais, et un feu ne luit que dans les cases qu'il éclaire.
  */
 export const MOUILLURE = /* glsl */ `
-vec3 mouillure(vec3 P, vec3 N, vec3 V, float film){
-  vec3 Nm=normalize(mix(N,vec3(0.,1.,0.),.55)+vec3(bruit(P.xz*11.+uT*3.1)-.5,0.,bruit(P.xz*11.-uT*2.7)-.5)*.05), R=reflect(-V,Nm); R.y=max(R.y,.03); R=normalize(R);
-  float F=.025+.62*pow(1.-max(dot(Nm,V),0.),4.), mur=0., t=.5;
-  for(int i=0;i<6;i++){ vec3 q=P+R*t; if(max(abs(q.x),abs(q.z))<TOITS_U*.49) mur=max(mur,smoothstep(-.3,.5,textureLod(uToits,enToits(q.xz),0.).r-q.y)); t*=1.75; }
-  vec3 c=mix(cielBase(R)*1.15,uAmbBas*vec3(.42,.36,.28)*1.3,mur*.9)*F;
-  for(int i=0;i<uNbFeux;i++){ vec3 d=uFeux[i].xyz-P; float q2=dot(d,d); if(q2<400.) c+=vec3(1.,.47,.15)*(.25+.75*uNuit)*pow(max(dot(R,normalize(d)),0.),48.)*2.4/(2.+q2*.09); }
+vec3 mouillure(vec3 P, vec3 N, vec3 V, float film, float dist){
+  if(film<.01) return vec3(0.);
+  vec3 Nm=mix(N,vec3(0.,1.,0.),.55); if(dist<45.) Nm.xz+=(vec2(bruit(P.xz*11.+uT*3.1),bruit(P.xz*11.-uT*2.7))-.5)*.05*smoothstep(45.,25.,dist);
+  Nm=normalize(Nm); vec3 R=reflect(-V,Nm); R.y=max(R.y,.03); R=normalize(R);
+  float F=.025+.62*pow(1.-max(dot(Nm,V),0.),4.), vif=smoothstep(.034,.06,F)*smoothstep(70.,45.,dist); vec3 c=cielBase(R)*1.15;
+  if(vif>0.){ float mur=0., t=.5; for(int i=0;i<6;i++){ vec3 q=P+R*t; if(max(abs(q.x),abs(q.z))<TOITS_U*.49) mur=max(mur,smoothstep(-.3,.5,textureLod(uToits,enToits(q.xz),0.).r-q.y)); t*=1.75; }
+    c=mix(c,uAmbBas*vec3(.42,.36,.28)*1.3,mur*.9*vif); }
+  c*=F; ivec2 ou=ivec2(floor((P.xz-uAire.xy)*uAire.zw)); if(min(ou.x,ou.y)<0||max(ou.x,ou.y)>=${CASES}) return c*film;
+  for(uint k=texelFetch(uFoyers,ou,0).r;k!=0u;k>>=5){ vec4 f=uFeux[int(k&31u)-1]; vec3 d=f.xyz-P; float q2=dot(d,d), l=f.w*f.w*uPorteeFeu;
+    if(q2<l) c+=vec3(1.,.47,.15)*(.25+.75*uNuit)*pow(max(dot(R,normalize(d)),0.),48.)*2.4/(2.+q2*.09)*smoothstep(l,l*.5,q2); }
   return c*film;
 }
 `
@@ -663,7 +671,7 @@ void main(){
   col+=dir*max(nl,0.)*F*reflet(N,V,L,rug);
   vec3 R=reflect(-V,N); vec3 env=cielBase(vec3(R.x,abs(R.y),R.z)); env=mix(uAmbBas,env,smoothstep(-.25,.25,R.y));
   col+=env*F*ao*mix(.35,1.7,metal)*(1.-rug*.5);
-  if(mo>0.&&metal<.5&&trans<=0.) col+=mouillure(vP,N,V,mo*plat*mix(.45,1.,creux)*ao*(vMat==7?.14:1.)); // une feuille mouillée luit, mais trop petite et trop tournée pour rendre tout le ciel : l'olivier y paraîtrait en fleurs
+  if(mo>0.&&metal<.5&&trans<=0.) col+=mouillure(vP,N,V,mo*plat*mix(.45,1.,creux)*ao*(vMat==7?.14:1.),dist); // une feuille mouillée luit, mais trop petite et trop tournée pour rendre tout le ciel : l'olivier y paraîtrait en fleurs
   col+=A*lueurs(vP,N)*mix(1.,creux,.5);
   col+=vec3(1.,.5,.16)*emis*1.9;
   col+=vec3(.95,.72,.25)*uSurvol*(.1+.5*pow(1.-max(dot(N,V),0.),3.));
@@ -858,7 +866,7 @@ void main(){
   vec3 col=mix(A*(dir*max(nl,0.)*mix(1.,creux,.5)+ambiante(N)*ao),brin(A,N,V,om,mix(.7,.3,brins),.88*ao,0.),pre);
   if(dedans) col+=A*rebond(vP,N,0.)*creux;
   float fr=pow(1.-max(dot(N,V),0.),5.)*(1.-rug), F=.025+.975*fr*.7; col+=dir*max(nl,0.)*F*reflet(N,V,L,rug);
-  if(uMouille>0.) col+=mouillure(vP,N,V,uMouille*(1.-smoothstep(.3,.9,abri))*max(flaque,c.a*mix(.4,1.,creux))*ao);
+  if(uMouille>0.) col+=mouillure(vP,N,V,uMouille*(1.-smoothstep(.3,.9,abri))*max(flaque,c.a*mix(.4,1.,creux))*ao,dist);
   if(hum>0.){ vec3 R=reflect(-V,N); col+=cielBase(vec3(R.x,abs(R.y),R.z))*F*ao*(1.-rug)*1.1*hum; } // le miroir du sable mouillé
   col+=A*lueurs(vP,N)*mix(1.,creux,.5);
   o=vec4(serrer(voiler(col,V,dist,uBrume)),1.);

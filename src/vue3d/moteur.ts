@@ -339,6 +339,11 @@ export class Moteur {
   particules: Particule[] = []
   /** rubans d'éclair : segments [a, b, largeur, intensité] */
   eclairs: [V3, V3, number, number][] = []
+  /** les édifices à cerner de leur couleur, et avec quelle force, 0..1 : voir FS_REPERE */
+  reperes: { cle: string; c: readonly number[]; force: number }[] = []
+  /** la largeur du liseré, en pixels du canvas */
+  trait = 2
+  private silhouettes: (Cible & { d: WebGLRenderbuffer }) | null = null
   /** la main des dieux ; null quand ils se taisent */
   divin: Manifeste | null = null
   private corps: (Cible & { prof: WebGLTexture }) | null = null
@@ -453,6 +458,7 @@ export class Moteur {
     P('flouG', S.VS_PLEIN, S.FS_FLOUG)
     P('champ', S.VS_PLEIN, S.FS_CHAMP)
     P('rais', S.VS_PLEIN, S.FS_RAIS)
+    P('repere', S.VS_OMBRE, S.FS_REPERE)
     P('final', S.VS_PLEIN, S.FS_FINAL)
   }
 
@@ -1088,6 +1094,12 @@ export class Moteur {
         gl.deleteTexture(c.tex)
         gl.deleteFramebuffer(c.fb)
       }
+    if (this.silhouettes) {
+      gl.deleteTexture(this.silhouettes.tex)
+      gl.deleteRenderbuffer(this.silhouettes.d)
+      gl.deleteFramebuffer(this.silhouettes.fb)
+    }
+    this.silhouettes = null
     this.ms = null
     this.hdr = this.corps = this.apres = this.nuees = null
     this.ao = []
@@ -1444,6 +1456,55 @@ export class Moteur {
       if (nb) jeter(de, nb)
     }
   }
+
+  /** les silhouettes des édifices à nommer, au modèle le plus simple ; vrai s'il y en a */
+  private silhouetter(a: Ambiance, cam: Camera, t: number): boolean {
+    const l = this.reperes.slice(0, S.REPERES_MAX).filter((r) => r.force > 0.01 && this.objets.has(r.cle))
+    if (!l.length) return false
+    const gl = this.gl
+    if (!this.silhouettes) {
+      const c = this.cible(this.W, this.H, gl.RGBA8)
+      gl.bindTexture(gl.TEXTURE_2D, c.tex)
+      for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.NEAREST)
+      const d = gl.createRenderbuffer()!
+      gl.bindRenderbuffer(gl.RENDERBUFFER, d)
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, c.w, c.h)
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d)
+      this.silhouettes = { ...c, d }
+    }
+    const q = this.silhouettes
+    gl.bindFramebuffer(gl.FRAMEBUFFER, q.fb)
+    gl.viewport(0, 0, q.w, q.h)
+    gl.enable(gl.DEPTH_TEST)
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    const p = this.progs.repere
+    gl.useProgram(p.p)
+    gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
+    if (p.u.uT) gl.uniform1f(p.u.uT, t)
+    gl.uniform3f(p.u.uOeil, ...cam.oeil)
+    gl.uniform3f(p.u.uAxe, ...norm(sub(cam.cible, cam.oeil)))
+    const vu = voit(this.vp)
+    for (const [i, r] of l.entries()) {
+      const o = this.objets.get(r.cle)!
+      if (!vu(o.boite)) continue
+      gl.uniform4f(p.u.uMod, o.montee, o.coupe, a.vent, o.chute)
+      if (p.u.uGraine) gl.uniform1f(p.u.uGraine, (r.cle.charCodeAt(0) * 7 + r.cle.length * 13) % 11)
+      gl.uniform1f(p.u.uRang, i + 1)
+      gl.bindVertexArray(o.vao)
+      const g = o.legers?.[o.legers.length - 1]
+      const k = o.d.boites.length
+      // son corps suffit : ni clous, ni étoffes, ni feuillage
+      const [de, fin] = g ? [g.rangs[0][0][0], g.rangs[0][0][k]] : [o.d.base[0][0][0], o.d.base[0][1][k]]
+      gl.drawElements(gl.TRIANGLES, fin - de, gl.UNSIGNED_INT, de * 4)
+    }
+    gl.disable(gl.DEPTH_TEST)
+    gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT])
+    const v = new Float32Array(S.REPERES_MAX * 4)
+    l.forEach((r, i) => v.set([r.c[0], r.c[1], r.c[2], r.force], i * 4))
+    this.teintes = v
+    return true
+  }
+  private teintes = new Float32Array(0)
 
   /** l'ombre d'un pavé ou d'une herbe haute ne se lit qu'aux pieds du chef : ailleurs, elle coûtait autant que celle des maisons */
   private ombrage(cle: string): boolean {
@@ -1968,6 +2029,8 @@ export class Moteur {
       flouter(6, 7, 1)
     }
 
+    const cerne = this.silhouetter(a, cam, t)
+
     // on arrête le chrono avant de toucher au canvas : l'attente de l'écran s'y compterait comme du travail
     if (c?.actif) {
       gl.endQuery(c.ext.TIME_ELAPSED_EXT)
@@ -1988,6 +2051,11 @@ export class Moteur {
     this.lier(6, this.halo[6].tex, p.u.uRais)
     gl.uniform2f(p.u.uChamp, q.halo ? this.champ : 0, a.dor ?? 0)
     gl.uniform2f(p.u.uPlans, PRES, LOIN)
+    if (cerne) {
+      this.lier(8, this.silhouettes!.tex, p.u.uSilhouettes)
+      gl.uniform4fv(p.u.uReperes, this.teintes)
+    } else gl.uniform1i(p.u.uSilhouettes, 8)
+    gl.uniform2f(p.u.uTrait, cerne ? this.trait / this.canvas.width : 0, this.trait / this.canvas.height)
     gl.uniform1f(p.u.uPique, borne(1.1 - (0.55 * this.W) / this.canvas.width, 0.25, 0.7))
     gl.uniform1f(p.u.uRayons, vu * 0.55)
     gl.uniform3f(p.u.uTeinte, ...a.lumiere)

@@ -24,6 +24,7 @@ import { BETES, Betail, rangDe, souches, vivrePeuAPeu, type Vie } from './cite/v
 import { Atelier } from './cite/commun'
 import { Finitions } from './cite/finitions'
 import { Maillage } from './maillage'
+import { cerneVoulu, contoursVoulus, LEGENDE } from './etiquettes'
 import { hex, MAT } from './maillage'
 import { borne, inverse, lisse, projeter, type V3 } from './maths'
 import { Bataille, BLEU } from './bataille'
@@ -90,6 +91,8 @@ function repere(): Maillage {
   return m
 }
 
+
+const TEINTES = Object.fromEntries(BUILDING_IDS.map((b) => [b, hex(LEGENDE[b].couleur).map((v) => v / 255)])) as Record<BuildingId, number[]>
 
 /** le même modèle, dont on peut réduire la liste sans toucher à l'original */
 const copie = (m: Maillage): Maillage => Object.assign(Object.create(m) as Maillage, { appret: undefined })
@@ -1092,6 +1095,7 @@ export class Scene3D {
     this.dosage.regarder(this.regard.mode === 'pied' || this.regard.mode === 'portrait' ? 'pied' : 'ciel')
     this.dosage.doser(brut)
     this.m.dimensionner(...tailler(w, h, this.dosage.echelle, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1))
+    this.m.trait = (1.35 * this.m.canvas.width) / w
     const s = useGame.getState()
     // le store bat à 4 Hz : on prolonge son horloge entre deux battements
     if (this.horloge.tic !== s.lastSeen) this.horloge = { tic: s.lastSeen, a: ms }
@@ -1123,6 +1127,7 @@ export class Scene3D {
       const but = this.survol === b ? 0.55 : s.selected === b ? 0.4 : 0
       o.survol += (but - o.survol) * (1 - Math.exp(-dt * 12))
     }
+    this.cerner(s, dt)
     this.pans.eclairer(this.survol === 'remparts' ? 0.55 : s.selected === 'remparts' ? 0.4 : 0, dt)
     this.divin.observer(s, s.battle, now, { caserne: [T.LIEUX.caserne.x + 8, 0, T.LIEUX.caserne.z - 7], autel: this.autel(), breches: s.battle ? s.battle.secteurs.filter((q) => q.breche).map((q) => q.angle) : s.brechesMur })
     // le chef marche AVANT qu'on le dessine : une image de retard sur la caméra, et il tremble dès que la cadence hésite
@@ -1153,6 +1158,23 @@ export class Scene3D {
       .sort((p, q) => p.d - q.d)
       .slice(0, 24)
     this.m.rendre(c, this.amb, this.t)
+  }
+
+  /** les contours de couleur qui disent quel édifice est lequel ; le joueur peut s'en passer */
+  contours = contoursVoulus()
+  private forces: Partial<Record<BuildingId, number>> = {}
+  private cerner(s: Etat, dt: number): void {
+    const r = this.regard
+    const f = 1 - Math.exp(-dt * 6)
+    // ni dans la mêlée, ni pendant qu'on se parle, ni devant le miroir
+    const voulu = this.contours && !s.battle && !this.parle && !this.essai
+    this.m.reperes = BUILDING_IDS.flatMap((b) => {
+      const e = s.buildings[b]
+      const l = T.LIEUX[b]
+      const but = voulu ? cerneVoulu({ mode: r.mode, id: b, niveau: e.level, ruine: !!e.ruine, distance: Math.hypot(l.x - r.px, l.z - r.pz), rayon: l.r, designe: this.survol === b || s.selected === b }) : 0
+      const force = (this.forces[b] = (this.forces[b] ?? 0) + (but - (this.forces[b] ?? 0)) * f)
+      return force > 0.01 ? [{ cle: b, c: TEINTES[b], force }] : []
+    })
   }
 
   /** où l'on voit un combattant, quel que soit son camp */

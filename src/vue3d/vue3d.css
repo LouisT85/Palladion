@@ -66,25 +66,24 @@
   color: var(--texte);
   font: inherit;
 }
+/* un nom posé à même l'image, de la couleur du liseré qui cerne l'édifice : voir Scene3D.cerner */
 .v3d-nom {
   position: absolute;
   top: 0;
   left: 0;
   z-index: 5;
-  padding: 3px 9px;
-  border: 1px solid #e0bc5c66;
-  border-radius: 8px;
-  background: #0d1722d9;
-  color: #f0e8d8;
-  font-size: 12px;
-  font-weight: 600;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: color-mix(in srgb, var(--lieu, #f0e8d8) 62%, #fff);
+  font-size: 13px;
+  font-weight: 700;
   white-space: nowrap;
+  text-shadow: 0 0 2px #0a121b, 0 0 3px #0a121b, 0 1px 5px #0a121b, 0 0 9px #0a121bcc;
 }
-.v3d-nom .signe {
-  margin-right: 5px;
-}
-.v3d-nom.montre .signe {
-  display: none;
+.v3d-nom:hover:not(:disabled) {
+  background: #0d1722a6;
 }
 /* le fil jusqu'au toit, quand un voisin l'a poussé plus haut */
 .v3d-nom::before {
@@ -97,16 +96,22 @@
   background: #f0e8d880;
   pointer-events: none;
 }
-/* la légende : le nom d'un lieu qui n'attend rien, en retrait */
+/* le nom d'un lieu qui n'attend rien, en retrait */
 .v3d-nom.calme {
   z-index: 4;
-  padding: 1px 7px 1px 5px;
-  border-color: transparent;
-  background: #0d1722a6;
-  font-size: 11.5px;
+  font-size: 12px;
 }
+/* ce que le lieu demande : des bras, des pierres */
+.v3d-nom em {
+  color: #ffb765;
+  font-style: normal;
+}
+/* un terrain à bâtir n'a pas encore de contour : son nom porte un cadre */
 .v3d-nom.libre {
-  border-style: dashed;
+  padding: 2px 8px;
+  background: #0d1722b8;
+  text-shadow: none;
+  outline: 1px dashed #e0bc5c99;
   color: var(--gold);
 }
 /* la leçon : le domaine entier devient la cible, pas seulement son nom */
@@ -117,17 +122,13 @@
   width: 260px;
   height: 190px;
   margin-top: 130px;
-  border-width: 2px;
+  border: 2px solid #e0bc5c66;
   background: none;
   text-shadow: 0 1px 4px #000, 0 0 10px #000;
 }
 /* survolé, un bouton se remplit de bleu : ici, il cacherait ce qu'on doit bâtir */
 .v3d-nom.montre:hover:not(:disabled) {
   background: #e0bc5c1f;
-}
-.v3d-nom.manque {
-  border-color: #e8a45e;
-  color: #f2bd86;
 }
 .v3d-panne {
   position: absolute;

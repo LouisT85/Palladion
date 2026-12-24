@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { BUILDING_IDS, BUILDINGS, GOD_IDS, RES, SECTEURS } from '../game/data'
 import { murMax, postesPourvus, postesTotal, useGame } from '../game/store'
@@ -20,7 +20,7 @@ import { Scene3D } from './scene'
 import { devant, etatPan, posteDe, vuesDe, type Destination, type Vue } from './suivi'
 import { SuiviBataille, type Filme } from './SuiviBataille'
 import { ECHELONS, qualiteChoisie, type Qualite } from './dosage'
-import { empiler, LEGENDE } from './etiquettes'
+import { contoursVoulus, empiler, LEGENDE, vouloirContours } from './etiquettes'
 import { Tactile } from './Tactile'
 import { hauteur, LIEUX, R_MUR } from './terrain'
 import './vue3d.css'
@@ -102,6 +102,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
   const [ordres, setOrdres] = useState(false)
   const [plus, setPlus] = useState(false)
   const [finesse, setFinesse] = useState<Qualite>(qualiteChoisie)
+  const [contours, setContours] = useState(contoursVoulus)
   const [rappel, setRappel] = useState(true)
   const [noir, setNoir] = useState(false)
   const [mot, setMot] = useState('')
@@ -217,7 +218,8 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       const [x, y, , w] = g ? sc.projeter([g[0], g[1] + 1.5, g[2]]) : [0, -0.42, 0, 1]
       const vite = rapide.current
       const o = c?.genre === 'lieu' && w > 0 && !s.battle ? ouvrage(s, c.id) : null
-      const pose = !!o && (o.etat === 'pret' || o.etat === 'refus')
+      // au téléphone, un ordre impossible ne ferait que cacher le chef : le panneau du lieu dit ce qui manque
+      const pose = !!o && (o.etat === 'pret' || (o.etat === 'refus' && !telephone.current))
       if (vite && !pose) vite.style.display = 'none'
       if (!c || w <= 0) el.style.display = 'none'
       else {
@@ -294,19 +296,24 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       }
       const nom = petit || calme ? LEGENDE[k].nom : BUILDINGS[k].nom
       // au téléphone, le trait pointillé dit déjà « à bâtir » et l'orangé « il manque du monde »
-      const texte = mur < 0.7 ? `${nom} : ${mur < 0.02 ? 'à terre' : `${Math.round(mur * 100)} %`}` : petit && !chantier && s.tutoriel === null && (e.level === 0 || manque > 0) ? (manque > 0 ? `${nom} · ${manque}` : nom) : chantier ? `${nom} : ${ouvrage(s, k).mot.toLowerCase()}` : e.level === 0 ? `Bâtir : ${nom}` : manque > 0 ? `${nom} : ${manque} poste${manque > 1 ? 's' : ''} libre${manque > 1 ? 's' : ''}` : calme ? nom : `${nom}, niveau ${e.level}/4`
-      if (el.lastChild!.textContent !== texte) el.lastChild!.textContent = texte
+      // le nom, de la couleur de son liseré ; puis ce que le lieu demande, en orangé
+      const libre = e.level === 0 && !chantier
+      const suite = mur < 0.7 ? ` : ${mur < 0.02 ? 'à terre' : `${Math.round(mur * 100)} %`}` : chantier ? ` : ${ouvrage(s, k).mot.toLowerCase()}` : libre ? '' : manque > 0 ? (petit && s.tutoriel === null ? ` · ${manque}` : ` : ${manque} poste${manque > 1 ? 's' : ''} libre${manque > 1 ? 's' : ''}`) : calme || (petit && s.tutoriel === null) ? '' : `, niveau ${e.level}/4`
+      const titre = libre && !(petit && s.tutoriel === null) ? `Bâtir : ${nom}` : nom
+      const texte = titre + suite
+      if (el.firstChild!.textContent !== titre) el.firstChild!.textContent = titre
+      if (el.lastChild!.textContent !== suite) el.lastChild!.textContent = suite
       el.className = `v3d-nom${montre ? ' montre' : ''}${calme ? ' calme' : ''}${e.level === 0 ? ' libre' : (manque > 0 || mur < 0.7) && !chantier ? ' manque' : ''}`
       el.style.display = ''
       el.style.opacity = String(Scene3D.fondu(w))
       // un nom ne sort pas de l'image ni ne glisse sous un panneau : sept pixels par lettre, à peu près
-      const demi = montre ? 0 : texte.length * 3.6 + 20
+      const demi = montre ? 0 : texte.length * 3.6 + (calme ? 7 : 12)
       const bx = Math.min((1 - md) * b.clientWidth - demi, Math.max(mg * b.clientWidth + demi, px))
       // deux noms au même endroit : le second se pose au-dessus du premier
       const pied = (0.5 - y * 0.5) * b.clientHeight
       let by = pied
       if (!montre) {
-        by = empiler(poses, bx, by, demi, 28, 30)
+        by = empiler(poses, bx, by, demi, 23, 30)
         poses.push([bx, by, demi])
       }
       // poussé plus haut par un voisin, il garde un fil jusqu'à son toit
@@ -749,6 +756,16 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
         <option value="sobre">Image : sobre</option>
       </select>
       {(plus || tel) && <Cadence scene={scene} />}
+      <button
+        aria-pressed={contours}
+        onClick={() => {
+          vouloirContours(!contours)
+          if (scene.current) scene.current.contours = !contours
+          setContours(!contours)
+        }}
+      >
+        Contours de couleur : {contours ? 'oui' : 'non'}
+      </button>
       {tel && <button onClick={() => { fermerVolet(); changer('visite') }}>Visite guidée</button>}
       {chef && (
         <button className="v3d-apparence" onClick={() => { setPlus(false); setOrdres(false); fermerVolet(); faconner(true) }} disabled={!pret}>
@@ -768,15 +785,13 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     <div className="v3d" ref={boite}>
       <canvas ref={toile} role="img" aria-label="Vue 3D de la cité" />
       {BUILDING_IDS.map((b) => (
-        <button key={b} ref={(el) => { etiquettes.current[b] = el }} className="v3d-nom" data-tuto={`carte-${b}`} style={{ display: 'none' }} onClick={() => useGame.getState().select(b)} onPointerDown={(e) => {
+        <button key={b} ref={(el) => { etiquettes.current[b] = el }} className="v3d-nom" data-tuto={`carte-${b}`} style={{ display: 'none', '--lieu': LEGENDE[b].couleur } as CSSProperties} onClick={() => useGame.getState().select(b)} onPointerDown={(e) => {
           if (e.pointerType === 'mouse' || !doigts.current) return
           nomme.current = b
           doigts.current.bas(e.nativeEvent)
         }}>
-          <span className="signe" style={{ color: LEGENDE[b].couleur }}>
-            <Picto e={BUILDINGS[b].emoji} />
-          </span>
           <span> </span>
+          <em> </em>
         </button>
       ))}
       {SECTEURS.map((q, i) => (

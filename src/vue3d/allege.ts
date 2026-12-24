@@ -23,12 +23,16 @@ import type { Maillage } from './maillage'
 export interface Loin {
   /** la liste de triangles, qui puise dans les sommets du modèle puis, à partir de `base`, dans `sommets` */
   idx: Uint32Array
-  /** combien, au début de cette liste, viennent de ce qui porte ombre */
+  /** combien, au début de cette liste, viennent de l'esquisse, qui ne se montre que de loin */
+  esquisse: number
+  /** combien, esquisse comprise, viennent de ce qui porte ombre */
   ombre: number
   /** les panneaux élargis, à ranger à la suite des sommets du modèle */
   sommets: Uint8Array
 }
 
+/** le côté d'une case, pour une erreur permise (voir simplifie.ts) : un sommet y glisse d'une demi-diagonale au plus */
+export const CASE_PAR_ERREUR = 2.4
 /** une facette dont un côté dépasse tant de cases garde ses propres sommets */
 const GRANDE = 5
 /** et, si elle est plus étroite que cette part d'une case, elle disparaît */
@@ -42,7 +46,7 @@ const SOUFFLE = 1500
 /** le feuillage : à partir de cette maille, un panneau pour tant d'autres, élargi d'autant */
 const ECLAIRCIE: readonly [maille: number, un: number, large: number][] = [[0.2, 6, 2.05], [0, 3, 1.5]]
 /** en dessous, le feuillage est déjà clair : un arbre des coteaux n'a que soixante panneaux */
-const PEU = 90
+export const PEU = 90
 /** l'écorce (voir orienterBois), et la part d'une case sous laquelle une branche se perd dans son feuillage */
 const ECORCE = 3
 const BRINDILLE = 0.6
@@ -72,7 +76,7 @@ export function bords(n: number, idx: ArrayLike<number>, fin = idx.length): Int3
 }
 
 /** où commencent, dans la liste, les panneaux de feuillage : deux triangles sur quatre sommets de suite */
-function panneaux(o: Uint8Array, idx: ArrayLike<number>, de: number, fin: number): number[] {
+export function panneaux(o: Uint8Array, idx: ArrayLike<number>, de: number, fin: number): number[] {
   const l: number[] = []
   for (let t = de; t + 5 < fin; t += 3) {
     const i = idx[t]
@@ -81,6 +85,31 @@ function panneaux(o: Uint8Array, idx: ArrayLike<number>, de: number, fin: number
     t += 3
   }
   return l
+}
+
+/** de `un` panneaux qui se suivent sur leur branche, celui du milieu reste, élargi, au ton moyen des siens ; `base` : le numéro du premier sommet créé */
+export function clairsemer(o: Uint8Array, idx: ArrayLike<number>, l: number[], un: number, large: number, base: number): { sommets: Uint8Array[]; idx: number[] } {
+  const sommets: Uint8Array[] = []
+  const r: number[] = []
+  for (let k = 0; k < l.length; k += un) {
+    const lot = l.slice(k, k + un)
+    const i = idx[lot[lot.length >> 1]]
+    const q = o.slice(i * PAS, (i + 4) * PAS)
+    const v = new Float32Array(q.buffer)
+    const e = Math.sqrt(1 + ((large * large - 1) * (lot.length - 1)) / (un - 1))
+    for (let c = 0; c < 3; c++) {
+      const mil = (v[c] + v[8 + c] + v[16 + c] + v[24 + c]) / 4
+      const ton = Math.round(lot.reduce((s, t) => s + o[idx[t] * PAS + 16 + c], 0) / lot.length)
+      for (let j = 0; j < 4; j++) {
+        v[j * 8 + c] = mil + (v[j * 8 + c] - mil) * e
+        q[j * PAS + 16 + c] = ton
+      }
+    }
+    const b = base + sommets.length * 4
+    sommets.push(q)
+    r.push(b, b + 1, b + 2, b, b + 2, b + 3)
+  }
+  return { sommets, idx: r }
 }
 
 /**
@@ -100,7 +129,7 @@ export function alleger(...a: Parameters<typeof allegerPeuAPeu>): Loin | null {
 }
 
 /** la même, qui rend la main tous les quelques milliers de facettes : les plus gros modèles prendraient cent millisecondes d'un trait */
-export function* allegerPeuAPeu(m: Pick<Maillage, 'n' | 'tampon'>, idx: ArrayLike<number>, cote: number, porte = idx.length, fin = idx.length, base = m.n): Generator<void, Loin | null> {
+export function* allegerPeuAPeu(m: Pick<Maillage, 'n' | 'tampon'>, idx: ArrayLike<number>, cote: number, porte = idx.length, fin = idx.length, base = m.n, esq = 0): Generator<void, Loin | null> {
   const o = m.tampon()
   const f = new Float32Array(o.buffer, o.byteOffset, (m.n * PAS) / 4)
   const s = new Int8Array(o.buffer, o.byteOffset, m.n * PAS)
@@ -186,39 +215,23 @@ export function* allegerPeuAPeu(m: Pick<Maillage, 'n' | 'tampon'>, idx: ArrayLik
   }
   const [, un, large] = ECLAIRCIE.find(([c]) => cote >= c)!
   const neufs: Uint8Array[] = []
-  /** de `un` panneaux qui se suivent sur leur branche, celui du milieu reste, élargi, au ton moyen des siens */
-  const eclaircir = (l: number[]): void => {
-    for (let k = 0; k < l.length; k += un) {
-      const lot = l.slice(k, k + un)
-      const i = idx[lot[lot.length >> 1]]
-      const q = o.slice(i * PAS, (i + 4) * PAS)
-      const v = new Float32Array(q.buffer)
-      const e = Math.sqrt(1 + ((large * large - 1) * (lot.length - 1)) / (un - 1))
-      for (let c = 0; c < 3; c++) {
-        const mil = (v[c] + v[8 + c] + v[16 + c] + v[24 + c]) / 4
-        const ton = Math.round(lot.reduce((s, t) => s + o[idx[t] * PAS + 16 + c], 0) / lot.length)
-        for (let j = 0; j < 4; j++) {
-          v[j * 8 + c] = mil + (v[j * 8 + c] - mil) * e
-          q[j * PAS + 16 + c] = ton
-        }
-      }
-      const b = base + neufs.length * 4
-      neufs.push(q)
-      for (const j of [0, 1, 2, 0, 2, 3]) r[n++] = b + j
-    }
-  }
-  let ombre = 0
-  for (const [de, a] of [[0, porte], [porte, fin]]) {
+  let [esquisse, ombre] = [0, 0]
+  for (const [de, a] of [[0, esq], [esq, porte], [porte, fin]]) {
     const l = sol ? [] : panneaux(o, idx, de, a)
     const trop = l.length > PEU
     // l'arbre d'une cour garde ses branches : à côté de lui, la même écorce est un rondin de la charpente
     arbre = trop && l.length * 4 > m.n * 0.3
     yield* tasser(de, a, new Set(trop ? l : []))
-    if (trop) eclaircir(l)
-    if (!de) ombre = n
+    if (trop) {
+      const e = clairsemer(o, idx, l, un, large, base + neufs.length * 4)
+      neufs.push(...e.sommets)
+      for (const i of e.idx) r[n++] = i
+    }
+    if (a === esq) esquisse = n
+    if (a === porte) ombre = n
   }
   if (n >= fin * 0.8) return null
   const sommets = new Uint8Array(neufs.length * 4 * PAS)
   neufs.forEach((q, i) => sommets.set(q, i * 4 * PAS))
-  return { idx: r.slice(0, n), ombre, sommets }
+  return { idx: r.slice(0, n), esquisse, ombre, sommets }
 }

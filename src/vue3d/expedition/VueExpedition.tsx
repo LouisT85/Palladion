@@ -7,7 +7,9 @@ import { useRetour, useTelephone } from '../../components/ui/feuille'
 import { Doigts, regardRetenu, retenirRegard } from '../doigts'
 import { Tactile } from '../Tactile'
 import { contexte, journal } from '../fluidite'
+import { Attente } from '../Attente'
 import { crier } from './crier'
+import { attendre } from '../ouverture'
 import { SceneExpedition } from './scene'
 import '../vue3d.css'
 
@@ -33,6 +35,7 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
   const viser = useRef<(e: PointerEvent) => void>(() => {})
   const [mode, setMode] = useState<'pied' | 'survol'>('pied')
   const [pret, setPret] = useState(false)
+  const attente = useRef<HTMLDivElement>(null)
   // le chef suit ses hommes tant qu'on ne le fait pas marcher soi-même
   const [suit, setSuit] = useState(true)
   const [dit, setDit] = useState<{ nom: string; texte: string } | null>(null)
@@ -108,7 +111,7 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
       const etaitPret = sc.pret
       try {
         sc.image(ms, b.clientWidth, b.clientHeight)
-        if (!sc.pret) return
+        if (!sc.pret) return attendre(attente.current, sc.ouverture)
         setPret(true)
         nommer(sc, b)
         if (!etaitPret) journal.evenement(`expédition prête en ${Math.round(performance.now() - debut)} ms`)
@@ -268,7 +271,7 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
         </section>
       )}
       {auDoigt && pret && mode === 'pied' && !fini && <Tactile regard={() => scene.current?.regard} debut={clore} toucher={(e) => viser.current(e.nativeEvent)} />}
-      {!pret && <div className="v3d-attente">La colonne approche…</div>}
+      {!pret && <Attente mot="La colonne approche…" boite={attente} />}
       {tel && !fini && (
         <button className="tel-suivre" aria-pressed={suit} onClick={() => suivre(!suit)}>
           {suit ? 'Suivi auto' : 'Suivre'}

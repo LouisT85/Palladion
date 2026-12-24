@@ -109,14 +109,15 @@ export type Saison3D = 'printemps' | 'ete' | 'automne' | 'hiver'
 export const ESSENCES = ['cypres', 'olivier', 'chene', 'pin', 'parasol', 'figuier', 'buisson', 'laurier', 'lavande', 'haute', 'grenadier'] as const
 export type Essence = (typeof ESSENCES)[number]
 
-/** à cette distance de l'œil, l'arbre prend son modèle d'horizon ; un arbuste, plus tôt. L'herbe folle n'en a qu'un */
+/** à cette distance de l'œil, l'arbre prend son modèle d'horizon ; un arbuste, plus tôt. L'herbe folle ne se fond pas */
 const HORIZON: Record<Essence, number> = { cypres: 30, olivier: 30, chene: 30, pin: 28, parasol: 30, figuier: 28, grenadier: 26, buisson: 20, laurier: 24, lavande: 18, haute: 0 }
+const HERBE_LOIN = 14
 /** sur combien l'un se fond dans l'autre */
 const FONDU = 7
 
 export function plante(e: Essence, saison: Saison3D, forme = 0, loin = false): Maillage {
   const m = new Maillage(11 + ESSENCES.indexOf(e))
-  if (e === 'haute') dresser(m, e, saison)
+  if (e === 'haute') dresser(m, e, saison, loin)
   else arbre(m, e, saison, forme, loin)
   return m
 }
@@ -124,7 +125,12 @@ const cle = (e: string, forme: number) => e + "'".repeat(forme)
 /** tous les modèles d'une essence, nommés comme `partager` les remplit : ses silhouettes, chacune de près et de loin */
 export function* modeler(e: Essence, saison: Saison3D): Generator<[string, Maillage, [number, number, number] | undefined]> {
   const d = HORIZON[e]
-  if (!d) return yield [e, plante(e, saison), undefined]
+  if (!d) {
+    // l'herbe folle change d'un carré à l'autre : à quatorze mètres, un brin sur deux, deux fois plus large, fait la même frange
+    yield [e, plante(e, saison), [0, HERBE_LOIN, 0]]
+    yield [`${e}~`, plante(e, saison, 0, true), [HERBE_LOIN, 1e9, 0]]
+    return
+  }
   for (let f = 0; f < FORMES; f++) {
     yield [cle(e, f), plante(e, saison, f), [0, d + FONDU / 2, FONDU]]
     yield [`${cle(e, f)}~`, plante(e, saison, f, true), [d - FONDU / 2, 1e9, FONDU]]
@@ -138,13 +144,13 @@ export function partager(e: string, v: Float32Array): [string, Float32Array][] {
   return l.flatMap((q, f): [string, Float32Array][] => [[cle(e, f), new Float32Array(q)], [`${cle(e, f)}~`, new Float32Array(q)]])
 }
 /** fait pousser une plante dans un maillage existant : l'arbre d'une cour appartient à la cour */
-export function dresser(m: Maillage, e: Essence, saison: Saison3D): void {
+export function dresser(m: Maillage, e: Essence, saison: Saison3D, loin = false): void {
   const hiver = saison === 'hiver'
   if (e !== 'haute') {
     arbre(m, e, saison)
   } else {
     // les herbes folles : hautes, penchées, montées en graine ; rien que des brins fins, voir fleurs.ts
-    herbesFolles(m, { n: 11, r: 0.28, h: 0.66, mat: MAT.HERBE, sec: hiver ? 0.95 : saison === 'printemps' ? 0.2 : 0.6, graine: 911 })
+    herbesFolles(m, { n: 11, r: 0.28, h: 0.66, mat: MAT.HERBE, sec: hiver ? 0.95 : saison === 'printemps' ? 0.2 : 0.6, graine: 911, loin })
   }
 }
 

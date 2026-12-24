@@ -1,5 +1,6 @@
 import { DEPLACEMENT } from './animation'
 import { CASES } from './lueurs'
+import { ENTREES_FINES } from './flux'
 import { ETENDUE, GLSL_COUCHES } from './matieres'
 import { MAT } from './maillage'
 import { OCTETS } from './octets'
@@ -64,7 +65,7 @@ vec3 voiler(vec3 col, vec3 V, float dist, float brume){
 `
 
 /**
- * Trois cartes d'ombre côte à côte dans une seule texture. Le filtre à neuf
+ * Trois cartes d'ombre, une par couche d'une même texture ; uCasc dit laquelle. Le filtre à neuf
  * lectures pondérées (tente de 5 x 5) est lisse sans tirage au sort : rien ne grouille.
  *
  * Le soleil n'est pas un point : ce qui touche le sol y porte une ombre franche,
@@ -72,25 +73,27 @@ vec3 voiler(vec3 col, vec3 V, float dist, float brume){
  * fois plus larges, donne ce flou sans une lecture de trop au même endroit.
  */
 export const OMBRES = /* glsl */ `
-uniform sampler2DShadow uOmbre;
+uniform highp sampler2DArrayShadow uOmbre;
+// la carte n'a qu'un niveau : texture() n'a pas de finesse à choisir, et GLSL n'offre pas textureLod() pour des ombres à couches
+#define LIRE(x,y,k,z) texture(uOmbre,vec4(x,y,k,z))
 uniform mat4 uVPO[3];
-uniform vec4 uCasc[3];   // décalage le long de la normale, biais en profondeur, texel, -
+uniform vec4 uCasc[3];   // décalage le long de la normale, biais en profondeur, texel, couche
 uniform int uNbCasc;
 uniform int uQualite;
 // quatre lectures bien placées : la pénombre la plus étroite, au prix d'une seule sur toutes les cartes qui filtrent d'elles-mêmes
 float carteMolle(vec3 c, float k, float px){
   vec2 uv=c.xy/px, b=floor(uv+.5), st=uv+.5-b; b=(b-.5)*px; vec2 w0=3.-2.*st, w1=1.+2.*st, d0=((2.-st)/w0-1.)*px, d1=(st/w1+1.)*px;
-  return (w0.x*w0.y*textureLod(uOmbre,vec3((b.x+d0.x+k)/3.,b.y+d0.y,c.z),0.)+w1.x*w0.y*textureLod(uOmbre,vec3((b.x+d1.x+k)/3.,b.y+d0.y,c.z),0.)
-    +w0.x*w1.y*textureLod(uOmbre,vec3((b.x+d0.x+k)/3.,b.y+d1.y,c.z),0.)+w1.x*w1.y*textureLod(uOmbre,vec3((b.x+d1.x+k)/3.,b.y+d1.y,c.z),0.))/16.;
+  return (w0.x*w0.y*LIRE(b.x+d0.x,b.y+d0.y,k,c.z)+w1.x*w0.y*LIRE(b.x+d1.x,b.y+d0.y,k,c.z)
+    +w0.x*w1.y*LIRE(b.x+d0.x,b.y+d1.y,k,c.z)+w1.x*w1.y*LIRE(b.x+d1.x,b.y+d1.y,k,c.z))/16.;
 }
 float carte(vec3 c, float k, float px){
-  if(uQualite<1) return textureLod(uOmbre,vec3((c.x+k)/3.,c.y,c.z),0.);
+  if(uQualite<1) return LIRE(c.x,c.y,k,c.z);
   if(uQualite<3) return carteMolle(c,k,px);
   float n=1./px; vec2 uv=c.xy*n; vec2 b=floor(uv+.5); vec2 st=uv+.5-b; b=(b-.5)*px;
   vec3 wu=vec3(4.-3.*st.x,7.,1.+3.*st.x), wv=vec3(4.-3.*st.y,7.,1.+3.*st.y);
   vec3 du=vec3((3.-2.*st.x)/wu.x-2.,(3.+st.x)/7.,st.x/wu.z+2.)*px, dv=vec3((3.-2.*st.y)/wv.x-2.,(3.+st.y)/7.,st.y/wv.z+2.)*px;
   float s=0.;
-  for(int j=0;j<3;j++) for(int i=0;i<3;i++) s+=wu[i]*wv[j]*textureLod(uOmbre,vec3((b.x+du[i]+k)/3.,b.y+dv[j],c.z),0.);
+  for(int j=0;j<3;j++) for(int i=0;i<3;i++) s+=wu[i]*wv[j]*LIRE(b.x+du[i],b.y+dv[j],k,c.z);
   return s/144.;
 }
 const float HAUT=.0082;
@@ -101,18 +104,18 @@ float ombre(vec3 P, vec3 N){
     if(i>=uNbCasc||reste<=0.) break;
     vec3 c=(uVPO[i]*vec4(P+N*uCasc[i].x,1.)).xyz*.5+.5; vec2 m=abs(c.xy-.5); float bord=max(m.x,m.y);
     if(bord>.49||c.z>1.) continue;
-    float w=1.-smoothstep(.44,.49,bord), net=carte(vec3(c.xy,c.z-uCasc[i].y),float(i),uCasc[i].z);
+    float w=1.-smoothstep(.44,.49,bord), net=carte(vec3(c.xy,c.z-uCasc[i].y),uCasc[i].w,uCasc[i].z);
     if(uQualite>1&&i+1<uNbCasc){
       vec3 e=(uVPO[i+1]*vec4(P+N*uCasc[i+1].x,1.)).xyz*.5+.5; vec2 q=abs(e.xy-.5); float dans=1.-smoothstep(.42,.48,max(q.x,q.y));
       // HAUT : on ne compte plus que ce qui se dresse à plus de trois mètres
-      float mou=dans>0.?carteMolle(vec3(e.xy,e.z-uCasc[i+1].y-HAUT),float(i+1),uCasc[i+1].z):1.;
+      float mou=dans>0.?carteMolle(vec3(e.xy,e.z-uCasc[i+1].y-HAUT),uCasc[i+1].w,uCasc[i+1].z):1.;
       // sans seuil sur mou : là où la carte lointaine ne voit plus rien, la fine garderait son ombre dure, en marches d'escalier
       // au grand jour comme en pleine ombre haute, rien à départager : on s'épargne la dernière lecture
-      if(dans>0.) net=mix(net,min(mou,net>.998||mou<.002?1.:1.-clamp(carteMolle(vec3(c.xy,c.z-uCasc[i].y-HAUT),float(i),uCasc[i].z)-net,0.,1.)),dans);
+      if(dans>0.) net=mix(net,min(mou,net>.998||mou<.002?1.:1.-clamp(carteMolle(vec3(c.xy,c.z-uCasc[i].y-HAUT),uCasc[i].w,uCasc[i].z)-net,0.,1.)),dans);
     }
     s-=reste*w*(1.-net); reste*=1.-w;
   }
-  if(uNues.z<=0.) return s;
+  if(uNues.z<=0.||s<=0.) return s;
   vec2 nu=(P.xz+uSoleil.xz/max(uSoleil.y,.25)*80.)*.0181+vec2(uNues.x,0.);
   return s*(1.-uNues.z*smoothstep(uNues.y-.02,uNues.y+.13,masse(nu)));
 }
@@ -125,21 +128,21 @@ float ombre(vec3 P, vec3 N){
  * par SampleCmp, que Direct3D n'admet qu'au pixel ; le contexte tombe au premier dessin.
  */
 export const OMBRE_SOMMET = /* glsl */ `
-uniform sampler2DShadow uOmbre;
+uniform highp sampler2DArrayShadow uOmbre;
 uniform mat4 uVPO[3];
 uniform vec4 uCasc[3];
 uniform int uNbCasc;
 uniform vec3 uNues, uSoleil;
 float ombreSommet(vec3 P){
   vec3 a=(uVPO[0]*vec4(P+vec3(0.,uCasc[0].x,0.),1.)).xyz*.5+.5, b=(uVPO[1]*vec4(P+vec3(0.,uCasc[1].x,0.),1.)).xyz*.5+.5, c=(uVPO[2]*vec4(P+vec3(0.,uCasc[2].x,0.),1.)).xyz*.5+.5;
-  bool A=max(abs(a.x-.5),abs(a.y-.5))<.475, B=max(abs(b.x-.5),abs(b.y-.5))<.475||uNbCasc<3; vec3 q=A?a:B?b:c; float k=A?0.:B?1.:2., pr=A?uCasc[0].y:B?uCasc[1].y:uCasc[2].y;
-  float s=texture(uOmbre,vec3((clamp(q.x,.004,.996)+k)/3.,q.y,min(q.z-pr,1.))); s=max(s,smoothstep(.47,.49,max(abs(q.x-.5),abs(q.y-.5))));
+  bool A=max(abs(a.x-.5),abs(a.y-.5))<.475, B=max(abs(b.x-.5),abs(b.y-.5))<.475||uNbCasc<3; vec3 q=A?a:B?b:c; float k=A?uCasc[0].w:B?uCasc[1].w:uCasc[2].w, pr=A?uCasc[0].y:B?uCasc[1].y:uCasc[2].y;
+  float s=texture(uOmbre,vec4(clamp(q.x,.004,.996),q.y,k,min(q.z-pr,1.))); s=max(s,smoothstep(.47,.49,max(abs(q.x-.5),abs(q.y-.5))));
   return s*(1.-uNues.z*smoothstep(uNues.y-.02,uNues.y+.13,masse((P.xz+uSoleil.xz/max(uSoleil.y,.25)*80.)*.0181+vec2(uNues.x,0.)))); }
 `
 
 /** ce qui surplombe : hauteur du plus haut volume et du sol, puis part de ciel visible */
 export const TOITS = /* glsl */ `
-uniform sampler2D uToits;   // r dessus des volumes, b sol
+uniform sampler2D uToits;   // r dessus des volumes, v le plus haut d'entre eux à deux cases à la ronde (voir FS_ENFLER), b sol
 uniform sampler2D uVoute;   // r part de ciel visible du sol
 const float TOITS_U=170.;
 vec2 enToits(vec2 w){ return w/TOITS_U+.5; }
@@ -185,10 +188,11 @@ vec3 lueurs(vec3 P, vec3 N){
  * propre placement. Le compilateur met plusieurs secondes sur celui des gens ;
  * autant ne le lui donner que deux fois, et l'ombre des murs y gagne aussi.
  */
-const PLACER_FIXE = /* glsl */ `
+const ENTREES_FIXES = /* glsl */ `
 layout(location=0) in vec3 aPos;
 layout(location=3) in vec2 aUv;
-${OCTETS}
+${OCTETS}`
+const POSER_FIXE = /* glsl */ `
 layout(location=5) in vec4 iPos;
 layout(location=6) in vec4 iCol;
 layout(location=7) in vec4 iAnim;
@@ -211,6 +215,7 @@ void placer(out vec3 P, out vec3 N){
   P=p; N=n;
 }
 `
+const PLACER_FIXE = ENTREES_FIXES + POSER_FIXE
 
 /** un garde ou une torche posés sur un pan qui remonte : on ne les montre qu'une fois la pierre arrivée sous eux */
 const APPUI = /* glsl */ `
@@ -247,6 +252,8 @@ void main(){ deballer(); vec3 P,N; placer(P,N); P.y=ras(P.y); vP=P; vUv=aUv; vMa
 
 export const VS_SCENE = vsScene(PLACER_FIXE)
 export const VS_OMBRE = vsOmbre(PLACER_FIXE)
+/** la même ombre, tirée d'un flux quatre fois plus léger : voir flux.ts */
+export const VS_OMBRE_FINE = vsOmbre(ENTREES_FINES + POSER_FIXE)
 export const VS_GENS = vsScene(DEPLACEMENT)
 export const VS_OMBRE_GENS = vsOmbre(DEPLACEMENT)
 
@@ -289,6 +296,11 @@ void main(){ if(vMat==7||vMat==9||vMat==10||vMat==15||vMat==16||vMat==18||vP.y>u
 export const FS_TOITS = /* glsl */ `#version 300 es
 precision highp float; in vec3 vP; in vec2 vUv; flat in int vMat; out vec4 o;
 void main(){ if(vMat==7||vMat==10) discard; o=vec4(vP.y,1.,vP.y,1.); }`
+
+/** le plus haut à deux cases à la ronde, en long puis en large : là où lui-même ne couvre rien, inutile de regarder neuf cases */
+export const FS_ENFLER = /* glsl */ `#version 300 es
+precision highp float; out vec4 o; uniform sampler2D uA; uniform ivec2 uDir;
+void main(){ ivec2 c=ivec2(gl_FragCoord.xy), m=textureSize(uA,0)-1; float h=-9.; for(int i=-2;i<=2;i++) h=max(h,texelFetch(uA,clamp(c+uDir*i,ivec2(0),m),0).r); o=vec4(h); }`
 
 /** de ce relevé, la part de ciel que voit chaque point du sol : l'ombre douce au pied des murs */
 export const FS_VOUTE = /* glsl */ `#version 300 es
@@ -383,6 +395,18 @@ vec3 corolles(vec2 W, float h){ float k=bruit(W*.075+vec2(5.,60.))*1.5-.25+(h-.5
   return k<.56?vec3(.6,.34,.66):vec3(.82,.52,.07); }
 float floraison(){ return uSec<.4?1.:uSec>.9?.6:uSec>.6?.5:0.; }
 `
+/** la teinte du pré, peinte une fois pour toute la prairie : une lecture au lieu de seize. Hors de la carte, on la calcule. Demande BRUIT et PRE. */
+const TEINTE_DU_PRE = /* glsl */ `
+uniform sampler2D uPrairie;
+vec3 pre(vec2 W){ if(max(abs(W.x),abs(W.y))<84.){ vec3 c=textureLod(uPrairie,W/170.+.5,0.).rgb; return c*c; }
+  float n2=fbm(W*.55+9.); return verdure(fbm(W*.07),n2,fbm(W*2.1+3.),nappes(W,n2)); }
+`
+export const FS_PRAIRIE = /* glsl */ `#version 300 es
+precision highp float; in vec2 vQ; out vec4 o; uniform vec3 uHerbeA, uHerbeB; uniform float uSec;
+${BRUIT}
+${PRE}
+void main(){ vec2 W=(vQ-.5)*170.; float n2=fbm(W*.55+9.); o=vec4(sqrt(max(verdure(fbm(W*.07),n2,fbm(W*2.1+3.),nappes(W,n2)),0.)),1.); }`
+
 /** un brin : il prend le soleil debout, le laisse passer en jaune quand on regarde vers lui, et son pied reste dans l'ombre des autres. Demande CIEL et LUMIERE. */
 export const BRIN = /* glsl */ `
 vec3 brin(vec3 A, vec3 N, vec3 V, float s, float h, float pied, float petale){
@@ -403,8 +427,8 @@ vec3 brin(vec3 A, vec3 N, vec3 V, float s, float h, float pied, float petale){
  * ni pierre, ni étoffe, ni tuile. LOIN : passé trente mètres, ce qui tient dans un pixel — le grain, la profondeur des
  * joints, l'arête émoussée, la lèvre d'un enduit — ne se calcule plus.
  */
-const fsScene = (...options: ('SOLIDE' | 'ARBRE' | 'LOIN')[]) => /* glsl */ `#version 300 es
-${options.map((o) => `#define ${o}\n`).join('')}${options.includes('ARBRE') || options.includes('LOIN') ? '#define SIMPLE\n' : ''}precision highp float; precision highp sampler2DShadow; precision highp sampler2DArray;
+const fsScene = (...options: ('SOLIDE' | 'ARBRE' | 'LOIN' | 'PAVE')[]) => /* glsl */ `#version 300 es
+${options.map((o) => `#define ${o}\n`).join('')}${options.some((o) => o !== 'SOLIDE') ? '#define SIMPLE\n' : ''}precision highp float; precision highp sampler2DShadow; precision highp sampler2DArray;
 in vec3 vP; in vec3 vN; in vec4 vC; in vec2 vUv; in vec3 vTeinte; flat in int vMat; flat in int vFil; flat in int vBeni; in float vPh; flat in float vFondu; in vec2 vRive; flat in int vLot;
 out vec4 o;
 uniform vec3 uOeil; uniform vec2 uBeni; // l'égide et l'ardeur, tant qu'elles durent
@@ -425,6 +449,8 @@ ${REBOND}
 ${MOUILLURE}
 ${COUVRE}
 ${HERBIER}
+// fbm, ou s tant qu'elle ne le dépasse pas : pour qui ne commence qu'à ce seuil, une lecture ou deux suffisent le plus souvent
+float fbmDes(vec2 p, float s){ float v=.5*bruit(p); if(v+.4375<=s) return s; v+=.25*bruit(p*2.03+vec2(17.1,9.7)); if(v+.1875<=s) return s; v+=.125*bruit(p*4.12+vec2(51.8,29.4)); return v+.0625<=s?s:v+.0625*bruit(p*8.37+vec2(122.3,69.4)); }
 // trois octaves suffisent aux taches et aux souillures : la matière cuite apporte le fin
 float fb2(vec2 p){ return .6*bruit(p)+.28*bruit(p*2.13+vec2(17.1,9.7))+.12*bruit(p*4.7+vec2(51.8,29.4)); }
 void main(){
@@ -486,15 +512,15 @@ void main(){
   float spec=.03, emis=0., trans=0., ao=1., alpha=1., metal=0., mince=0.;
   vec2 W=vP.xz;
   // ce qui surplombe ce point : un avant-toit, la crête du mur, ou rien
-  vec4 toit=textureLod(uToits,enToits(W+Ng.xz*.16),0.); vec4 ici=textureLod(uToits,enToits(W-Ng.xz*.07),0.);
+  vec4 toit=textureLod(uToits,enToits(W+Ng.xz*.16),0.);
   float vou=textureLod(uVoute,enToits(W+Ng.xz*.3),0.).r;
   bool dedans=max(abs(W.x),abs(W.y))<TOITS_U*.49;
   float pied=dedans?max(vP.y-toit.b,0.):9.;           // hauteur au-dessus du sol
   float abri=dedans?toit.r-vP.y:-1.;                  // positif : quelque chose nous couvre
-#ifdef SIMPLE
+#if defined(SIMPLE) && !defined(PAVE)
   vec2 couv=dedans?couvert(toit.r-vP.y):vec2(0.);
 #else
-  vec2 couv=!dedans?vec2(0.):max(dot(dPx,dPx),dot(dPy,dPy))>.0064?couvert(toit.r-vP.y):couvre(W+Ng.xz*.16,vP.y); // l'ombre qu'il fait, et la pluie qu'il arrête
+  vec2 couv=!dedans?vec2(0.):toit.g-vP.y<=.15?vec2(0.):max(dot(dPx,dPx),dot(dPy,dPy))>.0064?couvert(toit.r-vP.y):couvre(W+Ng.xz*.16,vP.y); // l'ombre qu'il fait, et la pluie qu'il arrête
 #endif
   float mur=1.-smoothstep(.25,.6,abs(Ng.y));
 
@@ -528,7 +554,7 @@ void main(){
     // le soleil et la pluie n'ont pas la main égale
     A*=mix(vec3(.8,.765,.71),vec3(1.09,1.05,.99),smoothstep(.24,.74,n1)); A*=.93+.14*n2;
     // coulures sous l'avant-toit, sous la crête, sous un appui
-    float dessus=max(abri,dedans?ici.r-vP.y:-1.); if(vLot==15||dessus>.04&&dessus<2.8){ float file=bruit(vec2(vUv.x*5.5+uGraine*9.,vUv.y*.22))*.6+bruit(vec2(vUv.x*19.,vUv.y*.5))*.4;
+    float dessus=max(abri,dedans?textureLod(uToits,enToits(W-Ng.xz*.07),0.).r-vP.y:-1.); if(vLot==15||dessus>.04&&dessus<2.8){ float file=bruit(vec2(vUv.x*5.5+uGraine*9.,vUv.y*.22))*.6+bruit(vec2(vUv.x*19.,vUv.y*.5))*.4;
     float coule=smoothstep(.4,.8,file)*smoothstep(2.8,.1,dessus)*step(.04,dessus); if(vLot==15) coule=max(coule,smoothstep(.22,.62,file)*smoothstep(1.2,.0,(1.-vRive.y)*ech.y)*smoothstep(0.,.1,bord.x)); A*=1.-vec3(.4,.45,.52)*coule*mur*us*.85; }
     // l'humidité remonte, et laisse son liseré de sel ; la boue du pied, éclaboussée par les pluies
     float hu=pied+(n2-.5)*.7-n1*.35, boue=smoothstep(.6,-.05,hu)*mur; A*=1.-smoothstep(.42,.3,hu)*mur*us*vec3(.15,.17,.19); A*=1.+smoothstep(.12,.0,abs(hu-.42))*mur*us*.09; A=mix(A,A*vec3(.6,.49,.36),boue*.65*us);
@@ -563,10 +589,10 @@ void main(){
     // vUv.x : une dalle de place, plutôt qu'un pavé, et son hasard ; vC.a : ce que les pas ont poli
     A*=vTeinte; float n1=fbm(W*1.7+3.), poli=clamp(vC.a,0.,1.), large=step(.05,vUv.x); A*=mix(vec3(.8,.79,.77),vec3(1.1,1.06,1.),smoothstep(.25,.7,n1));
     float bas=smoothstep(.95,.55,Ng.y)*(vUv.x<-.5?.3:1.); A=mix(A,vec3(.16,.105,.055)*(.7+.6*n1),bas*.55); // un caillou roulé n'a pas de flanc à salir
-    float mou=smoothstep(.6,.78,fbm(W*.8+17.)+bas*.12-poli*.16); A=mix(A,vec3(.1,.13,.04),mou*.42);
+    float dm=bas*.12-poli*.16, mou=smoothstep(.6,.78,fbmDes(W*.8+17.,.6-dm)+dm); A=mix(A,vec3(.1,.13,.04),mou*.42);
     // la veine du calcaire, et la poussière blonde que le vent laisse sur les dalles
-    float vei=fbm(vec2(dot(W,vec2(cos(vUv.x*37.),sin(vUv.x*37.)))*1.3,dot(W,vec2(-sin(vUv.x*37.),cos(vUv.x*37.)))*7.)+vUv.x*91.);
-    A*=1.+large*(.22*(vei-.5)); A=mix(A,A*vec3(1.08,.98,.84),large*smoothstep(.5,.75,fbm(W*.9+51.))*.6);
+    if(large>0.){ float an=vUv.x*37., vei=fbm(vec2(dot(W,vec2(cos(an),sin(an)))*1.3,dot(W,vec2(-sin(an),cos(an)))*7.)+vUv.x*91.);
+    A*=1.+.22*(vei-.5); A=mix(A,A*vec3(1.08,.98,.84),smoothstep(.5,.75,fbmDes(W*.9+51.,.5))*.6); }
     spec=.05+.03*poli; rug*=mix(.86-.2*poli,1.,bas); creux*=1.-.45*bas; // entre deux pierres, le ciel ne se voit qu'à moitié
 #ifndef SOLIDE
   } else if(vMat==15&&vC.a>.002){
@@ -650,7 +676,8 @@ void main(){
 
   // ── la lumière
   vec3 L=uSoleil; float nl=dot(N,L);
-  float s=dot(Ng,L)*sens>-.25||trans>0.||vMat==7?ombre(vP,vMat==9?L*2.:Ng*sens):0.;
+  // une face que le soleil ne frappe pas n'a pas d'ombre à chercher
+  float s=nl>0.&&dot(Ng,L)*sens>-.25||trans>0.||vMat==7?ombre(vP,vMat==9?L*2.:Ng*sens):0.;
 #ifndef LOIN
   // en lumière rasante, chaque pierre fait de l'ombre à sa voisine
   if(uQualite>0&&pres>0.&&s>0.&&Lt.z>.02&&(vMat<6&&vMat>0||vMat==13||vMat==6)){ float n=length(Lt.xy); vec2 d=Lt.xy/n*K.xy; float p=Lt.z/n, h=0.;
@@ -683,10 +710,32 @@ void main(){
 #endif
   o=vec4(serrer(voiler(col,V,dist,uBrume)),alpha);
 }`
+/**
+ * Ce qu'un programme sait d'avance de ce qu'il peindra : la question dont on connaît la réponse disparaît de son texte.
+ * Le pilote n'y peut rien de lui-même, une matière lui est un nombre quelconque ; et chaque question gardée se paie à
+ * chaque pixel, posée ou non. Un pavé peint par le programme des murs coûtait une fois et demie le sien.
+ */
+const restreindre = (src: string, mats: readonly number[], fils: readonly number[]): string => {
+  const [[, mat], [, fil]] = ([['vMat', mats], ['vFil', fils]] as const).map(([nom, l]) => {
+    src = src.replace(new RegExp(`${nom}([=!]=)(\\d+)`, 'g'), (q, op: string, n: string) => (l.includes(+n) ? q : `${op !== '=='}`))
+    return [nom, l.length === 1 ? l[0] : null] as const
+  })
+  if (mat !== null) src = src.replace('flat in int vMat;', `const int vMat=${mat};`)
+  if (fil !== null) src = src.replace('flat in int vFil;', `const int vFil=${fil};`)
+  return mats.length === 2 ? src.replace('COUCHE[vMat]', `(vMat==${mats[0]}?COUCHE[${mats[0]}]:COUCHE[${mats[1]}])`) : src
+}
+/** ce que peint FS_SOLIDE ; le pavé a son programme, voir PAVE dans morceaux.ts */
+export const MATS_SOLIDE: readonly number[] = [MAT.UNI, MAT.ENDUIT, MAT.PIERRE, MAT.MOELLON, MAT.TUILE, MAT.BOIS, MAT.CHAUME, MAT.MARBRE, MAT.TISSU, MAT.BRONZE, MAT.SOL, MAT.ROCHE, MAT.FENETRE]
+const FILS = [0, 1, 2, 3, 4, 5, 6, 7]
 export const FS_SCENE = fsScene()
-export const FS_ARBRE = fsScene('ARBRE')
-export const FS_SOLIDE = fsScene('SOLIDE')
-export const FS_SOLIDE_LOIN = fsScene('SOLIDE', 'LOIN')
+/** ce qui marche, vole ou navigue : ni feuille, ni fleur, ni brin, ni pavé, ni terre */
+export const MATS_GENS: readonly number[] = Object.values(MAT).filter((m) => ![MAT.FEUILLE, MAT.PETALE, MAT.HERBE, MAT.PAVE, MAT.SOL].some((n) => n === m))
+export const FS_GENS = restreindre(FS_SCENE, MATS_GENS, FILS)
+export const FS_ARBRE = restreindre(fsScene('ARBRE'), [MAT.FEUILLE, MAT.BOIS], FILS.slice(0, 5))
+export const FS_SOLIDE = restreindre(fsScene('SOLIDE'), MATS_SOLIDE, FILS)
+export const FS_SOLIDE_LOIN = restreindre(fsScene('SOLIDE', 'LOIN'), MATS_SOLIDE, FILS)
+/** les pavés, les dalles, les galets : la moitié de l'image dès que l'on marche en ville */
+export const FS_PAVE = restreindre(fsScene('SOLIDE', 'PAVE'), [MAT.PAVE], [0])
 
 /** au sol, les coordonnées de matière sont celles du monde */
 const lire = (c: keyof typeof ETENDUE) => `vec4 a${c}=texture(uMatA,vec3(W*${f1(ETENDUE[c][0])},C_${c})), n${c}=texture(uMatN,vec3(W*${f1(ETENDUE[c][0])},C_${c}));`
@@ -881,14 +930,14 @@ ${PLACER_FIXE}
 ${BRUIT}
 ${OMBRE_SOMMET}
 ${PRE}
+${TEINTE_DU_PRE}
 out vec3 vP; out vec3 vA; out vec3 vN; out vec4 vH; // hauteur dans la touffe, clarté du pied, 1 pour un pétale, part de soleil
 void main(){
   deballer(); vec3 P,N; placer(P,N); vec2 W=iPos.xz; float g=fract(iAnim.x*3.7);
   // le blé garde sa couleur et se voit de partout ; le reste, passé la portée, rentre dans le sol au lieu de disparaître d'un coup
   bool ble=iCol.r>1.5; float d=length(uOeil-iPos.xyz); if(!ble) P.y-=(P.y-iPos.y)*smoothstep(uPortee*(.55+.35*g),uPortee*(.65+.35*g),d);
-  float n1=fbm(W*.07), n2=fbm(W*.55+9.), n3=fbm(W*2.1+3.); vec4 q=nappes(W,n2);
   // une teinte blanche prend la couleur du pré ; toute autre est celle d'un épi ou d'une tige morte
-  vec3 propre=pow(aCol.rgb,vec3(2.2)), h=mix(propre,verdure(n1,n2,n3,q)*(.84+.34*g),ble?0.:step(.985,min(aCol.r,aCol.b)));
+  vec3 h=!ble&&min(aCol.r,aCol.b)>=.985?pre(W)*(.84+.34*g):pow(aCol.rgb,vec3(2.2));
   if(ble) h*=mix(vec3(.9,.86,.8),vec3(1.1,1.08,1.),bruit(W*.6+3.));
   vA=mix(h*mix(.8,1.22,aCol.a),vec3(.8,.85,.93),uNeige*smoothstep(.35,1.,aCol.a)*.55)*(1.-uMouille*.3); vN=N; vP=P;
   vH=vec4(aCol.a,mix(ble?.42:.36,1.,smoothstep(0.,ble?.75:.6,aCol.a)),ble&&uSec>.6?.42:0.,ombreSommet(P+vec3(0.,.02,0.))); gl_Position=uVP*vec4(P,1.);
@@ -902,13 +951,13 @@ ${PLACER_FIXE}
 ${BRUIT}
 ${OMBRE_SOMMET}
 ${PRE}
+${TEINTE_DU_PRE}
 out vec3 vP; out vec3 vA; out vec3 vN; out vec4 vH; // hauteur dans la touffe, clarté du pied, 1 pour un pétale, part de soleil
 void main(){
   deballer(); vec3 P,N; placer(P,N); vec2 W=iPos.xz; float g=fract(iAnim.x*3.7), d=length(uOeil-iPos.xyz);
   P=mix(P,iPos.xyz-vec3(0.,.02,0.),smoothstep(uPortee*(.6+.3*g),uPortee*(.7+.3*g),d));
   vec2 e=P.xz-uPied.xz; float le=length(e), foule=smoothstep(.5,.12,le)*step(abs(iPos.y-uPied.y),.4)*aCol.a; P.xz+=e/max(le,.03)*foule*.22; P.y-=(P.y-iPos.y)*foule*.7;
-  float pet=step(17.,aMat.x), n1=fbm(W*.07), n2=fbm(W*.55+9.), n3=fbm(W*2.1+3.);
-  vec3 h=verdure(n1,n2,n3,nappes(W,n2)); h=mix(h,vec3(.46,.36,.15),uSec*.4*smoothstep(.4,.95,g));
+  float pet=step(17.,aMat.x); vec3 h=pet>0.?vec3(0.):pre(W); h=mix(h,vec3(.46,.36,.15),uSec*.4*smoothstep(.4,.95,g));
   vec3 A=mix(h*aCol.rgb*mix(.82,1.3,aCol.a),pow(aCol.rgb,vec3(2.2))*iCol.rgb,pet); A=mix(A,vec3(.8,.85,.93),uNeige*smoothstep(.3,1.,aCol.a)*.6)*(1.-uMouille*.25);
   // au pied, tiges et feuilles se font de l'ombre : c'est elle qui assoit la touffe
   vA=A; vN=N; vP=P; vH=vec4(aCol.a,mix(mix(.2,1.,smoothstep(0.,.16,P.y-iPos.y)),1.,pet*.85),pet,ombreSommet(P+vec3(0.,.03,0.))); gl_Position=uVP*vec4(P,1.);
@@ -1025,12 +1074,13 @@ void main(){ float y=uDort>.5?0.:sin(uT*.9+aP.x*.3+aP.z*.2)*.07; vP=aP.xyz+vec3(
 /** combien de coques l'eau connaît : elle s'y brise, et les reflète */
 export const COQUES_MAX = 7
 
-export const FS_EAU = /* glsl */ `#version 300 es
+/** trois eaux, trois programmes : 0 la mer, 1 l'eau d'un fossé, 2 un fleuve. Réunies, chacune payait le chemin des deux autres : un tiers de plus */
+const fsEau = (dort: 0 | 1 | 2) => /* glsl */ `#version 300 es
 precision highp float;
 precision highp sampler2DShadow;
 in vec3 vP; in float vF; out vec4 o;
 uniform vec3 uOeil; uniform float uT, uBrume;
-uniform vec3 uAmbHaut; uniform int uNbFeux; uniform vec4 uFeux[24]; uniform float uDort; // 0 la mer, 1 l'eau d'un fossé, 2 un fleuve
+uniform vec3 uAmbHaut; uniform int uNbFeux; uniform vec4 uFeux[24]; const int DORT=${dort};
 uniform float uQuai; uniform int uNbCoques; uniform vec4 uCoques[${COQUES_MAX}]; uniform vec3 uBaux[${COQUES_MAX}]; // x, z, lacet, demi-longueur ; demi-largeur à l'eau, hauteur du bord, 1 s'il fait route
 ${BRUIT}
 ${PLAGE}
@@ -1048,7 +1098,7 @@ vec4 vagues(vec2 p, float px){
 /** la dentelle que laisse une lame : des mailles qui s'ouvrent */
 float dentelle(vec2 p){ float a=abs(bruit(p*1.9)*2.-1.), b=abs(bruit(p*4.3+11.)*2.-1.), c=abs(bruit(p*9.7+5.)*2.-1.); return smoothstep(.42,.98,1.-a*.42-b*.34-c*.3); }
 // k : finesse et force du reflet, lueur autour
-vec3 braises(vec3 V, vec3 N, vec3 k){ vec3 c=vec3(0);
+vec3 braises(vec3 V, vec3 N, vec3 k){ vec3 c=vec3(0); if(uNuit<=0.) return c; // en plein jour, aucun feu ne se mire
   for(int i=0;i<uNbFeux;i++){ vec3 d=uFeux[i].xyz-vP; float q2=dot(d,d); if(q2>700.) continue;
     vec3 r=normalize(reflect(-V,N)); c+=vec3(1.,.5,.18)*uNuit*(pow(max(dot(r,normalize(d)),0.),k.x)*k.y/(3.+q2*.12)+k.z/(q2+4.)); }
   return c; }
@@ -1081,8 +1131,8 @@ vec4 vive(vec3 V, float dist){
 void main(){
   if(vF<-.02) discard;
   vec3 V=uOeil-vP; float dist=length(V); V/=dist; vec2 p=vP.xz;
-  if(uDort>1.5){ vec4 d=vive(V,dist); o=vec4(serrer(voiler(d.rgb,V,dist,uBrume)),d.a); return; }
-  if(uDort>.5){ vec4 d=dormante(V,dist); o=vec4(serrer(voiler(d.rgb,V,dist,uBrume)),d.a); return; }
+  if(DORT==2){ vec4 d=vive(V,dist); o=vec4(serrer(voiler(d.rgb,V,dist,uBrume)),d.a); return; }
+  if(DORT==1){ vec4 d=dormante(V,dist); o=vec4(serrer(voiler(d.rgb,V,dist,uBrume)),d.a); return; }
   // ── la surface : les risées la foncent par plaques, la côte la calme
   float px=dist*.0009/max(V.y,.02), ris=smoothstep(.32,.7,bruit(p*.038+vec2(uT*.025,-uT*.02))*.6+bruit(p*.011+7.)*.4);
   float force=mix(.3,.64,ris)*mix(.35,1.,smoothstep(.1,3.,vF)); vec4 v=vagues(p,px); vec2 n=v.yz*force; float s2=.0026+v.w*force*force;
@@ -1135,6 +1185,9 @@ void main(){
   S+=braises(V,N,vec3(70.,6.,.25))*(1.-ec1);
   A=clamp(A*smoothstep(-.02,.03,vF),.004,1.); o=vec4(serrer(voiler(S/max(A,.12),V,dist,uBrume)),A);
 }`
+export const FS_EAU = fsEau(0)
+export const FS_DOUVE = fsEau(1)
+export const FS_FLEUVE = fsEau(2)
 
 /** particules : fumées, poussières, étincelles - des disques bruités face à l'œil */
 export const VS_PART = /* glsl */ `#version 300 es
@@ -1209,7 +1262,8 @@ void main(){ float f=abs(vA), u=min(abs(vU),1.), c=smoothstep(.24,.08,u), h=pow(
 /** occlusion ambiante en espace écran, à demi-résolution */
 export const FS_SSAO = /* glsl */ `#version 300 es
 precision highp float; in vec2 vQ; out vec4 o; uniform sampler2D uProf; uniform mat4 uInvP; uniform mat4 uP;
-vec3 pos(vec2 q){ float z=texture(uProf,q).r; vec4 p=uInvP*vec4(vec3(q,z)*2.-1.,1.); return p.xyz/p.w; }
+// l'inverse d'une perspective est presque vide : on n'en calcule que ce qui compte
+vec3 pos(vec2 q){ float z=textureLod(uProf,q,0.).r*2.-1.; return vec3((q*2.-1.)*vec2(uInvP[0][0],uInvP[1][1]),uInvP[3][2])/(uInvP[2][3]*z+uInvP[3][3]); }
 float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 void main(){
   vec3 P=pos(vQ); if(-P.z>220.){ o=vec4(1.,1.,.5,1); return; }
@@ -1217,17 +1271,17 @@ void main(){
   vec3 a=pos(vQ+vec2(t.x,0))-P, a2=P-pos(vQ-vec2(t.x,0)); vec3 b=pos(vQ+vec2(0,t.y))-P, b2=P-pos(vQ-vec2(0,t.y));
   vec3 N=normalize(cross(abs(a.z)<abs(a2.z)?a:a2,abs(b.z)<abs(b2.z)?b:b2));
   // deux portées d'un coup : le contact au centre de la spirale, le volume à son bord
-  float R=clamp(-P.z*.035,.7,2.6); float s=0., arete=0.; float an=h21(gl_FragCoord.xy)*6.283;
-  for(int i=0;i<16;i++){ float f=(float(i)+.6)/16.; f*=f; float g=an+float(i)*2.39996;
-    vec2 d=vec2(cos(g),sin(g))*(f*R+.03)*vec2(uP[0][0],uP[1][1])/(-P.z)*.5; vec3 v=pos(vQ+d)-P; float l=dot(v,v), n=dot(v,N);
-    float pr=smoothstep(R*R*1.6,0.,l); s+=max(0.,n+.0015*P.z)/(sqrt(l)+.02)*pr; arete+=max(0.,-n-.004)/(sqrt(l)+.02)*step(l,.12); }
-  o=vec4(pow(clamp(1.-s/16.*1.9,0.,1.),1.25),-P.z/300.,clamp(.5+arete*.05,0.,1.),1);
+  float R=clamp(-P.z*.035,.7,2.6), s=0., an=h21(gl_FragCoord.xy)*6.283; vec2 d=vec2(cos(an),sin(an)), k=vec2(uP[0][0],uP[1][1])/(-P.z)*.5;
+  // d'un pas au suivant la spirale tourne de l'angle d'or : on la tourne, sans repasser par le sinus
+  for(int i=0;i<16;i++,d=mat2(-.73736,.67549,-.67549,-.73736)*d){ float f=(float(i)+.6)/16.; f*=f;
+    vec3 v=pos(vQ+d*(f*R+.03)*k)-P; float l=dot(v,v); s+=max(0.,dot(v,N)+.0015*P.z)/(sqrt(l)+.02)*smoothstep(R*R*1.6,0.,l); }
+  o=vec4(pow(clamp(1.-s/16.*1.9,0.,1.),1.25),-P.z/300.,0.,1.);
 }`
 export const FS_FLOU = /* glsl */ `#version 300 es
 precision highp float; in vec2 vQ; out vec4 o; uniform sampler2D uA; uniform vec2 uDir;
-void main(){ vec4 c=texture(uA,vQ); vec2 s=c.rb*.3; float w=.3;
-  for(int i=-3;i<=3;i++){ if(i==0) continue; vec4 q=texture(uA,vQ+uDir*float(i)); float k=exp(-float(i*i)*.14)*.3*exp(-abs(q.g-c.g)*600./(1.+c.g*60.)); s+=q.rb*k; w+=k; }
-  s/=w; o=vec4(s.x,c.g,s.y,1); }`
+void main(){ vec2 c=textureLod(uA,vQ,0.).rg; float s=c.r*.3, w=.3, p=600./(1.+c.g*60.);
+  for(int i=1;i<4;i++){ float f=exp(-float(i*i)*.14)*.3; vec2 d=uDir*float(i), a=textureLod(uA,vQ-d,0.).rg, b=textureLod(uA,vQ+d,0.).rg, k=f*exp(-abs(vec2(a.g,b.g)-c.g)*p); s+=dot(vec2(a.r,b.r),k); w+=k.x+k.y; }
+  o=vec4(s/w,c.g,0.,1.); }`
 export const FS_SEUIL = /* glsl */ `#version 300 es
 precision highp float; in vec2 vQ; out vec4 o; uniform sampler2D uA; uniform float uSeuil;
 ${PLAGE}
@@ -1235,9 +1289,28 @@ void main(){ vec2 t=1./vec2(textureSize(uA,0)); vec4 c=vec4(0);
   // -1 : l'image compressée s'ouvre ; 0 : simple réduction, l'éclat va dans l'alpha ; au-dessus, le seuil des éclats
   for(int i=0;i<4;i++){ vec3 s=texture(uA,vQ+(vec2(i&1,i>>1)*2.-1.)*t).rgb; if(uSeuil<0.) s=ouvrir(s); s=min(s,vec3(12.)); float l=max(s.r,max(s.g,s.b)), k=smoothstep(uSeuil,uSeuil*2.4,l); c+=uSeuil>0.?vec4(s*k,1.):vec4(s,l*smoothstep(1.2,3.2,l)); }
   o=c*.25; }`
-export const FS_FLOUG = /* glsl */ `#version 300 es
+/**
+ * Une cloche de neuf points, floutée `n` fois : deux passages d'une petite cloche valent un passage de leur produit,
+ * et chaque passage de moins épargne à une puce de téléphone de ranger puis de reprendre une image.
+ */
+export function cloche(n: number): [ecart: number, poids: number][] {
+  const une = [0.0703 * 0.23, 0.0703 * 0.77, 0.316 * 0.385, 0.316 * 0.615]
+  const petite = [...une, 0.227, ...[...une].reverse()]
+  let l = [1]
+  for (let k = 0; k < n; k++) l = Array.from({ length: l.length + 8 }, (_, i) => petite.reduce((s, p, j) => s + p * (l[i - j] ?? 0), 0))
+  const c = l.length >> 1
+  // la carte sait moyenner deux points voisins : une lecture entre eux, au bon endroit, en vaut deux
+  const r: [number, number][] = [[0, l[c]]]
+  for (let i = 1; i <= c; i += 2) {
+    const [a, b] = [l[c + i], l[c + i + 1] ?? 0]
+    r.push([i + b / (a + b), a + b])
+  }
+  return r
+}
+export const fsFlouG = (n: number): string => /* glsl */ `#version 300 es
 precision highp float; in vec2 vQ; out vec4 o; uniform sampler2D uA; uniform vec2 uDir;
-void main(){ o=texture(uA,vQ)*.227+(texture(uA,vQ+uDir*1.385)+texture(uA,vQ-uDir*1.385))*.316+(texture(uA,vQ+uDir*3.23)+texture(uA,vQ-uDir*3.23))*.0703; }`
+vec4 deux(float e){ return textureLod(uA,vQ+uDir*e,0.)+textureLod(uA,vQ-uDir*e,0.); }
+void main(){ o=${cloche(n).map(([e, p]) => (e ? `deux(${e.toFixed(5)})*${p.toFixed(6)}` : `textureLod(uA,vQ,0.)*${p.toFixed(6)}`)).join('+')}; }`
 
 /** le flou que mérite une profondeur : à vingt-cinq mètres tout est encore net */
 const NETTETE = /* glsl */ `float flouDe(float z, float zl){ return z>.99999?0.:max(smoothstep(28.,160.,zl)*.55,smoothstep(1.5,.5,zl)*.8); }`
@@ -1290,13 +1363,14 @@ vec3 cerne(vec3 c, float zl){
   // une corde, un pot isolé ne font pas un bord : il faut plusieurs voisins d'accord ; s'ils le sont presque tous, ce n'est qu'un jour entre deux poteaux
   float jour=1.-smoothstep(.72,.9,loin), force=s.a/((pres+loin)*8.); vec3 t=mix(s.rgb/s.a,vec3(1.,.95,.82),smoothstep(.08,.3,pres));
   return mix(c,t,smoothstep(.08,.26,max(pres,loin))*jour*min(1.,force*1.1)); }`
-export const FS_FINAL = /* glsl */ `#version 300 es
+/** `cerne` : avec le liseré de l'édifice que l'on touche. Sans lui, un programme à part : ses trente lectures se payaient même quand rien n'était à cerner, plus de la moitié de la passe */
+const fsFinal = (cerne: boolean) => /* glsl */ `#version 300 es
 precision highp float; in vec2 vQ; out vec4 o;
-uniform sampler2D uA, uAO, uB1, uB2, uProf, uFlou, uRais; uniform vec2 uChamp, uPlans; uniform float uRayons, uExpo, uT, uNuit, uForceAO, uHalo, uPique; uniform vec3 uTeinte;
+uniform sampler2D uA, uAO, uB1, uB2, uProf, uFlou, uRais; uniform vec2 uChamp, uPlans; uniform float uRayons, uExpo, uT, uNuit, uForceAO, uHalo, uPique, uGrain; uniform vec3 uTeinte;
 ${PLAGE}
 float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 ${NETTETE}
-${CERNE}
+${cerne ? CERNE : ''}
 // courbe filmique (Hable) : un pied qui creuse les ombres, une épaule qui retient les blancs
 vec3 film(vec3 x){ return (x*(.22*x+.03)+.002)/(x*(.22*x+.3)+.06)-.0333; }
 void main(){
@@ -1328,7 +1402,9 @@ void main(){
   c=mix(c,l*vec3(.8,.97,1.28),uNuit*.38*(1.-smoothstep(.2,.7,l))*smoothstep(.12,-.06,c.r-max(c.g,c.b)));
   c+=(vec3(-.006,.002,.012)*(1.-smoothstep(0.,.45,l))+vec3(.012,.004,-.012)*smoothstep(.4,.95,l))*(1.-uNuit);
   vec2 v=vQ-.5; c*=1.-dot(v,v)*.38;
-  if(uTrait.x>0.) c=cerne(c,zl);
-  c+=(h21(gl_FragCoord.xy+fract(uT)*61.)-.5)/200.;
+  ${cerne ? 'c=cerne(c,zl);' : ''}
+  if(uGrain>0.) c+=(h21(gl_FragCoord.xy+fract(uT)*61.)-.5)/200.; // une image à agrandir reçoit son grain ensuite
   o=vec4(c,1.);
 }`
+export const FS_FINAL = fsFinal(false)
+export const FS_FINAL_CERNE = fsFinal(true)

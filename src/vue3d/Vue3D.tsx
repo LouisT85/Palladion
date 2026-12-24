@@ -13,7 +13,9 @@ import { embaucher, ouvrage } from './ouvrage'
 import { aborder, famille, invite, nouvelles, placeLibre, rapport, vivant, LIEU_DIT, type Cible, type Echange, type Geste } from './paroles'
 import { Doigts, regardRetenu, retenirRegard } from './doigts'
 import { contexte, journal } from './fluidite'
+import { Attente } from './Attente'
 import { Marques } from './marques'
+import { attendre } from './ouverture'
 import { Plan } from './Plan'
 import { LOIN, memePose, type But, type Mode, type Pose } from './regard'
 import { Relance } from './relance'
@@ -90,6 +92,7 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
   const etiquettes = useRef<Partial<Record<BuildingId, HTMLButtonElement | null>>>({})
   const pans = useRef<(HTMLDivElement | null)[]>([])
   const scene = useRef<Scene3D | null>(null)
+  const attente = useRef<HTMLDivElement>(null)
   const appel = useRef<HTMLButtonElement>(null)
   const rapide = useRef<HTMLButtonElement>(null)
   const [echange, setEchange] = useState<(Echange & { cible: Cible }) | null>(null)
@@ -187,7 +190,7 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
         arreter()
         return
       }
-      if (!sc.pret) return
+      if (!sc.pret) return attendre(attente.current, sc.ouverture)
       setPret(true)
       nommer(sc, b)
       marques.current?.image(sc, useGame.getState(), b.clientWidth, b.clientHeight)
@@ -809,7 +812,7 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
         />
       )}
       {auDoigt && !enPause && pret && !panne && mode === 'pied' && !creation && !echange && <Tactile regard={() => scene.current?.regard} debut={() => setRappel(false)} toucher={(e) => toucher.current(e.nativeEvent)} />}
-      {!pret && !panne && <div className="v3d-attente">On taille la pierre…</div>}
+      {!pret && !panne && <Attente mot="On taille la pierre…" boite={attente} />}
       {panne && (
         <div className="v3d-panne">
           <p>{panne.dit}</p>

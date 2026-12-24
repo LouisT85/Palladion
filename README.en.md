@@ -90,8 +90,8 @@ villagers strolling, an ox cart, goats, sheep, smoke and braziers.
 The village can now be explored **in 3D**. You compose your chief (outfit, build, hair, beard,
 headgear), then walk the city: talk to its people, watch the forge and the quarry at work, step
 into the temple, climb the ramparts and towers, stand in the middle of an assault. The chief
-**does not fight**. The engine is written for this game, in WebGL 2, with no 3D library and no
-image: shapes, materials and movements all come from code.
+**does not fight**. The engine is written for this game, in WebGL 2, with no ready-made 3D engine and no
+image: shapes, materials and movements all come from code. Its one loan is meshoptimizer, which lightens distant models.
 
 Left to right: the 2D map, the first 3D version, the current one.
 
@@ -230,6 +230,28 @@ panel redraws one frame in ten, so panels scroll smoothly (30 to over 130 frames
 background thread during an assault. The log now records the weather and when the game leaves the screen.
 
 ![Left, the detail the game stayed at on the phone; right, the one it should hold](docs/telephone-finesse.jpg)
+
+**Full quality on the phone** (25 December 2026). On a Galaxy S25 Ultra the game stayed at "low" quality, and dropped to "minimal" in
+the rain. Once rain was fixed, two causes remained. The opening benchmark was pessimistic: taken on a chip still asleep, with every
+shadow redrawn each frame, it then served as a permanent ceiling. It now wakes the chip and moves the camera, and is only a starting
+point: after twelve comfortable seconds the game tries one step up, judges it within two seconds and remembers what holds. And a frame
+cost too much. On a laptop's Intel UHD chip, level 3, 1560 × 720, camera walking:
+
+| One frame, in ms | Before | After |
+| --- | --- | --- |
+| "Low", behind the chief | 89 | 59 |
+| "Low", from the sky | 86 | 66 |
+| "High", behind the chief | 121 | 79 |
+| "High", from the sky | 108 | 84 |
+
+Before and after photos show no visible difference. Distant models are simplified by
+[meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT licence); each blade of grass is computed once, then read back; shadows read
+eight bytes per vertex instead of thirty-two, are painted one map at a time and only where they will show; on foot, whatever a wall hides
+is no longer sent to the graphics chip; each material has its own program; and an image computed smaller is enlarged along its edges
+instead of being stretched. The curtain now waits for distant models and a gauge shows progress. **The effect on the phone itself is
+still to be measured.**
+
+![The same places at "minimal", then at "high"](docs/telephone-haute.jpg)
 
 ![The phone, before and after: walls, assault, breach and end of an expedition](docs/telephone.jpg)
 
@@ -563,14 +585,14 @@ moves it. And every menu closes three ways: its **cross**, the **Esc** key, or a
 | **Content** | **41 dilemmas**, **55 missions** across 5 gated acts, **54 feats**, a campaign in 5 acts |
 | **Modes** | sandbox, **"The Fall" campaign**, **endless siege**, **weekly challenge** on a shared seed, plus **New Game +** |
 | **Time** | 4 seasons × 6 weathers, day/night cycle, ×1→×8 speeds, paused whenever you leave, harvests for up to 8 h away |
-| **Tests** | **1,945** Vitest tests and **7** end-to-end Playwright journeys |
+| **Tests** | **2,016** Vitest tests and **7** end-to-end Playwright journeys |
 | **Saves** | `localStorage`, 3 slots, text export/import - no server, no account |
 
 ## Stack
 
 - [Vite](https://vitejs.dev) + [React 18](https://react.dev) + TypeScript (strict)
 - [zustand](https://github.com/pmndrs/zustand) + immer for game state (4 Hz tick)
-- **SVG and WebGL 2 rendering, entirely by code** - zero external assets, zero graphics dependency
+- **SVG and WebGL 2 rendering, entirely by code** - zero external assets, a single graphics dependency, [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), to lighten distant models
 - 100% **Web Audio synthesised** sound - zero samples
 - No backend: playable as a static site, saves stay local
 

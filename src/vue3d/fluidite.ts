@@ -26,7 +26,7 @@ const ACOUP = 50
 
 /** ce qu'on lit d'une scène 3D, la cité comme l'expédition */
 export interface Source {
-  m: { gpu: number | null; qualite: number; puce: string; traine: { phase: number } | null }
+  m: { gpu: number | null; retour?: number | null; qualite: number; puce: string; traine: { phase: number } | null }
   dosage: { echelle: number; etalon?: unknown }
   regard: { mode: string; px: number; pz: number; allure: number }
 }
@@ -52,6 +52,8 @@ export interface Releve extends Contexte {
   cpu: number
   cpuPire: number
   gpu: number | null
+  /** faute de `gpu` : ce que la carte met à rendre une image, depuis qu'on a commencé à la commander */
+  retour?: number
   qualite: number
   echelle: number
   /** le chef : allure, plus grand pas et plus grand saut d'ondulation de la cape en une image */
@@ -112,6 +114,7 @@ export function resumer(releves: Releve[]) {
   return [...groupes].map(([situation, l]) => {
     const images = l.reduce((n, r) => n + r.images, 0)
     const gpu = l.flatMap((r) => (r.gpu === null ? [] : [r.gpu]))
+    const retour = l.flatMap((r) => r.retour ?? [])
     return {
       situation,
       images,
@@ -120,6 +123,7 @@ export function resumer(releves: Releve[]) {
       pire: Math.max(...l.map((r) => r.pire)),
       lentesPourCent: r1((l.reduce((n, r) => n + r.lentes, 0) / images) * 100),
       gpu: gpu.length ? r1(milieu(gpu)) : null,
+      ...(retour.length ? { retour: r1(milieu(retour)) } : {}),
     }
   })
 }
@@ -221,6 +225,7 @@ export class Fluidite {
         cpu: r1(this.cpus.reduce((a, b) => a + b, 0) / n),
         cpuPire: r1(Math.max(...this.cpus)),
         gpu: src.m.gpu === null ? null : r1(src.m.gpu),
+        ...(src.m.retour ? { retour: r1(src.m.retour) } : {}),
         qualite: src.m.qualite,
         echelle: src.dosage.echelle,
         allure: r2(src.regard.allure),

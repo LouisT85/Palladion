@@ -95,7 +95,7 @@ Le village se visite désormais **en 3D**. Vous composez votre chef (tenue, carr
 barbe, parure), puis vous marchez dans la cité : parler aux habitants, regarder travailler la
 forge et la carrière, entrer dans le temple, monter aux remparts et aux tours, vous tenir au
 milieu d'un assaut. Le chef **ne combat pas**. Le moteur est écrit pour ce jeu, en WebGL 2, sans
-bibliothèque 3D ni image : formes, matières et mouvements sortent du code.
+moteur 3D tout fait ni image : formes, matières et mouvements sortent du code. Seul emprunt, meshoptimizer, qui allège les modèles vus de loin.
 
 De gauche à droite : la carte 2D, la première 3D, la version actuelle.
 
@@ -308,6 +308,39 @@ pas encore la météo, mais la mesure sur une puce Intel ne laisse guère de dou
 - **le journal dit le temps qu'il fait**, et quand le jeu quitte l'écran ou y revient.
 
 ![À gauche, la finesse où le jeu restait sur le téléphone ; à droite, celle qu'il devrait tenir](docs/telephone-finesse.jpg)
+
+**La pleine qualité au téléphone** (25 décembre 2026). Sur un Galaxy S25 Ultra, le jeu restait en qualité « basse », et tombait en
+« minimale » sous la pluie. Deux raisons, une fois la pluie corrigée :
+
+- **la mesure du départ était pessimiste** : prise sur une puce encore endormie, toutes les ombres refaites à chaque image, elle
+  servait ensuite de plafond pour toujours. Elle réveille désormais la puce, fait marcher la caméra, et ce n'est plus qu'un point
+  de départ : après douze secondes à l'aise, le jeu essaie un cran plus beau, juge en deux secondes, et retient ce qui tient
+  (`dosage.ts`) ;
+- **une image coûtait trop cher**. Mesuré sur la puce Intel UHD d'un PC portable, au niveau 3, en 1560 × 720, caméra en marche :
+
+| Une image, en ms | Avant | Après |
+| --- | --- | --- |
+| « Basse », derrière le chef | 89 | 59 |
+| « Basse », du ciel | 86 | 66 |
+| « Haute », derrière le chef | 121 | 79 |
+| « Haute », du ciel | 108 | 84 |
+
+Ce qui a changé, sans différence visible sur les photos avant et après :
+
+- **les modèles de loin sont taillés par [meshoptimizer](https://github.com/zeux/meshoptimizer)** (licence MIT), qui garde les
+  silhouettes avec moins de triangles que l'ancienne méthode (`simplifie.ts`) ;
+- **chaque brin d'herbe se calcule une fois**, puis se relit ; la teinte du pré se peint une fois pour tous (`gazon.ts`) ;
+- **les ombres** lisent huit octets par sommet au lieu de trente-deux, se peignent une carte à la fois, et seulement là où elles se
+  verront : l'image la plus lourde à pied porte 188 000 triangles d'ombre au lieu de 342 000 au calme, 256 000 au lieu de 751 000
+  pendant un assaut (`flux.ts`, `tour.ts`, `champ.ts`, `carreaux.ts`) ;
+- **à pied, ce qu'un mur cache ne part plus à la carte** : un cinquième des triangles en moins (`pleins.ts`, `masque.ts`) ;
+- **chaque matière a son programme** : le pavé, les gens, la mer, la douve et le fleuve ne paient plus le calcul des autres ;
+- **l'image calculée en plus petit s'agrandit en suivant ses arêtes**, au lieu d'être étirée (`agrandir.ts`).
+
+L'ouverture prend le temps qu'il faut : le rideau attend que les modèles de loin soient prêts, et une jauge dit où l'on en est
+(`ouverture.ts`). La mesure de la carte n'a lieu qu'à la première visite. **L'effet sur le téléphone lui-même reste à mesurer.**
+
+![La même place en « minimale », et en « haute »](docs/telephone-haute.jpg)
 
 **Deux parties d'essai**, l'une au téléphone (748 × 330), l'autre à l'ordinateur, par des agents
 qui pilotaient un vrai navigateur, ont ensuite relevé une trentaine de défauts. Les plus gênants :
@@ -673,14 +706,14 @@ et ce qui le fait bouger. Et tout menu se referme de trois façons : sa **croix*
 | **Contenu** | **41 dilemmes**, **55 missions** en 5 actes verrouillés, **54 hauts faits**, campagne en 5 actes |
 | **Modes** | bac à sable, **campagne « La Chute »**, **siège sans fin**, **défi hebdomadaire** à graine partagée, plus **Nouvelle Partie +** |
 | **Temps** | saisons × 6 météos, cycle jour/nuit, vitesses ×1→×8, pause dès qu'on quitte le jeu, récoltes d'absence jusqu'à 8 h |
-| **Tests** | **1 945 tests** Vitest et **7 parcours** Playwright de bout en bout |
+| **Tests** | **2 016 tests** Vitest et **7 parcours** Playwright de bout en bout |
 | **Sauvegarde** | `localStorage`, 3 emplacements, export/import en texte - aucun serveur, aucun compte |
 
 ## Stack
 
 - [Vite](https://vitejs.dev) + [React 18](https://react.dev) + TypeScript (strict)
 - [zustand](https://github.com/pmndrs/zustand) + immer pour l'état du jeu (battement à 4 Hz)
-- Rendu **SVG et WebGL 2, entièrement par code** - zéro asset externe, zéro dépendance graphique
+- Rendu **SVG et WebGL 2, entièrement par code** - zéro asset externe, une seule dépendance graphique, [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), pour alléger les modèles vus de loin
 - Son 100 % **synthétisé en Web Audio** - zéro échantillon
 - Aucun backend : jouable en statique, sauvegarde locale
 

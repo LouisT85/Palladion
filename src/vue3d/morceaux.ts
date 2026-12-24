@@ -45,8 +45,11 @@ export interface Grille {
   z: number
 }
 
-/** ce que le programme des pleins ne sait pas peindre */
-const DECOUPE = new Set<number>([MAT.FEUILLE, MAT.FEU, MAT.TEINTE, MAT.HERBE, MAT.PETALE])
+/**
+ * Ce que le programme des pleins ne sait pas peindre. Le pavé non plus, bien qu'il soit plein : il a le sien
+ * (FS_PAVE), que prennent les modèles qui ne sont que pavés ; la vasque du port, seule, le mêle à autre chose.
+ */
+const DECOUPE = new Set<number>([MAT.FEUILLE, MAT.FEU, MAT.TEINTE, MAT.HERBE, MAT.PETALE, MAT.PAVE])
 /** le côté d'une case : plus près que cela, deux murs sont de la même maison */
 const CASE = 0.6
 /** en dessous, un morceau ne vaut pas qu'on le trie : il rejoint ceux de son quartier, de tant de mètres de côté */

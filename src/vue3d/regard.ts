@@ -116,6 +116,18 @@ export const VUES_TYPES: { ciel: Camera; pied: Camera } = {
   pied: { oeil: [2, 1.9, 6], cible: [-1, 0, 0], fov: 0.95 },
 }
 
+/** la même vue en marche, à la `k`-ième image : celle de qui court en cercle et regarde autour de lui, ou fait glisser la cité sous son doigt */
+export function promener(c: Camera, k: number): Camera {
+  const dist = Math.hypot(c.oeil[0] - c.cible[0], c.oeil[1] - c.cible[1], c.oeil[2] - c.cible[2])
+  // sept centimètres par image à pied, vingt du ciel
+  const [r, pas] = dist < 12 ? [1.6, 0.07] : [6, 0.2]
+  const a = (k * pas) / r
+  const [x, z] = [r * (Math.cos(a) - 1), r * Math.sin(a)]
+  const tour = dist < 12 ? 0.5 * Math.sin(k * 0.025) : 0
+  const [dx, dz] = [c.cible[0] - c.oeil[0], c.cible[2] - c.oeil[2]]
+  return { ...c, oeil: [c.oeil[0] + x, c.oeil[1], c.oeil[2] + z], cible: [c.oeil[0] + x + dx * Math.cos(tour) - dz * Math.sin(tour), c.cible[1], c.oeil[2] + z + dx * Math.sin(tour) + dz * Math.cos(tour)] }
+}
+
 export class Regard {
   pays: Pays = TROADE
   mode: Mode = 'survol'

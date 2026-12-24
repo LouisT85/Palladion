@@ -81,11 +81,17 @@ export interface Prise {
 }
 /** `couts` : une image à chaque échelon essayé ; `fil` : ce que le jeu met à la commander ; `nu` : la même, presque sans pixels. Le tout en ms */
 const rond = (v: number) => Math.round(v * 10) / 10
-type Etalon = Record<string, { echelon: number; couts: Record<string, number>; fil?: number; nu?: number }>
-function lireEtalon(cle: string): Etalon {
+/** `mp` : la taille de l'image mesurée, en millions de points de l'écran */
+type Etalon = Record<string, { echelon: number; mp: number; couts: Record<string, number>; fil?: number; nu?: number }>
+/**
+ * une mesure vaut pour une image à peu près de la même taille : une barre d'adresse qui se
+ * replie n'est pas un autre écran. Et une mesure un peu trop prudente vaut mieux qu'une autre attente
+ */
+const convient = (e: Etalon[string] | undefined, mp: number): boolean => !!e && mp < e.mp * 1.2 && mp > e.mp * 0.6
+function lireEtalon(puce: string): Etalon {
   try {
-    const l = JSON.parse(localStorage.getItem(CLE_ETALON) ?? '{}') as { cle?: string; vues?: Etalon }
-    return l.cle === cle && l.vues ? l.vues : {}
+    const l = JSON.parse(localStorage.getItem(CLE_ETALON) ?? '{}') as { puce?: string; vues?: Etalon }
+    return l.puce === `${ETALON}|${puce}` && l.vues ? l.vues : {}
   } catch {
     return {}
   }
@@ -137,24 +143,29 @@ export class Dosage {
   private tenu = 0
   /** ce que la mesure a trouvé pour chaque vue, et ce que coûte chaque échelon, en ms */
   etalon: Etalon = {}
+  private puce = ''
+  private mp = 0
   /** la part des images en retard, lissée, et depuis combien de secondes on tient cet échelon */
   private part = 0
   constructor(private m: Reglable) {}
 
   /**
    * Faut-il mesurer cette carte sur cet écran ? Non si c'est fait, si le joueur a choisi, si
-   * elle dit elle-même son temps, ou si ce n'est qu'un processeur qui dessine. `cle` : ce qui les distingue.
+   * elle dit elle-même son temps, ou si ce n'est qu'un processeur qui dessine. `points` : ceux de l'écran que l'image occupe.
    */
-  ignore(cle: string, vues: readonly string[]): boolean {
+  ignore(puce: string, points: number, vues: readonly string[]): boolean {
     if (this.m.chronometree || this.m.qualite < 1 || this.m.force || qualiteChoisie() !== 'auto') return false
-    this.etalon = lireEtalon(`${ETALON}|${cle}`)
-    return !vues.every((v) => this.etalon[v])
+    this.puce = puce
+    this.mp = Math.round(points / 1e4) / 100
+    const su = lireEtalon(puce)
+    this.etalon = Object.fromEntries(vues.filter((v) => convient(su[v], this.mp)).map((v) => [v, su[v]]))
+    return vues.some((v) => !this.etalon[v])
   }
   /**
    * Mesure chaque vue, un échelon par tour. `cadrer` donne aux cibles la taille de
    * l'échelon en cours ; `finir` attend que la carte ait tout rendu.
    */
-  *etalonner(cle: string, vues: readonly Prise[], cadrer: () => void, finir: () => void): Generator<void, void> {
+  *etalonner(vues: readonly Prise[], cadrer: () => void, finir: () => void): Generator<void, void> {
     const { m } = this
     const dernier = ECHELONS.length - 1
     const depart = Math.max(0, ECHELONS.findIndex(([q]) => q === m.qualite))
@@ -211,11 +222,12 @@ export class Dosage {
       const echelon = trancher(couts)
       this.graduer(echelon)
       this.echelle *= 0.3
-      this.etalon[vue] = { echelon, couts: Object.fromEntries([...couts].map(([i, ms]) => [ECHELONS[i].join(' x'), ms])), fil: rond(fil), nu: rond(chronometrer()) }
+      this.etalon[vue] = { echelon, mp: this.mp, couts: Object.fromEntries([...couts].map(([i, ms]) => [ECHELONS[i].join(' x'), ms])), fil: rond(fil), nu: rond(chronometrer()) }
       yield
     }
     try {
-      localStorage.setItem(CLE_ETALON, JSON.stringify({ cle: `${ETALON}|${cle}`, vues: this.etalon }))
+      // l'expédition et la cité se mesurent chacune à son tour : l'une n'efface pas l'autre
+      localStorage.setItem(CLE_ETALON, JSON.stringify({ puce: `${ETALON}|${this.puce}`, vues: { ...lireEtalon(this.puce), ...this.etalon } }))
     } catch {
       // stockage refusé : on mesurera de nouveau à la prochaine visite
     }

@@ -145,15 +145,15 @@ describe('le réglage automatique', () => {
 })
 
 /** une carte qui ne donne pas son temps, sous une horloge que l'on fait avancer nous-mêmes */
-function etalonner(cout: (palier: number, pixels: number) => number) {
+function etalonner(cout: (palier: number, pixels: number) => number, vues = ['pied', 'ciel'], points = 2.5e6) {
   const m = { qualite: 2, force: false, gpu: null as number | null, chronometree: false, regler: (q: number) => void (m.qualite = q), oublierMesures: () => {} }
   const d = new Dosage(m)
   let t = 0
   const horloge = vi.spyOn(performance, 'now').mockImplementation(() => t)
-  const mesurer = d.ignore('puce', ['pied', 'ciel'])
+  const mesurer = d.ignore('puce', points, vues)
   let images = 0
   const prise = (vue: string, k: number) => ({ vue, dessiner: () => { images++; t += cout(m.qualite, d.echelle ** 2) * k } })
-  if (mesurer) for (const _ of d.etalonner('puce', [prise('pied', 1), prise('ciel', 1.6)], () => {}, () => {})) void _
+  if (mesurer) for (const _ of d.etalonner(vues.map((v) => prise(v, v === 'pied' ? 1 : 1.6)), () => {}, () => {})) void _
   horloge.mockRestore()
   return { d, m, mesurer, images }
 }
@@ -215,6 +215,18 @@ describe('un téléphone, que l’on mesure à l’ouverture', () => {
   it('quand baisser ne rend rien, on garde ce qui est beau', () => {
     expect(trancher(new Map([[3, 21], [4, 20.4], [6, 20], [10, 19]]))).toBe(3)
     expect(trancher(new Map([[3, 40], [5, 24], [7, 15], [6, 11]]))).toBe(6)
+  })
+  it('la cité et l’expédition gardent chacune leur mesure, même si leurs images n’ont pas la même hauteur', () => {
+    expect(etalonner(puissant).mesurer).toBe(true)
+    expect(etalonner(puissant, ['expedition'], 2.9e6).mesurer).toBe(true)
+    expect(etalonner(puissant).mesurer).toBe(false)
+    expect(etalonner(puissant, ['expedition'], 2.9e6).mesurer).toBe(false)
+  })
+  it('une barre d’adresse qui se replie n’est pas un autre écran ; un écran deux fois plus grand, si', () => {
+    etalonner(puissant)
+    expect(etalonner(puissant, ['pied', 'ciel'], 2.8e6).mesurer).toBe(false)
+    expect(etalonner(puissant, ['pied', 'ciel'], 2.1e6).mesurer).toBe(false)
+    expect(etalonner(puissant, ['pied', 'ciel'], 5e6).mesurer).toBe(true)
   })
   it('on ne mesure qu’une fois, jamais une carte qui dit son temps, ni contre l’avis du joueur', () => {
     expect(etalonner(puissant).images).toBeGreaterThan(10)

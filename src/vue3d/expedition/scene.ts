@@ -451,12 +451,11 @@ export class SceneExpedition {
   /** comme dans la cité : la première fois, on mesure derrière le rideau ce que cette carte sait faire ici */
   private etalonner(ms: number, w: number, h: number, exp: ExpeditionEnCours): boolean {
     if (!this.essais) {
-      const cle = `${this.m.puce}|${Math.max(w, h)}x${Math.min(w, h)}@${devicePixelRatio}`
-      if (!this.dosage.ignore(cle, ['expedition'])) return true
+      if (!this.dosage.ignore(this.m.puce, w * h * devicePixelRatio ** 2, ['expedition'])) return true
       this.depuis ||= ms
       if (this.m.enTravaux && ms - this.depuis < 4000) return false
       this.tirer(ms, w, h, exp)
-      this.essais = this.dosage.etalonner(cle, [{ vue: 'expedition', dessiner: () => this.prise && this.m.rendre(this.prise.cam, this.amb, this.prise.t) }], () => this.m.dimensionner(...tailler(w, h, this.dosage.echelle, devicePixelRatio)), () => this.m.finir())
+      this.essais = this.dosage.etalonner([{ vue: 'expedition', dessiner: () => this.prise && this.m.rendre(this.prise.cam, this.amb, this.prise.t) }], () => this.m.dimensionner(...tailler(w, h, this.dosage.echelle, devicePixelRatio)), () => this.m.finir())
     }
     if (!this.essais.next().done) return false
     this.essais = null

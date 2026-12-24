@@ -1073,14 +1073,13 @@ export class Scene3D {
   /** la première fois, derrière le rideau, on mesure ce que cette carte sait faire ; vrai quand c'est su */
   private etalonner(ms: number, w: number, h: number): boolean {
     if (!this.essais) {
-      const cle = `${this.m.puce}|${Math.max(w, h)}x${Math.min(w, h)}@${devicePixelRatio}`
-      if (!this.dosage.ignore(cle, ['pied', 'ciel'])) return true
+      if (!this.dosage.ignore(this.m.puce, w * h * devicePixelRatio ** 2, ['pied', 'ciel'])) return true
       // les modèles de loin d'abord : sans eux, l'image coûte le double
       this.depuis ||= ms
       if (this.m.enTravaux && ms - this.depuis < 4000) return false
       this.tirer(ms, w, h)
       const prise = (vue: 'pied' | 'ciel') => ({ vue, dessiner: () => this.m.rendre(VUES_TYPES[vue], this.amb, this.t) })
-      this.essais = this.dosage.etalonner(cle, [prise('pied'), prise('ciel')], () => this.m.dimensionner(...tailler(w, h, this.dosage.echelle, devicePixelRatio)), () => this.m.finir())
+      this.essais = this.dosage.etalonner([prise('pied'), prise('ciel')], () => this.m.dimensionner(...tailler(w, h, this.dosage.echelle, devicePixelRatio)), () => this.m.finir())
     }
     if (!this.essais.next().done) return false
     this.essais = null
@@ -1173,7 +1172,8 @@ export class Scene3D {
       const l = T.LIEUX[b]
       const but = voulu ? cerneVoulu({ mode: r.mode, id: b, niveau: e.level, ruine: !!e.ruine, distance: Math.hypot(l.x - r.px, l.z - r.pz), rayon: l.r, designe: this.survol === b || s.selected === b }) : 0
       const force = (this.forces[b] = (this.forces[b] ?? 0) + (but - (this.forces[b] ?? 0)) * f)
-      return force > 0.01 ? [{ cle: b, c: TEINTES[b], force }] : []
+      // la nuit, le même trait crierait : il baisse avec le jour
+      return force > 0.01 ? [{ cle: b, c: TEINTES[b], force: force * (1 - 0.45 * this.amb.nuit) }] : []
     })
   }
 

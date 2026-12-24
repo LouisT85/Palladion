@@ -1592,15 +1592,28 @@ export class Moteur {
     gl.uniform4f(p.u.uMod, 1, 1e4, a.vent, 0)
     if (fond) return
     if (p.u.uSurvol) gl.uniform1f(p.u.uSurvol, 0)
+    // leurs taches à eux : ils héritaient de celles du dernier édifice dessiné, et en changeaient quand la caméra tournait
+    if (p.u.uGraine) gl.uniform1f(p.u.uGraine, 4)
     if (p.u.uFondu) gl.uniform3f(p.u.uFondu, 0, 1, 0)
     for (const rayon of ombre && genre === 'bati' ? (this.tranche ? (['bati', 'herbe'] as const) : (['bati', 'herbe', 'fleur'] as const)) : [genre]) for (const [cle, g] of this.foules.get(rayon) ?? []) {
       if (ombre && !g.ombre) continue
+      // 0 et 1 : ses pleins seulement, ou ce qui troue ; 2 : le groupe entier
+      let part = 2
       if (passe !== 'tout') {
-        // un groupe se dessine d'un trait : tout plein, ou avec le programme qui troue
-        const l = g.d.base[1]
-        const plein = g.genre === 'bati' && l[0][0] === l[3][1] && (ombre || g.carres.every((c) => nette(c.boite)))
+        const [pleins, l] = g.d.base
+        const troue = l[0][0] < l[3][1]
+        const bati = g.genre === 'bati'
+        const net = bati && (ombre || g.carres.every((c) => nette(c.boite)))
         // un pavé est au sol : il ne cache le chef à personne, et n'a jamais à s'effacer
-        if ((g.pave && g.genre === 'bati' ? (ombre ? 'solide' : 'pave') : plein ? 'solide' : g.arbre && !ombre ? 'arbre' : 'reste') !== passe) continue
+        if (g.pave && bati) {
+          if (passe !== (ombre ? 'solide' : 'pave')) continue
+        } else if (g.arbre && !ombre && (troue || !net)) {
+          if (passe !== 'arbre') continue
+        } else if (net && troue && !ombre && pleins[0][0] < pleins[3][1]) {
+          // une porte et son rameau de laurier : le bois se peint avec les murs, le programme qui troue ne garde que les feuilles
+          if (passe !== 'solide' && passe !== 'reste') continue
+          part = passe === 'solide' ? 0 : 1
+        } else if ((net && !troue ? 'solide' : 'reste') !== passe) continue
       }
       const { haute, menue, de: aine } = g.traits
       if (ombre && menue && !(this.qualite > 2 && !this.tranche)) continue
@@ -1620,8 +1633,10 @@ export class Moteur {
           for (let i = 0; i < 3; i++) gl.vertexAttribPointer(5 + i, 4, gl.FLOAT, false, 48, i * 16 + de * 48)
           g.de = de
         }
-        const [debut, fin] = modele ? [modele.rangs[0][0][0], modele.rangs[1][1][1]] : [0, g.n]
-        gl.drawElementsInstanced(gl.TRIANGLES, fin - debut, gl.UNSIGNED_INT, debut * 4, nb)
+        const r = modele ? modele.rangs : g.d.base
+        const debut = r[part & 1][0][0]
+        const fin = r[part && 1][r[1].length - 1][1]
+        if (fin > debut) gl.drawElementsInstanced(gl.TRIANGLES, fin - debut, gl.UNSIGNED_INT, debut * 4, nb)
       }
       // une ombre se dessine au point de sa carte ; le reste, à la distance de chaque carré
       if (ombre && g.legers) modele = this.leger(g, this.maille * (g.genre === 'gens' ? OMBRE_GENS : 1), true)

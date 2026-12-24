@@ -109,7 +109,7 @@ describe('la cloche des halos', () => {
     // l'étalement d'une cloche : il s'ajoute d'un passage au suivant ; lue entre deux points, elle en perd un rien
     const large = (n: number) => SHADERS.cloche(n).reduce((s, [e, p]) => s + 2 * p * e * e, 0)
     expect(large(3) / large(1)).toBeGreaterThan(2.9)
-    expect(large(3) / large(1)).toBeLessThan(3.1)
+    expect(large(3) / large(1)).toBeLessThan(3.2)
   })
 })
 

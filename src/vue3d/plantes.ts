@@ -236,6 +236,7 @@ export function* semerPeuAPeu(niv: Record<BuildingId, number>, saison: Saison3D,
     auLarge(x, z) < -7 && !champ(x, z) && versRoute(x, z) > 1.8 + marge * 0.4 && batis.every((b) => Math.hypot(x - b.x, z - b.z) > b.r + marge)
   // la plaine : bosquets clairsemés
   for (let i = 0; i < 900; i++) {
+    if (i % 200 === 199) yield
     const a = R() * 6.28
     const r = 43 + Math.pow(R(), 0.8) * 105
     const x = Math.cos(a) * r
@@ -248,6 +249,7 @@ export function* semerPeuAPeu(niv: Record<BuildingId, number>, saison: Saison3D,
     planter(nord ? (q < 0.55 ? 'pin' : q < 0.8 ? 'chene' : 'cypres') : q < 0.36 ? 'olivier' : q < 0.55 ? 'cypres' : q < 0.72 ? 'chene' : q < 0.88 ? 'parasol' : 'buisson', x, z, 0.8 + R() * 0.55)
   }
   // la forêt du bûcheron, qu'il éclaircit à mesure qu'il s'agrandit
+  yield
   for (let i = 0; i < 190; i++) {
     const a = R() * 6.28
     const r = 7 + R() * 24 + niv.scierie * 0.7
@@ -255,6 +257,7 @@ export function* semerPeuAPeu(niv: Record<BuildingId, number>, saison: Saison3D,
     const z = LIEUX.scierie.z - 6 + Math.sin(a) * r
     if (Math.hypot(x, z) > 44 && libre(x, z, 0.4)) planter(R() < 0.72 ? 'pin' : 'chene', x, z, 0.85 + R() * 0.6)
   }
+  yield
   for (let i = 0; i < 260; i++) {
     const a = R() * 6.28
     const r = 41 + R() * 48

@@ -134,6 +134,10 @@ export class Pans {
       if (o) o.survol = this.lueur
     }
   }
+  /** reste-t-il des tranches à maçonner ? */
+  get enTravaux(): boolean {
+    return this.voulus.some((v, t) => v !== this.faits[t])
+  }
   get remonte(): boolean {
     return this.montent.size > 0
   }

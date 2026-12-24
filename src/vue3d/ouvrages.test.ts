@@ -360,7 +360,7 @@ describe('la charge', () => {
   it.each([2, 3, 4])('rempart %i : la troupe sort par la poterne si on l’a creusée, sinon par la porte', (n) => {
     for (const payes of [{ poterne: true }, {}] as Payes[]) {
       const b = armee(n, 'tenir')
-      const files = Object.fromEntries([...FILES, 'femme', 'civil', 'o-amphore', ...PIECES_DEFENSE.map((q) => q[0]), ...vantauxDe(n).map((q) => q[0])].map((k) => [k, new File12()]))
+      const files = Object.fromEntries([...FILES, 'femme', 'civil', 'o-amphore', ...PIECES_DEFENSE.map((q) => q[0]), ...[...vantauxDe(n)].map((q) => q[0])].map((k) => [k, new File12()]))
       const d = new Defense({ files, gerbe: () => {}, oeil: () => null })
       let t = 0
       const bat = new Bataille({ files, foudroyer: () => {}, gerbe: () => {}, temps: () => t, chef: () => null, parle: () => null, defense: d })

@@ -66,7 +66,7 @@ type Reglable = Pick<Moteur, 'qualite' | 'force' | 'gpu' | 'regler' | 'oublierMe
  * puis on oblige la carte à finir. Le résultat se garde pour les visites suivantes.
  */
 /** à changer quand une image coûte autre chose qu'avant : les vieilles mesures ne valent plus */
-const ETALON = 2
+const ETALON = 3
 const CLE_ETALON = 'palladion-etalon'
 /** ce qu'une image peut prendre, en ms, sur les seize et demi d'un écran : le reste est pour le jeu, et pour un téléphone qui chauffe */
 const BUDGET = 12.5

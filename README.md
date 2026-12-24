@@ -268,6 +268,26 @@ soixante images par seconde à la finesse moyenne au lieu de la plus basse. Il n
 - si la 3D s'arrête malgré tout, elle se rouvre seule, deux fois par minute au plus ; ensuite, un bouton le fait ;
 - **des éclats noirs** bordaient la plaine : les terrains simplifiés gardent désormais leur bord.
 
+**Le journal d'après** (24 décembre 2026, 17 h 42, onze minutes de jeu) est sans erreur ni arrêt de la 3D, mais l'image s'y
+figeait encore. Le PC, sans frein, met le même temps que le téléphone sur ces calculs, ce qui a permis de les retrouver :
+
+| Moment | Ce qui bloquait | Image la plus longue, avant | Après |
+| --- | --- | --- | --- |
+| Le chantier du rempart | la palissade refaite entière à chaque pieu, trente fois | 261 ms | 26 ms |
+| La caserne s'achève | le sol de la cité repeint sur le fil de l'image | 207 ms | 26 ms |
+| Le temple s'achève | le même sol | 200 ms | 23 ms |
+| Une expédition s'ouvre | le sol ennemi peint avec cinq cents flous séparés | 4,5 s | 0,23 s |
+
+- **la palissade arrive entière**, rangée pieu après pieu (`morceaux.ts`) : on n'en montre que ce qui est planté ;
+- **l'apprenti peint aussi le sol** (`peintre.ts`, `fresque.ts`) et taille la muraille ennemie, à l'écart de l'image ;
+- **le sol ennemi groupe ses flous** : 0,2 s au lieu de 3,7, pour la même peinture à 0,2 point près sur 255 ;
+- **un tiers de calcul en moins à chaque image** (3,65 à 2,42 ms vu du ciel) : la liste de ce qui se dessine se fait
+  une fois par image et non une fois par passe.
+
+La cadence baissait aussi après sept minutes, de 60 à 50 images par seconde, même à la finesse la plus basse. L'échauffement
+du téléphone est l'explication la plus probable, sans preuve : le journal note désormais la charge du processeur quand le
+navigateur sait la dire, et le passage par le plan dessiné.
+
 ![À gauche, la finesse où le jeu restait sur le téléphone ; à droite, celle qu'il devrait tenir](docs/telephone-finesse.jpg)
 
 **Deux parties d'essai**, l'une au téléphone (748 × 330), l'autre à l'ordinateur, par des agents
@@ -634,7 +654,7 @@ et ce qui le fait bouger. Et tout menu se referme de trois façons : sa **croix*
 | **Contenu** | **41 dilemmes**, **55 missions** en 5 actes verrouillés, **54 hauts faits**, campagne en 5 actes |
 | **Modes** | bac à sable, **campagne « La Chute »**, **siège sans fin**, **défi hebdomadaire** à graine partagée, plus **Nouvelle Partie +** |
 | **Temps** | saisons × 6 météos, cycle jour/nuit, vitesses ×1→×8, pause dès qu'on quitte le jeu, récoltes d'absence jusqu'à 8 h |
-| **Tests** | **1 930 tests** Vitest et **7 parcours** Playwright de bout en bout |
+| **Tests** | **1 935 tests** Vitest et **7 parcours** Playwright de bout en bout |
 | **Sauvegarde** | `localStorage`, 3 emplacements, export/import en texte - aucun serveur, aucun compte |
 
 ## Stack

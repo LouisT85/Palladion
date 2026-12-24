@@ -15,6 +15,8 @@ const Y0 = -1
 const ETAGES = 4
 /** ce qu'un pas franchit */
 const MARCHE = 0.5
+/** jusqu'où un corps sent la matière autour de lui */
+const CLOCHE = 0.45
 
 /** un carré de cases, ou une fenêtre découpée dedans */
 interface Fenetre {
@@ -113,6 +115,27 @@ export class Obstacles {
     const a = Math.max(0, Math.ceil((y0 - Y0) / H))
     const b = Math.min(NY - 1, Math.floor((y1 - Y0) / H))
     return b >= a && ((this.plein[k] >>> a) & ((1 << (b - a + 1)) - 1)) !== 0
+  }
+  /**
+   * De combien la matière serre un corps, de 0 à 1, et de quel côté s'en écarter. La carte est
+   * en cases de vingt centimètres : flouée par une cloche, elle rend aux huttes leur rondeur et
+   * aux murs de biais leur fil, et l'on glisse le long sans sentir les cases. Pris entre deux
+   * murs, il n'y a plus de côté qui vaille : le dernier nombre dit de 0 à 1 s'il y en a un.
+   */
+  serre(x: number, z: number, pieds: number, rayon = CLOCHE): [number, number, number, number] {
+    const [a, b] = [pieds + MARCHE + 0.02, pieds + 1.15]
+    let [d, nx, nz] = [0, 0, 0]
+    for (let j = caser(z - rayon); j <= caser(z + rayon); j++)
+      for (let i = caser(x - rayon); i <= caser(x + rayon); i++) {
+        const [cx, cz] = [(i + 0.5) * C - DEMI, (j + 0.5) * C - DEMI]
+        const q = 1 - ((cx - x) ** 2 + (cz - z) ** 2) / (rayon * rayon)
+        if (q <= 0 || !this.bute(cx, cz, a, b)) continue
+        d += q * q
+        nx += (x - cx) * q
+        nz += (z - cz) * q
+      }
+    const n = Math.hypot(nx, nz)
+    return n < 0.03 ? [0, 0, 0, 0] : [(d * 3 * C * C) / (Math.PI * rayon * rayon), nx / n, nz / n, Math.min(1, n / 0.4)]
   }
   /** un corps tient-il debout ici ? */
   libre(x: number, z: number, pieds: number): boolean {

@@ -76,6 +76,142 @@ describe('la marche du chef', () => {
   })
 })
 
+/** des obstacles décrits par une formule, portés sur la même carte de cases que la ville */
+class Formes extends Obstacles {
+  constructor(private plein_: (x: number, z: number) => boolean) {
+    super([])
+  }
+  bute(x: number, z: number): boolean {
+    const c = (v: number) => (Math.floor(v / 0.2 + 1e-6) + 0.5) * 0.2
+    return this.plein_(c(x), c(z))
+  }
+  sol(): number {
+    return -9
+  }
+}
+const chef = (forme: (x: number, z: number) => boolean = () => false, x = 3) => {
+  const r = new Regard()
+  r.mode = 'pied'
+  r.obstacles = new Formes(forme)
+  r.placer(x, 8)
+  r.plac = 0
+  return r
+}
+/** il court droit vers le nord : sa vitesse, image par image */
+const courir = (r: Regard, images: number) => {
+  const v: number[] = []
+  for (let i = 0; i < images; i++) {
+    const [x, z] = [r.px, r.pz]
+    r.camera(DT, 1.7)
+    v.push(Math.hypot(r.px - x, r.pz - z) / DT)
+  }
+  return v
+}
+const secousse = (v: number[]) => v.slice(1).reduce((a, b, i) => a + Math.abs(b - v[i]), 0) / v.length
+
+describe('le long des murs', () => {
+  const biais = (deg: number) => {
+    const a = (deg * Math.PI) / 180
+    return (x: number, z: number) => (z - 2) * Math.cos(a) + (x - 3) * Math.sin(a) < 0
+  }
+  it.each([10, 25, 45, 60])('un mur de biais (%i°) se longe, il n’arrête pas', (deg) => {
+    const r = chef(biais(deg))
+    r.touches.add('KeyW')
+    const v = courir(r, 170).slice(30)
+    // avant : collé à la première case qui dépasse, plus d'une image sur deux
+    expect(Math.min(...v)).toBeGreaterThan(1)
+    expect(secousse(v)).toBeLessThan(0.1)
+  })
+
+  it.each([0.1, 0.7, 2])('d’une hutte ronde, il fait le tour (abordée à %f m du milieu)', (d) => {
+    const r = chef((x, z) => Math.hypot(x - 3, z - 2) < 2.6, 3 + d)
+    r.touches.add('KeyW')
+    const v = courir(r, 260).slice(30)
+    expect(r.pz).toBeLessThan(0)
+    expect(Math.min(...v)).toBeGreaterThan(0.5)
+    expect(secousse(v)).toBeLessThan(0.1)
+  })
+
+  it('dans un coin il s’arrête, sans trembler', () => {
+    const r = chef((x, z) => z < 2 || x > 4.6)
+    r.plac = 0.3
+    r.touches.add('KeyW')
+    expect(Math.max(...courir(r, 260).slice(200))).toBeLessThan(0.05)
+  })
+
+  it('un passage étroit reste un passage', () => {
+    const r = chef((x, z) => Math.abs(z - 2) < 0.3 && Math.abs(x - 3) > 0.4, 3.2)
+    r.touches.add('KeyW')
+    expect(Math.min(...courir(r, 150).slice(30))).toBeGreaterThan(3)
+    expect(r.pz).toBeLessThan(1)
+  })
+})
+
+describe('la vue du chef', () => {
+  const vitesses = (r: Regard, images: number, geste: (i: number) => void) => {
+    const w: number[] = []
+    for (let i = 0; i < images; i++) {
+      const l = r.plac
+      geste(i)
+      r.camera(DT, 1.7)
+      w.push((r.plac - l) / DT)
+    }
+    return w
+  }
+  it('lisse le pas irrégulier du pouce, et finit son mouvement quand il se lève', () => {
+    const r = chef()
+    r.tenu = true
+    const pas = [12, 7, 15, 4, 14, 9, 13, 3, 16, 8] // relevé sur l'enregistrement d'un téléphone
+    const w = vitesses(r, 60, (i) => r.tourner(pas[i % 10], 0))
+    const pleine = w[59]
+    expect(secousse(w.slice(15))).toBeLessThan(0.15)
+    // tout ce que le doigt demande est rendu, à la traîne près
+    expect(r.plac).toBeGreaterThan(606 * 0.0035 * 0.88)
+    r.tenu = false
+    r.filer()
+    const fin = vitesses(r, 60, () => {})
+    for (let i = 1; i < 60; i++) expect(Math.abs(fin[i] - (fin[i - 1] ?? pleine))).toBeLessThan(pleine * 0.2)
+    expect(fin[6]).toBeGreaterThan(pleine * 0.4)
+    expect(Math.abs(fin[59])).toBeLessThan(0.02)
+  })
+
+  it('un pouce arrêté avant de se lever n’envoie rien filer', () => {
+    const r = chef()
+    r.tenu = true
+    vitesses(r, 30, () => r.tourner(10, 0))
+    vitesses(r, 40, () => {})
+    r.tenu = false
+    r.filer()
+    const l = r.plac
+    vitesses(r, 40, () => {})
+    expect(Math.abs(r.plac - l)).toBeLessThan(0.01)
+  })
+
+  it('vient derrière qui file de côté, sans rien changer d’un coup quand le stick passe l’horizontale', () => {
+    const vire = (x: number, y: number) => {
+      const r = chef()
+      r.pouce = [x, y, false]
+      vitesses(r, 120, () => {})
+      return r.plac
+    }
+    expect(vire(1, 0)).toBeGreaterThan(1)
+    // avant : 54 degrés d'un côté de l'horizontale, zéro de l'autre
+    expect(Math.abs(vire(0.99, 0.15) - vire(0.99, -0.15))).toBeLessThan(0.15)
+    expect(vire(-1, 0)).toBeCloseTo(-vire(1, 0), 3)
+    expect(Math.abs(vire(0, 1))).toBeLessThan(0.01)
+    expect(Math.abs(vire(0, -1))).toBeLessThan(0.01)
+  })
+
+  it('un doigt posé tient la vue, même immobile', () => {
+    const r = chef()
+    r.pouce = [1, 0, false]
+    r.tenu = true
+    r.tourner(1, 0)
+    vitesses(r, 120, () => {})
+    expect(Math.abs(r.plac)).toBeLessThan(0.05)
+  })
+})
+
 describe('le gazon', () => {
   it('un carreau porte tous ses brins, une fois chacun, et le palier le plus sobre n’en a pas', () => {
     expect(TAPIS[0]).toHaveLength(0)

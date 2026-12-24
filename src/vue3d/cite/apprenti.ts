@@ -9,5 +9,5 @@ import { livrer } from './relais'
 const fil = self as unknown as { onmessage: (e: MessageEvent<[number, Edifice, number, Saison3D]>) => void; postMessage: (m: [number, Rendu], t: Transferable[]) => void }
 fil.onmessage = ({ data: [cle, b, n, saison] }) => {
   const r = livrer(b, n, saison)
-  fil.postMessage([cle, r], [r.decor.m.data, r.decor.m.idx.buffer, r.bois.data, r.bois.idx.buffer])
+  fil.postMessage([cle, r], [r.decor.m, r.bois].flatMap((c) => [c.data, c.idx.buffer, ...(c.d ? [c.d.idx.buffer] : [])]))
 }

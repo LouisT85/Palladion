@@ -1,6 +1,7 @@
 import type { BuildingId } from '../../game/types'
 import { batir, type Decor } from '../cite'
-import { Maillage, PAS } from '../maillage'
+import { Maillage, orienterBois, PAS } from '../maillage'
+import { decouper, lieu, maniere, type Decoupe } from '../morceaux'
 import type { Saison3D } from '../plantes'
 import { arpenter, echafauder, retenir, type Corps } from './chantier'
 import type { Finition } from './commun'
@@ -14,6 +15,8 @@ interface Colis {
   boite: [number, number, number, number, number, number]
   idx: Uint32Array
   bornes?: Maillage['bornes']
+  /** le fil du bois est écrit, les triangles sont rangés : le fil de l'image n'a plus qu'à envoyer le tout à la carte */
+  d?: Omit<Decoupe, 'ou'>
 }
 export interface Rendu {
   decor: Omit<Decor, 'm' | 'fins'> & { m: Colis; fins: { m: Colis; x: number; z: number }[] }
@@ -25,18 +28,26 @@ export interface Commande {
   bois: Maillage
 }
 
-const emballer = (m: Maillage): Colis => {
+const emballer = (m: Maillage, range = false): Colis => {
   aussitot(appreter(m))
-  return { data: (m as unknown as { data: ArrayBuffer }).data.slice(0, m.n * PAS), n: m.n, boite: m.appret!.boite, idx: m.appret!.idx, bornes: m.bornes }
+  let d: Colis['d']
+  if (range) {
+    orienterBois(m)
+    const { boite, idx } = m.appret!
+    // une fonction ne passe pas d'un fil à l'autre : `lieu` la refait de l'autre côté
+    const { ou: _, ...reste } = decouper(m.tampon(), idx, idx.length, boite, m.bornes?.[2] === idx.length ? m.bornes : undefined, maniere(boite, idx.length, 'bati'), true)
+    d = reste
+  }
+  return { data: (m as unknown as { data: ArrayBuffer }).data.slice(0, m.n * PAS), n: m.n, boite: m.appret!.boite, idx: m.appret!.idx, bornes: m.bornes, d }
 }
-function* deballer({ data, n, boite, idx, bornes }: Colis): Generator<void, Maillage> {
+function* deballer({ data, n, boite, idx, bornes, d }: Colis): Generator<void, Maillage> {
   const m = new Maillage()
   const l: number[] = []
   for (let i = 0; i < idx.length; i++) {
     l.push(idx[i])
     if (i % 40000 === 39999) yield
   }
-  Object.assign(m, { data, f: new Float32Array(data), b: new Uint8Array(data), s: new Int8Array(data), w: new Uint32Array(data), n, idx: l, bornes, appret: { boite, idx } })
+  Object.assign(m, { data, f: new Float32Array(data), b: new Uint8Array(data), s: new Int8Array(data), w: new Uint32Array(data), n, idx: l, bornes, oriente: !!d, appret: { boite, idx, d: d && { ...d, ou: lieu(d.grille) } } })
   return m
 }
 
@@ -44,7 +55,7 @@ export function livrer(b: Edifice, n: number, saison: Saison3D): Rendu {
   const d = batir(b, n, saison)
   const { m, feux, fumees, postes, navires, taches } = d
   const corps = arpenter(b, n, () => m)
-  return { decor: { m: emballer(m), feux, fumees, postes, navires, taches, fins: (d.fins ? aussitot(d.fins()) : []).map((f) => ({ ...f, m: emballer(f.m) })) }, corps, bois: emballer(echafauder(b, n, corps)) }
+  return { decor: { m: emballer(m, true), feux, fumees, postes, navires, taches, fins: (d.fins ? aussitot(d.fins()) : []).map((f) => ({ ...f, m: emballer(f.m) })) }, corps, bois: emballer(echafauder(b, n, corps), true) }
 }
 export function* ouvrir(b: Edifice, n: number, r: Rendu): Generator<void, Commande> {
   retenir(b, n, r.corps)

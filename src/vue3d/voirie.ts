@@ -76,6 +76,32 @@ export function ecart(l: readonly Pas[], x: number, z: number): { d: number; cot
   return { d: Math.sqrt(m), cote: Math.sign((x - p.x) * -p.dz + (z - p.z) * p.dx) || 1, i }
 }
 
+/**
+ * « Suis-je à moins de `r` d'une de ces routes ? » : la question de chaque fleur du pré, posée quatre-vingt mille
+ * fois quand un chantier s'achève. Chaque pas de route s'inscrit dans les neuf cases qu'il peut atteindre ;
+ * on ne lit donc que la sienne, presque toujours vide.
+ */
+export function abords(routes: readonly (readonly Pas[])[], r: number): (x: number, z: number) => boolean {
+  const cases = new Map<number, Pas[]>()
+  const cle = (i: number, j: number) => i * 65536 + j
+  for (const l of routes)
+    for (const p of l) {
+      const [i, j] = [Math.floor(p.x / r), Math.floor(p.z / r)]
+      for (let a = -1; a <= 1; a++)
+        for (let b = -1; b <= 1; b++) {
+          const k = cle(i + a, j + b)
+          const q = cases.get(k)
+          if (q) q.push(p)
+          else cases.set(k, [p])
+        }
+    }
+  return (x, z) => {
+    const l = cases.get(cle(Math.floor(x / r), Math.floor(z / r)))
+    if (l) for (const p of l) if (Math.sqrt((p.x - x) ** 2 + (p.z - z) ** 2) <= r) return true
+    return false
+  }
+}
+
 export type Point = [number, number]
 /** un rang du profil d'une pierre : retrait depuis le bord, cote, clarté, poli (0 à 1) */
 export type Rang = [retrait: number, y: number, clarte: number, poli: number]
@@ -156,10 +182,10 @@ export function rogner(p: readonly Point[], nx: number, nz: number, c: number): 
 }
 
 /** un galet de voirie : flancs droits, épaule ronde, dessus à peine bombé que les pas ont poli */
-export function pave(v: number, fin = true): Maillage {
+export function pave(v: number, fin = true, infime = false): Maillage {
   const m = new Maillage(700 + v)
   const g = v * 17.3 + 3
-  const seg = fin ? 15 : 8
+  const seg = fin ? 15 : infime ? 6 : 8
   // une superellipse bosselée : ni carré, ni œuf ; un de ses coins peut être mangé
   const n = 2.6 + (v % 3) * 0.7
   const coin = v * 1.7
@@ -173,7 +199,10 @@ export function pave(v: number, fin = true): Maillage {
   const relief = (x: number, z: number) => (bruit(g + x * 4 + 9, g + z * 4) - 0.5) * 0.026 + (bruit(g + x * 9, g + z * 9 + 7) - 0.5) * 0.009
   const profil: Rang[] = fin
     ? [[0, -0.15, 0.3, 0], [-0.012, -0.066, 0.52, 0], [0.004, -0.03, 0.82, 0.05], [0.03, -0.008, 1, 0.35], [0.085, 0.005, 1.05, 0.8], [0.24, 0.014, 1, 1]]
-    : [[0.01, -0.12, 0.34, 0], [0, -0.032, 0.8, 0.1], [0.07, 0.002, 1.02, 0.7]]
+    : infime
+      ? [[0, -0.06, 0.55, 0.05], [0.05, 0.002, 1.02, 0.7]]
+      : // le dessus reste plat : sans son dernier rang, l'épaule gagnait toute la pierre et la route s'assombrissait
+        [[0.01, -0.12, 0.34, 0], [0, -0.032, 0.82, 0.1], [0.035, -0.004, 1.01, 0.5], [0.12, 0.008, 1.03, 0.85]]
   const ton: Teinte = [205, 194, 176]
   if (v !== FENDU) {
     tailler(m, bord, profil, ton, { relief })
@@ -227,21 +256,23 @@ export function caniveau(): Maillage {
 }
 
 /** une poignée de cailloux que les pas ont poussés là : aucun n'a la même taille ni le même enfoncement */
-export function caillasse(v: number): Maillage {
+export function caillasse(v: number, fin = true): Maillage {
   const m = new Maillage(780 + v)
   const R = m.rnd
   for (let i = 0; i < 9; i++) {
     const [a, q] = [i * 2.4 + R(), 0.06 + 0.4 * Math.sqrt(R())]
     const r = i < 2 ? 0.032 + R() * 0.022 : 0.012 + R() * 0.02
     const [x, z, e, b] = [Math.cos(a) * q, Math.sin(a) * q, 0.7 + R() * 0.5, R() * 3.14]
-    const n = i < 2 ? 7 : 5
+    // à cinq pas, il ne tient plus que quelques pixels : un dessus et un tour
+    const n = fin ? (i < 2 ? 7 : 5) : i < 2 ? 5 : 4
     const bord = Array.from({ length: n }, (_, j): Point => {
       const [u, w] = [Math.cos((j / n) * 6.2832) * r * (0.85 + R() * 0.3), Math.sin((j / n) * 6.2832) * r * e * (0.85 + R() * 0.3)]
       return [x + u * Math.cos(b) - w * Math.sin(b), z + u * Math.sin(b) + w * Math.cos(b)]
     })
     const t = 0.72 + R() * 0.4
     const ton: Teinte = R() > 0.7 ? [186 * t, 158 * t, 122 * t] : [184 * t, 174 * t, 158 * t]
-    tailler(m, bord, [[0, -0.02, 0.4, 0], [-r * 0.06, r * 0.3, 0.8, 0], [r * 0.45, r * (0.62 + R() * 0.22), 1.08, 0.2]], ton, { dalle: -1 })
+    const haut = r * (0.62 + R() * 0.22)
+    tailler(m, bord, fin ? [[0, -0.02, 0.4, 0], [-r * 0.06, r * 0.3, 0.8, 0], [r * 0.45, haut, 1.08, 0.2]] : [[0, -0.01, 0.62, 0], [r * 0.3, haut, 1.05, 0.15]], ton, { dalle: -1 })
   }
   return m
 }

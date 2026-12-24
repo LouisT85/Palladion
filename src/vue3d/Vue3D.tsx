@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { BUILDING_IDS, BUILDINGS, GOD_IDS, RES, SECTEURS } from '../game/data'
-import { murMax, postesPourvus, postesTotal, useGame } from '../game/store'
+import { useGame } from '../game/store'
 import { ETAPES } from '../game/tutoriel'
 import type { BuildingId } from '../game/types'
 import { OUVRIR_COMPTEUR } from '../components/ui/Compteur'
@@ -20,7 +20,6 @@ import { Scene3D } from './scene'
 import { devant, etatPan, posteDe, vuesDe, type Destination, type Vue } from './suivi'
 import { SuiviBataille, type Filme } from './SuiviBataille'
 import { ECHELONS, qualiteChoisie, type Qualite } from './dosage'
-import { contoursVoulus, empiler, LEGENDE, vouloirContours } from './etiquettes'
 import { Tactile } from './Tactile'
 import { hauteur, LIEUX, R_MUR } from './terrain'
 import './vue3d.css'
@@ -102,7 +101,6 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
   const [ordres, setOrdres] = useState(false)
   const [plus, setPlus] = useState(false)
   const [finesse, setFinesse] = useState<Qualite>(qualiteChoisie)
-  const [contours, setContours] = useState(contoursVoulus)
   const [rappel, setRappel] = useState(true)
   const [noir, setNoir] = useState(false)
   const [mot, setMot] = useState('')
@@ -195,7 +193,6 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
   /** pose les étiquettes au-dessus des domaines, sans passer par React */
   function nommer(sc: Scene3D, b: HTMLDivElement) {
     const s = useGame.getState()
-    const petit = Math.min(b.clientWidth, b.clientHeight) < 500
     if (image.current++ % 24 === 0) {
       // les panneaux du jeu mordent sur l'image : le sujet se tient dans ce qui reste
       const w = b.clientWidth
@@ -265,60 +262,21 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
       const px = Math.min(b.clientWidth - demi, Math.max(demi, (x * 0.5 + 0.5) * b.clientWidth))
       el.style.transform = `translate(-50%,-100%) translate(${px.toFixed(1)}px,${((0.5 - y * 0.5) * b.clientHeight).toFixed(1)}px)`
     })
-    const poses: [number, number, number][] = []
-    // du plus bas dans l'image au plus haut : les noms s'étagent dans l'ordre des toits
-    const bas = new Map(BUILDING_IDS.map((k) => [k, sc.projeter([LIEUX[k].x, LIEUX[k].h, LIEUX[k].z])[1]]))
-    for (const k of [...BUILDING_IDS].sort((a, b) => bas.get(a)! - bas.get(b)!)) {
+    // aucun nom sur l'image : un édifice touché se cerne de sa couleur (voir Scene3D.cerner). Seule la leçon montre du doigt
+    for (const k of BUILDING_IDS) {
       const el = etiquettes.current[k]
       if (!el) continue
-      const e = s.buildings[k]
-      const chantier = e.targetLevel !== undefined
-      const manque = e.level > 0 ? postesTotal(s, k) - postesPourvus(s, k) : 0
       const l = LIEUX[k]
-      // à pied, on ne nomme que ce qui attend un ordre et qu'on n'a pas déjà sous le nez
-      const loin = Math.hypot(l.x - sc.regard.px, l.z - sc.regard.pz)
-      const o = sc.regard.mode === 'pied' && !sc.regard.enVol && !s.battle && !parole.current && loin > 9 && loin < 48 ? ouvrage(s, k) : null
-      const attend = !!o && (o.etat === 'chantier' || (o.etat === 'pret' && e.level === 0) || o.embauche > 0)
-      // la leçon ne nomme que ce qu'elle montre : deux noms l'un sur l'autre se lisaient mal
-      const montre = s.tutoriel !== null && !!ETAPES[s.tutoriel]?.cibles?.includes(`carte-${k}`)
-      // une enceinte entamée se dit sur la carte : après un pillage, rien n'en parlait
-      const mur = k === 'remparts' && e.level > 0 && !chantier ? s.wallHp / murMax(s) : 1
-      const parle = attend || sc.regard.mode === 'survol' && !s.battle && (s.tutoriel !== null ? montre : e.level === 0 || mur < 0.7 || chantier || manque > 0 || sc.survol === k || s.selected === k)
-      // rien à en dire : il porte quand même son nom, en petit, pour qu'on le reconnaisse d'un coup d'œil
-      const calme = !parle && s.tutoriel === null && !s.battle && k !== 'remparts' && (sc.regard.mode === 'survol' || (o !== null && loin < 40))
-      const vu = parle || calme
-      const [x, y, , w] = sc.projeter([l.x, hauteur(l.x, l.z) + (e.level === 0 && !chantier ? 1.8 : montre ? l.h * 0.35 : l.h + 1.2), l.z])
-      const [mg, md] = sc.regard.marges
-      const px = (x * 0.5 + 0.5) * b.clientWidth
-      if (!vu || w <= 0 || px < mg * b.clientWidth - 40 || px > (1 - md) * b.clientWidth + 40 || Math.abs(y) > 1.02) {
+      const montre = s.tutoriel !== null && !s.battle && sc.regard.mode === 'survol' && !!ETAPES[s.tutoriel]?.cibles?.includes(`carte-${k}`)
+      const [x, y, , w] = montre ? sc.projeter([l.x, hauteur(l.x, l.z) + (s.buildings[k].level === 0 ? 1.8 : l.h * 0.35), l.z]) : [9, 9, 0, -1]
+      if (w <= 0 || Math.abs(x) > 1.05 || Math.abs(y) > 1.02) {
         el.style.display = 'none'
         continue
       }
-      const nom = petit || calme ? LEGENDE[k].nom : BUILDINGS[k].nom
-      // au téléphone, le trait pointillé dit déjà « à bâtir » et l'orangé « il manque du monde »
-      // le nom, de la couleur de son liseré ; puis ce que le lieu demande, en orangé
-      const libre = e.level === 0 && !chantier
-      const suite = mur < 0.7 ? ` : ${mur < 0.02 ? 'à terre' : `${Math.round(mur * 100)} %`}` : chantier ? ` : ${ouvrage(s, k).mot.toLowerCase()}` : libre ? '' : manque > 0 ? (petit && s.tutoriel === null ? ` · ${manque}` : ` : ${manque} poste${manque > 1 ? 's' : ''} libre${manque > 1 ? 's' : ''}`) : calme || (petit && s.tutoriel === null) ? '' : `, niveau ${e.level}/4`
-      const titre = libre && !(petit && s.tutoriel === null) ? `Bâtir : ${nom}` : nom
-      const texte = titre + suite
-      if (el.firstChild!.textContent !== titre) el.firstChild!.textContent = titre
-      if (el.lastChild!.textContent !== suite) el.lastChild!.textContent = suite
-      el.className = `v3d-nom${montre ? ' montre' : ''}${calme ? ' calme' : ''}${e.level === 0 ? ' libre' : (manque > 0 || mur < 0.7) && !chantier ? ' manque' : ''}`
+      const nom = s.buildings[k].level === 0 ? `Bâtir : ${BUILDINGS[k].nom}` : BUILDINGS[k].nom
+      if (el.textContent !== nom) el.textContent = nom
       el.style.display = ''
-      el.style.opacity = String(Scene3D.fondu(w))
-      // un nom ne sort pas de l'image ni ne glisse sous un panneau : sept pixels par lettre, à peu près
-      const demi = montre ? 0 : texte.length * 3.6 + (calme ? 7 : 12)
-      const bx = Math.min((1 - md) * b.clientWidth - demi, Math.max(mg * b.clientWidth + demi, px))
-      // deux noms au même endroit : le second se pose au-dessus du premier
-      const pied = (0.5 - y * 0.5) * b.clientHeight
-      let by = pied
-      if (!montre) {
-        by = empiler(poses, bx, by, demi, 23, 30)
-        poses.push([bx, by, demi])
-      }
-      // poussé plus haut par un voisin, il garde un fil jusqu'à son toit
-      el.style.setProperty('--fil', `${Math.max(0, pied - by).toFixed(0)}px`)
-      el.style.transform = `translate(-50%,-100%) translate(${bx.toFixed(1)}px,${by.toFixed(1)}px)`
+      el.style.transform = `translate(-50%,-100%) translate(${((x * 0.5 + 0.5) * b.clientWidth).toFixed(1)}px,${((0.5 - y * 0.5) * b.clientHeight).toFixed(1)}px)`
     }
   }
 
@@ -326,6 +284,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     const sc = scene.current
     if (sc) {
       sc.parle = null
+      sc.lieu = null
       sc.regard.occupe = false
     }
     setEchange(null)
@@ -335,6 +294,7 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     const e = sc && aborder(useGame.getState(), cible)
     if (!sc || !e) return clore()
     sc.parle = cible.genre === 'habitant' || cible.genre === 'soldat' ? cible.id : null
+    sc.lieu = cible.genre === 'lieu' ? cible.id : null
     sc.regard.occupe = true
     sc.regard.touches.clear()
     setEchange({ ...e, texte: texte ?? e.texte, cible })
@@ -756,16 +716,6 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
         <option value="sobre">Image : sobre</option>
       </select>
       {(plus || tel) && <Cadence scene={scene} />}
-      <button
-        aria-pressed={contours}
-        onClick={() => {
-          vouloirContours(!contours)
-          if (scene.current) scene.current.contours = !contours
-          setContours(!contours)
-        }}
-      >
-        Contours de couleur : {contours ? 'oui' : 'non'}
-      </button>
       {tel && <button onClick={() => { fermerVolet(); changer('visite') }}>Visite guidée</button>}
       {chef && (
         <button className="v3d-apparence" onClick={() => { setPlus(false); setOrdres(false); fermerVolet(); faconner(true) }} disabled={!pret}>
@@ -785,14 +735,11 @@ export default function Vue3D({ quitter, enPause }: { quitter: () => void; enPau
     <div className="v3d" ref={boite}>
       <canvas ref={toile} role="img" aria-label="Vue 3D de la cité" />
       {BUILDING_IDS.map((b) => (
-        <button key={b} ref={(el) => { etiquettes.current[b] = el }} className="v3d-nom" data-tuto={`carte-${b}`} style={{ display: 'none', '--lieu': LEGENDE[b].couleur } as CSSProperties} onClick={() => useGame.getState().select(b)} onPointerDown={(e) => {
+        <button key={b} ref={(el) => { etiquettes.current[b] = el }} className="v3d-nom" data-tuto={`carte-${b}`} style={{ display: 'none' }} onClick={() => useGame.getState().select(b)} onPointerDown={(e) => {
           if (e.pointerType === 'mouse' || !doigts.current) return
           nomme.current = b
           doigts.current.bas(e.nativeEvent)
-        }}>
-          <span> </span>
-          <em> </em>
-        </button>
+        }} />
       ))}
       {SECTEURS.map((q, i) => (
         <div key={q.id} ref={(el) => { pans.current[i] = el }} className="v3d-pan" style={{ display: 'none' }} />

@@ -66,68 +66,30 @@
   color: var(--texte);
   font: inherit;
 }
-/* un nom posé à même l'image, de la couleur du liseré qui cerne l'édifice : voir Scene3D.cerner */
+/* la leçon montre un domaine du doigt : le domaine entier devient la cible. Hors d'elle, aucun nom sur l'image */
 .v3d-nom {
   position: absolute;
   top: 0;
   left: 0;
   z-index: 5;
-  padding: 2px 6px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: color-mix(in srgb, var(--lieu, #f0e8d8) 62%, #fff);
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
-  text-shadow: 0 0 2px #0a121b, 0 0 3px #0a121b, 0 1px 5px #0a121b, 0 0 9px #0a121bcc;
-}
-.v3d-nom:hover:not(:disabled) {
-  background: #0d1722a6;
-}
-/* le fil jusqu'au toit, quand un voisin l'a poussé plus haut */
-.v3d-nom::before {
-  content: '';
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  width: 1px;
-  height: var(--fil, 0);
-  background: #f0e8d880;
-  pointer-events: none;
-}
-/* le nom d'un lieu qui n'attend rien, en retrait */
-.v3d-nom.calme {
-  z-index: 4;
-  font-size: 12px;
-}
-/* ce que le lieu demande : des bras, des pierres */
-.v3d-nom em {
-  color: #ffb765;
-  font-style: normal;
-}
-/* un terrain à bâtir n'a pas encore de contour : son nom porte un cadre */
-.v3d-nom.libre {
-  padding: 2px 8px;
-  background: #0d1722b8;
-  text-shadow: none;
-  outline: 1px dashed #e0bc5c99;
-  color: var(--gold);
-}
-/* la leçon : le domaine entier devient la cible, pas seulement son nom */
-.v3d-nom.montre {
   display: flex;
   justify-content: center;
   align-items: flex-start;
   width: 260px;
   height: 190px;
   margin-top: 130px;
+  padding: 2px 6px;
   border: 2px solid #e0bc5c66;
+  border-radius: 6px;
   background: none;
+  color: #f7f1e4;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
   text-shadow: 0 1px 4px #000, 0 0 10px #000;
 }
 /* survolé, un bouton se remplit de bleu : ici, il cacherait ce qu'on doit bâtir */
-.v3d-nom.montre:hover:not(:disabled) {
+.v3d-nom:hover:not(:disabled) {
   background: #e0bc5c1f;
 }
 .v3d-panne {
@@ -1148,12 +1110,6 @@
   }
 }
 @media (pointer: coarse) {
-  /* petit à l'œil, large au doigt */
-  .v3d-nom:not(.montre)::after {
-    content: '';
-    position: absolute;
-    inset: -8px -4px;
-  }
   /* l'aide des premières secondes : là où aucun doigt ne travaille */
   .v3d-aide {
     right: calc(100% + 10px);
@@ -1275,7 +1231,7 @@
   }
 }
 @media (max-height: 500px) {
-  .v3d-nom.montre {
+  .v3d-nom {
     width: 200px;
     height: 130px;
     margin-top: 90px;

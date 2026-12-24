@@ -55,7 +55,7 @@ export function tailler(w: number, h: number, echelle: number, dense: number): [
   return [w * dpr, h * dpr, Math.min((base * echelle) / dpr, Math.sqrt(4.6e6 / (w * h * dpr * dpr)))]
 }
 
-type Reglable = Pick<Moteur, 'qualite' | 'force' | 'gpu' | 'regler' | 'oublierMesures'> & Partial<Pick<Moteur, 'chronometree'>>
+type Reglable = Pick<Moteur, 'qualite' | 'force' | 'gpu' | 'regler' | 'oublierMesures'> & Partial<Pick<Moteur, 'chronometree' | 'hate'>>
 
 /*
  * L'ÉTALON. Un téléphone ne donne pas le temps de sa carte graphique, et l'écran
@@ -66,10 +66,10 @@ type Reglable = Pick<Moteur, 'qualite' | 'force' | 'gpu' | 'regler' | 'oublierMe
  * puis on oblige la carte à finir. Le résultat se garde pour les visites suivantes.
  */
 /** à changer quand une image coûte autre chose qu'avant : les vieilles mesures ne valent plus */
-const ETALON = 1
+const ETALON = 2
 const CLE_ETALON = 'palladion-etalon'
 /** ce qu'une image peut prendre, en ms, sur les seize et demi d'un écran : le reste est pour le jeu, et pour un téléphone qui chauffe */
-const BUDGET = 11.5
+const BUDGET = 12.5
 /** un échelon plus sobre qui ne rend pas cette part du temps ne vaut pas ce qu'il enlaidit */
 const RENTE = 1.2
 /** au-delà, en ms, l'œil voit qu'une image a manqué son tour */
@@ -168,6 +168,8 @@ export class Dosage {
   *etalonner(vues: readonly Prise[], cadrer: () => void, finir: () => void): Generator<void, void> {
     const { m } = this
     const dernier = ECHELONS.length - 1
+    // immobile, le moteur ne referait ni ses ombres ni son sol : la mesure croirait l'image moins chère qu'en marche
+    m.hate = true
     const depart = Math.max(0, ECHELONS.findIndex(([q]) => q === m.qualite))
     for (const { vue, dessiner } of vues) {
       if (this.etalon[vue]) continue
@@ -231,6 +233,7 @@ export class Dosage {
     } catch {
       // stockage refusé : on mesurera de nouveau à la prochaine visite
     }
+    m.hate = false
     this.echelon = -1
   }
 

@@ -47,6 +47,9 @@ const PEU = 90
 const ECORCE = 3
 const BRINDILLE = 0.6
 
+/** les bottes de chaume se couchent en rangs de dix centimètres : dans des cases plus larges, le toit se froisse et se tache */
+const BOTTE = 0.11
+
 /** la face d'un cube vers laquelle pointe une normale : 0 à 5 */
 function face(x: number, y: number, z: number): number {
   const [a, b, c] = [Math.abs(x), Math.abs(y), Math.abs(z)]
@@ -94,12 +97,15 @@ export function* allegerPeuAPeu(m: Pick<Maillage, 'n' | 'tampon'>, idx: ArrayLik
   const chef = new Int32Array(m.n).fill(-1)
   const u = 1 / cote
   const uy = sol ? 3 * u : u
+  // l'ombre, elle, n'a que faire des rangs
+  const serre = cote > BOTTE && cote < 0.5 ? BOTTE / cote : 1
   /** le sommet qui parle pour toute sa case */
   const mene = (i: number): number => {
     if (chef[i] >= 0) return chef[i]
     const q = i * PAS
     if (ENTIERES.has(o[q + 28])) return (chef[i] = i)
-    const [a, b, c] = [Math.floor(f[i * 8] * u + BIAIS), Math.floor(f[i * 8 + 1] * uy + BIAIS), Math.floor(f[i * 8 + 2] * u + BIAIS)]
+    const w = o[q + 28] === MAT.CHAUME ? serre : 1
+    const [a, b, c] = [Math.floor((f[i * 8] * u) / w + BIAIS), Math.floor((f[i * 8 + 1] * uy) / w + BIAIS), Math.floor((f[i * 8 + 2] * u) / w + BIAIS)]
     // matière, os, fil et marque se lisent d'un bloc sur la facette : on ne les mélange pas
     const d = o[q + 28] | (o[q + 29] << 5) | (o[q + 30] << 11) | (face(s[q + 12], s[q + 13], s[q + 14]) << 19) | (o[q + 31] << 22)
     let h = (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791) ^ Math.imul(d, 2654435)) & (taille - 1)
@@ -140,11 +146,12 @@ export function* allegerPeuAPeu(m: Pick<Maillage, 'n' | 'tampon'>, idx: ArrayLik
       const [a, b, c] = [idx[t], idx[t + 1], idx[t + 2]]
       if (arbre && (o[a * PAS + 30] & 127) === ECORCE && largeur(a, b, c) < cote * BRINDILLE) continue
       const [x, y, z] = [mene(a), mene(b), mene(c)]
+      const w = o[a * PAS + 28] === MAT.CHAUME ? serre : 1
       const l = sol ? 0 : Math.max(long(a, b), long(b, c), long(c, a))
       const nulle = x === y || y === z || z === x
-      if (nulle || l >= g) {
+      if (nulle || l >= g * w) {
         // une planche longue ne tient que deux cases : ses faces restent, ses tranches, plus fines qu'un pixel, s'en vont
-        if (nulle && (l < g || largeur(a, b, c) < cote * TRANCHE)) continue
+        if (nulle && (l < g * w || largeur(a, b, c) < cote * w * TRANCHE)) continue
         r[n++] = a
         r[n++] = b
         r[n++] = c

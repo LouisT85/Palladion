@@ -93,7 +93,7 @@ export function voirie(niv: Record<BuildingId, number>, routes: readonly Point[]
 }
 
 /** les pierres des rues de la ville, et ce qui les borde ; la grand-route hors les murs garde l'âge du rempart */
-export function pierrer(l: Record<string, Liste>, v: Voirie, routes: readonly Point[][], y: (x: number, z: number) => number, rempart: number, pont: (x: number, z: number) => boolean): void {
+export function* pierrer(l: Record<string, Liste>, v: Voirie, routes: readonly Point[][], y: (x: number, z: number) => number, rempart: number, pont: (x: number, z: number) => boolean): Generator<void, void> {
   const { rang } = v
   const dehors = [0.72, 0.84, 0.94, 1, 1][rempart]
   const dedans = [0, 0.08, 0.42, 0.93, 1][rang]
@@ -107,10 +107,12 @@ export function pierrer(l: Record<string, Liste>, v: Voirie, routes: readonly Po
   const pris = (i: number, x: number, z: number, e = 0.12) => v.place(x, z) < e + 0.12 || rues.slice(0, i).some((c, k) => ecart(c, x, z).d < demi(k) + e)
   for (let i = 0; i < 6; i++) {
     if (i && rang < 1) continue
+    if (i) yield
     // jetées dans la terre, elles dépassent ; dans un lit creusé, leur dessus est au ras de la rue
     paver(l, routes[i], { demi: demi(i), y, haut: rang < 3 && i ? 0.012 : 0, talus: i === 0, entier: i ? dedans : grandRue, saute: (x, z) => pont(x, z) || passage(x, z) || pris(i, x, z) || (i === 0 && rang < 3 && x < PORTE && bruit(x * 0.8, z * 0.8) < 0.42 * (1 - grandRue(x))) }, 31 + i * 7)
   }
   if (rang < 3) return
+  yield
   // ── là où deux rues se joignent, où une rue bute en biais sur une place, il reste des coins : on les cale de petites pierres
   const C = alea(673)
   const cases = new Map<string, number[][]>()
@@ -131,7 +133,8 @@ export function pierrer(l: Record<string, Liste>, v: Voirie, routes: readonly Po
         }
     return false
   }
-  for (let i = 0; i < 6; i++)
+  for (let i = 0; i < 6; i++) {
+    yield
     for (const p of courbe(routes[i], 0.13))
       for (let e = -demi(i) + 0.06; e < demi(i); e += 0.13) {
         const [x, z] = [p.x - p.dz * e + (C() - 0.5) * 0.05, p.z + p.dx * e + (C() - 0.5) * 0.05]
@@ -142,6 +145,7 @@ export function pierrer(l: Record<string, Liste>, v: Voirie, routes: readonly Po
         const cle = `${Math.floor(x)}/${Math.floor(z)}`
         cases.set(cle, [...(cases.get(cle) ?? []), [x, z, Math.cos(lacet), Math.sin(lacet), t / 2, t / 2]])
       }
+  }
   if (rang < 4) return
   // ── la capitale borde ses rues : une file de pierres longues, et le long de la grand-rue un caniveau
   const R = alea(811)
@@ -161,13 +165,15 @@ export function pierrer(l: Record<string, Liste>, v: Voirie, routes: readonly Po
     const q = R()
     l[`margelle${Math.floor(R() * MARGELLES)}`].push(x, y(x, z) + haut + (R() - 0.5) * 0.01, z, lacet + (R() - 0.5) * 0.035, t * (q > 0.8 ? 1.05 : 1), t * 0.99, t * (q > 0.8 ? 0.86 : 0.97), 1, long - 0.018, large, 0, 0)
   }
-  for (let i = 0; i < 6; i++)
+  for (let i = 0; i < 6; i++) {
+    yield
     for (const cote of [-1, 1]) {
       if (i === 0 && cote < 0) {
         file(i, cote, DEMI_VOIE + 0.2, (x, z, a, long) => l.caniveau.push(x, y(x, z), z, a, ...([0.9 + R() * 0.16, 0.9 + R() * 0.14, 0.9 + R() * 0.12] as const), 1, long - 0.01, 1, 0, 0), () => 0.9 + R() * 0.2)
         file(i, cote, DEMI_VOIE + 0.5, (x, z, a, long) => bordure(x, z, a, long, 0.17, 0.03), () => 0.5 + R() * 0.45)
       } else file(i, cote, demi(i) + 0.12, (x, z, a, long) => bordure(x, z, a, long, 0.18, 0.024), () => 0.42 + R() * 0.5)
     }
+  }
 }
 export const MARGELLES = 3
 

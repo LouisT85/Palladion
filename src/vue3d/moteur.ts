@@ -455,7 +455,7 @@ export class Moteur {
     P('scene', S.VS_SCENE, S.FS_SCENE)
     P('solide', S.VS_SCENE, S.FS_SOLIDE)
     P('arbre', S.VS_SCENE, S.FS_ARBRE)
-    P('gens', S.VS_GENS, S.FS_SCENE)
+    P('gens', S.VS_GENS, S.FS_GENS)
     P('pave', S.VS_SCENE, S.FS_PAVE)
     P('peindre', S.VS_SCENE, S.FS_PEINDRE)
     P('solideLoin', S.VS_SCENE, S.FS_SOLIDE_LOIN)

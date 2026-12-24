@@ -709,6 +709,9 @@ const restreindre = (src: string, mats: readonly number[], fils: readonly number
 export const MATS_SOLIDE: readonly number[] = [MAT.UNI, MAT.ENDUIT, MAT.PIERRE, MAT.MOELLON, MAT.TUILE, MAT.BOIS, MAT.CHAUME, MAT.MARBRE, MAT.TISSU, MAT.BRONZE, MAT.SOL, MAT.ROCHE, MAT.FENETRE]
 const FILS = [0, 1, 2, 3, 4, 5, 6, 7]
 export const FS_SCENE = fsScene()
+/** ce qui marche, vole ou navigue : ni feuille, ni fleur, ni brin, ni pavé, ni terre */
+export const MATS_GENS: readonly number[] = Object.values(MAT).filter((m) => ![MAT.FEUILLE, MAT.PETALE, MAT.HERBE, MAT.PAVE, MAT.SOL].some((n) => n === m))
+export const FS_GENS = restreindre(FS_SCENE, MATS_GENS, FILS)
 export const FS_ARBRE = restreindre(fsScene('ARBRE'), [MAT.FEUILLE, MAT.BOIS], FILS.slice(0, 5))
 export const FS_SOLIDE = restreindre(fsScene('SOLIDE'), MATS_SOLIDE, FILS)
 export const FS_SOLIDE_LOIN = restreindre(fsScene('SOLIDE', 'LOIN'), MATS_SOLIDE, FILS)

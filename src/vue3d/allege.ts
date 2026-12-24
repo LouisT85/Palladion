@@ -23,12 +23,16 @@ import type { Maillage } from './maillage'
 export interface Loin {
   /** la liste de triangles, qui puise dans les sommets du modèle puis, à partir de `base`, dans `sommets` */
   idx: Uint32Array
-  /** combien, au début de cette liste, viennent de ce qui porte ombre */
+  /** combien, au début de cette liste, viennent de l'esquisse, qui ne se montre que de loin */
+  esquisse: number
+  /** combien, esquisse comprise, viennent de ce qui porte ombre */
   ombre: number
   /** les panneaux élargis, à ranger à la suite des sommets du modèle */
   sommets: Uint8Array
 }
 
+/** le côté d'une case, pour une erreur permise (voir simplifie.ts) : un sommet y glisse d'une demi-diagonale au plus */
+export const CASE_PAR_ERREUR = 2.4
 /** une facette dont un côté dépasse tant de cases garde ses propres sommets */
 const GRANDE = 5
 /** et, si elle est plus étroite que cette part d'une case, elle disparaît */
@@ -125,7 +129,7 @@ export function alleger(...a: Parameters<typeof allegerPeuAPeu>): Loin | null {
 }
 
 /** la même, qui rend la main tous les quelques milliers de facettes : les plus gros modèles prendraient cent millisecondes d'un trait */
-export function* allegerPeuAPeu(m: Pick<Maillage, 'n' | 'tampon'>, idx: ArrayLike<number>, cote: number, porte = idx.length, fin = idx.length, base = m.n): Generator<void, Loin | null> {
+export function* allegerPeuAPeu(m: Pick<Maillage, 'n' | 'tampon'>, idx: ArrayLike<number>, cote: number, porte = idx.length, fin = idx.length, base = m.n, esq = 0): Generator<void, Loin | null> {
   const o = m.tampon()
   const f = new Float32Array(o.buffer, o.byteOffset, (m.n * PAS) / 4)
   const s = new Int8Array(o.buffer, o.byteOffset, m.n * PAS)
@@ -211,8 +215,8 @@ export function* allegerPeuAPeu(m: Pick<Maillage, 'n' | 'tampon'>, idx: ArrayLik
   }
   const [, un, large] = ECLAIRCIE.find(([c]) => cote >= c)!
   const neufs: Uint8Array[] = []
-  let ombre = 0
-  for (const [de, a] of [[0, porte], [porte, fin]]) {
+  let [esquisse, ombre] = [0, 0]
+  for (const [de, a] of [[0, esq], [esq, porte], [porte, fin]]) {
     const l = sol ? [] : panneaux(o, idx, de, a)
     const trop = l.length > PEU
     // l'arbre d'une cour garde ses branches : à côté de lui, la même écorce est un rondin de la charpente
@@ -223,10 +227,11 @@ export function* allegerPeuAPeu(m: Pick<Maillage, 'n' | 'tampon'>, idx: ArrayLik
       neufs.push(...e.sommets)
       for (const i of e.idx) r[n++] = i
     }
-    if (!de) ombre = n
+    if (a === esq) esquisse = n
+    if (a === porte) ombre = n
   }
   if (n >= fin * 0.8) return null
   const sommets = new Uint8Array(neufs.length * 4 * PAS)
   neufs.forEach((q, i) => sommets.set(q, i * 4 * PAS))
-  return { idx: r.slice(0, n), ombre, sommets }
+  return { idx: r.slice(0, n), esquisse, ombre, sommets }
 }

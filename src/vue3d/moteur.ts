@@ -1,5 +1,5 @@
 import { alea } from '../components/map/alea'
-import { allegerPeuAPeu, type Loin } from './allege'
+import { allegerPeuAPeu, CASE_PAR_ERREUR, type Loin } from './allege'
 import { CASES, porteeFeu, reperer } from './lueurs'
 import { MAT, orienterBois, PAS, type Maillage } from './maillage'
 import { add, borne, cross, inverse, mix, mul, norm, ortho, perspective, produit, projeter, regarder, sub, type M4, type V3 } from './maths'
@@ -167,17 +167,16 @@ const CARRE_GENS = 6
 const TOITS_U = 170
 const TOITS_PX = 2048
 const REBOND_PX = 256
-/** les mailles des modèles de loin, en mètres, et combien de pixels une case peut couvrir au plus */
-const MAILLES = [0.05, 0.1, 0.22]
+/** de combien de mètres un modèle de loin peut s'écarter du vrai, et combien de pixels cet écart peut couvrir au plus */
+const MAILLES = [0.008, 0.02, 0.045, 0.11]
 /** celle-là ne sert qu'aux ombres lointaines : à l'image, une colonne s'y perdrait */
-const MAILLE_OMBRE = 0.5
+const MAILLE_OMBRE = 0.25
 /** un visage et des mains ne souffrent pas les cases d'une charpente ; leur ombre en demande moins encore */
-const MAILLES_GENS = [0.012, 0.025, 0.06, 0.15]
+const MAILLES_GENS = [0.005, 0.011, 0.025, 0.06]
 const OMBRE_GENS = 2.2
-const CASE_PX = [3, 2.7, 2, 1.7]
-/** le sol ondule sans arêtes : ses cases peuvent être bien plus larges, et couvrir plus de pixels ; pas trop, les routes sont posées dessus */
-const MAILLES_SOL = [0.5, 1, 2]
-const CASE_PX_SOL = 12
+const CASE_PX = [2.2, 1.8, 1.2, 0.9]
+/** le sol ondule sans arêtes ; les routes sont posées dessus : un centimètre suffit déjà à lui ôter quatre triangles sur cinq */
+const MAILLES_SOL = [0.01, 0.03, 0.08, 0.2]
 /** passé cette distance, à chaque palier, un mur se peint avec le programme qui ignore ce qui tient dans un pixel : voir fsScene */
 const LOIN_BATI = [16, 18, 26, 30]
 /** au-delà de cette distance au sujet, on regarde la cité d'en haut : les trois cartes d'ombre se relaient, une par image */
@@ -843,7 +842,7 @@ export class Moteur {
     while (performance.now() < fin) {
       if (!this.enTaille) {
         // ce que le tailleur a rendu d'abord ; sans lui, on taille soi-même
-        const i = this.aTailler.findIndex((q) => q.loins || !this.tailleur)
+        const i = this.aTailler.findIndex((q) => q.loins || !this.tailleurs.length)
         if (i < 0) return
         const [q] = this.aTailler.splice(i, 1)
         this.enTaille = { q, g: this.degrossir(q) }
@@ -854,26 +853,28 @@ export class Moteur {
     }
   }
   /** ce qu'il faut réduire d'un modèle, et jusqu'où ; null si un chantier l'a changé depuis : sa liste ne dirait plus la vérité */
-  private mesurer({ o, m, idx }: ATailler): { mailles: readonly number[]; porte: number; fin: number } | null {
+  private mesurer({ o, m, idx }: ATailler): { erreurs: readonly number[]; esq: number; porte: number; fin: number } | null {
     if (o.mort || idx !== (m.appret?.idx ?? m.idx) || idx.length < o.n) return null
     const b = 'nb' in o || m.bornes?.[2] !== idx.length ? undefined : m.bornes
-    return { mailles: o.genre === 'sol' ? MAILLES_SOL : o.genre === 'gens' ? MAILLES_GENS : 'nb' in o ? MAILLES : [...MAILLES, MAILLE_OMBRE], porte: b?.[3] || b?.[1] || o.n, fin: b?.[1] || o.n }
+    return { erreurs: o.genre === 'sol' ? MAILLES_SOL : o.genre === 'gens' ? MAILLES_GENS : 'nb' in o ? MAILLES : [...MAILLES, MAILLE_OMBRE], esq: b?.[0] ?? 0, porte: b?.[3] || b?.[1] || o.n, fin: b?.[1] || o.n }
   }
   /** le fil à part qui réduit les modèles ; il ne reste que tant qu'on lui doit de l'ouvrage */
-  private tailleur: Worker | null = null
+  private tailleurs: { w: Worker; charge: number }[] = []
   private sansTailleur = typeof Worker === 'undefined'
   private cles = 0
   private confier(): void {
     if (this.sansTailleur) return
     const congedier = () => {
-      this.tailleur?.terminate()
-      this.tailleur = null
+      for (const { w } of this.tailleurs) w.terminate()
+      this.tailleurs = []
     }
-    if (this.tailleur && !this.enTaille && !this.aTailler.length) return congedier()
+    if (this.tailleurs.length && !this.enTaille && !this.aTailler.length) return congedier()
     const attente = this.enMain
+    // huit cœurs dans un téléphone, quatre dans un vieil ordinateur : l'image et le navigateur gardent les leurs
+    const bras = (navigator.hardwareConcurrency ?? 4) >= 8 ? 3 : 1
     // quelques-uns d'avance, pas tous : chacun emporte une copie de son modèle
     for (const q of this.aTailler) {
-      if (attente.size >= 6) return
+      if (attente.size >= bras * 3) return
       if (q.parti) continue
       q.parti = true
       const t = this.mesurer(q)
@@ -882,9 +883,13 @@ export class Moteur {
         continue
       }
       try {
-        if (!this.tailleur) {
-          const w = (this.tailleur = new Worker(new URL('./tailleur.ts', import.meta.url), { type: 'module' }))
+        let t0 = this.tailleurs.reduce<(typeof this.tailleurs)[number] | null>((m, t) => (m && m.charge <= t.charge ? m : t), null)
+        if (!t0 || (t0.charge > 0 && this.tailleurs.length < bras)) {
+          const w = new Worker(new URL('./tailleur.ts', import.meta.url), { type: 'module' })
+          const lui = (t0 = { w, charge: 0 })
+          this.tailleurs.push(t0)
           w.onmessage = ({ data: [cle, l] }: MessageEvent<[number, (Loin | null)[]]>) => {
+            lui.charge--
             const r = attente.get(cle)
             attente.delete(cle)
             if (r) r.loins = l
@@ -902,7 +907,8 @@ export class Moteur {
         const tampon = q.m.tampon().slice()
         const idx = Uint32Array.from(q.idx)
         attente.set(cle, q)
-        this.tailleur.postMessage({ cle, tampon, n: q.m.n, idx, ...t }, [tampon.buffer, idx.buffer])
+        t0.charge++
+        t0.w.postMessage({ cle, tampon, n: q.m.n, idx, ...t }, [tampon.buffer, idx.buffer])
       } catch {
         this.sansTailleur = true
         attente.clear()
@@ -920,15 +926,13 @@ export class Moteur {
     const gl = this.gl
     const t = this.mesurer(q)
     if (!t) return
-    const { mailles, porte: a, fin: z } = t
+    const { erreurs: mailles, esq, porte: a, fin: z } = t
     const perime = () => !this.mesurer(q)
     const nb = m.n
     let base = nb
     const listes: (Loin | null)[] = []
-    const bases: number[] = []
     for (const [i, c] of mailles.entries()) {
-      const l = q.loins ? (q.loins[i] ?? null) : yield* allegerPeuAPeu(m, idx, c, a, z, base)
-      bases.push(base)
+      const l = q.loins ? (q.loins[i] ?? null) : yield* allegerPeuAPeu(m, idx, c * (o.genre === 'sol' ? 12 : CASE_PAR_ERREUR), a, z, base, esq)
       base += (l?.sommets.length ?? 0) / PAS
       listes.push(l)
     }
@@ -940,15 +944,31 @@ export class Moteur {
     const legers: Leger[] = []
     const u = m.tampon()
     const f = new Float32Array(u.buffer, u.byteOffset, u.byteLength >> 2)
+    // un panneau élargi, un coin refait ne sont pas dans le modèle : leurs sommets se rangent à sa suite
+    const plus = new Uint8Array((base - nb) * PAS)
+    let bout = 0
+    for (const l of listes) {
+      if (l) plus.set(l.sommets, bout)
+      bout += l?.sommets.length ?? 0
+    }
+    const s = new Float32Array(plus.buffer)
     for (const [i, l] of listes.entries()) {
       if (!l) continue
       yield
-      // un panneau élargi n'est pas dans le modèle : ses sommets sont ceux de la liste
-      const s = new Float32Array(l.sommets.buffer, l.sommets.byteOffset, l.sommets.byteLength >> 2)
-      const mat = (k: number) => (k < nb ? u[k * PAS + 28] : l.sommets[(k - bases[i]) * PAS + 28])
-      const ici = (k: number) => (k < nb ? o.d.ou(f[k * 8], f[k * 8 + 2]) : o.d.ou(s[(k - bases[i]) * 8], s[(k - bases[i]) * 8 + 2]))
-      const r = ranger(l.idx, l.idx.length, o.d.boites.length, 2, o.genre === 'bati', mat, (q) => (q * 3 < l.ombre ? 0 : 1), ici, de)
+      const mat = (k: number) => (k < nb ? u[k * PAS + 28] : plus[(k - nb) * PAS + 28])
+      const ici = (k: number) => (k < nb ? o.d.ou(f[k * 8], f[k * 8 + 2]) : o.d.ou(s[(k - nb) * 8], s[(k - nb) * 8 + 2]))
+      const r = ranger(l.idx, l.idx.length, o.d.boites.length, 3, o.genre === 'bati', mat, (q) => (q * 3 < l.esquisse ? 0 : q * 3 < l.ombre ? 1 : 2), ici, de)
       v.set(r.idx, de)
+      // un pré tout plat tient en deux triangles, qui débordent de leur carré : sa boîte doit les contenir, sans quoi on verrait le vide
+      if (o.genre === 'sol' && o.d.boites.length > 1)
+        for (let k = 0; k < l.idx.length; k += 3) {
+          const b = o.d.boites[ici(l.idx[k])]
+          for (let c = 0; c < 9; c++) {
+            const w = f[l.idx[k + ((c / 3) | 0)] * 8 + (c % 3)]
+            if (w < b[c % 3]) b[c % 3] = w
+            if (w > b[(c % 3) + 3]) b[(c % 3) + 3] = w
+          }
+        }
       legers.push({ maille: mailles[i], rangs: r.rangs })
       de += l.idx.length
     }
@@ -961,20 +981,18 @@ export class Moteur {
       gl.bindBuffer(gl.ARRAY_BUFFER, o.vbo)
       gl.bufferData(gl.ARRAY_BUFFER, base * PAS, gl.STATIC_DRAW)
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, m.tampon())
-      let bout = nb
-      for (const l of listes) {
-        if (l?.sommets.length) gl.bufferSubData(gl.ARRAY_BUFFER, bout * PAS, l.sommets)
-        bout += (l?.sommets.length ?? 0) / PAS
-      }
+      gl.bufferSubData(gl.ARRAY_BUFFER, nb * PAS, plus)
     }
     o.legers = legers
   }
   /** la version de loin qui suffit quand un pixel, ou un point d'ombre, couvre `px` mètres */
   private leger(o: Objet | Groupe, px: number, ombre = false): Leger | undefined {
     let choix: Leger | undefined
-    const large = Math.min(px * (o.genre === 'sol' ? CASE_PX_SOL : CASE_PX[this.qualite] * (ombre && this.qualite < 2 ? 1.25 : 1)), o.genre === 'bati' && !ombre ? MAILLE_OMBRE * 0.99 : 1e9)
-    for (const l of o.legers ?? []) if (l.maille <= large) choix = l
-    return choix
+    const large = Math.min(px * CASE_PX[this.qualite] * (ombre && this.qualite < 2 ? 1.25 : 1), o.genre === 'bati' && !ombre ? MAILLE_OMBRE * 0.99 : 1e9)
+    // de près, l'œil compte les pixels : le plus fin des modèles de loin ne sert que là où rien n'en dépasse un
+    for (const l of o.legers ?? []) if (l.maille <= large && l.maille <= Math.max(px, large - MAILLES[0])) choix = l
+    // le sol n'a pas besoin de cent mille triangles, même sous les pieds du chef : au centimètre près, vingt mille font le même
+    return choix ?? (o.genre === 'sol' ? o.legers?.[0] : undefined)
   }
   /**
    * Ce qu'on dessine d'un objet, en plages de sa liste : chaque maison qui se voit, au modèle que sa
@@ -994,9 +1012,12 @@ export class Moteur {
       if (zone && e > LOIN_BATI[this.qualite] !== (zone === 'loin')) continue
       const q = this.leger(o, ombre ? this.maille : e * this.parMetre, ombre)
       const rangs = q ? q.rangs : base
-      // de loin, l'esquisse remplace ce qui ne se lit que de près
-      const [de, fin] = q ? [0, pare ? 0 : 1] : e > detail ? [0, pare ? 1 : 2] : [1, pare ? 1 : 3]
-      for (let g = passe === 'reste' && libre ? 1 : 0; g < (passe === 'solide' ? 1 : 2); g++) for (let c = de; c <= fin; c++) l.push(rangs[g][c][k], rangs[g][c][k + 1])
+      // de loin, l'esquisse remplace ce qui ne se lit que de près ; ce menu détail-là n'a pas de version de loin
+      const [de, fin] = e > detail ? [0, pare ? 1 : 2] : [1, pare ? 1 : 3]
+      for (let g = passe === 'reste' && libre ? 1 : 0; g < (passe === 'solide' ? 1 : 2); g++) for (let c = de; c <= fin; c++) {
+        const r = (c < 3 ? rangs : base)[g][c]
+        l.push(r[k], r[k + 1])
+      }
     }
     return recoller(l)
   }
@@ -1465,7 +1486,7 @@ export class Moteur {
           boites.forEach((b, m) => {
             if (b[0] > x0 + large || b[3] < x0 || b[2] > z0 + large || b[5] < z0) return
             const rangs = q ? q.rangs : base
-            for (let g = 0; g < 2; g++) for (let r = q ? 0 : 1; r <= (q ? 1 : 3); r++) plages.push(rangs[g][r][m], rangs[g][r][m + 1])
+            for (let g = 0; g < 2; g++) for (let r = q ? 0 : 1; r <= (q ? 2 : 3); r++) plages.push(rangs[g][r][m], rangs[g][r][m + 1])
           })
           const s = recoller(plages)
           if (!s.length) continue
@@ -1613,7 +1634,7 @@ export class Moteur {
           for (let i = 0; i < 3; i++) gl.vertexAttribPointer(5 + i, 4, gl.FLOAT, false, 48, i * 16 + de * 48)
           g.de = de
         }
-        const [debut, fin] = modele ? [modele.rangs[0][0][0], modele.rangs[1][1][1]] : [0, g.n]
+        const [debut, fin] = modele ? [modele.rangs[0][0][0], modele.rangs[1][2][1]] : [0, g.n]
         gl.drawElementsInstanced(gl.TRIANGLES, fin - debut, gl.UNSIGNED_INT, debut * 4, nb)
       }
       // une ombre se dessine au point de sa carte ; le reste, à la distance de chaque carré
@@ -1728,7 +1749,8 @@ export class Moteur {
       const g = o.legers?.filter((q) => q.maille < MAILLE_OMBRE).pop()
       const k = o.d.boites.length
       // son corps suffit : ni clous, ni étoffes, ni feuillage
-      const [de, fin] = g ? [g.rangs[0][0][0], g.rangs[0][0][o.leves ?? k]] : o.leves !== undefined ? [o.d.base[0][1][0], o.d.base[0][1][o.leves]] : [o.d.base[0][0][0], o.d.base[0][1][k]]
+      const c = (g?.rangs ?? o.d.base)[0]
+      const [de, fin] = o.leves !== undefined ? [c[1][0], c[1][o.leves]] : [c[0][0], c[1][k]]
       gl.drawElements(gl.TRIANGLES, fin - de, gl.UNSIGNED_INT, de * 4)
     }
     gl.disable(gl.DEPTH_TEST)
@@ -2344,8 +2366,8 @@ export class Moteur {
   }
 
   detruire(): void {
-    this.tailleur?.terminate()
-    this.tailleur = null
+    for (const { w } of this.tailleurs) w.terminate()
+    this.tailleurs = []
     this.aTailler = []
     this.jeterCibles()
     for (const o of this.objets.values()) this.jeter(o)

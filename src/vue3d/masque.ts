@@ -101,6 +101,7 @@ export class Masque {
   private gerbe = new Float32Array(BOTTES * K)
   private quand = new Int32Array(BOTTES)
   private image = 0
+  private neuf = false
   private x = 0
   private y = 0
   private z = 0
@@ -146,6 +147,7 @@ export class Masque {
   }
   private refaire({ i, j, w, h }: Plein): void {
     const { haut, noeud, ample, cap, poses } = this
+    this.neuf = true
     for (let v = j; v < j + h; v++) haut.fill(0, v * COTE + i, v * COTE + i + w)
     this.cime = 0
     for (let k = 0; k < poses.length; k++) {
@@ -188,10 +190,25 @@ export class Masque {
     // sous terre, dans la citerne, le regard passe par-dessous les murs
     if (!this.poses.length || oeil[1] > PLAFOND || (oeil[1] < 0 && Math.hypot(oeil[0], oeil[2]) < R_MUR)) return
     this.actif = true
-    this.image++
+    let [ar, ax, az, al] = [0, 0, 0, 0]
+    if (sujet[3] > 0) {
+      const sx = sujet[0] - oeil[0]
+      const sz = sujet[2] - oeil[2]
+      ar = sujet[3] + FONDU
+      al = Math.hypot(sx, sz)
+      ax = al > 1e-6 ? sx / al : 1
+      az = al > 1e-6 ? sz / al : 0
+    }
+    // tant que l'œil ne bouge pas, ce que l'on a cherché autour de lui reste vrai
+    if (this.neuf || oeil[0] !== this.x || oeil[1] !== this.y || oeil[2] !== this.z || ar !== this.ar || al !== this.al || ax !== this.ax || az !== this.az) this.image++
+    this.neuf = false
     this.x = oeil[0]
     this.y = oeil[1]
     this.z = oeil[2]
+    this.ar = ar
+    this.al = al
+    this.ax = ax
+    this.az = az
     // ── les fuseaux que le cadre découvre : à plat, celui de chacun de ses coins
     const dx = cible[0] - oeil[0]
     const dy = cible[1] - oeil[1]
@@ -206,15 +223,6 @@ export class Masque {
     if (large < 1.5) {
       this.de = (Math.floor((Math.atan2(dz, dx) - large) / ANGLE) - 1 + 2 * TOUR) % TOUR
       this.nb = Math.ceil((2 * large) / ANGLE) + 3
-    }
-    this.ar = 0
-    if (sujet[3] > 0) {
-      const sx = sujet[0] - oeil[0]
-      const sz = sujet[2] - oeil[2]
-      this.al = Math.hypot(sx, sz)
-      this.ax = this.al > 1e-6 ? sx / this.al : 1
-      this.az = this.al > 1e-6 ? sz / this.al : 0
-      this.ar = sujet[3] + FONDU
     }
   }
 
@@ -288,6 +296,24 @@ export class Masque {
     const z0 = b[2] - LARGE - this.z
     const z1 = b[5] + LARGE - this.z
     const y = b[4] + HAUT - this.y
+    const ex = x0 > 0 ? x0 : x1 < 0 ? -x1 : 0
+    const ez = z0 > 0 ? z0 : z1 < 0 ? -z1 : 0
+    const lx = Math.max(-x0, x1)
+    const lz = Math.max(-z0, z1)
+    // la plus forte pente de son sommet : de près s'il est au-dessus de l'œil, de loin sinon
+    const loin = y > 0 ? 0 : y / Math.sqrt(lx * lx + lz * lz)
+    const { gerbe, ligne, quand, image, de } = this
+    // droit vers son milieu d'abord : presque tout ce qui se voit se voit déjà là
+    let j = Math.floor(Math.atan2(z0 + z1, x0 + x1) / ANGLE)
+    if (j < 0) j += TOUR
+    let g = j >> 3
+    let d = Math.max(ex * ICOS[j], ez * ISIN[j])
+    let r = rang(d)
+    if (r < 0) return false
+    if ((j >= de ? j - de : j - de + TOUR) < this.nb) {
+      if (quand[g] !== image) this.tracer(g)
+      if (ligne[j * K + r] < (y > 0 ? y / d : loin)) return false
+    }
     // les deux coins qui bornent la boîte vue de l'œil, dans l'ordre où l'angle croît
     let ux = x0
     let uz = z0
@@ -321,21 +347,6 @@ export class Masque {
       } else if (e >= this.nb) return false
       else f = Math.min(f, this.nb - 1)
     }
-    const ex = x0 > 0 ? x0 : x1 < 0 ? -x1 : 0
-    const ez = z0 > 0 ? z0 : z1 < 0 ? -z1 : 0
-    const lx = Math.max(-x0, x1)
-    const lz = Math.max(-z0, z1)
-    // la plus forte pente de son sommet : de près s'il est au-dessus de l'œil, de loin sinon
-    const loin = y > 0 ? 0 : y / Math.sqrt(lx * lx + lz * lz)
-    const { gerbe, ligne, quand, image, de } = this
-    // le fuseau du milieu d'abord : presque tout ce qui se voit se voit déjà là
-    let j = de + ((e + f) >> 1)
-    if (j >= TOUR) j -= TOUR
-    let g = j >> 3
-    if (quand[g] !== image) this.tracer(g)
-    let d = Math.max(ex * ICOS[j], ez * ISIN[j])
-    let r = rang(d)
-    if (r < 0 || ligne[j * K + r] < (y > 0 ? y / d : loin)) return false
     for (let i = de + e, fin = de + f; i <= fin; ) {
       j = i >= TOUR ? i - TOUR : i
       g = j >> 3

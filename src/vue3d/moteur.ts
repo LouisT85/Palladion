@@ -1586,6 +1586,8 @@ export class Moteur {
     gl.uniform4f(p.u.uMod, 1, 1e4, a.vent, 0)
     if (fond) return
     if (p.u.uSurvol) gl.uniform1f(p.u.uSurvol, 0)
+    // sinon l'enduit des pièces répétées dépendrait du dernier édifice dessiné, et changerait quand il sort du cadre
+    if (p.u.uGraine) gl.uniform1f(p.u.uGraine, 0)
     if (p.u.uFondu) gl.uniform3f(p.u.uFondu, 0, 1, 0)
     for (const rayon of ombre && genre === 'bati' ? (this.tranche ? (['bati', 'herbe'] as const) : (['bati', 'herbe', 'fleur'] as const)) : [genre]) for (const [cle, g] of this.foules.get(rayon) ?? []) {
       if (ombre && !g.ombre) continue
@@ -1627,6 +1629,16 @@ export class Moteur {
       if (p.u.uFondu) gl.uniform3f(p.u.uFondu, ...((w ? (g.bande![0] ? [b0, b0 + w / 2, -1] : [b1 - w / 2, b1, 1]) : [0, 1, 0]) as V3))
       // un carré hors du cadre entre deux autres : quelques exemplaires de trop coûtent moins qu'un second dessin
       let trou = 0
+      /** le modèle que demande la distance de ce carré */
+      const choisir = (b: Boite) => {
+        if (ombre || !g.legers) return
+        // celui qui est seul de son espèce, le chef surtout, sait où il est : le carré, lui, commence à trois mètres de ses pieds
+        const l = this.leger(g, (g.nb === 1 ? Math.max(0, auMilieu(b, yeux) - 1) : ecart(b)) * this.parMetre)
+        if (l === modele) return
+        if (nb) jeter(de, nb)
+        nb = 0
+        modele = l
+      }
       for (const c of g.carres) {
         if (!vu(c.boite) || (zone && ecart(c.boite) > LOIN_BATI[this.qualite] !== (zone === 'loin'))) {
           trou += zone ? 1e9 : c.nb
@@ -1642,6 +1654,9 @@ export class Moteur {
             const r = long(c.boite[3] - c.boite[0], c.boite[4] - c.boite[1], c.boite[5] - c.boite[2]) / 2
             if (d + r < b0 || d - r >= b1) continue
             if (d - r < b0 || d + r >= b1) {
+              // sinon il prendrait le modèle du carré d'avant, et en changerait dès que celui-là n'est plus dessiné
+              choisir(c.boite)
+              trou = 0
               for (let i = c.de; i < c.de + c.nb; i++) {
                 const q = long(g.ou![i * 12] - yeux[0], g.ou![i * 12 + 1] - yeux[1], g.ou![i * 12 + 2] - yeux[2])
                 if (q < b0 || q >= b1) continue
@@ -1666,15 +1681,7 @@ export class Moteur {
         if (touffe) n = Math.ceil(n * herbe)
         // les herbes hautes se clairsèment en s'éloignant : à trente mètres, une sur deux fait la même frange
         if (haute) n = Math.ceil(n * (1 - 0.65 * borne((ecart(c.boite) - 10) / 32, 0, 1)))
-        if (!ombre && g.legers) {
-          // celui qui est seul de son espèce, le chef surtout, sait où il est : le carré, lui, commence à trois mètres de ses pieds
-          const l = this.leger(g, (g.nb === 1 ? Math.max(0, auMilieu(c.boite, yeux) - 1) : ecart(c.boite)) * this.parMetre)
-          if (l !== modele) {
-            if (nb) jeter(de, nb)
-            nb = 0
-            modele = l
-          }
-        }
+        choisir(c.boite)
         if (nb && de + nb + trou === c.de && trou * g.n < 9000) nb += trou + n
         else {
           if (nb) jeter(de, nb)

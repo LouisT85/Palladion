@@ -121,7 +121,7 @@ interface Groupe {
   traits: { haute: boolean; touffe: boolean; menue: boolean; de: string | null }
 }
 /** ce qu'une passe dessine : les pleins, avec le programme qui ne troue jamais ; le reste ; ou tout d'un trait */
-type Passe = 'solide' | 'reste' | 'arbre' | 'pave' | 'tout'
+type Passe = 'solide' | 'reste' | 'arbre' | 'pave' | 'chef' | 'foule' | 'tout'
 /** les pleins se partagent entre deux programmes, selon leur distance ; sans zone, tous */
 type Zone = 'pres' | 'loin' | undefined
 export interface Feu {
@@ -1569,7 +1569,7 @@ export class Moteur {
     const { sujet } = this
     const nette = ombre || !(sujet[3] > 0) || genre !== 'bati' ? () => true : (b: Boite) => !frole(b, yeux, sujet, sujet[3] + 0.05)
     const etal: [string, Objet][] = []
-    if (passe !== 'arbre' && passe !== 'pave')
+    if (passe !== 'arbre' && passe !== 'pave' && passe !== 'chef')
       for (const g of ombre && genre === 'bati' ? (['bati', 'herbe'] as const) : [genre]) for (const q of this.etals.get(g) ?? []) if (vu(q[1].boite)) etal.push(q)
     // du plus proche au plus lointain : ce que l'on peint d'abord cache le reste ; à égalité, le plus petit, qui est devant
     if (!ombre && etal.length > 1) {
@@ -1599,7 +1599,9 @@ export class Moteur {
       if (ombre && !g.ombre) continue
       // 0 et 1 : ses pleins seulement, ou ce qui troue ; 2 : le groupe entier
       let part = 2
-      if (passe !== 'tout') {
+      if (genre === 'gens') {
+        if (passe !== 'tout' && (passe === 'chef') !== (cle === 'chef')) continue
+      } else if (passe !== 'tout') {
         const [pleins, l] = g.d.base
         const troue = l[0][0] < l[3][1]
         const bati = g.genre === 'bati'
@@ -2135,7 +2137,9 @@ export class Moteur {
       gl.disable(gl.POLYGON_OFFSET_FILL)
       gl.colorMask(true, true, true, true)
     }
-    for (const [nom, genre, passe, zone] of [['solide', 'bati', 'solide', 'pres'], ['solideLoin', 'bati', 'solide', 'loin'], ['pave', 'bati', 'pave'], ['scene', 'bati', 'reste'], ['arbre', 'bati', 'arbre'], ['gens', 'gens', 'tout'], ['herbe', 'herbe', 'tout'], ['fleur', 'fleur', 'tout'], ['sol', 'sol', 'tout']] as [string, Genre, Passe, Zone][]) {
+    // le chef que l'on suit passe le premier : de dos, il couvre un dixième de l'image, et ce qu'il cache ne se peint plus
+    const suivi = this.sujet[3] > 0
+    for (const [nom, genre, passe, zone] of [...(suivi ? [['gens', 'gens', 'chef']] : []), ['solide', 'bati', 'solide', 'pres'], ['solideLoin', 'bati', 'solide', 'loin'], ['pave', 'bati', 'pave'], ['scene', 'bati', 'reste'], ['arbre', 'bati', 'arbre'], ['gens', 'gens', suivi ? 'foule' : 'tout'], ['herbe', 'herbe', 'tout'], ['fleur', 'fleur', 'tout'], ['sol', 'sol', 'tout']] as [string, Genre, Passe, Zone][]) {
       p = this.progs[nom]
       gl.useProgram(p.p)
       gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
@@ -2266,11 +2270,17 @@ export class Moteur {
     gl.disable(gl.DEPTH_TEST)
     gl.depthMask(true)
 
+    // les rais, seulement quand le soleil est dans le cadre ou tout près
+    const as = projeter(this.vp, add(cam.oeil, mul(a.astre, 500)))
+    const vu = q.halo && as[3] > 0 ? borne(1.5 - Math.max(Math.abs(as[0]), Math.abs(as[1])), 0, 1) * (1 - a.couvert) * (1 - a.nuit * 0.8) : 0
+
     // ── 4. On résout le suréchantillonnage, couleur puis profondeur
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.ms.fb)
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.hdr.fb)
     gl.blitFramebuffer(0, 0, this.W, this.H, 0, 0, this.W, this.H, gl.COLOR_BUFFER_BIT, gl.NEAREST)
-    gl.blitFramebuffer(0, 0, this.W, this.H, 0, 0, this.W, this.H, gl.DEPTH_BUFFER_BIT, gl.NEAREST)
+    // la profondeur ne se copie que si quelqu'un la relit : du ciel, sans occlusion, sans nom à cerner ni dieu, personne
+    if (q.occlusion || (q.halo && this.champ > 0) || vu > 0.01 || this.divin || this.reperes.length)
+      gl.blitFramebuffer(0, 0, this.W, this.H, 0, 0, this.W, this.H, gl.DEPTH_BUFFER_BIT, gl.NEAREST)
     // les quatre échantillons ont servi : inutile de les ranger en mémoire, cinquante mégaoctets par image
     gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT])
 
@@ -2329,9 +2339,6 @@ export class Moteur {
       flouter(5, 4, 1)
     }
     }
-    // les rais, seulement quand le soleil est dans le cadre ou tout près
-    const as = projeter(this.vp, add(cam.oeil, mul(a.astre, 500)))
-    const vu = q.halo && as[3] > 0 ? borne(1.5 - Math.max(Math.abs(as[0]), Math.abs(as[1])), 0, 1) * (1 - a.couvert) * (1 - a.nuit * 0.8) : 0
     if (vu > 0.01) {
       p = this.progs.rais
       this.plein(p, this.halo[6])

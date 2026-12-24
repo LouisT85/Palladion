@@ -112,7 +112,7 @@ float ombre(vec3 P, vec3 N){
     }
     s-=reste*w*(1.-net); reste*=1.-w;
   }
-  if(uNues.z<=0.) return s;
+  if(uNues.z<=0.||s<=0.) return s;
   vec2 nu=(P.xz+uSoleil.xz/max(uSoleil.y,.25)*80.)*.0181+vec2(uNues.x,0.);
   return s*(1.-uNues.z*smoothstep(uNues.y-.02,uNues.y+.13,masse(nu)));
 }
@@ -657,7 +657,8 @@ void main(){
 
   // ── la lumière
   vec3 L=uSoleil; float nl=dot(N,L);
-  float s=dot(Ng,L)*sens>-.25||trans>0.||vMat==7?ombre(vP,vMat==9?L*2.:Ng*sens):0.;
+  // une face que le soleil ne frappe pas n'a pas d'ombre à chercher
+  float s=nl>0.&&dot(Ng,L)*sens>-.25||trans>0.||vMat==7?ombre(vP,vMat==9?L*2.:Ng*sens):0.;
 #ifndef LOIN
   // en lumière rasante, chaque pierre fait de l'ombre à sa voisine
   if(uQualite>0&&pres>0.&&s>0.&&Lt.z>.02&&(vMat<6&&vMat>0||vMat==13||vMat==6)){ float n=length(Lt.xy); vec2 d=Lt.xy/n*K.xy; float p=Lt.z/n, h=0.;

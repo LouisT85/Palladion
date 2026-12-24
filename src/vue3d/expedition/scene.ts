@@ -18,7 +18,7 @@ import { Divin } from '../divin'
 import { MODELES } from '../engins'
 import { File12 } from '../file'
 import { C, hex, Maillage, PAS } from '../maillage'
-import { bruit, inverse, lisse, projeter, type V3 } from '../maths'
+import { borne, bruit, inverse, lisse, projeter, type V3 } from '../maths'
 import { Moteur, type Ambiance } from '../moteur'
 import { Obstacles } from '../obstacles'
 import * as G from '../personnages'
@@ -444,7 +444,7 @@ export class SceneExpedition {
     }
     const brut = this.dernier ? ms - this.dernier : 16
     this.dernier = ms
-    const dt = Math.min(0.06, brut / 1000)
+    const dt = borne(brut / 1000, 0, 0.06)
     this.t += dt
     this.dosage.doser(brut)
     this.m.dimensionner(...tailler(w, h, this.dosage.echelle, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1))
@@ -455,6 +455,11 @@ export class SceneExpedition {
     this.accorder(s, exp, dt)
 
     if (!this.arrive) this.arriver(exp)
+    // le chef marche avant qu'on le dessine : voir Scene3D.image
+    lireManette(this.regard, dt, !s.panel && !s.popOuvert)
+    this.escorte.image(dt, this.regard, () => this.hommes(exp), this.objectif(exp))
+    const cam = this.divin.trembler(this.regard.camera(dt, w / h), w / h)
+    this.oeil = cam.oeil
     const F = this.files
     for (const f of Object.values(F)) f.vider()
     this.divin.observer(s, exp.battle, now, null)
@@ -499,10 +504,6 @@ export class SceneExpedition {
     this.divin.image(dt, this.amb.vent)
     this.amb = this.divin.ciel(this.amb)
 
-    lireManette(r, dt, !s.panel && !s.popOuvert)
-    this.escorte.image(dt, r, () => this.hommes(exp), this.objectif(exp))
-    const cam = this.divin.trembler(r.camera(dt, w / h), w / h)
-    this.oeil = cam.oeil
     this.m.feux = foyers(lumieres, cam.oeil[0] * 0.35 + cam.cible[0] * 0.65, cam.oeil[2] * 0.35 + cam.cible[2] * 0.65)
     this.m.pied = this.regard.mode === 'pied' ? [this.regard.px, this.regard.py, this.regard.pz] : [0, -99, 0]
     this.m.rendre(cam, this.amb, t)

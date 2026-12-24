@@ -51,6 +51,17 @@ export const ressort = (x: number, v: number, but: number, temps: number, dt: nu
   const q = (v + w * d) * dt
   return [but + (d + q) * e, (v - w * q) * e]
 }
+/**
+ * Le même ressort derrière un but qui avance de `de` à `but` pendant l'image. Le traiter comme immobile
+ * rend une traîne plus ou moins longue selon la durée de l'image : dès que la cadence hésite entre
+ * seize et trente-trois millisecondes, ce que l'on suit tremble devant la caméra.
+ */
+export const ressortMobile = (x: number, v: number, de: number, but: number, temps: number, dt: number): [number, number] => {
+  if (dt <= 0) return [x, v]
+  const u = (but - de) / dt
+  const [y, vy] = ressort(x - de + u * temps, v - u, 0, temps, dt)
+  return [but - u * temps + y, u + vy]
+}
 
 /*
  * ═══════════════════════════ TROIS FAÇONS DE REGARDER ═══════════════════════════
@@ -140,7 +151,7 @@ export class Regard {
   private reste: [number, number] = [0, 0]
   private giro = 0
   /** le point que suit la caméra : il traîne un peu derrière le chef */
-  private suite = { x: NaN, z: NaN, vx: 0, vz: 0 }
+  private suite = { x: NaN, z: NaN, vx: 0, vz: 0, dx: 0, dz: 0 }
   private large = 0
   private cote = 0.4
   private voute = 0
@@ -1107,9 +1118,11 @@ export class Regard {
       const s = this.suite
       if (!(Math.hypot(s.x - this.px, s.z - this.pz) < 1.6) || this.recul === 0) Object.assign(s, { x: this.px, z: this.pz, vx: 0, vz: 0 })
       else {
-        ;[s.x, s.vx] = ressort(s.x, s.vx, this.px, 0.1, dt)
-        ;[s.z, s.vz] = ressort(s.z, s.vz, this.pz, 0.1, dt)
+        ;[s.x, s.vx] = ressortMobile(s.x, s.vx, s.dx, this.px, 0.1, dt)
+        ;[s.z, s.vz] = ressortMobile(s.z, s.vz, s.dz, this.pz, 0.1, dt)
       }
+      s.dx = this.px
+      s.dz = this.pz
       const vit = Math.hypot(this.elanX, this.elanZ)
       this.large = mix(this.large, lisse(TROT, SPRINT, vit), 1 - Math.exp(-dt * 3.5))
       // la tête suit de près, mais sans les à-coups du terrain

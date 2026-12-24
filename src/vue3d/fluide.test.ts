@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { coin, TAPIS } from './gazon'
 import { lireManette } from './manette'
 import { Obstacles } from './obstacles'
-import { Regard, ressort, SPRINT, TROT } from './regard'
+import { Regard, ressort, ressortMobile, SPRINT, TROT } from './regard'
 
 const DT = 1 / 60
 /** l'écart d'un angle à l'autre, ramené au demi-tour */
@@ -16,6 +16,38 @@ describe('la marche du chef', () => {
       expect(x).toBeLessThanOrEqual(1.0001)
     }
     expect(x).toBeCloseTo(1, 2)
+  })
+
+  it('derrière un but qui avance, la traîne ne dépend pas de la durée des images', () => {
+    const courir = (motif: number[]) => {
+      let [x, v, but] = [0, 0, 0]
+      const l: number[] = []
+      for (let i = 0; i < 200; i++) {
+        const dt = motif[i % motif.length]
+        ;[x, v] = ressortMobile(x, v, but, but + SPRINT * dt, 0.1, dt)
+        but += SPRINT * dt
+        if (i > 60) l.push(but - x)
+      }
+      return l
+    }
+    const l = [courir([1 / 60]), courir([1 / 60, 1 / 30]), courir([1 / 60, 1 / 60, 1 / 20])].flat()
+    expect(Math.max(...l) - Math.min(...l)).toBeLessThan(1e-6)
+  })
+
+  it('le chef qui court ne tremble pas devant la caméra quand la cadence hésite', () => {
+    const r = new Regard()
+    r.mode = 'pied'
+    r.obstacles = new Obstacles([])
+    r.placer(3, 8)
+    r.touches.add('KeyW')
+    r.touches.add('ShiftLeft')
+    const loin: number[] = []
+    for (let i = 0; i < 160; i++) {
+      const { oeil } = r.camera(i % 2 ? 1 / 30 : 1 / 60, 1.7)
+      if (i > 130) loin.push(Math.hypot(oeil[0] - r.px, oeil[2] - r.pz))
+    }
+    // avant : le sol parcouru en un soixantième de seconde, douze centimètres, d'une image à l'autre
+    for (let i = 1; i < loin.length; i++) expect(Math.abs(loin[i] - loin[i - 1])).toBeLessThan(0.01)
   })
 
   it('un demi-tour brusque ne fait sauter ni la caméra ni le corps', () => {

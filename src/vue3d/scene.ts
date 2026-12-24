@@ -1008,6 +1008,12 @@ export class Scene3D {
   }
 
   /** dessine une image ; rend la caméra pour que l'interface pose ses étiquettes */
+  /** la main du joueur, puis le pas du chef et la caméra */
+  private conduire(s: Etat, dt: number, ratio: number): void {
+    lireManette(this.regard, dt, !s.panel && !s.popOuvert)
+    this.cam = this.divin.trembler(this.regard.camera(dt, ratio), ratio)
+  }
+
   image(ms: number, w: number, h: number): void {
     if (!this.pret) {
       // les trois chantiers avancent de front : aucun n'attend l'autre
@@ -1018,7 +1024,7 @@ export class Scene3D {
     }
     const brut = this.dernier ? ms - this.dernier : 16
     this.dernier = ms
-    const dt = Math.min(0.06, brut / 1000)
+    const dt = borne(brut / 1000, 0, 0.06)
     this.t += dt
     this.dosage.regarder(this.regard.mode === 'pied' || this.regard.mode === 'portrait' ? 'pied' : 'ciel')
     this.dosage.doser(brut)
@@ -1056,6 +1062,9 @@ export class Scene3D {
     }
     this.pans.eclairer(this.survol === 'remparts' ? 0.55 : s.selected === 'remparts' ? 0.4 : 0, dt)
     this.divin.observer(s, s.battle, now, { caserne: [T.LIEUX.caserne.x + 8, 0, T.LIEUX.caserne.z - 7], autel: this.autel(), breches: s.battle ? s.battle.secteurs.filter((q) => q.breche).map((q) => q.angle) : s.brechesMur })
+    // le chef marche AVANT qu'on le dessine : une image de retard sur la caméra, et il tremble dès que la cadence hésite
+    const suivi = this.regard.mode === 'pied' || this.regard.mode === 'portrait'
+    if (suivi) this.conduire(s, dt, w / h)
     this.peupler(s, dt, now)
     this.souffler(s, dt)
     if (s.meteo === 'orage' && this.R() < dt * 0.11) this.foudroyer((this.R() - 0.5) * 160, -60 - this.R() * 60)
@@ -1066,8 +1075,7 @@ export class Scene3D {
     // hors du ciel on ne filme pas, mais on retient ce qui arrive
     const vue = this.cadreur.image(s, dt, (id) => this.bataille.ou(id))
     this.regard.suivi = this.regard.mode === 'survol' ? vue : null
-    lireManette(this.regard, dt, !s.panel && !s.popOuvert)
-    this.cam = this.divin.trembler(this.regard.camera(dt, w / h), w / h)
+    if (!suivi) this.conduire(s, dt, w / h)
     this.m.sujet = this.regard.sujet
     this.m.frole = this.regard.visible ? 2 : 0.6
     this.m.champ = this.regard.mode === 'pied' ? 1 : 0

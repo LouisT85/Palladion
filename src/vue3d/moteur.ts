@@ -5,6 +5,7 @@ import { MAT, PAS, type Maillage } from './maillage'
 import { add, borne, cross, inverse, mix, mul, norm, ortho, perspective, produit, projeter, regarder, sub, type M4, type V3 } from './maths'
 import { decouper, frole, ranger, recoller, type Boite, type Decoupe, type Rangs } from './morceaux'
 import { COUCHES, ETENDUE, FS_CUISSON, FS_GUIDE, FS_PENTE, herbier, RAMEAUX, type Couche } from './matieres'
+import * as Peau from './peau'
 import * as G from './gazon'
 import * as S from './shaders'
 import * as D from './shaders-divins'
@@ -75,6 +76,8 @@ export interface Objet {
   /** ses maisons, et pour chacune ce qui se lit de loin, de près, ce qui est plein ou découpé : voir morceaux.ts */
   d: Decoupe
   legers?: Leger[]
+  /** pour un sol : jusqu'où il monte et descend, case par case */
+  releve?: Peau.Hauteurs
 }
 /** le modèle de loin (voir allege.ts) : la maille de ses cases, et ses deux couches, ce qui porte ombre puis le reste */
 interface Leger {
@@ -194,6 +197,19 @@ export const PALIERS: readonly Palier[] = [
   { ombre: 2048, cascades: 3, echantillons: 4, occlusion: true, halo: true, herbe: 1, portee: 90, matiere: 1024, aniso: 16, finesse: 2 },
 ]
 
+/**
+ * La peau du sol à chaque palier : combien de carreaux elle garde, combien de lectures le long du regard,
+ * de combien elle se contente de moins fin que l'écran, et combien de carreaux on peint au moins par image.
+ */
+const PEAUX = [
+  { places: 384, lectures: 1, grain: 1.5, main: 3 },
+  { places: 640, lectures: 2, grain: 1.25, main: 5 },
+  { places: 992, lectures: 3, grain: 1.1, main: 8 },
+  { places: 992, lectures: 4, grain: 1, main: 14 },
+] as const
+/** l'établi où l'on peint quelques carreaux avant de les ranger : tant de carreaux de côté */
+const ETABLI = 4
+
 /** ce qu'une caméra, ou un soleil, peut voir : la boîte touche-t-elle son cadre ? */
 function voit(vp: M4): (b: Boite) => boolean {
   const plans = [0, 1, 2].flatMap((k) => [1, -1].map((s) => [3, 7, 11, 15].map((c) => vp[c] + s * vp[c - 3 + k])))
@@ -303,6 +319,13 @@ export class Moteur {
   /** où le soleil tape, au sol et sur les murs ; et pour quel soleil on l'a calculé */
   private rebond: Cible[]
   private rebondPour: V3 = [0, 0, 0]
+  /** le sol, peint une fois pour toutes : voir peau.ts */
+  private peau: { registre: Peau.Registre; cartes: WebGLTexture[]; table: WebGLTexture; fb: WebGLFramebuffer; prof: WebGLRenderbuffer; etabli: WebGLTexture[] } | null = null
+  private releve: Peau.Hauteurs | null = null
+  /** d'où l'on a peint, et combien de fois le sol a changé de couleur ; combien de fois la cité a changé autour de lui */
+  private vueDuSol = { haut: 0, recul: 0, cle: '', fois: 0, voute: 0, plan: 0, large: 1 }
+  /** peindre tout le sol visible d'un trait, sans ménager l'image : derrière le rideau, avant de mesurer */
+  hate = false
   private sol: WebGLTexture
   /** la campagne lointaine : voir lointains.ts */
   private pays: WebGLTexture
@@ -428,6 +451,7 @@ export class Moteur {
     P('scene', S.VS_SCENE, S.FS_SCENE)
     P('solide', S.VS_SCENE, S.FS_SOLIDE)
     P('gens', S.VS_GENS, S.FS_SCENE)
+    P('peindre', S.VS_SCENE, S.FS_PEINDRE)
     P('sol', S.VS_SCENE, S.FS_SOL)
     P('herbe', S.VS_HERBE, S.FS_VERDURE)
     P('gazon', G.VS_GAZON, S.FS_VERDURE)
@@ -697,6 +721,7 @@ export class Moteur {
   poserSol(px: Uint8Array, cote: number): void {
     const gl = this.gl
     this.terres = G.terresNues(px, cote)
+    this.vueDuSol.plan++
     gl.bindTexture(gl.TEXTURE_2D, this.sol)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, cote, cote, 0, gl.RGBA, gl.UNSIGNED_BYTE, px)
     gl.generateMipmap(gl.TEXTURE_2D)
@@ -708,6 +733,7 @@ export class Moteur {
   /** le plan des cultures, autour de la plaine ; vu de biais presque toujours, il lui faut l'anisotropie */
   poserPays(c: TexImageSource): void {
     const gl = this.gl
+    this.vueDuSol.plan++
     gl.bindTexture(gl.TEXTURE_2D, this.pays)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, c)
     gl.generateMipmap(gl.TEXTURE_2D)
@@ -779,8 +805,14 @@ export class Moteur {
     if (a) this.jeter(a)
     this.objets.delete(cle)
     this.toitsVieux = true
+    if (a?.genre === 'sol') this.releve = null
     if (!m || !m.idx.length) return null
     const o: Objet = { ...this.televerser(m), montee: 1, coupe: 1e4, chute: 0, survol: 0 }
+    if (o.genre === 'sol') {
+      const u = m.tampon()
+      o.releve = new Peau.Hauteurs().relever(new Float32Array(u.buffer, u.byteOffset, u.byteLength >> 2), PAS / 4, m.idx)
+      this.releve = null
+    }
     this.objets.set(cle, o)
     this.promettre(o, m)
     return o
@@ -1215,6 +1247,7 @@ export class Moteur {
     if (u.uGuide) this.lier(6, this.guide!, u.uGuide)
     // le sol lit à la fois le rebond (8) et la carte du pays : chacun son unité
     if (u.uPays) this.lier(9, this.pays, u.uPays)
+    if (u.uTable) this.lierPeau(p)
     f1('uPortee', PALIERS[this.qualite].portee)
     if (u.uFeux) {
       const n = Math.min(FEUX_MAX, this.feux.length)
@@ -1253,6 +1286,180 @@ export class Moteur {
       gl.activeTexture(gl.TEXTURE0 + i)
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, t)
       gl.uniform1i(u[n], i)
+    }
+  }
+
+  /** les cartes de la peau, sur des unités que personne d'autre ne prend */
+  private lierPeau({ u }: Prog): void {
+    const gl = this.gl
+    const { registre, cartes, table } = this.peau!
+    gl.activeTexture(gl.TEXTURE11)
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, table)
+    gl.uniform1i(u.uTable, 11)
+    for (const [i, n] of ['uPeauA', 'uPeauB', 'uPeauC'].entries()) this.lier(12 + i, cartes[i] ?? cartes[0], u[n])
+    const q = PEAUX[this.qualite]
+    gl.uniform4f(u.uPeau, q.grain * this.vueDuSol.large, q.lectures, Peau.COLONNES, registre.places / Peau.COLONNES)
+  }
+
+  /** de quoi ranger la peau : deux cartes, trois dès qu'il pleut ou qu'il neige */
+  private dresserPeau(places: number, nb: number): void {
+    const gl = this.gl
+    const p = this.peau
+    if (p && p.registre.places >= places && p.cartes.length >= nb) return
+    const taille = Math.max(places, p?.registre.places ?? 0)
+    gl.activeTexture(gl.TEXTURE0)
+    const carte = (w: number, h: number) => {
+      const t = gl.createTexture()!
+      gl.bindTexture(gl.TEXTURE_2D, t)
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h)
+      for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.LINEAR)
+      for (const e of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, e, gl.CLAMP_TO_EDGE)
+      return t
+    }
+    const garde = p?.registre.places === taille
+    if (p && !garde) p.cartes.forEach((t) => gl.deleteTexture(t))
+    const cartes = garde ? p!.cartes : []
+    while (cartes.length < nb) cartes.push(carte(Peau.COLONNES * Peau.CARREAU, (taille / Peau.COLONNES) * Peau.CARREAU))
+    const cote = ETABLI * Peau.CARREAU
+    const etabli = p?.etabli ?? []
+    while (etabli.length < nb) etabli.push(carte(cote, cote))
+    let table = p?.table
+    if (!table) {
+      table = gl.createTexture()!
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, table)
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.R32UI, Peau.TABLE, Peau.TABLE, Peau.NIVEAUX)
+      for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, f, gl.NEAREST)
+    }
+    const fb = p?.fb ?? gl.createFramebuffer()!
+    const prof = p?.prof ?? gl.createRenderbuffer()!
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+    if (!p) {
+      gl.bindRenderbuffer(gl.RENDERBUFFER, prof)
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, cote, cote)
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, prof)
+    }
+    etabli.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0))
+    gl.drawBuffers(etabli.map((_, i) => gl.COLOR_ATTACHMENT0 + i))
+    this.peau = { registre: garde ? p!.registre : new Peau.Registre(taille), cartes, table, fb, prof, etabli }
+  }
+
+  /** peint les carreaux de sol que cette vue demande et qui manquent, ou que la saison a changés : quelques-uns par image */
+  private peindreSol(a: Ambiance, cam: Camera): void {
+    const sols = [...this.objets.values()].filter((o) => o.genre === 'sol')
+    if (!sols.length) return
+    const v = this.vueDuSol
+    if (!this.releve) {
+      this.releve = sols.reduce((r, o) => r.joindre(o.releve!), new Peau.Hauteurs())
+      v.plan++
+    }
+    const q = PEAUX[this.qualite]
+    this.dresserPeau(q.places, a.neige > 0 || a.mouille > 0 ? 3 : (this.peau?.cartes.length ?? 2))
+    const { registre, cartes } = this.peau!
+
+    // ── ce que l'on voit, un peu plus large que l'image : en tournant la tête, le bord est déjà peint
+    const avant = norm(sub(cam.cible, cam.oeil))
+    const vu = voit(produit(perspective(cam.fov * 1.12, this.W / this.H, PRES, LOIN), regarder(cam.oeil, cam.cible)))
+    const viser = () => Peau.viser(this.releve!, { oeil: cam.oeil, avant, finesse: this.parMetre * q.grain * v.large, lectures: q.lectures }, vu)
+    let voulus = viser()
+    // s'il en faut plus qu'on n'en peut garder, tous un peu plus larges ; et l'on y revient quand la place se libère
+    while (voulus.length > registre.places && v.large < 8) {
+      v.large *= 1.15
+      voulus = viser()
+    }
+    if (v.large > 1 && voulus.length < registre.places * 0.7) v.large = Math.max(1, v.large / 1.03)
+
+    // ── ce dont dépend leur couleur : la saison, le rivage, d'où on les regarde
+    const haut = cam.oeil[1] - a.plage!
+    if (Math.abs(haut - v.haut) > 4) v.haut = haut
+    if (!v.recul || Math.abs(Math.log2(this.parMetre / v.recul)) > 0.4) v.recul = this.parMetre
+    const cle = [...a.herbeA, ...a.herbeB].map((c) => Math.round(c * 200)).join() + [Math.round(a.sec * 40), Math.round((a.plage ?? 0) * 50), G.lisiere(this.qualite), borne(Math.round(v.haut / 3), 2, 9), v.recul, cartes.length, v.plan].join('|')
+    if (cle !== v.cle) {
+      v.cle = cle
+      v.fois++
+    }
+    const soleil = Math.round(Math.atan2(a.astre[2], a.astre[0]) / 0.12) + 60
+    const version = (c: Peau.Carreau) => {
+      const t = Peau.coteDe(c.n)
+      const loin = Math.max(Math.abs(c.i * t + t / 2), Math.abs(c.j * t + t / 2)) + t / 2
+      return v.fois * 1e6 + (loin - t < TOITS_U / 2 ? (v.voute % 1000) * 1000 : 0) + (loin > 90 ? soleil : 0)
+    }
+    const l = this.hate ? registre.choisir(voulus, version, 1e4) : registre.choisir(voulus, version, borne(Math.ceil(registre.manque / 10), q.main, 48), q.main)
+    if (l.length) this.peindreCarreaux(l, sols, a, borne(v.haut, 4, 30))
+    if (registre.change.size) {
+      const gl = this.gl
+      gl.activeTexture(gl.TEXTURE11)
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.peau!.table)
+      const T = Peau.TABLE
+      for (const n of registre.change) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, n, T, T, 1, gl.RED_INTEGER, gl.UNSIGNED_INT, registre.table, n * T * T)
+      registre.change.clear()
+    }
+  }
+
+  private peindreCarreaux(l: Peau.Carreau[], sols: Objet[], a: Ambiance, haut: number): void {
+    const gl = this.gl
+    const { fb, cartes } = this.peau!
+    const p = this.progs.peindre
+    const { u } = p
+    const C = Peau.CARREAU
+    gl.useProgram(p.p)
+    gl.uniform3f(u.uHerbeA, ...a.herbeA)
+    gl.uniform3f(u.uHerbeB, ...a.herbeB)
+    gl.uniform3f(u.uSoleil, ...a.astre)
+    gl.uniform1f(u.uSec, a.sec)
+    gl.uniform1f(u.uPlage, a.plage ?? 0)
+    gl.uniform1f(u.uTapis, G.lisiere(this.qualite))
+    gl.uniform1f(u.uHaut, haut)
+    gl.uniform4f(u.uMod, 1, 1e4, 0, 0)
+    this.lierMatieres(p)
+    this.lier(1, this.sol, u.uSol)
+    this.lier(5, this.voute.tex, u.uVoute)
+    this.lier(6, this.guide!, u.uGuide)
+    this.lier(9, this.pays, u.uPays)
+    gl.disable(gl.BLEND)
+    gl.disable(gl.CULL_FACE)
+    gl.depthFunc(gl.LEQUAL)
+    gl.depthMask(true)
+    const lot = ETABLI * ETABLI
+    for (let d = 0; d < l.length; d += lot) {
+      const ici = l.slice(d, d + lot)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+      gl.enable(gl.DEPTH_TEST)
+      gl.viewport(0, 0, ETABLI * C, ETABLI * C)
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+      for (const [k, c] of ici.entries()) {
+        const pt = Peau.pointDe(c.n)
+        const t = Peau.coteDe(c.n)
+        const [x0, z0, large] = [c.i * t - Peau.BORD * pt, c.j * t - Peau.BORD * pt, C * pt]
+        const e = 2 / large
+        // x vers x, z vers y, la hauteur vers la profondeur : le plus haut gagne
+        gl.uniformMatrix4fv(u.uVP, false, new Float32Array([e, 0, 0, 0, 0, 0, -0.004, 0, 0, e, 0, 0, -1 - x0 * e, -1 - z0 * e, 0, 1]))
+        gl.uniform1f(u.uRecul, (1.4 * pt) / (this.vueDuSol.recul * PEAUX[this.qualite].grain))
+        gl.viewport((k % ETABLI) * C, Math.floor(k / ETABLI) * C, C, C)
+        for (const o of sols) {
+          const { boites, base } = o.d
+          const q = this.leger(o, pt)
+          const plages: number[] = []
+          boites.forEach((b, m) => {
+            if (b[0] > x0 + large || b[3] < x0 || b[2] > z0 + large || b[5] < z0) return
+            const rangs = q ? q.rangs : base
+            for (let g = 0; g < 2; g++) for (let r = q ? 0 : 1; r <= (q ? 1 : 3); r++) plages.push(rangs[g][r][m], rangs[g][r][m + 1])
+          })
+          const s = recoller(plages)
+          if (!s.length) continue
+          gl.bindVertexArray(o.vao)
+          for (let i = 0; i < s.length; i += 2) gl.drawElements(gl.TRIANGLES, s[i + 1] - s[i], gl.UNSIGNED_INT, s[i] * 4)
+        }
+      }
+      gl.bindVertexArray(null)
+      gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT])
+      gl.activeTexture(gl.TEXTURE0)
+      for (const [i, t] of cartes.entries()) {
+        gl.readBuffer(gl.COLOR_ATTACHMENT0 + i)
+        gl.bindTexture(gl.TEXTURE_2D, t)
+        for (const [k, c] of ici.entries())
+          gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, (c.place % Peau.COLONNES) * C, Math.floor(c.place / Peau.COLONNES) * C, (k % ETABLI) * C, Math.floor(k / ETABLI) * C, C, C)
+      }
+      gl.readBuffer(gl.COLOR_ATTACHMENT0)
     }
   }
 
@@ -1573,6 +1780,7 @@ export class Moteur {
   private relever(a: Ambiance): void {
     const gl = this.gl
     this.toitsVieux = false
+    this.vueDuSol.voute++
     const k = 2 / TOITS_U
     // x vers x, z vers y, la hauteur vers la profondeur : le plus haut gagne
     const vp = new Float32Array([k, 0, 0, 0, 0, 0, -0.01, 0, 0, k, 0, 0, 0, 0, 0, 1])
@@ -1772,6 +1980,7 @@ export class Moteur {
     }
     if (this.toitsVieux) this.relever(a)
     this.rebondir(a)
+    this.peindreSol(a, cam)
 
     // ── 1. L'ombre, en trois tranches de plus en plus larges
     this.dresserOmbres(q.ombre)
@@ -2080,6 +2289,12 @@ export class Moteur {
     for (const c of [this.toits, this.voute, ...this.rebond]) this.gl.deleteFramebuffer(c.fb)
     for (const t of [this.ombreTex, this.matA, this.matN, this.guide, this.toits.tex, this.voute.tex, ...this.rebond.map((c) => c.tex)]) this.gl.deleteTexture(t)
     this.chrono?.file.forEach((q) => this.gl.deleteQuery(q))
+    const { peau } = this
+    if (peau) {
+      for (const t of [...peau.cartes, ...peau.etabli, peau.table]) this.gl.deleteTexture(t)
+      this.gl.deleteFramebuffer(peau.fb)
+      this.gl.deleteRenderbuffer(peau.prof)
+    }
     this.gl.deleteTexture(this.sol)
     this.gl.deleteTexture(this.pays)
     this.gl.deleteTexture(this.hasard)

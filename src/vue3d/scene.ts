@@ -1,5 +1,5 @@
 import { Traine } from './traine'
-import { alea } from '../components/map/art'
+import { alea } from '../components/map/alea'
 import { BUILDING_IDS, BUILDINGS, DAY_MS } from '../game/data'
 import { assainirAllure, type Allure } from '../game/allure'
 import { AGE_ADULTE, AGE_ANCIEN, ageDe } from '../game/lignees'
@@ -19,10 +19,13 @@ import { CARREAUX, daller, passages, seuils } from './rues'
 import { FLAMME_FANAL, Haies, type Point } from './voirie'
 import { Defense } from './defense'
 import { mouette, mouton } from './cite/betes'
-import { BETES, Betail, rangDe, souches, vivre, type Vie } from './cite/vie'
+import { preparer } from './cite/relais'
+import { BETES, Betail, rangDe, souches, vivrePeuAPeu, type Vie } from './cite/vie'
 import { Atelier } from './cite/commun'
 import { Finitions } from './cite/finitions'
 import { Maillage } from './maillage'
+import { seRanger, Saluts } from './egards'
+import { cerneVoulu, contoursVoulus, LEGENDE } from './etiquettes'
 import { hex, MAT } from './maillage'
 import { borne, inverse, lisse, projeter, type V3 } from './maths'
 import { Bataille, BLEU } from './bataille'
@@ -42,7 +45,7 @@ import type { Cible } from './paroles'
 import { enPaix, OEUVRE, PAR_RADIAN } from './animation'
 import { cadence, foulee, modelerOutil, OUTILS, poseDe, type Tache } from './travail'
 import { Obstacles } from './obstacles'
-import { auMur, Regard, type But } from './regard'
+import { auMur, Regard, VUES_TYPES, type But } from './regard'
 import { Cadreur, Relief } from './suivi'
 import * as B from './plantes'
 import * as G from './personnages'
@@ -89,6 +92,11 @@ function repere(): Maillage {
   return m
 }
 
+
+const TEINTES = Object.fromEntries(BUILDING_IDS.map((b) => [b, hex(LEGENDE[b].couleur).map((v) => v / 255)])) as Record<BuildingId, number[]>
+
+/** le même modèle, dont on peut réduire la liste sans toucher à l'original */
+const copie = (m: Maillage): Maillage => Object.assign(Object.create(m) as Maillage, { appret: undefined })
 
 export class Scene3D {
   readonly m: Moteur
@@ -203,13 +211,39 @@ export class Scene3D {
   }
 
   /** ne refait que ce qui a changé : un domaine, l'enceinte, le sol ou les plantes */
+  /**
+   * Met la cité au goût de la partie. Rien de neuf : c'est fait dans l'image. Une saison qui tourne, un
+   * édifice qui s'achève : quelques millisecondes par image, et la suite à la prochaine, sans quoi tout se figeait.
+   */
   private accorder(s: Etat, dt: number, now: number): void {
-    const pose = this.poser(s, dt, now)
-    while (!pose.next().done);
+    this.retard += dt
+    if (!this.pose) {
+      this.pose = this.poser(s, this.retard, now)
+      this.retard = 0
+    }
+    const fin = performance.now() + 5
+    do {
+      const q = this.pose.next()
+      if (q.done) this.pose = null
+      // le plan de l'édifice se dessine sur un autre fil
+      else if (q.value === 'attend') return
+    } while (this.pose && performance.now() < fin)
+  }
+  private pose: Generator<void | 'attend', void> | null = null
+  private retard = 0
+  /** les plans des édifices, chacun pour un niveau : le chantier qui avance n'en redessine pas un à chaque assise */
+  private plans = new Map<BuildingId, { cle: string; d: Decor }>()
+  private *dresserPlan(b: Exclude<BuildingId, 'remparts'>, n: number, saison: Etat['saison']): Generator<void | 'attend', Decor> {
+    const cle = `${n}/${b === 'ferme' ? saison : ''}`
+    const p = this.plans.get(b)
+    if (p?.cle === cle) return p.d
+    const d = this.casse.futur(b, n) ?? (this.pret && n > 0 ? (yield* preparer(b, n, saison)).decor : batir(b, n, saison))
+    this.plans.set(b, { cle, d })
+    return d
   }
 
   /** la première pose, une dizaine de millisecondes par image pendant que la carte compile */
-  private chantier?: Generator<void, void>
+  private chantier?: Generator<void | 'attend', void>
   private dresser(): boolean {
     const s = useGame.getState()
     // une pose entamée va toujours à son terme : ses clés disent déjà le travail fait.
@@ -231,7 +265,7 @@ export class Scene3D {
     return yield* elever(n, payes, this.nus)
   }
 
-  private *poser(s: Etat, dt: number, now: number): Generator<void, void> {
+  private *poser(s: Etat, dt: number, now: number): Generator<void | 'attend', void> {
     const change = (k: string, v: string): boolean => {
       if (this.cles[k] === v) return false
       this.cles[k] = v
@@ -248,7 +282,7 @@ export class Scene3D {
     const perce = creuse && (premier || this.descente)
     const rues = T.voirie(niv)
     if (change('douve', `${douve}/${perce}/${rues.cle}`)) {
-      const sol = T.maillerTerrain(douve, rues)
+      const sol = yield* T.maillerTerrainPeuAPeu(douve, rues)
       this.m.poser('terrain', perce ? percerTerrain(sol) : sol)
       if (douve) this.m.poserEau('douve', ...T.maillerDouve())
       else this.m.poserEau('douve', null)
@@ -266,10 +300,11 @@ export class Scene3D {
     }
     // ce qui habite entre les édifices grandit avec la cité tout entière
     if (change('vie', `${rangDe(niv)}/${s.saison}`)) {
-      this.vie = vivre(niv, s.saison)
-      this.betail = new Betail(this.vie.betes)
-      this.m.poser('vie', this.vie.dur.m)
-      this.m.poser('jardins', this.vie.tendre.n ? this.vie.tendre : null)
+      const vie = (this.vie = yield* vivrePeuAPeu(niv, s.saison))
+      yield
+      this.betail = new Betail(vie.betes)
+      this.m.poser('vie', vie.dur.m)
+      this.m.poser('jardins', vie.tendre.n ? vie.tendre : null)
     }
     yield
     if (change('sol', JSON.stringify([niv, s.saison]))) {
@@ -289,11 +324,11 @@ export class Scene3D {
           if (loin) this.m.grouper(L.nomLoin(loin), L.arbreLoin(loin, s.saison), false, undefined, [0, L.PORTEE_ARBRE])
         }
       }
-      const venus = B.semer(niv, s.saison, sol, this.vie?.plantes)
+      const venus = yield* B.semerPeuAPeu(niv, s.saison, sol, this.vie?.plantes)
       if (niv.carriere > 0) venus.touffe = new Float32Array([...venus.touffe, ...herbeDeButte(niv.carriere)])
       yield
       // au-delà de la plaine, on fait place aux champs et l'on plante ce que des mains ont planté
-      const v = L.reboiser(venus)
+      const v = yield* L.reboiserPeuAPeu(venus)
       this.semis = v.semis
       for (const e of L.LOINTAINS) this.m.repartir(L.nomLoin(e), v.loin[e], v.loin[e].length / 12, true)
       yield
@@ -303,7 +338,9 @@ export class Scene3D {
     if (change('semis', `${this.cles.sol}/${creuse}`)) {
       const semis = creuse ? degager(this.semis) : this.semis
       for (const [e, l] of Object.entries(semis)) for (const [k, v] of B.partager(e, l)) this.m.repartir(k, v, v.length / 12, true)
+      yield
       this.troncs = souches(semis)
+      yield
       this.relief.planter(semis)
       this.regard.haies = new Haies(semis, this.regard.haies?.chute ?? (s.battle ? 1 : 0))
       this.barrer()
@@ -349,7 +386,8 @@ export class Scene3D {
         })
       } else if (change(b, `${niv[b]}/${chantier && !ruine}/${b === 'ferme' ? s.saison : ''}`)) {
         // en chantier d'un premier niveau, il n'y a encore rien à montrer que l'échafaud
-        const d = this.casse.futur(b, niv[b]) ?? batir(b, niv[b], s.saison)
+        const d = yield* this.dresserPlan(b, niv[b], s.saison)
+        yield
         this.decors[b] = d
         this.m.poser(b, niv[b] > 0 ? d.m : chantier ? null : piqueter(b))
         // ce qu'on vient de relever pan par pan ne pousse pas une seconde fois
@@ -360,7 +398,11 @@ export class Scene3D {
       // on n'échafaude pas une ruine avant qu'elle ait fini de tomber
       const monte = ruine ? this.casse.releve(b) : chantier
       const but = (e.ruine || !ruine ? e.targetLevel : undefined) ?? e.level
-      if (change(`ech-${b}`, `${monte ? but : 0}`)) this.m.poser(`echafaud-${b}`, monte ? ((ruine && this.casse.echafaud(b)) || echafauder(b, but, this.corps(b, but, s.saison))) : null)
+      if (change(`ech-${b}`, `${monte ? but : 0}`)) {
+        // l'échafaud suit les murs à venir : on en demande le plan au fil d'à côté
+        if (monte && b !== 'remparts' && !(ruine && this.casse.echafaud(b))) yield* this.dresserPlan(b, but, s.saison)
+        this.m.poser(`echafaud-${b}`, monte ? ((ruine && this.casse.echafaud(b)) || echafauder(b, but, this.corps(b, but, s.saison))) : null)
+      }
       // ce qui est tombé se relève autrement : voir casse.ts
       if (ruine) {
         this.travaux.delete(b)
@@ -368,7 +410,7 @@ export class Scene3D {
       }
       // la palissade se plante pieu à pieu ; un édifice monte assise par assise, puis on le couvre
       if (change(`ch-${b}`, chantier ? `${e.targetLevel}/${s.saison}/${b === 'remparts' ? Math.floor(p * 30) : palier(p)}` : '')) {
-        const ouvrage = !chantier ? null : b === 'remparts' ? (neuf ? planter(batirRemparts(e.targetLevel!, 0, []).m, p) : null) : neuf || p >= RELAIS ? inachever(batir(b, e.targetLevel!, s.saison).m, p) : null
+        const ouvrage = !chantier ? null : b === 'remparts' ? (neuf ? planter(batirRemparts(e.targetLevel!, 0, []).m, p) : null) : neuf || p >= RELAIS ? inachever(copie((yield* this.dresserPlan(b, e.targetLevel!, s.saison)).m), p) : null
         this.m.poser(`futur-${b}`, neuf ? ouvrage : null)
         if (!neuf && ouvrage) {
           this.m.poser(b, ouvrage)
@@ -451,8 +493,10 @@ export class Scene3D {
     }
     this.casse.accorder(s, this.decors, dt, now, this.travaux, this.bataille.occupee)
     const al = this.essai ?? assainirAllure(s.dynastie.allure)
-    if (change('chef', JSON.stringify(al))) {
-      this.m.grouper('chef', G.incarner(G.avecFinesse(3, () => G.habiller(al))))
+    // devant le miroir, chaque pli compte ; de dos sur la place, quatre-vingt-dix mille facettes tiendraient sous un ongle
+    const pli = this.regard.mode === 'portrait' || this.m.qualite > 2 ? 3 : 2
+    if (change('chef', JSON.stringify(al) + pli)) {
+      this.m.grouper('chef', G.incarner(G.avecFinesse(pli, () => G.habiller(al))))
       this.teinteChef = hex(al.tunique).map((v) => v / 255)
     }
     if (change('passages', `${this.cles.eleves}/${n}/${douve}`)) this.regard.arpenter()
@@ -631,8 +675,12 @@ export class Scene3D {
     for (let i = 0; o && i <= n; i++) if (!o.libre(ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n, 0)) return false
     return true
   }
+  private saluts = new Saluts()
   private flaner(dt: number): void {
     const { px, pz, mode } = this.regard
+    const chef = mode === 'pied' && !this.regard.perche
+    const oeil = this.cam?.oeil
+    const vise = this.proche?.genre === 'habitant' ? this.proche.id : ''
     for (const p of this.passants) {
       // chacun garde ses distances : personne ne se tient dans un autre
       for (const q of this.passants) {
@@ -646,8 +694,17 @@ export class Scene3D {
         p.z += az * u
       }
       if (p.x > 31) p.z = borne(p.z, -1.4, 1.4)
-      // on lui parle, ou on lui barre le chemin : il s'arrête et nous regarde
-      if (this.parle === p.id || (mode === 'pied' && !this.regard.perche && Math.hypot(p.x - px, p.z - pz) < 1.1)) {
+      const loin = chef ? Math.hypot(p.x - px, p.z - pz) : 99
+      // il ne reste ni dans nos jambes ni dans notre dos, où il nous cacherait
+      if (loin < 9 && oeil && this.parle !== p.id) {
+        const [vx, vz] = seRanger([p.x, p.z], p.pause > 0 ? null : [Math.sin(p.lacet), Math.cos(p.lacet)], [px, pz], [oeil[0], oeil[2]])
+        if ((vx || vz) && this.regard.obstacles?.libre(p.x + vx * dt, p.z + vz * dt, 0) !== false) {
+          p.x += vx * dt
+          p.z += vz * dt
+        }
+      }
+      // on lui parle, ou on le croise : il s'arrête un instant et nous regarde
+      if (this.parle === p.id || (chef && this.saluts.saluer(p.id, loin, vise === p.id, dt))) {
         const a = Math.atan2(px - p.x, pz - p.z)
         p.lacet += Math.atan2(Math.sin(a - p.lacet), Math.cos(a - p.lacet)) * (1 - Math.exp(-dt * 8))
         p.pause = Math.max(p.pause, 0.4)
@@ -689,7 +746,8 @@ export class Scene3D {
       // le pont est étroit : on s'y range au lieu de marcher sur l'eau
       const dz = (Math.max(p.x, bx) > 31 ? borne(bz, -1.3, 1.3) : bz) - p.z
       const d = Math.hypot(dx, dz)
-      if (d < 0.2) p.i = j
+      // le chef se tient au coin où il allait : il passe au suivant
+      if (d < 0.2 || (d < 1.6 && Math.hypot(bx - px, bz - pz) < 1.2 && chef)) p.i = j
       else {
         p.x += (dx / d) * p.v * dt
         p.z += (dz / d) * p.v * dt
@@ -1008,21 +1066,51 @@ export class Scene3D {
   }
 
   /** dessine une image ; rend la caméra pour que l'interface pose ses étiquettes */
+  /** la main du joueur, puis le pas du chef et la caméra */
+  private conduire(s: Etat, dt: number, ratio: number): void {
+    lireManette(this.regard, dt, !s.panel && !s.popOuvert)
+    this.cam = this.divin.trembler(this.regard.camera(dt, ratio), ratio)
+  }
+
   image(ms: number, w: number, h: number): void {
     if (!this.pret) {
       // les trois chantiers avancent de front : aucun n'attend l'autre
       const prets = [this.dresser(), this.divin.preparer(), this.m.pret()]
       if (prets.includes(false)) return
+      if (!this.etalonner(ms, w, h)) return
       this.pret = true
       this.dernier = 0
     }
+    this.tirer(ms, w, h)
+  }
+  private essais: Generator<void, void> | null = null
+  private depuis = 0
+  /** la première fois, derrière le rideau, on mesure ce que cette carte sait faire ; vrai quand c'est su */
+  private etalonner(ms: number, w: number, h: number): boolean {
+    if (!this.essais) {
+      if (!this.dosage.ignore(this.m.puce, w * h * devicePixelRatio ** 2, ['pied', 'ciel'])) return true
+      // les modèles de loin d'abord : sans eux, l'image coûte le double
+      this.depuis ||= ms
+      if (this.m.enTravaux && ms - this.depuis < 4000) return false
+      this.tirer(ms, w, h)
+      const prise = (vue: 'pied' | 'ciel') => ({ vue, dessiner: () => this.m.rendre(VUES_TYPES[vue], this.amb, this.t) })
+      this.essais = this.dosage.etalonner([prise('pied'), prise('ciel')], () => this.m.dimensionner(...tailler(w, h, this.dosage.echelle, devicePixelRatio)), () => this.m.finir())
+    }
+    if (!this.essais.next().done) return false
+    this.essais = null
+    return true
+  }
+
+  private tirer(ms: number, w: number, h: number): void {
     const brut = this.dernier ? ms - this.dernier : 16
     this.dernier = ms
-    const dt = Math.min(0.06, brut / 1000)
+    const dt = borne(brut / 1000, 0, 0.06)
     this.t += dt
     this.dosage.regarder(this.regard.mode === 'pied' || this.regard.mode === 'portrait' ? 'pied' : 'ciel')
     this.dosage.doser(brut)
     this.m.dimensionner(...tailler(w, h, this.dosage.echelle, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1))
+    // jamais plus fin qu'un pixel et demi : sur un écran d'ordinateur il se casserait en pointillés
+    this.m.trait = Math.max(1.6, (1.35 * this.m.canvas.width) / w)
     const s = useGame.getState()
     // le store bat à 4 Hz : on prolonge son horloge entre deux battements
     if (this.horloge.tic !== s.lastSeen) this.horloge = { tic: s.lastSeen, a: ms }
@@ -1054,8 +1142,12 @@ export class Scene3D {
       const but = this.survol === b ? 0.55 : s.selected === b ? 0.4 : 0
       o.survol += (but - o.survol) * (1 - Math.exp(-dt * 12))
     }
+    this.cerner(s, dt)
     this.pans.eclairer(this.survol === 'remparts' ? 0.55 : s.selected === 'remparts' ? 0.4 : 0, dt)
     this.divin.observer(s, s.battle, now, { caserne: [T.LIEUX.caserne.x + 8, 0, T.LIEUX.caserne.z - 7], autel: this.autel(), breches: s.battle ? s.battle.secteurs.filter((q) => q.breche).map((q) => q.angle) : s.brechesMur })
+    // le chef marche AVANT qu'on le dessine : une image de retard sur la caméra, et il tremble dès que la cadence hésite
+    const suivi = this.regard.mode === 'pied' || this.regard.mode === 'portrait'
+    if (suivi) this.conduire(s, dt, w / h)
     this.peupler(s, dt, now)
     this.souffler(s, dt)
     if (s.meteo === 'orage' && this.R() < dt * 0.11) this.foudroyer((this.R() - 0.5) * 160, -60 - this.R() * 60)
@@ -1066,8 +1158,7 @@ export class Scene3D {
     // hors du ciel on ne filme pas, mais on retient ce qui arrive
     const vue = this.cadreur.image(s, dt, (id) => this.bataille.ou(id))
     this.regard.suivi = this.regard.mode === 'survol' ? vue : null
-    lireManette(this.regard, dt, !s.panel && !s.popOuvert)
-    this.cam = this.divin.trembler(this.regard.camera(dt, w / h), w / h)
+    if (!suivi) this.conduire(s, dt, w / h)
     this.m.sujet = this.regard.sujet
     this.m.frole = this.regard.visible ? 2 : 0.6
     this.m.champ = this.regard.mode === 'pied' ? 1 : 0
@@ -1082,6 +1173,24 @@ export class Scene3D {
       .sort((p, q) => p.d - q.d)
       .slice(0, 24)
     this.m.rendre(c, this.amb, this.t)
+  }
+
+  /** les contours de couleur qui disent quel édifice est lequel ; le joueur peut s'en passer */
+  contours = contoursVoulus()
+  private forces: Partial<Record<BuildingId, number>> = {}
+  private cerner(s: Etat, dt: number): void {
+    const r = this.regard
+    const f = 1 - Math.exp(-dt * 6)
+    // ni dans la mêlée, ni pendant qu'on se parle, ni devant le miroir
+    const voulu = this.contours && !s.battle && !this.parle && !this.essai
+    this.m.reperes = BUILDING_IDS.flatMap((b) => {
+      const e = s.buildings[b]
+      const l = T.LIEUX[b]
+      const but = voulu ? cerneVoulu({ mode: r.mode, id: b, niveau: e.level, ruine: !!e.ruine, distance: Math.hypot(l.x - r.px, l.z - r.pz), rayon: l.r, designe: this.survol === b || s.selected === b }) : 0
+      const force = (this.forces[b] = (this.forces[b] ?? 0) + (but - (this.forces[b] ?? 0)) * f)
+      // la nuit, le même trait crierait : il baisse avec le jour
+      return force > 0.01 ? [{ cle: b, c: TEINTES[b], force: force * (1 - 0.45 * this.amb.nuit) }] : []
+    })
   }
 
   /** où l'on voit un combattant, quel que soit son camp */

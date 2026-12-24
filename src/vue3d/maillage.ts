@@ -1,6 +1,8 @@
-import { alea } from '../components/map/art'
+import { alea } from '../components/map/alea'
 import { bouquet, cloche, lits, rampant, selle } from './chaume'
 import { cross, dot, norm, sub, type V3 } from './maths'
+import { MAT, PAS } from './codes'
+export { MAT, PAS } from './codes'
 
 /*
  * ═════════════════════════ LE TAILLEUR DE VOLUMES ═════════════════════════
@@ -11,31 +13,6 @@ import { cross, dot, norm, sub, type V3 } from './maths'
  * a la même taille sur un muret et sur un donjon) et le numéro de la matière,
  * que le shader sait peindre : joints, tuiles, veines, chaume.
  */
-
-export const MAT = {
-  UNI: 0,
-  ENDUIT: 1,
-  PIERRE: 2,
-  MOELLON: 3,
-  TUILE: 4,
-  BOIS: 5,
-  CHAUME: 6,
-  FEUILLE: 7,
-  MARBRE: 8,
-  TISSU: 9,
-  FEU: 10,
-  BRONZE: 11,
-  SOL: 12,
-  ROCHE: 13,
-  FENETRE: 14,
-  /** prend la teinte de l'instance : tuniques, boucliers, panaches */
-  TEINTE: 15,
-  HERBE: 16,
-  /** la pierre de la chaussée : grain lu dans le monde, teinte par exemplaire */
-  PAVE: 17,
-  /** pétales : dentelle de corolles sur les arbres, facettes nues dans les talus (voir fleurs.ts) */
-  PETALE: 18,
-} as const
 
 /** membres articulés, lus par le shader de sommets */
 export const OS = { AUCUN: 0, JAMBE_G: 1, JAMBE_D: 2, BRAS_G: 3, BRAS_D: 4, AILE_G: 5, AILE_D: 6, PAS_G: 7, PAS_D: 8,
@@ -83,7 +60,6 @@ export const USURE = [1, 1, 0.92, 0.4, 0.06] as const
 /** au-delà de cette usure, un mur enduit n'est encore que du torchis : le shader y met la paille et les claies (code 7, voir calibrer) */
 export const SEUIL_TORCHIS = 0.9
 
-export const PAS = 32 // octets par sommet
 
 /**
  * Les rives d'une face : ses côtés qui sont de VRAIES arêtes. Le shader y émousse

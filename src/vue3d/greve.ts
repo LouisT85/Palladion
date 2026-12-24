@@ -1,4 +1,4 @@
-import { alea } from '../components/map/art'
+import { alea } from '../components/map/alea'
 import { nappe, tube } from './cite/armement'
 import { nuancer, PI, cos, sin } from './cite/commun'
 import { File12 } from './file'

@@ -10,6 +10,10 @@ import { BRUIT, OMBRE_SOMMET, PRE, TOITS } from './shaders'
  * L'herbe ne pousse pas brin par brin mais par pieds : chaque brin se rattache à
  * une touffe, s'en écarte en montant, et c'est la touffe entière qui vient ou manque.
  * Entre les pieds il fait sombre ; c'est cette ombre qui donne au pré son épaisseur.
+ *
+ * On sème par carreaux d'un mètre environ : ceux qui sont dans le cadre, et où le plan
+ * laisse pousser quelque chose. Tout le tapis autour du chef faisait cent mille brins à
+ * calculer par image, dont les trois quarts dans son dos ou sous les pavés.
  */
 
 /** un tapis : cases par côté, côté d'une case, largeur du brin, segments, cases par pied d'herbe */
@@ -32,18 +36,44 @@ export const PLAFOND_GAZON = 15
 /** où finit le plus grand tapis d'un palier : le sol peint prend le relais, voir FS_SOL */
 export const lisiere = (q: number): number => Math.max(0, ...TAPIS[q].map((t) => t.n * t.pas * 0.55))
 
-/** le coin du tapis, en cases : il s'étend surtout devant l'œil */
-export function coin(t: Tapis, x: number, z: number, vx: number, vz: number): [number, number] {
-  const a = (t.n * t.pas) / 2
-  const l = Math.hypot(vx, vz) || 1
-  const k = 0.38 * a * Math.min(1, l * 1.4)
-  return [Math.floor((x + (vx / l) * k - a) / t.pas), Math.floor((z + (vz / l) * k - a) / t.pas)]
+/** combien de cases sur le côté d'un carreau */
+export const carreau = (t: Tapis): number => (t.pas < 0.1 ? 16 : 8)
+/** les triangles d'un carreau : le brin `b` prend les numéros b × (2 seg + 1) et suivants, voir VS_GAZON */
+export function brins(t: Tapis): Uint16Array {
+  const [n, s] = [carreau(t) ** 2, t.seg * 2 + 1]
+  const l = new Uint16Array(n * (s - 2) * 3)
+  let q = 0
+  for (let b = 0; b < n; b++) for (let i = 0; i + 2 < s; i++) for (let k = 0; k < 3; k++) l[q++] = b * s + i + k
+  return l
+}
+
+/** côté du plan du sol, en mètres, et la case du registre des terres nues */
+const PLAN = 170
+/** où quelque chose peut pousser, mètre par mètre : ni dalle ni labour, voir `dru` dans VS_GAZON */
+export function terresNues(px: Uint8Array, cote: number): Uint8Array {
+  const v = new Uint8Array(PLAN * PLAN)
+  const k = PLAN / cote
+  for (let j = 0; j < cote; j++) {
+    const z = Math.floor((j + 0.5) * k) * PLAN
+    for (let i = 0; i < cote; i++) {
+      const q = (j * cote + i) * 4
+      if (px[q + 1] < 77 && px[q + 3] < 77) v[z + Math.floor((i + 0.5) * k)] = 1
+    }
+  }
+  return v
+}
+/** ce carreau de `l` mètres a-t-il de quoi pousser ? Un pied déborde sur ses voisins : on regarde un peu autour */
+export function pousse(terres: Uint8Array, x: number, z: number, l: number): boolean {
+  const c = (v: number) => Math.max(0, Math.min(PLAN - 1, Math.floor(v + PLAN / 2)))
+  for (let j = c(z - 0.6); j <= c(z + l + 0.6); j++) for (let i = c(x - 0.6); i <= c(x + l + 0.6); i++) if (terres[j * PLAN + i]) return true
+  return false
 }
 
 export const VS_GAZON = /* glsl */ `#version 300 es
 precision highp float; precision highp int; precision highp sampler2DShadow;
 uniform mat4 uVP; uniform vec3 uOeil, uHerbeA, uHerbeB, uPied; uniform float uSec, uNeige, uPlage, uVent, uSouche, uT, uMouille;
-uniform ivec3 uCoin;   // coin du tapis, cases par côté
+layout(location=5) in ivec2 aCarreau; // première case du carreau
+uniform int uCote;     // cases par côté d'un carreau
 uniform vec4 uBrin;    // côté d'une case, largeur du brin, segments, portée
 uniform sampler2D uSol;
 ${BRUIT}
@@ -57,7 +87,7 @@ vec4 alea(ivec2 c){ uvec4 v=uvec4(uint(c.x)*1664525u+1013904223u,uint(c.y)*22695
 float nu(vec2 p, float b){ return step(textureLod(uToits,enToits(p),0.).r-b,.12); }
 void main(){
   gl_Position=vec4(0.,0.,9.,1.); vP=vA=vN=vec3(0.); vH=vec4(0.);
-  int n=uCoin.z; ivec2 k=ivec2(gl_InstanceID%n,gl_InstanceID/n), c=uCoin.xy+((k-uCoin.xy)%n+n)%n;
+  int seg=int(uBrin.z), brin=gl_VertexID/(seg*2+1), v=gl_VertexID%(seg*2+1); ivec2 c=aCarreau+ivec2(brin%uCote,brin/uCote);
   vec4 h=alea(c), g4=fract(h*vec4(61.3,87.1,43.7,29.9)); vec2 W0=(vec2(c)+h.xy)*uBrin.x; float borde=max(abs(W0.x),abs(W0.y));
   if(length(W0-uOeil.xz)>uBrin.w+.4||borde>TOITS_U*.49) return;
   // le pied d'herbe dont ce brin sort : l'un des voisins, au hasard, pour que nulle grille ne paraisse
@@ -88,7 +118,7 @@ void main(){
   haut*=gr?1.42:fl?1.16:1.;
   haut*=smoothstep(uBrin.w,uBrin.w*(.6+.22*h.x),d)*smoothstep(TOITS_U*.49,TOITS_U*.45,borde)*smoothstep(${PLAFOND_GAZON.toFixed(1)},${(PLAFOND_GAZON * 0.6).toFixed(1)},uOeil.y-t.b);
   if(haut<.012) return;
-  int seg=int(uBrin.z), v=gl_VertexID; float u=float(v/2)/float(seg), cote=v==seg*2?0.:float(v&1)*2.-1.;
+  float u=float(v/2)/float(seg), cote=v==seg*2?0.:float(v&1)*2.-1.;
   float a=h.x*6.2832; vec2 face=vec2(cos(a),sin(a)), bord=vec2(-face.y,face.x), vue=normalize(W-uOeil.xz+1e-4), trav=vec2(-vue.y,vue.x);
   // un brin vu par la tranche s'ouvre un peu vers l'œil, et ne maigrit jamais sous le pixel
   bord=normalize(mix(bord,trav*(dot(bord,trav)<0.?-1.:1.),.5));

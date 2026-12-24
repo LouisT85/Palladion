@@ -3,6 +3,14 @@
  * WebGL les attend ; repère main droite, Y vers le haut, Z vers le sud (donc
  * vers le joueur, qui regarde le village depuis la mer comme sur la carte).
  */
+/** mène à son terme, d'un trait, un ouvrage qui sait s'étaler sur plusieurs images */
+export function dUnTrait<T>(g: Generator<unknown, T>): T {
+  for (;;) {
+    const e = g.next()
+    if (e.done) return e.value
+  }
+}
+
 export type V3 = [number, number, number]
 export type M4 = Float32Array
 

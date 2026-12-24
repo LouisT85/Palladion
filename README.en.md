@@ -184,8 +184,22 @@ turn and tilt around what they hold, and the view glides a little when you let g
 appears under the left thumb, with "Jump" and the action of the moment under the right one. Zeus's
 lesson works by touch: his card sits next to what it shows and shrinks to the order to follow when a
 panel opens. The game installs on the home screen and reopens offline. The picture aims for the real
-pixels of the screen: it starts from the chip, then climbs as long as the frame rate holds. The menu
+pixels of the screen: the first time, the game **measures the phone** behind the opening curtain, takes the
+finest picture it can hold, and remembers it. The menu
 lets you force a quality and shows the measured frame rate.
+
+**What a real phone's log changed** (Galaxy S25 Ultra, 24 December 2026). The automatic setting was wrong: nineteen
+quality changes in two minutes, a 100 to 283 ms hitch each time, and the lowest picture on a chip that was not to
+blame. A phone does not report its GPU time, so the game was guessing while you played. Now it measures once, behind
+the curtain; distant models are carved on a separate thread (100 ms taken from the game instead of 980); solid
+surfaces are drawn without a hole test and every house, passer-by and patch of grass picks its own detail (2.65
+million triangles down to 2.03 behind the chief, 2.32 down to 1.13 in the shadows); a changing season no longer
+freezes the picture; and the chief, who was drawn one frame behind his camera, shakes by 0.09 pixels instead of 6.6.
+Townsfolk no longer pile up behind him: they greet him, walk around him and move on.
+These figures come from the development PC at phone size: the gain on the phone itself is still to be read in the
+next log.
+
+![Left, the detail the game had fallen to on the phone; right, the finest one, with the coloured outlines](docs/telephone-finesse.jpg)
 
 ![The phone, before and after: walls, assault, breach and end of an expedition](docs/telephone.jpg)
 
@@ -198,8 +212,11 @@ the fighting where no wall or house hides it, goes through the breach with them,
 Pushing the stick hands control back; "Suivre" resumes. The same follow exists from the sky.
 
 **Everything reads at a glance**: all 223 dilemma, outcome and hero-arc windows fit a 748 × 330 screen without
-scrolling. Losses show in red and gains in green, next to the resource icon, and each district carries a small
-icon and its name above its roof.
+scrolling. Losses show in red and gains in green, next to the resource icon.
+
+**Every building is outlined in its own colour**, the one used on the map, and its name wears the same: no icons on
+the picture. The line fades when you stand at the wall, during battles and conversations, and softens at night;
+"Contours de couleur" in the menu removes it.
 
 ![A dilemma, an absence report, the city legend, three fronts followed live, and the chief at a fort then in the melee](docs/telephone-batailles.jpg)
 
@@ -508,7 +525,7 @@ moves it. And every menu closes three ways: its **cross**, the **Esc** key, or a
 | **Content** | **41 dilemmas**, **55 missions** across 5 gated acts, **54 feats**, a campaign in 5 acts |
 | **Modes** | sandbox, **"The Fall" campaign**, **endless siege**, **weekly challenge** on a shared seed, plus **New Game +** |
 | **Time** | 4 seasons × 6 weathers, day/night cycle, ×1→×8 speeds, offline resolution up to 8 h |
-| **Tests** | **1,882** Vitest tests and **7** end-to-end Playwright journeys |
+| **Tests** | **1,910** Vitest tests and **7** end-to-end Playwright journeys |
 | **Saves** | `localStorage`, 3 slots, text export/import - no server, no account |
 
 ## Stack
@@ -532,7 +549,7 @@ npm run dev:test  # test mode: unlimited resources, instant builds and recruits,
                   #    an "Attack" button to trigger an assault on demand
 npm run build     # production into dist/ (shell, art and story in three chunks)
 npm run preview   # test the build
-npm test          # 1,882 Vitest tests on the game rules
+npm test          # 1,910 Vitest tests on the game rules
 ```
 
 The seven end-to-end journeys are in Playwright **Python** - the technology already present in

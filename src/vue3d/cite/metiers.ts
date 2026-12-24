@@ -1,4 +1,4 @@
-import { alea } from '../../components/map/art'
+import { alea } from '../../components/map/alea'
 import type { File12 } from '../file'
 import { C, MAT, Maillage, type Teinte } from '../maillage'
 import { cross, norm, sub, type V3 } from '../maths'

@@ -1,5 +1,5 @@
 import { Traine } from '../traine'
-import { alea } from '../../components/map/art'
+import { alea } from '../../components/map/alea'
 import { phaseJour } from '../../components/map/Terrain'
 import { assainirAllure } from '../../game/allure'
 import { DAY_MS } from '../../game/data'
@@ -18,8 +18,8 @@ import { Divin } from '../divin'
 import { MODELES } from '../engins'
 import { File12 } from '../file'
 import { C, hex, Maillage, PAS } from '../maillage'
-import { bruit, inverse, lisse, projeter, type V3 } from '../maths'
-import { Moteur, type Ambiance } from '../moteur'
+import { borne, bruit, inverse, lisse, projeter, type V3 } from '../maths'
+import { Moteur, type Ambiance, type Camera } from '../moteur'
 import { Obstacles } from '../obstacles'
 import * as G from '../personnages'
 import * as B from '../plantes'
@@ -401,7 +401,7 @@ export class SceneExpedition {
     if (neuf) r.obstacles = new Obstacles([this.fixe.m, this.camp.m, this.cours.m, this.troncs, ...[...this.debout.values(), ...this.ruines.values()].map((d) => d.m)])
     const al = assainirAllure(s.dynastie.allure)
     if (change('chef', JSON.stringify(al))) {
-      m.grouper('chef', G.incarner(G.avecFinesse(3, () => G.habiller(al))))
+      m.grouper('chef', G.incarner(G.avecFinesse(m.qualite > 2 ? 3 : 2, () => G.habiller(al))))
       this.teinteChef = hex(al.tunique).map((c) => c / 255)
     }
   }
@@ -439,12 +439,34 @@ export class SceneExpedition {
     if (!this.pret) {
       const prets = [this.divin.preparer(), this.m.pret()]
       if (prets.includes(false)) return
+      if (!this.etalonner(ms, w, h, exp)) return
       this.pret = true
       this.dernier = 0
     }
+    this.tirer(ms, w, h, exp)
+  }
+  private essais: Generator<void, void> | null = null
+  private prise: { cam: Camera; t: number } | null = null
+  private depuis = 0
+  /** comme dans la cité : la première fois, on mesure derrière le rideau ce que cette carte sait faire ici */
+  private etalonner(ms: number, w: number, h: number, exp: ExpeditionEnCours): boolean {
+    if (!this.essais) {
+      if (!this.dosage.ignore(this.m.puce, w * h * devicePixelRatio ** 2, ['expedition'])) return true
+      this.depuis ||= ms
+      if (this.m.enTravaux && ms - this.depuis < 4000) return false
+      this.tirer(ms, w, h, exp)
+      this.essais = this.dosage.etalonner([{ vue: 'expedition', dessiner: () => this.prise && this.m.rendre(this.prise.cam, this.amb, this.prise.t) }], () => this.m.dimensionner(...tailler(w, h, this.dosage.echelle, devicePixelRatio)), () => this.m.finir())
+    }
+    if (!this.essais.next().done) return false
+    this.essais = null
+    return true
+  }
+
+  private tirer(ms: number, w: number, h: number, exp: ExpeditionEnCours): void {
+    const s = useGame.getState()
     const brut = this.dernier ? ms - this.dernier : 16
     this.dernier = ms
-    const dt = Math.min(0.06, brut / 1000)
+    const dt = borne(brut / 1000, 0, 0.06)
     this.t += dt
     this.dosage.doser(brut)
     this.m.dimensionner(...tailler(w, h, this.dosage.echelle, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1))
@@ -455,6 +477,11 @@ export class SceneExpedition {
     this.accorder(s, exp, dt)
 
     if (!this.arrive) this.arriver(exp)
+    // le chef marche avant qu'on le dessine : voir Scene3D.image
+    lireManette(this.regard, dt, !s.panel && !s.popOuvert)
+    this.escorte.image(dt, this.regard, () => this.hommes(exp), this.objectif(exp))
+    const cam = this.divin.trembler(this.regard.camera(dt, w / h), w / h)
+    this.oeil = cam.oeil
     const F = this.files
     for (const f of Object.values(F)) f.vider()
     this.divin.observer(s, exp.battle, now, null)
@@ -499,12 +526,9 @@ export class SceneExpedition {
     this.divin.image(dt, this.amb.vent)
     this.amb = this.divin.ciel(this.amb)
 
-    lireManette(r, dt, !s.panel && !s.popOuvert)
-    this.escorte.image(dt, r, () => this.hommes(exp), this.objectif(exp))
-    const cam = this.divin.trembler(r.camera(dt, w / h), w / h)
-    this.oeil = cam.oeil
     this.m.feux = foyers(lumieres, cam.oeil[0] * 0.35 + cam.cible[0] * 0.65, cam.oeil[2] * 0.35 + cam.cible[2] * 0.65)
     this.m.pied = this.regard.mode === 'pied' ? [this.regard.px, this.regard.py, this.regard.pz] : [0, -99, 0]
+    this.prise = { cam, t }
     this.m.rendre(cam, this.amb, t)
   }
 

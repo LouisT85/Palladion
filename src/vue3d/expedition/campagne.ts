@@ -1,4 +1,4 @@
-import { alea } from '../../components/map/art'
+import { alea } from '../../components/map/alea'
 import { PAYS_PX, PAYS_U } from '../lointains'
 import { bruit } from '../maths'
 import type { Liste } from '../voirie'

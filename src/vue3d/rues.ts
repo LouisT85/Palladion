@@ -1,4 +1,4 @@
-import { alea } from '../components/map/art'
+import { alea } from '../components/map/alea'
 import { type BuildingId } from '../game/types'
 import { Maillage, type Teinte } from './maillage'
 import { bruit, lisse } from './maths'

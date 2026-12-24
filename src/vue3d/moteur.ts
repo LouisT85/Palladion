@@ -108,6 +108,8 @@ interface Groupe {
   carres: { de: number; nb: number; boite: Boite }[]
   /** rien que du bois et des feuilles : son programme ignore la pierre, l'étoffe et la tuile */
   arbre?: boolean
+  /** rien que du pavé : lui aussi a son programme */
+  pave?: boolean
   /** le premier exemplaire que lisent ses attributs : on ne les rebranche que s'il change */
   de?: number
   /** ils ne bougent pas : des arbres, des pierres */
@@ -119,7 +121,7 @@ interface Groupe {
   traits: { haute: boolean; touffe: boolean; menue: boolean; de: string | null }
 }
 /** ce qu'une passe dessine : les pleins, avec le programme qui ne troue jamais ; le reste ; ou tout d'un trait */
-type Passe = 'solide' | 'reste' | 'arbre' | 'tout'
+type Passe = 'solide' | 'reste' | 'arbre' | 'pave' | 'tout'
 /** les pleins se partagent entre deux programmes, selon leur distance ; sans zone, tous */
 type Zone = 'pres' | 'loin' | undefined
 export interface Feu {
@@ -454,6 +456,7 @@ export class Moteur {
     P('solide', S.VS_SCENE, S.FS_SOLIDE)
     P('arbre', S.VS_SCENE, S.FS_ARBRE)
     P('gens', S.VS_GENS, S.FS_SCENE)
+    P('pave', S.VS_SCENE, S.FS_PAVE)
     P('peindre', S.VS_SCENE, S.FS_PEINDRE)
     P('solideLoin', S.VS_SCENE, S.FS_SOLIDE_LOIN)
     P('sol', S.VS_SCENE, S.FS_SOL)
@@ -461,6 +464,7 @@ export class Moteur {
     P('gazon', G.VS_GAZON, S.FS_VERDURE)
     P('fleur', S.VS_FLEUR, S.FS_VERDURE)
     P('toits', S.VS_OMBRE, S.FS_TOITS)
+    P('enfler', S.VS_PLEIN, S.FS_ENFLER)
     P('voute', S.VS_PLEIN, S.FS_VOUTE)
     P('rebond', S.VS_PLEIN, S.FS_REBOND)
     for (const c of COUCHES) P(`c-${c}`, S.VS_PLEIN, FS_CUISSON[c])
@@ -483,7 +487,7 @@ export class Moteur {
     P('ssao', S.VS_PLEIN, S.FS_SSAO)
     P('flou', S.VS_PLEIN, S.FS_FLOU)
     P('seuil', S.VS_PLEIN, S.FS_SEUIL)
-    P('flouG', S.VS_PLEIN, S.FS_FLOUG)
+    for (const n of [1, 2, 3]) P(`flouG${n}`, S.VS_PLEIN, S.fsFlouG(n))
     P('champ', S.VS_PLEIN, S.FS_CHAMP)
     P('rais', S.VS_PLEIN, S.FS_RAIS)
     P('repere', S.VS_OMBRE, S.FS_REPERE)
@@ -792,6 +796,7 @@ export class Moteur {
     let sol = m.n > 0
     let os = false
     let arbre = m.n > 0
+    let pave = m.n > 0
     for (let i = 0; i < m.n; i++) {
       for (let k = 0; k < 3; k++) {
         const v = f[(i * PAS) / 4 + k]
@@ -802,10 +807,11 @@ export class Moteur {
       if (mat !== MAT.HERBE) herbe = false
       if (mat !== MAT.SOL) sol = false
       if (mat !== MAT.BOIS && mat !== MAT.FEUILLE) arbre = false
+      if (mat !== MAT.PAVE) pave = false
       if (o[i * PAS + 29]) os = true
     }
     const genre: Genre = herbe ? 'herbe' : sol ? 'sol' : os ? 'gens' : 'bati'
-    return { ...finir(boite, genre), arbre }
+    return { ...finir(boite, genre), arbre, pave }
   }
 
   poser(cle: string, m: Maillage | null): Objet | null {
@@ -1029,7 +1035,7 @@ export class Moteur {
       gl.vertexAttribDivisor(5 + i, 1)
     }
     gl.bindVertexArray(null)
-    const g: Groupe = { ...o, arbre: 'arbre' in o && o.arbre === true, genre: genre ?? o.genre, inst, nb: ancien?.nb ?? 0, ombre, bande, carres: ancien?.carres ?? [], ou: ancien?.ou, fixe: ancien?.fixe,
+    const g: Groupe = { ...o, arbre: 'arbre' in o && o.arbre === true, pave: 'pave' in o && o.pave === true, genre: genre ?? o.genre, inst, nb: ancien?.nb ?? 0, ombre, bande, carres: ancien?.carres ?? [], ou: ancien?.ou, fixe: ancien?.fixe,
       // l'ombre d'un pavé ou d'une herbe haute ne se lit qu'aux pieds du chef : ailleurs, elle coûtait autant que celle des maisons
       traits: { haute: cle === 'haute', touffe: cle.startsWith('touffe'), menue: /^(haute|pave|dalles|galets)/.test(cle), de: cle.endsWith('~') ? cle.slice(0, -1) : null } }
     this.groupes.set(cle, g)
@@ -1193,7 +1199,7 @@ export class Moteur {
     const hdr = this.cible(w, h)
     this.hdr = this.creuser(hdr)
     const m = (v: number, k: number) => Math.max(1, v >> k)
-    this.ao = [this.cible(m(w, 1), m(h, 1)), this.cible(m(w, 1), m(h, 1))]
+    this.ao = [0, 1].map(() => this.cible(m(w, 1), m(h, 1), gl.RG16F))
     this.halo = [2, 2, 4, 4, 2, 2, 2, 2].map((k) => this.cible(m(w, k), m(h, k)))
     this.nuees = this.cible(m(w, 1), m(h, 1))
   }
@@ -1563,7 +1569,7 @@ export class Moteur {
     const { sujet } = this
     const nette = ombre || !(sujet[3] > 0) || genre !== 'bati' ? () => true : (b: Boite) => !frole(b, yeux, sujet, sujet[3] + 0.05)
     const etal: [string, Objet][] = []
-    if (passe !== 'arbre')
+    if (passe !== 'arbre' && passe !== 'pave')
       for (const g of ombre && genre === 'bati' ? (['bati', 'herbe'] as const) : [genre]) for (const q of this.etals.get(g) ?? []) if (vu(q[1].boite)) etal.push(q)
     // du plus proche au plus lointain : ce que l'on peint d'abord cache le reste ; à égalité, le plus petit, qui est devant
     if (!ombre && etal.length > 1) {
@@ -1593,7 +1599,8 @@ export class Moteur {
         // un groupe se dessine d'un trait : tout plein, ou avec le programme qui troue
         const l = g.d.base[1]
         const plein = g.genre === 'bati' && l[0][0] === l[3][1] && (ombre || g.carres.every((c) => nette(c.boite)))
-        if ((plein ? 'solide' : g.arbre && !ombre ? 'arbre' : 'reste') !== passe) continue
+        // un pavé est au sol : il ne cache le chef à personne, et n'a jamais à s'effacer
+        if ((g.pave && g.genre === 'bati' ? (ombre ? 'solide' : 'pave') : plein ? 'solide' : g.arbre && !ombre ? 'arbre' : 'reste') !== passe) continue
       }
       const { haute, menue, de: aine } = g.traits
       if (ombre && menue && !(this.qualite > 2 && !this.tranche)) continue
@@ -1837,6 +1844,22 @@ export class Moteur {
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, null)
     gl.deleteRenderbuffer(prof)
     gl.disable(gl.DEPTH_TEST)
+    // le plus haut des alentours, dans le vert du même relevé : voir FS_ENFLER
+    const e = this.progs.enfler
+    gl.activeTexture(gl.TEXTURE0)
+    const tmp = this.cible(TOITS_PX, TOITS_PX, gl.R16F)
+    this.plein(e, tmp)
+    this.lier(0, this.toits.tex, e.u.uA)
+    gl.uniform2i(e.u.uDir, 1, 0)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.toits.fb)
+    gl.colorMask(false, true, false, false)
+    this.lier(0, tmp.tex, e.u.uA)
+    gl.uniform2i(e.u.uDir, 0, 1)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    gl.colorMask(true, true, true, true)
+    gl.deleteFramebuffer(tmp.fb)
+    gl.deleteTexture(tmp.tex)
     const v = this.progs.voute
     this.plein(v, this.voute)
     this.lier(0, this.toits.tex, v.u.uA)
@@ -1858,7 +1881,7 @@ export class Moteur {
     this.lier(0, this.toits.tex, p.u.uA)
     gl.uniform3f(p.u.uSoleil, ...astre)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
-    const q = this.progs.flouG
+    const q = this.progs.flouG1
     for (const [de, vers2, dx, dy] of [[0, 1, 1, 0], [1, 0, 0, 1]] as const) {
       this.plein(q, this.rebond[vers2])
       this.lier(0, this.rebond[de].tex, q.u.uA)
@@ -2097,7 +2120,7 @@ export class Moteur {
       gl.disable(gl.POLYGON_OFFSET_FILL)
       gl.colorMask(true, true, true, true)
     }
-    for (const [nom, genre, passe, zone] of [['solide', 'bati', 'solide', 'pres'], ['solideLoin', 'bati', 'solide', 'loin'], ['scene', 'bati', 'reste'], ['arbre', 'bati', 'arbre'], ['gens', 'gens', 'tout'], ['herbe', 'herbe', 'tout'], ['fleur', 'fleur', 'tout'], ['sol', 'sol', 'tout']] as [string, Genre, Passe, Zone][]) {
+    for (const [nom, genre, passe, zone] of [['solide', 'bati', 'solide', 'pres'], ['solideLoin', 'bati', 'solide', 'loin'], ['pave', 'bati', 'pave'], ['scene', 'bati', 'reste'], ['arbre', 'bati', 'arbre'], ['gens', 'gens', 'tout'], ['herbe', 'herbe', 'tout'], ['fleur', 'fleur', 'tout'], ['sol', 'sol', 'tout']] as [string, Genre, Passe, Zone][]) {
       p = this.progs[nom]
       gl.useProgram(p.p)
       gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
@@ -2256,18 +2279,16 @@ export class Moteur {
     }
     }
     const flouter = (i: number, j: number, k: number) => {
-      const q = this.progs.flouG
-      for (let n = 0; n < k; n++)
-        for (const [de, a2, dx, dy] of [[i, j, 1, 0], [j, i, 0, 1]] as const) {
-          this.plein(q, this.halo[a2])
-          this.lier(0, this.halo[de].tex, q.u.uA)
-          gl.uniform2f(q.u.uDir, dx / this.halo[i].w, dy / this.halo[i].h)
-          trois()
-        }
+      const q = this.progs[`flouG${k}`]
+      for (const [de, a2, dx, dy] of [[i, j, 1, 0], [j, i, 0, 1]] as const) {
+        this.plein(q, this.halo[a2])
+        this.lier(0, this.halo[de].tex, q.u.uA)
+        gl.uniform2f(q.u.uDir, dx / this.halo[i].w, dy / this.halo[i].h)
+        trois()
+      }
     }
     if (q.halo) {
     p = this.progs.seuil
-    this.plein(p, this.halo[0])
     // d'abord l'image entière, réduite : elle sert au flou du lointain, et le halo s'en tire
     this.plein(p, this.halo[4])
     this.lier(0, peinte.tex, p.u.uA)

@@ -1,5 +1,6 @@
 import { charger } from '../../charger'
 import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { maintenant } from '../../game/horloge'
 import { GEO_EXPEDITION } from '../../game/combat'
 import { BUILDINGS, MODE_TEST, UNITS, UNIT_IDS, WALL_HP, troupes as troupes0 } from '../../game/data'
 import {
@@ -494,7 +495,7 @@ export function PanneauExpeditions() {
                   Ténédos à un joueur qui pouvait parfaitement y jeter six hoplites.
                 */
                 !verdictTraversee(
-                  { port: s.buildings.port.level, flotte: flotteDe(s), merFermee: true, now: Date.now() },
+                  { port: s.buildings.port.level, flotte: flotteDe(s), merFermee: true, now: maintenant() },
                   v.id,
                   1,
                 ).possible ? (

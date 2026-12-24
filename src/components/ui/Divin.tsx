@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { maintenant } from '../../game/horloge'
 import { GODS, GOD_IDS } from '../../game/data'
 import {
   calamitesPossibles,
@@ -91,7 +92,7 @@ function duree(ms: number): string {
 /** l'instantané que les fonctions pures attendent, monté depuis l'état vivant */
 function snapDepuis(s: GameState, cible: string | null): SnapOracle {
   return {
-    now: Date.now(),
+    now: maintenant(),
     jour: jourDe(s),
     incomingWave: s.incomingWave,
     incomingFronts: s.incomingFronts,
@@ -257,7 +258,7 @@ export function PanneauOracles({ onFermer }: { onFermer: () => void }) {
 export function AlerteColere() {
   const s = useGame()
   const d = divin(s)
-  const now = Date.now()
+  const now = maintenant()
   const faches = GOD_IDS.map((g) => ({ g, relation: s.gods[g]?.relation ?? 0 }))
     .map((x) => ({ ...x, palier: paliersColere(x.relation) }))
     .filter((x) => x.palier > 0)

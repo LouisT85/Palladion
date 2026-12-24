@@ -446,6 +446,15 @@ export function ambianceCourante(): Ambiance {
   return ambiance
 }
 
+/** le jeu quitte l'écran : la lyre se tait, et reprend au retour la note où elle l'avait laissée */
+export function endormirAudio(): void {
+  void ctx?.suspend()
+}
+
+export function reveillerAudio(): void {
+  void ctx?.resume()
+}
+
 /** coupe tout et libère la boucle - utilisé au démontage de l'application */
 export function arreterAudio(): void {
   if (boucle !== null) {

@@ -203,8 +203,16 @@ shadows. So the ground is now painted once and kept in tiles instead of being co
 frame; shadows are kept for as long as they cover the view; distant walls skip their stone grain; distant models come in
 sooner; and a building that finishes arrives already sorted from a background thread (longest frame for the forge:
 135 down to 67 ms with the processor slowed four times). On an Intel UHD chip, level 3, daytime, 1560 × 656: sky view
-172 down to 80 ms, square 128 to 84, gate 132 to 80, entrance 134 to 84, path 155 to 81. The phone should therefore
-hold medium detail at full resolution instead of the lowest. That is an estimate: only a new log will tell.
+172 down to 80 ms, square 128 to 84, gate 132 to 80, entrance 134 to 84, path 155 to 81. The following log
+partly confirmed it: the reference frame drops from 24 to 15.4 ms and the phone holds sixty frames per second at medium
+detail instead of the lowest, though not at full resolution: 85% of the width and height behind the chief, 70% from the
+sky.
+
+**That same release broke the game on the phone**, and the computer tests had missed it. The ground was black over
+three quarters of the map: phone chips count on 16 bits where computers use 32, and the ground tile numbers overflowed.
+The 3D view also stopped on the way down to the chief in a reopened game, because a shadow computed for the sky view was
+reused on the ground. Both are fixed, a test now checks every shader asks for 32 bits, the 3D view reopens by itself if it ever
+stops, and simplified terrain keeps its edges, which removes the black slivers around the plain.
 
 ![Left, the detail the game stayed at on the phone; right, the one it should hold](docs/telephone-finesse.jpg)
 
@@ -502,10 +510,12 @@ twenty-four a minute where the previous version had a hundred and sixty. War hor
 alert, the siege drum takes over when the column reaches the walls, and the bard's song salutes
 victory.
 
-### Time goes on without you - and you drive the camera
+### The village waits for you - and you drive the camera
 
-A real-time day/night cycle. Tab closed, the village lives on: production, construction, growth…
-and night assaults, resolved automatically. On your return, a report tells you everything.
+A real-time day/night cycle. **As soon as the game leaves the screen, the village falls asleep**: another app, another
+tab, phone locked or page closed. No assault, illness or death, and building sites and recruits resume where they were.
+Only harvests come in, eight hours at most, and the "While you were away" window lists them; the endless siege gives
+none. A single clock rules it all, `horloge.ts`.
 **Sims**-style, the **×1 ×2 ×4 ×8** buttons (keys 1-4) speed everything up, with an automatic
 return to ×1 during battles. And the map is yours to handle: **wheel** to zoom where the cursor
 points, **drag** to pan, **double-click** to hand control back to the automatic camera.
@@ -537,8 +547,8 @@ moves it. And every menu closes three ways: its **cross**, the **Esc** key, or a
 | **Multiplayer** | asynchronous, **serverless**: defence card, raid report, verification by replay, honour and 5 ranks, revenge |
 | **Content** | **41 dilemmas**, **55 missions** across 5 gated acts, **54 feats**, a campaign in 5 acts |
 | **Modes** | sandbox, **"The Fall" campaign**, **endless siege**, **weekly challenge** on a shared seed, plus **New Game +** |
-| **Time** | 4 seasons × 6 weathers, day/night cycle, ×1→×8 speeds, offline resolution up to 8 h |
-| **Tests** | **1,910** Vitest tests and **7** end-to-end Playwright journeys |
+| **Time** | 4 seasons × 6 weathers, day/night cycle, ×1→×8 speeds, paused whenever you leave, harvests for up to 8 h away |
+| **Tests** | **1,930** Vitest tests and **7** end-to-end Playwright journeys |
 | **Saves** | `localStorage`, 3 slots, text export/import - no server, no account |
 
 ## Stack

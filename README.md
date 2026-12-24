@@ -254,8 +254,19 @@ Mesuré sur la puce Intel UHD, au niveau 3, de jour, en 1560 × 656 :
 | L'entrée | 134 ms | 84 ms |
 | Le chemin | 155 ms | 81 ms |
 
-Rapporté au journal, le téléphone devrait tenir la finesse moyenne, avec tous ses points, au lieu de la plus basse.
-**C'est une estimation** : seul un nouveau journal le dira.
+Le journal suivant l'a confirmé en partie : l'image de référence y passe de 24 à 15,4 ms, et le téléphone tient
+soixante images par seconde à la finesse moyenne au lieu de la plus basse. Il ne garde pas tous ses points pour autant :
+85 % de la largeur et de la hauteur derrière le chef, 70 % vu du ciel.
+
+**Cette même version a cassé le jeu au téléphone**, et les essais sur ordinateur ne l'avaient pas vu :
+
+- **le sol était noir sur les trois quarts de la carte.** Une carte de téléphone compte sur 16 bits là où un
+  ordinateur compte sur 32, et le numéro des carreaux du sol débordait. Tous les programmes demandent maintenant
+  32 bits, et un test y veille ;
+- **la 3D s'arrêtait en descendant vers le chef**, dans une partie rouverte. Une ombre calculée pour la vue du ciel
+  était reprise pour la vue au sol, qui en attendait une autre. Cela n'arrivait qu'aux finesses du téléphone ;
+- si la 3D s'arrête malgré tout, elle se rouvre seule, deux fois par minute au plus ; ensuite, un bouton le fait ;
+- **des éclats noirs** bordaient la plaine : les terrains simplifiés gardent désormais leur bord.
 
 ![À gauche, la finesse où le jeu restait sur le téléphone ; à droite, celle qu'il devrait tenir](docs/telephone-finesse.jpg)
 
@@ -583,10 +594,12 @@ son mode ni son volume mais son nombre d'attaques, et celle-ci en compte vingt-q
 là où la version précédente en comptait cent soixante. Les cors montent à l'alerte, le tambour de
 siège prend le relais quand la colonne touche les murs, et le chant de l'aède salue la victoire.
 
-### Le temps continue sans vous - et vous menez la caméra
+### Le village vous attend - et vous menez la caméra
 
-Cycle jour/nuit en temps réel. Onglet fermé, le village vit : production, constructions,
-croissance… et assauts nocturnes, résolus automatiquement. Au retour, un rapport raconte tout.
+Cycle jour/nuit en temps réel. **Dès que le jeu quitte l'écran, le village s'endort** : autre application, autre
+onglet, téléphone en veille ou page fermée. Ni assaut, ni maladie, ni deuil, et les chantiers comme les recrues
+reprennent où ils en étaient. Seules les récoltes rentrent, huit heures au plus, et la fenêtre « Pendant votre
+absence » les annonce ; le siège sans fin, lui, n'en donne pas. Une seule horloge fait foi, `horloge.ts`.
 Façon **Sims**, les boutons **×1 ×2 ×4 ×8** (touches 1-4) accélèrent tout, avec retour
 automatique en ×1 pendant les batailles. Et la carte se manipule : **molette** pour zoomer là où
 pointe le curseur, **glisser** pour se déplacer, **double-clic** pour rendre la main à la caméra
@@ -620,8 +633,8 @@ et ce qui le fait bouger. Et tout menu se referme de trois façons : sa **croix*
 | **Multijoueur** | asynchrone **sans serveur** : carte de défense, rapport de raid, vérification par rejeu, honneur et 5 rangs, revanche |
 | **Contenu** | **41 dilemmes**, **55 missions** en 5 actes verrouillés, **54 hauts faits**, campagne en 5 actes |
 | **Modes** | bac à sable, **campagne « La Chute »**, **siège sans fin**, **défi hebdomadaire** à graine partagée, plus **Nouvelle Partie +** |
-| **Temps** | saisons × 6 météos, cycle jour/nuit, vitesses ×1→×8, résolution hors-ligne jusqu'à 8 h |
-| **Tests** | **1 910 tests** Vitest et **7 parcours** Playwright de bout en bout |
+| **Temps** | saisons × 6 météos, cycle jour/nuit, vitesses ×1→×8, pause dès qu'on quitte le jeu, récoltes d'absence jusqu'à 8 h |
+| **Tests** | **1 930 tests** Vitest et **7 parcours** Playwright de bout en bout |
 | **Sauvegarde** | `localStorage`, 3 emplacements, export/import en texte - aucun serveur, aucun compte |
 
 ## Stack

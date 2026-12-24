@@ -36,7 +36,6 @@ import {
   pressionContagion,
   pronostic,
   refusAliter,
-  resoudreAbsence,
   resoudreJournee,
   risqueEntreeJournee,
   risqueMortJour,
@@ -64,8 +63,7 @@ import {
  *  4. « Elle finit. » Bornée par malade (trois journées) ET par épidémie (six),
  *     avec des relevés qu'on ne reprend pas : une fièvre qui pourrait tourner
  *     indéfiniment serait un état permanent, pas un événement.
- *  5. « Une nuit d'absence n'expédie pas soixante journées de contagion. »
- *  6. « Un village qui garde de la marge dans ses maisons n'engendre pas sa
+ *  5. « Un village qui garde de la marge dans ses maisons n'engendre pas sa
  *     propre peste. » C'est la récompense d'une dépense qu'on reporte toujours.
  *
  * TOUS les tirages sont donnés à la main : `tirer()` est une file de nombres.
@@ -367,80 +365,6 @@ describe('elle finit - c’est un événement, pas un état', () => {
     // crochet quotidien peut être rappelé sans que la fièvre avance deux fois
     const s = snap({ jour: 10, villageois: [malade('a', 30, 8)] })
     expect(resoudreJournee(s, des(0)).morts).toEqual([])
-  })
-})
-
-describe('une nuit d’absence n’expédie pas soixante journées de contagion', () => {
-  it('la fièvre est menée à son terme, jamais au-delà, et c’est fini', () => {
-    const gens = [malade('a', 30, 10), malade('b', 30, 10), malade('c', 30, 10)]
-    // le premier meurt au premier tirage (0), les deux autres passent tout
-    const out = resoudreAbsence(snap({ jour: 70, villageois: gens }), des(0, 0.9, 0.9))
-    expect(out.morts).toEqual(['a'])
-    expect(out.gueris).toEqual(['b', 'c'])
-    expect(out.nouveaux).toEqual([])
-    expect(out.finie).toBe(true)
-    expect(out.lignes[0]).toContain('absence')
-  })
-
-  it('elle ne joue que les journées qui lui RESTAIENT, pas les soixante du calendrier', () => {
-    /*
-     * `jourResolu` valant 12 et la fièvre ayant pris cet homme au jour 10, il a
-     * déjà passé deux journées : il ne lui en reste qu'UNE. Un seul tirage doit
-     * donc être consommé - le second de la file ne doit jamais être lu, sinon
-     * l'absence rejouerait des journées que le joueur n'a pas vécues.
-     */
-    const e: EtatEpidemie = { ...EPIDEMIE, jourResolu: 12 }
-    const un = des(0.9, 0)
-    const out = resoudreAbsence(snap({ jour: 70, epidemie: e, villageois: [malade('a', 30, 10)] }), un)
-    expect(out.morts).toEqual([])
-    expect(out.gueris).toEqual(['a'])
-  })
-
-  it('celui qui avait déjà fait ses trois journées se relève sans un tirage', () => {
-    const e: EtatEpidemie = { ...EPIDEMIE, jourEntree: 10, jourResolu: 13 }
-    // la file ne contient QUE des morts certaines : aucune ne doit être lue
-    const out = resoudreAbsence(snap({ jour: 70, epidemie: e, villageois: [malade('a', 30, 10)] }), des(0, 0, 0))
-    expect(out.morts).toEqual([])
-    expect(out.gueris).toEqual(['a'])
-  })
-
-  it('⚠️ fermer l’onglet ne guérit personne : celui qu’on avait couché s’en tire, l’autre non', () => {
-    /*
-     * C'EST L'EXPLOIT QUE CE TEST FERME. Si une absence ne coûtait qu'un seul
-     * tirage par malade, quitter le jeu au premier bûcher serait devenu le
-     * meilleur remède : on revenait dix minutes plus tard, fièvre éteinte,
-     * lazaret jamais bâti. Le triage fait AVANT de partir doit rester la seule
-     * chose qui compte - et donc se voir dans les morts.
-     */
-    const soigne = snap({ jour: 70, lazaret: 3, soigneurs: 3, medecine: 0.2 })
-    // le MÊME tirage pour les deux : seule la décision du joueur les sépare
-    const meme = () => 0.1
-    const debout = resoudreAbsence({ ...soigne, villageois: [malade('a', 30, 10)] }, meme)
-    const couche = resoudreAbsence({ ...soigne, villageois: [malade('a', 30, 10, true)] }, meme)
-    expect(debout.morts).toEqual(['a'])
-    expect(couche.morts).toEqual([])
-    // et le bouillon des lits a bien été prélevé pour les journées passées
-    expect(couche.coutGrain).toBe(JOURS_FIEVRE * GRAIN_PAR_LIT)
-    expect(debout.coutGrain).toBe(0)
-  })
-
-  it('⚠️ le retour ne vieillit pas les malades de cent vingt ans', () => {
-    /*
-     * Huit heures hors ligne avancent le calendrier de soixante journées, soit
-     * cent vingt ans de vie. Lu au jour du RETOUR, un homme de trente ans serait
-     * un ancien (fragilité 2,2) et l'horloge à elle seule doublerait la
-     * mortalité. Le risque doit être le même qu'à la journée où il est tombé.
-     */
-    const v = malade('a', 30, 10)
-    const auJour = risqueMortJour(v, snap({ jour: 11 }))
-    const auRetour = risqueMortJour(v, snap({ jour: 70 }))
-    expect(auRetour).toBe(auJour)
-  })
-
-  it('sans fièvre en cours, le retour ne produit rien', () => {
-    const out = resoudreAbsence(snap({ epidemie: null }), des(0))
-    expect(out.finie).toBe(false)
-    expect(out.morts).toEqual([])
   })
 })
 

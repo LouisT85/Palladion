@@ -189,36 +189,6 @@ describe('la journée de blocus tombe dans le crochet quotidien', () => {
   })
 })
 
-describe('un assaut sur le village se sent au camp', () => {
-  it('un assaut résolu pendant l’absence arrive jusqu’à la ligne', () => {
-    /*
-     * ⚠️ LE PIÈGE DE CETTE COUTURE : IL Y A DEUX ENDROITS OÙ UN ASSAUT SE CONCLUT.
-     *
-     * `finirBataille` pour celui qu'on joue, et `simulerHorsLigne` pour celui qui
-     * tombe pendant qu'on dort - jusqu'à trois par nuit. Ne câbler que le premier
-     * aurait donné ceci : un joueur revient au matin, son village a été pillé deux
-     * fois, et la ligne au loin n'en a rien su. C'est le chemin le plus facile à
-     * oublier, donc c'est celui que ce test emprunte.
-     *
-     * L'issue de la bataille nocturne dépend de la vague tirée : on n'exige donc
-     * pas QUELLE nouvelle arrive, seulement qu'une nouvelle arrive.
-     */
-    regneArme()
-    useGame.getState().ouvrirBlocus(FORT.id, LIGNE)
-    useGame.setState({ blocus: { ...(useGame.getState().blocus as EtatBlocus), tenue: 60 } })
-    const now = Date.now()
-    useGame.setState({ lastSeen: now - 40 * 60_000, nextAttackAt: now - 10 * 60_000 })
-    useGame.getState().save()
-    useGame.getState().init()
-    const s = useGame.getState()
-    expect(s.stats.repousses + s.stats.perdus).toBeGreaterThan(0)
-    // ou la ligne s'est défaite (village pillé), ou sa tenue a bougé (village tenu)
-    expect(s.blocus === null || s.blocus.tenue !== 60).toBe(true)
-    // et si elle s'est défaite, les hommes sont rentrés
-    if (s.blocus === null) expect(s.army.hoplite).toBeGreaterThan(2)
-  })
-})
-
 describe('les travaux se paient et durent', () => {
   it('couper l’eau accélère l’usure jusqu’au bout du blocus', () => {
     regneArme()

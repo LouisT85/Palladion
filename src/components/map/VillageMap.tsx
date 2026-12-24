@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { maintenant } from '../../game/horloge'
 import { BUILDINGS, BUILDING_IDS, DAY_MS, MAP, TOUR_ANGLES, TOUR_PORTEE, pointMur } from '../../game/data'
 import { HERO_IDS } from '../../game/heros'
 import { ACTES_CAMPAGNE } from '../../game/campagne'
@@ -290,7 +291,7 @@ export function VillageMap() {
     () =>
       HERO_IDS.filter((h) => heros[h]?.recrute && !heros[h].mort).map((h) => ({
         id: h,
-        blesse: heros[h].boudeJusqua > Date.now(),
+        blesse: heros[h].boudeJusqua > maintenant(),
       })),
     [heros],
   )

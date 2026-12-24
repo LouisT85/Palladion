@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { maintenant } from '../../game/horloge'
 import { MAX_TROUPES } from '../../game/expeditions'
 import {
   BUTIN_PAR_NEF,
@@ -110,10 +111,10 @@ function pourcent(x: number): string {
  * par seconde à ce jeu.
  */
 function useMaintenant(actif: boolean): number {
-  const [now, setNow] = useState(() => Date.now())
+  const [now, setNow] = useState(() => maintenant())
   useEffect(() => {
     if (!actif) return
-    const id = window.setInterval(() => setNow(Date.now()), 500)
+    const id = window.setInterval(() => setNow(maintenant()), 500)
     return () => clearInterval(id)
   }, [actif])
   return now
@@ -207,7 +208,7 @@ export function ChoixEscorte({
 export function BlocTraversee({ villageId, hommes }: { villageId: string; hommes: number }) {
   const s = useGame()
   const f = flotteDe(s)
-  const t = verdictTraversee({ port: s.buildings.port.level, flotte: f, merFermee: merFermee(s), now: Date.now() }, villageId, hommes)
+  const t = verdictTraversee({ port: s.buildings.port.level, flotte: f, merFermee: merFermee(s), now: maintenant() }, villageId, hommes)
   if (t.passage === 'terre') return null
 
   const cadre =
@@ -293,7 +294,7 @@ function CarteNavire({ type }: { type: TypeNavire }) {
   const f = flotteDe(s)
   const def = NAVIRES[type]
   const port = s.buildings.port.level
-  const refus = refusChantier({ port, flotte: f, merFermee: merFermee(s), now: Date.now() })
+  const refus = refusChantier({ port, flotte: f, merFermee: merFermee(s), now: maintenant() })
   const payable = peutPayer(s.resources, def.cout)
   const bloque = refus !== null || !payable || !c.batirNavire
 

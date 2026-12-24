@@ -97,7 +97,7 @@ def affecter_puis_recharger(sc: Scene) -> None:
     sc.page.reload(wait_until="domcontentloaded")
     sc.attendre(lambda: sc.page.locator("svg.carte").count() > 0, "la partie ne se rouvre pas après rechargement")
     if sc.contient("Pendant votre absence"):
-        sc.clic_bouton("Reprendre le règne")
+        sc.clic_bouton("Reprendre les rênes")
     sc.respirer()
 
 

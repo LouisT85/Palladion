@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { maintenant } from '../../game/horloge'
 import { RES } from '../../game/data'
 import { VILLAGES_CIBLES } from '../../game/expeditions'
 import {
@@ -106,10 +107,10 @@ const SELECT: React.CSSProperties = {
 
 /** une horloge locale : les comptes à rebours doivent égrener les secondes */
 function useMaintenant(actif: boolean): number {
-  const [now, setNow] = useState(() => Date.now())
+  const [now, setNow] = useState(() => maintenant())
   useEffect(() => {
     if (!actif) return
-    const id = window.setInterval(() => setNow(Date.now()), 500)
+    const id = window.setInterval(() => setNow(maintenant()), 500)
     return () => clearInterval(id)
   }, [actif])
   return now

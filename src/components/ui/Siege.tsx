@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { maintenant } from '../../game/horloge'
 import { ficheChampion } from '../../game/champions'
 import { tailleVague } from '../../game/combat'
 import {
@@ -32,10 +33,10 @@ export function useSiege(): EtatSiege | null {
 
 /** une horloge locale : le bandeau doit égrener les secondes du répit */
 export function useMaintenant(actif: boolean): number {
-  const [now, setNow] = useState(() => Date.now())
+  const [now, setNow] = useState(() => maintenant())
   useEffect(() => {
     if (!actif) return
-    const id = window.setInterval(() => setNow(Date.now()), 250)
+    const id = window.setInterval(() => setNow(maintenant()), 250)
     return () => clearInterval(id)
   }, [actif])
   return now
@@ -115,7 +116,7 @@ export function ModaleFinSiege({ onFermer }: { onFermer: () => void }) {
   const titre = rangSiege(siege.points)
   const suivant = prochainRang(siege.points)
   const nouveauRecord = siege.tenues > siege.record
-  const minutes = Math.max(1, Math.round((Date.now() - siege.debutAt) / 60_000))
+  const minutes = Math.max(1, Math.round((maintenant() - siege.debutAt) / 60_000))
   const palier = RANGS_SIEGE.findIndex((r) => r.titre === titre) + 1
 
   return (

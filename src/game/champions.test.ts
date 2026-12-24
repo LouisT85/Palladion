@@ -7,7 +7,7 @@ import {
   ficheChampion,
   tirerChampion,
 } from './champions'
-import { FORCE_CHAMPION_NUIT, GEO_VILLAGE, creerBataille, resoudreHorsLigne, tickBataille } from './combat'
+import { GEO_VILLAGE, creerBataille, tickBataille } from './combat'
 import { SECTEURS, TICK_MS, WALL_HP, troupes } from './data'
 import { HEROS, HERO_IDS } from './heros'
 import type { BattleState, HeroId } from './types'
@@ -289,15 +289,3 @@ describe('le champion sur le champ de bataille', () => {
   })
 })
 
-describe('la nuit ne l’efface pas', () => {
-  it('une colonne menée par un champion frappe plus fort, onglet fermé', () => {
-    const vague = [{ enemy: 'guerrier' as const, count: 8 }]
-    const garnison = troupes({ lancier: 6, archer: 4 })
-    const sans = resoudreHorsLigne(vague, garnison, 2, WALL_HP[2], 1, SECTEURS, false)
-    const avec = resoudreHorsLigne(vague, garnison, 2, WALL_HP[2], 1, SECTEURS, true)
-    expect(FORCE_CHAMPION_NUIT).toBeGreaterThan(1)
-    expect(avec.degatsRemparts).toBeGreaterThan(sans.degatsRemparts)
-    const pertes = (r: typeof sans) => Object.values(r.pertes).reduce((a, n) => a + n, 0)
-    expect(pertes(avec)).toBeGreaterThanOrEqual(pertes(sans))
-  })
-})

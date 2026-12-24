@@ -386,7 +386,7 @@ describe('la flotte traverse la sauvegarde', () => {
    *    partie dont les coques sont bloquées au large POUR TOUJOURS, sans un mot et
    *    sans aucun moyen de les rappeler.
    */
-  it('ne livre la quille qu’une fois après huit heures dehors, et rend ce que la colonne retenait', () => {
+  it('ne livre qu’une fois la quille achevée, et rend ce que la colonne retenait', () => {
     const il8h = Date.now() - 8 * 3_600_000
     regneNaval([coque('n0', 'nef', { par: PAR_COLONNE, ref: null })], 4)
     useGame.setState({
@@ -394,7 +394,6 @@ describe('la flotte traverse la sauvegarde', () => {
         coques: [coque('n0', 'nef', { par: PAR_COLONNE, ref: null })],
         chantiers: [creerChantier('c1', 'nef', il8h)],
       },
-      lastSeen: il8h,
     })
     useGame.getState().save()
     useGame.getState().init()

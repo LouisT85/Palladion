@@ -1464,22 +1464,6 @@ body:has(.app.tel) .choix .murmure {
     margin: 0 0 8px;
     font-size: 15px;
   }
-  body:has(.app.tel) .absence-nouvelles {
-    gap: 2px 20px;
-    font-size: 13px;
-    line-height: 1.35;
-  }
-  body:has(.app.tel) .absence-nuits {
-    gap: 8px;
-    margin-top: 8px;
-  }
-  body:has(.app.tel) .nuit {
-    padding: 7px 10px;
-  }
-  body:has(.app.tel) .nuit p {
-    font-size: 12.5px;
-    line-height: 1.32;
-  }
 }
 
 /* ── la leçon de Zeus : il laisse voir ce dont il parle ── */

@@ -1,4 +1,4 @@
-import { alea } from '../components/map/art'
+import { alea } from '../components/map/alea'
 import { palierFerveur } from '../game/data'
 import { HEROS } from '../game/heros'
 import { relationEffective, type useGame } from '../game/store'

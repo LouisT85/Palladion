@@ -1,6 +1,6 @@
-import { alea } from '../components/map/art'
+import { alea } from '../components/map/alea'
 import { C, MAT, Maillage, type Teinte } from './maillage'
-import { borne, bruit, lisse, mix, norm, type V3 } from './maths'
+import { dUnTrait, borne, bruit, lisse, mix, norm, type V3 } from './maths'
 import { DE, foret, JONCTION, scamandre, versFleuve } from './horizon'
 import { houppier, tronc, type Essence, type Saison3D } from './plantes'
 import { ANG, auLarge, lit } from './terrain'
@@ -566,7 +566,8 @@ const PROMENADE = 158
 export const nomLoin = (e: Lointain) => `${e}~~`
 
 /** écarte des champs les arbres venus au hasard, puis plante ceux que des mains ont mis là */
-export function reboiser(venus: Record<string, Float32Array>): Verdure {
+export const reboiser = (venus: Record<string, Float32Array>): Verdure => dUnTrait(reboiserPeuAPeu(venus))
+export function* reboiserPeuAPeu(venus: Record<string, Float32Array>): Generator<void, Verdure> {
   const R = alea(2903)
   const champs = parcellaire()
   const cultive = (x: number, z: number, marge: number) => champs.some((q) => dedans(q, x, z, marge))
@@ -587,6 +588,7 @@ export function reboiser(venus: Record<string, Float32Array>): Verdure {
       for (let k = 0; k < 12; k++) l.push(v[i + k])
     }
     semis[e] = new Float32Array(l)
+    yield
   }
   const plus: Record<string, number[]> = {}
   const loin = Object.fromEntries(LOINTAINS.map((e) => [e, [] as number[]])) as Record<Lointain, number[]>
@@ -618,6 +620,7 @@ export function reboiser(venus: Record<string, Float32Array>): Verdure {
         planter('olivier', x + (R() - 0.5) * 0.7, z + (R() - 0.5) * 0.7, 0.78 + R() * 0.3, 1.5)
       }
   }
+  yield
   // sur les gradins, un arbre au-dessus de chaque muret
   for (const { a, b } of terrasses()) {
     if (R() < 0.52) continue
@@ -629,7 +632,8 @@ export function reboiser(venus: Record<string, Float32Array>): Verdure {
   }
   // les bois : le pin tient le nord et la hauteur, le chêne le reste
   const pas = 4
-  for (let x = -260; x < 290; x += pas)
+  for (let x = -260; x < 290; x += pas) {
+    if (x % 60 === 0) yield
     for (let z = -290; z < 230; z += pas) {
       const [px, pz] = [x + R() * pas, z + R() * pas]
       const r = Math.hypot(px, pz)
@@ -649,6 +653,8 @@ export function reboiser(venus: Record<string, Float32Array>): Verdure {
       const nord = lisse(0, 0.7, -pz / r) * 0.55 + lisse(8, 24, h) * 0.4
       planter(s < nord ? 'pin' : s < 0.94 ? 'chene' : 'cypres', px, pz, 0.82 + R() * 0.55, 2.6)
     }
+  }
+  yield
   // la ripisylve : le fleuve se devine à ses arbres
   for (const p of scamandre())
     for (const c of [-1, 1]) {

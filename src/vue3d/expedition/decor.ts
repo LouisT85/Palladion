@@ -1,4 +1,4 @@
-import { alea } from '../../components/map/art'
+import { alea } from '../../components/map/alea'
 import { GEO_EXPEDITION } from '../../game/combat'
 import type { VillageCible } from '../../game/expeditions'
 import { ouvragesDe } from '../../game/ouvrages'

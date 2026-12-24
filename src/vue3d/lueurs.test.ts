@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { alea } from '../components/map/art'
+import { alea } from '../components/map/alea'
 import { CASES, PORTEE_FEU, reperer } from './lueurs'
 
 const lire = (c: ReturnType<typeof reperer>, x: number, z: number): number[] => {

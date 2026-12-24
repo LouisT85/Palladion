@@ -6,7 +6,7 @@
  * La façade regarde +Z (le sud, donc le joueur).
  */
 
-import { alea } from '../../components/map/art'
+import { alea } from '../../components/map/alea'
 import { C, hasard, hex, LOT_COULURE, MAT, Maillage, RIVE, type Teinte } from '../maillage'
 import { cross, norm, sub, type V3 } from '../maths'
 import { GESTE, type Outil, type Tache } from '../travail'

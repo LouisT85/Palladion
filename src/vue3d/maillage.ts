@@ -1,4 +1,4 @@
-import { alea } from '../components/map/art'
+import { alea } from '../components/map/alea'
 import { bouquet, cloche, lits, rampant, selle } from './chaume'
 import { cross, dot, norm, sub, type V3 } from './maths'
 import { MAT, PAS } from './codes'

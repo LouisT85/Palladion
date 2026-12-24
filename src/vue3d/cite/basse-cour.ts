@@ -9,7 +9,7 @@
  * la clôture et le puits ne bougent pas quand on ajoute une botte de foin.
  */
 
-import { alea } from '../../components/map/art'
+import { alea } from '../../components/map/alea'
 import { C, MAT, type Maillage, type Teinte } from '../maillage'
 import { norm, type V3 } from '../maths'
 import { dresser, houppier, tronc, type Essence, type Saison3D } from '../plantes'

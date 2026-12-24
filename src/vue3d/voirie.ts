@@ -1,4 +1,4 @@
-import { alea } from '../components/map/art'
+import { alea } from '../components/map/alea'
 import { MAT, Maillage, type Teinte } from './maillage'
 import { bruit, mix, norm, type V3 } from './maths'
 

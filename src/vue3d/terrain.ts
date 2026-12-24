@@ -1,8 +1,8 @@
-import { alea } from '../components/map/art'
+import { alea } from '../components/map/alea'
 import { MAP } from '../game/data'
 import { type BuildingId } from '../game/types'
 import { MAT, Maillage } from './maillage'
-import { borne, bruit, fbm, lisse, mix, norm } from './maths'
+import { borne, bruit, dUnTrait, fbm, lisse, mix, norm } from './maths'
 import { creuser, DE, evaser, JONCTION, lointain } from './horizon'
 import { DEMI_RUE, PORTE, SEUIL_PORTE, voirie as tracerVoirie, type Voirie } from './rues'
 import { courbe, DEMI_VOIE, type Point } from './voirie'
@@ -101,11 +101,13 @@ function rayons(): number[] {
 }
 
 /** `v` : la voirie, dont le lit se creuse d'un pouce ; le pied se pose sur le DESSUS des pierres, et la terre reste entre elles */
-export function maillerTerrain(douve: boolean, v?: Voirie): Maillage {
+export const maillerTerrain = (douve: boolean, v?: Voirie): Maillage => dUnTrait(maillerTerrainPeuAPeu(douve, v))
+export function* maillerTerrainPeuAPeu(douve: boolean, v?: Voirie): Generator<void, Maillage> {
   const m = new Maillage(1)
   const R = rayons()
   const e = 0.35
-  for (const r of R)
+  for (const [j, r] of R.entries()) {
+    if (j % 8 === 7) yield
     for (let i = 0; i <= ANG; i++) {
       const a = (i / ANG) * Math.PI * 2
       const x = Math.cos(a) * r
@@ -115,6 +117,8 @@ export function maillerTerrain(douve: boolean, v?: Voirie): Maillage {
       const n = norm([lit(x - d, z, douve) - lit(x + d, z, douve), 2 * d, lit(x, z - d, douve) - lit(x, z + d, douve)])
       m.sommet([x, y, z], n, [255, 255, 255], x, z, MAT.SOL)
     }
+  }
+  yield
   for (let j = 0; j < R.length - 1; j++)
     for (let i = 0; i < ANG; i++) {
       const k = j * (ANG + 1) + i

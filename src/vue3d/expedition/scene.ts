@@ -1,5 +1,5 @@
 import { Traine } from '../traine'
-import { alea } from '../../components/map/art'
+import { alea } from '../../components/map/alea'
 import { phaseJour } from '../../components/map/Terrain'
 import { assainirAllure } from '../../game/allure'
 import { DAY_MS } from '../../game/data'

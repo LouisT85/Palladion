@@ -1,4 +1,4 @@
-import { alea } from '../../components/map/art'
+import { alea } from '../../components/map/alea'
 import { nuancer } from '../cite/commun'
 import { coquilles, epave, galets, PORTEE, varech } from '../greve'
 import { MAT, Maillage, PAS, type Teinte } from '../maillage'

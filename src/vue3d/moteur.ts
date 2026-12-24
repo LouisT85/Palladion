@@ -1,4 +1,4 @@
-import { alea } from '../components/map/art'
+import { alea } from '../components/map/alea'
 import { allegerPeuAPeu, type Loin } from './allege'
 import { CASES, reperer } from './lueurs'
 import { MAT, PAS, type Maillage } from './maillage'
@@ -969,13 +969,11 @@ export class Moteur {
   /** un modèle répété : `inst` = 12 flottants par exemplaire (voir le shader) */
   grouper(cle: string, m: Maillage, ombre = true, genre?: Genre, bande?: Bande): void {
     const gl = this.gl
+    // la saison change le modèle, pas la place des arbres : ils gardent la leur jusqu'au prochain semis
     const ancien = this.groupes.get(cle)
-    if (ancien) {
-      this.jeter(ancien)
-      gl.deleteBuffer(ancien.inst)
-    }
+    if (ancien) this.jeter(ancien)
     const o = this.televerser(m, true)
-    const inst = gl.createBuffer()!
+    const inst = ancien?.inst ?? gl.createBuffer()!
     gl.bindVertexArray(o.vao)
     gl.bindBuffer(gl.ARRAY_BUFFER, inst)
     for (let i = 0; i < 3; i++) {
@@ -984,7 +982,7 @@ export class Moteur {
       gl.vertexAttribDivisor(5 + i, 1)
     }
     gl.bindVertexArray(null)
-    const g: Groupe = { ...o, genre: genre ?? o.genre, inst, nb: 0, ombre, bande, carres: [] }
+    const g: Groupe = { ...o, genre: genre ?? o.genre, inst, nb: ancien?.nb ?? 0, ombre, bande, carres: ancien?.carres ?? [], ou: ancien?.ou, fixe: ancien?.fixe }
     this.groupes.set(cle, g)
     this.promettre(g, m)
   }

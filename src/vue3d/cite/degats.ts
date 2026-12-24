@@ -15,7 +15,7 @@
  */
 
 import type { BuildingId } from '../../game/types'
-import { alea } from '../../components/map/art'
+import { alea } from '../../components/map/alea'
 import { C, MAT, Maillage, PAS, type Teinte } from '../maillage'
 import { borne, lisse, type V3 } from '../maths'
 import { hauteur, LIEUX, ROUTES } from '../terrain'

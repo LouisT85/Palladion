@@ -1,4 +1,4 @@
-import { alea } from '../components/map/art'
+import { alea } from '../components/map/alea'
 import { postesArchers } from '../game/combat'
 import { HEROS } from '../game/heros'
 import type { useGame } from '../game/store'

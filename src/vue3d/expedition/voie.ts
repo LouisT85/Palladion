@@ -1,4 +1,4 @@
-import { alea } from '../../components/map/art'
+import { alea } from '../../components/map/alea'
 import type { VillageCible } from '../../game/expeditions'
 import { FLEURS, fleurir, fleurirPre, type Fleur } from '../fleurs'
 import { bruit, lisse } from '../maths'

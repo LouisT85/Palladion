@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { alea } from './alea'
+export { alea } from './alea'
 
 /*
  * ═══════════════════════════ BIBLE VISUELLE ═══════════════════════════
@@ -21,18 +23,6 @@ import type { ReactNode } from 'react'
  *  · IDs de defs préfixés « a- » (bible) ou par domaine (« t- » temple…).
  *  · Budget : ≤ ~400 nœuds SVG par bâtiment au niveau 4.
  */
-
-/** PRNG déterministe (mulberry32) - remplace Math.random dans les renders */
-export function alea(seed: number): () => number {
-  let a = (seed * 1_000_003) >>> 0 || 7
-  return () => {
-    a |= 0
-    a = (a + 0x6d2b79f5) | 0
-    let t = Math.imul(a ^ (a >>> 15), 1 | a)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
 
 /** Palette maîtresse - s'y tenir pour que la carte reste UNE peinture */
 export const PAL = {

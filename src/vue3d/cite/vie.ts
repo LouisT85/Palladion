@@ -1,7 +1,7 @@
 import type { BuildingId } from '../../game/types'
 import { auvent } from '../chaume'
 import { C, MAT, Maillage, USURE, type Teinte } from '../maillage'
-import { mix, norm, type V3 } from '../maths'
+import { dUnTrait, mix, norm, type V3 } from '../maths'
 import { bloc, houppier, tronc, type Essence, type Saison3D } from '../plantes'
 import type { Bete } from './betes'
 import { avecFinesse, nappe, sculpter, tube } from '../personnages'
@@ -370,7 +370,9 @@ const ENDUITS = [P.creme, P.rose, P.ocre, P.sable, P.creme, P.terre]
 const BANDES = [P.bleu, P.rouge, null, P.bleu, P.terre]
 const VOLETS = [P.bleu, P.vert, P.rouge, P.bleu]
 
-export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
+export const vivre = (niv: Record<BuildingId, number>, saison: Saison3D): Vie => dUnTrait(vivrePeuAPeu(niv, saison))
+/** la même, qui rend la main entre deux maisons : d'un trait, elle figeait l'image cent cinquante millisecondes */
+export function* vivrePeuAPeu(niv: Record<BuildingId, number>, saison: Saison3D): Generator<void, Vie> {
   const n = rangDe(niv)
   const a = new Atelier(new Maillage(97), true)
   const { m } = a
@@ -383,15 +385,17 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
   const ici = (x: number, z: number, l: number, f: () => void) => a.dans(x, 0, z, l, () => v.dans(x, 0, z, l, f))
 
   // ── les voisins ──
-  VOISINS.forEach(([x, z, l, g, w, d, rang], i) => {
-    if (n < rang) return
+  for (const [i, [x, z, l, g, w, d, rang]] of VOISINS.entries()) {
+    if (n < rang) continue
+    yield
     a.dans(x, 0, z, l, () => {
       if (n === 1) hutte(a, 1.35, 1.5, i % 2 ? P.ocre : P.terre)
       // on ne rebâtit pas tout d'un coup : les dernières venues gardent leurs pans de bois
       else if (n === 2 || (n === 3 && rang === 3 && i % 2)) logis(a, 'bourg', w, d, ENDUITS[i % 6], null, VOLETS[i % 4])
       else logis(a, n === 4 ? g : g === 'tour' || g === 'galerie' ? (i % 2 ? 'retrait' : 'auvent') : g, w, d, ENDUITS[i % 6], BANDES[i % 5], VOLETS[i % 4])
     })
-  })
+  }
+  yield
 
   // ── le pas des portes : ce que chaque maison montre d'elle à la rue ──
   if (n >= 2) a.seuils.filter((q) => q[1] < 0.3).forEach(([x, , z, l, w], i) => a.dans(x, 0, z, l, () => {
@@ -409,6 +413,7 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
   }))
 
   // ── les jardins : la claie d'abord, la pierre sèche ensuite ──
+  yield
   const clos = (rang: number, x: number, z: number, l: number, w: number, d: number) => {
     if (n < rang) return
     ici(x, z, l, () => {
@@ -422,11 +427,13 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
   }
   clos(1, 4.7, -18.3, 0.1, 3.4, 2.8)
   clos(1, -15, 2.4, 0.05, 4.2, 2.7)
+  yield
   clos(2, -4.6, 16.4, 0.02, 3, 2.3)
   clos(2, 18.6, -9.2, -0.1, 3.3, 2.5)
   clos(3, -13.2, 22.1, -0.45, 2.9, 2.2)
   clos(4, -22.3, -8.7, 0.9, 3.4, 2.6)
 
+  yield
   if (n >= 1) {
     // ── les abords : ce que chacun laisse devant sa porte ──
     a.dans(15.5, 0, 4.7, PI + 0.05, () => v.dans(15.5, 0, 4.7, PI + 0.05, () => etable(a, v, n < 3)))
@@ -445,12 +452,14 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
     for (let i = 0; i < 3; i++) betes.push(['poussin', 3.4 + i * 0.2, -11 + (i % 2) * 0.25, i, 1])
     m.poutre([9.2, -0.2, 17.4], [9.2, 0.5, 17.4], 0.045, MAT.BOIS, C.bois, 6)
   }
+  yield
   if (n >= 2) {
     a.dans(-10.9, 0, 1, PI / 2, () => fontaine(a, n >= 4))
     a.dans(7.4, 0, 10.9, -0.5, () => four(a))
     puits(a, 21.6, -2.9, n >= 3)
     a.dans(21.6, 0, -2.9, 0, () => a.fin(({ m: f }) => { outre(f, -0.4, 1.62, 0.09, 0.9); outre(f, 0.36, 1.6, 0.1, 0.8); ceramique(f, 1.0, 0, 0.3, 0.6, 'hydrie', 200, 6, 0.4); ceramique(f, 0.92, 0, -0.35, 0.52, 'hydrie', 205, 6, 2) }))
     a.dans(20.9, 0, -5.6, -PI / 2, () => bucher(a, 1.4))
+    yield
     // les étals du marché, au bord de la grand-rue
     a.etal(9.6, -1.3, 0.02, P.ocre)
     a.dans(-15.4, 0, -1.6, 0, () => a.grumes(0, 0, 2, 1.3))
@@ -460,6 +469,7 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
     muret(a, [[-25.9, 8.6], [-25.2, 10.6]])
     a.dans(-24.6, 0, 8.2, 1.35, () => ruches(a))
   }
+  yield
   if (n >= 3) {
     a.etal(12, -1.6, -0.05, P.rouge)
     a.dans(9.9, 0, -4.3, PI + 0.1, () => a.charrette(0, 0, 0, false))
@@ -467,6 +477,7 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
     for (const [x, z, l] of [[3.45, 7.75, 0.1], [19.5, -2.85, 0]]) a.dans(x, 0, z, l, () => autel(a, 0.9, x > 9 ? 1 : 0))
     a.dans(18.3, 0, 3.7, PI, () => stele(a, true))
     a.dans(-8.6, 0, -4.8, 0.7, () => stele(a, true))
+    yield
     // les gens de métier travaillent dehors, sur la terre des bords, face à la rue
     a.dans(4.95, 0, 9.3, PI + 0.2, () => teinturier(a))
     a.dans(-5, 0, 10.1, PI - 0.35, () => vannier(a))
@@ -474,6 +485,7 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
     a.dans(-9.5, 0, 12.2, PI, () => metier(a))
     // d'une maison à l'autre, par-dessus la rue du sud
     a.apart(815, () => linge(a, [-2.95, 2.62, 12.7], [2.74, 3.1, 12.7], 7))
+    yield
     // la ruelle du couchant, sous ses treilles
     ici(-18.4, -1.4, 0.1, () => treille(a, 2.8, 1.3, 1.95, 0, saison !== 'hiver'))
     a.dans(-22, 0, 0.6, 0.2, () => banc(a, 1.5))
@@ -489,6 +501,7 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
     a.caisse(12.7, 20.3, 0.45, 1)
     betes.push(['chat', 3, -16.55, 0.4, 0, 0.66], ['dormeur', 19.2, -3.6, 1.8, 0], ['poule', 10.4, 18.6, 0, 1.8], ['poule', 11.1, 18.3, 0, 1.8], ['pigeon', 7.4, 5.2, 0, 1.4], ['chatte', 17.4, -10.6, 2.6, 0, 0.66])
   }
+  yield
   if (n >= 4) {
     // la voie d'honneur : bannières et trépieds, de la porte à la place
     for (const x of [13.6, 18.6, 23.4]) banniere(a, x, x > 15 ? -2.1 : -2.6, 4.2, x === 18.6 ? P.bleu : P.rouge)
@@ -522,6 +535,7 @@ export function vivre(niv: Record<BuildingId, number>, saison: Saison3D): Vie {
     ['cypres', -8.6, -25.9, 1.05], ['cypres', 15.4, -2.9, 0.75], ['cypres', 21, -2.4, 0.75], ['laurier', 20.8, 3.7, 0.95],
     ['laurier', -3.2, -9.8, 0.9], ['laurier', 11.2, 6.4, 0.8], ['lavande', 13.4, 3.4, 1], ['lavande', 10.4, 3.7, 1], ['olivier', -26.2, 1.8, 0.8],
   ])
+  yield
   m.ranger()
   return { dur: a, tendre: v, plantes, betes }
 }

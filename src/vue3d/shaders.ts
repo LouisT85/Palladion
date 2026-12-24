@@ -728,6 +728,9 @@ const restreindre = (src: string, mats: readonly number[], fils: readonly number
 export const MATS_SOLIDE: readonly number[] = [MAT.UNI, MAT.ENDUIT, MAT.PIERRE, MAT.MOELLON, MAT.TUILE, MAT.BOIS, MAT.CHAUME, MAT.MARBRE, MAT.TISSU, MAT.BRONZE, MAT.SOL, MAT.ROCHE, MAT.FENETRE]
 const FILS = [0, 1, 2, 3, 4, 5, 6, 7]
 export const FS_SCENE = fsScene()
+/** ce qui marche, vole ou navigue : ni feuille, ni fleur, ni brin, ni pavé, ni terre */
+export const MATS_GENS: readonly number[] = Object.values(MAT).filter((m) => ![MAT.FEUILLE, MAT.PETALE, MAT.HERBE, MAT.PAVE, MAT.SOL].some((n) => n === m))
+export const FS_GENS = restreindre(FS_SCENE, MATS_GENS, FILS)
 export const FS_ARBRE = restreindre(fsScene('ARBRE'), [MAT.FEUILLE, MAT.BOIS], FILS.slice(0, 5))
 export const FS_SOLIDE = restreindre(fsScene('SOLIDE'), MATS_SOLIDE, FILS)
 export const FS_SOLIDE_LOIN = restreindre(fsScene('SOLIDE', 'LOIN'), MATS_SOLIDE, FILS)
@@ -1071,12 +1074,13 @@ void main(){ float y=uDort>.5?0.:sin(uT*.9+aP.x*.3+aP.z*.2)*.07; vP=aP.xyz+vec3(
 /** combien de coques l'eau connaît : elle s'y brise, et les reflète */
 export const COQUES_MAX = 7
 
-export const FS_EAU = /* glsl */ `#version 300 es
+/** trois eaux, trois programmes : 0 la mer, 1 l'eau d'un fossé, 2 un fleuve. Réunies, chacune payait le chemin des deux autres : un tiers de plus */
+const fsEau = (dort: 0 | 1 | 2) => /* glsl */ `#version 300 es
 precision highp float;
 precision highp sampler2DShadow;
 in vec3 vP; in float vF; out vec4 o;
 uniform vec3 uOeil; uniform float uT, uBrume;
-uniform vec3 uAmbHaut; uniform int uNbFeux; uniform vec4 uFeux[24]; uniform float uDort; // 0 la mer, 1 l'eau d'un fossé, 2 un fleuve
+uniform vec3 uAmbHaut; uniform int uNbFeux; uniform vec4 uFeux[24]; const int DORT=${dort};
 uniform float uQuai; uniform int uNbCoques; uniform vec4 uCoques[${COQUES_MAX}]; uniform vec3 uBaux[${COQUES_MAX}]; // x, z, lacet, demi-longueur ; demi-largeur à l'eau, hauteur du bord, 1 s'il fait route
 ${BRUIT}
 ${PLAGE}
@@ -1094,7 +1098,7 @@ vec4 vagues(vec2 p, float px){
 /** la dentelle que laisse une lame : des mailles qui s'ouvrent */
 float dentelle(vec2 p){ float a=abs(bruit(p*1.9)*2.-1.), b=abs(bruit(p*4.3+11.)*2.-1.), c=abs(bruit(p*9.7+5.)*2.-1.); return smoothstep(.42,.98,1.-a*.42-b*.34-c*.3); }
 // k : finesse et force du reflet, lueur autour
-vec3 braises(vec3 V, vec3 N, vec3 k){ vec3 c=vec3(0);
+vec3 braises(vec3 V, vec3 N, vec3 k){ vec3 c=vec3(0); if(uNuit<=0.) return c; // en plein jour, aucun feu ne se mire
   for(int i=0;i<uNbFeux;i++){ vec3 d=uFeux[i].xyz-vP; float q2=dot(d,d); if(q2>700.) continue;
     vec3 r=normalize(reflect(-V,N)); c+=vec3(1.,.5,.18)*uNuit*(pow(max(dot(r,normalize(d)),0.),k.x)*k.y/(3.+q2*.12)+k.z/(q2+4.)); }
   return c; }
@@ -1127,8 +1131,8 @@ vec4 vive(vec3 V, float dist){
 void main(){
   if(vF<-.02) discard;
   vec3 V=uOeil-vP; float dist=length(V); V/=dist; vec2 p=vP.xz;
-  if(uDort>1.5){ vec4 d=vive(V,dist); o=vec4(serrer(voiler(d.rgb,V,dist,uBrume)),d.a); return; }
-  if(uDort>.5){ vec4 d=dormante(V,dist); o=vec4(serrer(voiler(d.rgb,V,dist,uBrume)),d.a); return; }
+  if(DORT==2){ vec4 d=vive(V,dist); o=vec4(serrer(voiler(d.rgb,V,dist,uBrume)),d.a); return; }
+  if(DORT==1){ vec4 d=dormante(V,dist); o=vec4(serrer(voiler(d.rgb,V,dist,uBrume)),d.a); return; }
   // ── la surface : les risées la foncent par plaques, la côte la calme
   float px=dist*.0009/max(V.y,.02), ris=smoothstep(.32,.7,bruit(p*.038+vec2(uT*.025,-uT*.02))*.6+bruit(p*.011+7.)*.4);
   float force=mix(.3,.64,ris)*mix(.35,1.,smoothstep(.1,3.,vF)); vec4 v=vagues(p,px); vec2 n=v.yz*force; float s2=.0026+v.w*force*force;
@@ -1181,6 +1185,9 @@ void main(){
   S+=braises(V,N,vec3(70.,6.,.25))*(1.-ec1);
   A=clamp(A*smoothstep(-.02,.03,vF),.004,1.); o=vec4(serrer(voiler(S/max(A,.12),V,dist,uBrume)),A);
 }`
+export const FS_EAU = fsEau(0)
+export const FS_DOUVE = fsEau(1)
+export const FS_FLEUVE = fsEau(2)
 
 /** particules : fumées, poussières, étincelles - des disques bruités face à l'œil */
 export const VS_PART = /* glsl */ `#version 300 es

@@ -549,7 +549,7 @@ export class Moteur {
     P('scene', S.VS_SCENE, S.FS_SCENE)
     P('solide', S.VS_SCENE, S.FS_SOLIDE)
     P('arbre', S.VS_SCENE, S.FS_ARBRE)
-    P('gens', S.VS_GENS, S.FS_SCENE)
+    P('gens', S.VS_GENS, S.FS_GENS)
     P('pave', S.VS_SCENE, S.FS_PAVE)
     P('peindre', S.VS_SCENE, S.FS_PEINDRE)
     P('solideLoin', S.VS_SCENE, S.FS_SOLIDE_LOIN)
@@ -575,6 +575,8 @@ export class Moteur {
     P('nuages', S.VS_PLEIN, S.FS_NUAGES)
     P('ciel', S.VS_PLEIN, S.FS_CIEL)
     P('eau', S.VS_EAU, S.FS_EAU)
+    P('douve', S.VS_EAU, S.FS_DOUVE)
+    P('fleuve', S.VS_EAU, S.FS_FLEUVE)
     P('part', S.VS_PART, S.FS_PART)
     P('meteo', S.VS_METEO, S.FS_METEO)
     P('eclair', S.VS_ECLAIR, S.FS_ECLAIR)
@@ -2708,19 +2710,22 @@ export class Moteur {
     gl.enable(gl.BLEND)
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE)
     gl.depthMask(true)
-    p = this.progs.eau
-    gl.useProgram(p.p)
-    gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
-    this.communs(p, a, cam, t)
     const coques = this.coques.slice(0, S.COQUES_MAX)
-    gl.uniform1i(p.u.uNbCoques, coques.length)
-    gl.uniform1f(p.u.uQuai, this.quai)
-    if (coques.length) {
-      gl.uniform4fv(p.u.uCoques, coques.flatMap((c) => c.slice(0, 4)))
-      gl.uniform3fv(p.u.uBaux, coques.flatMap((c) => c.slice(4, 7)))
-    }
     for (const [cle, e] of this.eaux) {
-      gl.uniform1f(p.u.uDort, cle === 'douve' ? 1 : cle === 'fleuve' ? 2 : 0)
+      const dort = cle === 'douve' ? 1 : cle === 'fleuve' ? 2 : 0
+      p = this.progs[dort ? cle : 'eau']
+      gl.useProgram(p.p)
+      gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
+      this.communs(p, a, cam, t)
+      gl.uniform1f(p.u.uDort, dort)
+      if (!dort) {
+        gl.uniform1i(p.u.uNbCoques, coques.length)
+        gl.uniform1f(p.u.uQuai, this.quai)
+        if (coques.length) {
+          gl.uniform4fv(p.u.uCoques, coques.flatMap((c) => c.slice(0, 4)))
+          gl.uniform3fv(p.u.uBaux, coques.flatMap((c) => c.slice(4, 7)))
+        }
+      }
       gl.bindVertexArray(e.vao)
       gl.drawElements(gl.TRIANGLES, e.n, gl.UNSIGNED_INT, 0)
     }

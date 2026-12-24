@@ -229,10 +229,35 @@ trompait. Depuis :
   finissaient par former un mur dans son dos. Ils le saluent un instant, le contournent et repartent ; celui à qui
   l'on peut parler attend un peu plus. Au téléphone, un ordre impossible ne s'affiche plus devant lui.
 
-Ces mesures viennent du PC de développement, au format du téléphone. Le gain sur le téléphone même reste à lire
-dans un prochain journal, qui donne maintenant le coût de chaque finesse.
+**Le troisième journal** (24 décembre 2026, après-midi) donne enfin le coût de chaque finesse, et la réponse : le
+téléphone n'y était pour rien, **c'est l'image qui coûtait trop cher**. À la finesse moyenne, elle prenait 23 à
+24 ms à la puce, pour 16,7 disponibles à soixante images par seconde. Presque sans pixels, elle en prenait encore
+5 à 8 : de la géométrie et des ombres. Le jeu restait donc au plus bas, à soixante images par seconde. Depuis :
 
-![À gauche, la finesse où le jeu était tombé sur le téléphone ; à droite, la plus haute](docs/telephone-finesse.jpg)
+- **le sol se peint une fois** (`peau.ts`) : herbe, terre, chemins et neige se calculaient à chaque pixel et à
+  chaque image ; ils se gardent maintenant par carreaux, et l'image n'a plus qu'à les éclairer ;
+- **les ombres se gardent** tant qu'elles couvrent la vue, et se lisent en quatre points au lieu de neuf à la finesse
+  moyenne ;
+- **trois programmes pour les murs** au lieu d'un : ce qui est loin ne calcule plus le grain de sa pierre ;
+- **les modèles de loin** viennent plus tôt, sauf pour le chaume, dont ils tachaient le toit ;
+- **un chantier qui s'achève** : l'image la plus longue passe de 135 à 67 ms pour la forge, processeur bridé quatre
+  fois. L'apprenti livre l'édifice déjà trié (`relais.ts`), et semer le pré ne relit plus toutes les routes à chaque
+  fleur (`voirie.ts`).
+
+Mesuré sur la puce Intel UHD, au niveau 3, de jour, en 1560 × 656 :
+
+| Vue | Avant | Après |
+| --- | --- | --- |
+| Du ciel | 172 ms | 80 ms |
+| La place | 128 ms | 84 ms |
+| La porte | 132 ms | 80 ms |
+| L'entrée | 134 ms | 84 ms |
+| Le chemin | 155 ms | 81 ms |
+
+Rapporté au journal, le téléphone devrait tenir la finesse moyenne, avec tous ses points, au lieu de la plus basse.
+**C'est une estimation** : seul un nouveau journal le dira.
+
+![À gauche, la finesse où le jeu restait sur le téléphone ; à droite, celle qu'il devrait tenir](docs/telephone-finesse.jpg)
 
 **Deux parties d'essai**, l'une au téléphone (748 × 330), l'autre à l'ordinateur, par des agents
 qui pilotaient un vrai navigateur, ont ensuite relevé une trentaine de défauts. Les plus gênants :
@@ -266,8 +291,8 @@ pas des yeux. Pousser le stick lui rend la main ; « Suivre » la reprend. Le su
 faire défiler, de même que les actes de « La Chute » et le bilan d'une absence. Ce que l'on perd s'y lit en rouge,
 ce que l'on gagne en vert, avec le dessin de la ressource.
 
-**Rien n'est écrit sur l'image** : ni nom, ni icône. L'édifice que l'on touche, et lui seul, est cerné de sa
-couleur, celle du plan, le temps que sa fiche ou son dialogue reste ouvert. Le bouton « Lieux » et le plan
+**Rien n'est écrit sur l'image** : ni nom, ni icône. L'édifice que l'on touche, et lui seul, est cerné d'un
+filet clair bordé de sa couleur, celle du plan, le temps que sa fiche ou son dialogue reste ouvert. Le bouton « Lieux » et le plan
 donnent les noms à qui les cherche.
 
 **Le chef ne colle plus aux murs.** Un enregistrement d'écran fait sur le téléphone montrait soixante images par
@@ -283,7 +308,7 @@ seconde, sans une de perdue, et pourtant une marche saccadée : elle l'était pa
 - la caméra passe derrière qui court de côté même si le stick penche un peu vers le bas : elle s'arrêtait
   jusque-là d'un coup en passant l'horizontale.
 
-![Un dilemme, le bilan d'une absence, la légende de la cité, trois fronts suivis en direct, et le chef devant un fort puis dans la mêlée](docs/telephone-batailles.jpg)
+![Un dilemme, le bilan d'une absence, la forge que l'on touche et son contour, trois fronts suivis en direct, et le chef devant un fort puis dans la mêlée](docs/telephone-batailles.jpg)
 
 **Limites connues** : dans un navigateur vierge, la vue s'ouvre en 9 s environ, dont 1,5 s d'image figée
 au tout début ; c'est environ une seconde de plus qu'avant le peaufinage. Sur le PC de développement (RTX 5060

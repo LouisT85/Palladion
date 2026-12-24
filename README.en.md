@@ -196,10 +196,17 @@ surfaces are drawn without a hole test and every house, passer-by and patch of g
 million triangles down to 2.03 behind the chief, 2.32 down to 1.13 in the shadows); a changing season no longer
 freezes the picture; and the chief, who was drawn one frame behind his camera, shakes by 0.09 pixels instead of 6.6.
 Townsfolk no longer pile up behind him: they greet him, walk around him and move on.
-These figures come from the development PC at phone size: the gain on the phone itself is still to be read in the
-next log.
 
-![Left, the detail the game had fallen to on the phone; right, the finest one](docs/telephone-finesse.jpg)
+**The next log gave the reason for the low quality**: not the phone, the picture. At medium detail one frame took the
+chip 23 to 24 ms, when sixty frames per second leave 16.7; with almost no pixels it still took 5 to 8, all geometry and
+shadows. So the ground is now painted once and kept in tiles instead of being computed for every pixel of every
+frame; shadows are kept for as long as they cover the view; distant walls skip their stone grain; distant models come in
+sooner; and a building that finishes arrives already sorted from a background thread (longest frame for the forge:
+135 down to 67 ms with the processor slowed four times). On an Intel UHD chip, level 3, daytime, 1560 × 656: sky view
+172 down to 80 ms, square 128 to 84, gate 132 to 80, entrance 134 to 84, path 155 to 81. The phone should therefore
+hold medium detail at full resolution instead of the lowest. That is an estimate: only a new log will tell.
+
+![Left, the detail the game stayed at on the phone; right, the one it should hold](docs/telephone-finesse.jpg)
 
 ![The phone, before and after: walls, assault, breach and end of an expedition](docs/telephone.jpg)
 
@@ -214,8 +221,8 @@ Pushing the stick hands control back; "Suivre" resumes. The same follow exists f
 **Everything reads at a glance**: all 223 dilemma, outcome and hero-arc windows fit a 748 × 330 screen without
 scrolling. Losses show in red and gains in green, next to the resource icon.
 
-**Nothing is written on the picture**: no names, no icons. Only the building you touch is outlined in its own colour,
-the one used on the map, for as long as its panel or conversation stays open.
+**Nothing is written on the picture**: no names, no icons. Only the building you touch is outlined, with a pale line edged in its
+own colour, the one used on the map, for as long as its panel or conversation stays open.
 
 **The chief no longer sticks to walls.** A screen recording from the phone showed a steady sixty frames per second
 and still a jerky walk: the walk itself was jerky. He now follows the true slope of whatever stops him, round huts
@@ -224,7 +231,7 @@ included (time spent stuck over four hundred random walks: 8.9% down to 3.3% ear
 through a spring and finishes its turn when the finger lifts; and the camera swings behind a sideways run even when
 the stick dips slightly downwards.
 
-![A dilemma, an absence report, the city legend, three fronts followed live, and the chief at a fort then in the melee](docs/telephone-batailles.jpg)
+![A dilemma, an absence report, the forge being touched and its outline, three fronts followed live, and the chief at a fort then in the melee](docs/telephone-batailles.jpg)
 
 **Known limits**: in a fresh browser the view opens in about 9 s, including 1.5 s of frozen picture at
 the very start; that is about one second more than before the polishing pass. On the development PC (laptop

@@ -68,7 +68,7 @@ type Reglable = Pick<Moteur, 'qualite' | 'force' | 'gpu' | 'regler' | 'oublierMe
  * puis on oblige la carte à finir. Le résultat se garde pour les visites suivantes.
  */
 /** à changer quand une image coûte autre chose qu'avant : les vieilles mesures ne valent plus */
-const ETALON = 3
+const ETALON = 4
 const CLE_ETALON = 'palladion-etalon'
 /** ce qu'une image peut prendre, en ms, sur les seize et demi d'un écran : le reste est pour le jeu, et pour un téléphone qui chauffe */
 const BUDGET = 12.5
@@ -173,7 +173,7 @@ export class Dosage {
     const { m } = this
     const dernier = ECHELONS.length - 1
     // immobile, le moteur ne referait ni ses ombres ni son sol : la mesure croirait l'image moins chère qu'en marche
-    m.hate = true
+    m.hate = 'marche'
     const depart = Math.max(0, ECHELONS.findIndex(([q]) => q === m.qualite))
     for (const { vue, dessiner } of vues) {
       if (this.etalon[vue]) continue
@@ -187,7 +187,7 @@ export class Dosage {
         let mieux = 1e9
         for (let essai = 0; essai < 2; essai++) {
           const t = performance.now()
-          // quatre : les cartes d'ombre lointaines ne se refont qu'une image sur deux ou quatre
+          // quatre : les cartes d'ombre se peignent par tranches, et chaque image a la sienne
           for (let k = 0; k < 4; k++) dessiner()
           fil = Math.min(fil, (performance.now() - t) / 4)
           finir()

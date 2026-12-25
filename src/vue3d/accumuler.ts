@@ -86,7 +86,8 @@ void main(){
   vec3 jeu=haut-bas, marge=jeu*(pose&&vif>.9?.6:0.), tenu=clamp(h.rgb,bas-marge,haut+marge); float ecart=length(tenu-h.rgb)/(length(jeu)*.35+.02);
   foi*=1.-smoothstep(.1,1.5,ecart)*mix(1.,.7,uPose.x); foi=min(foi,mix(4.,${MARCHE.toFixed(1)},vif)+uPose.x*vif*${(POSE - MARCHE).toFixed(1)});
   // sans passé, on se contente d'une image adoucie ; avec, seul compte l'échantillon tombé juste ici. En marche, nul point n'attend trop longtemps le sien
-  float su=smoothstep(1.,4.,foi); pic=max(pic,.2*(1.-uPose.x)); vec3 ici=mix(mou,net,su*smoothstep(0.,.3,pic)); float poids=mix(1.,pic,su);
+  // un passant, un oiseau, la cape qui vole : dès que le passé les dément on l'oublie, et l'on préfère un bord doux à un bord en dents de peigne
+  bool passant=vif<.5; if(passant) foi*=1.-smoothstep(.1,.9,ecart); float su=smoothstep(1.,4.,foi)*(passant?mix(.5,1.,uPose.x):1.); pic=max(pic,.2*(1.-uPose.x)); vec3 ici=mix(mou,net,su*smoothstep(0.,.3,pic)); float poids=mix(1.,pic,su);
   o=vec4((tenu*foi+ici*poids)/max(foi+poids,1e-4),min(foi+poids,63.)/64.); }`
 
 /** ce qu'on a gardé, à l'écran : un rien de piqué, borné par ses voisins, et le grain */

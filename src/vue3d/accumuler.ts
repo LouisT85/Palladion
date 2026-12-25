@@ -71,7 +71,7 @@ void main(){
   float foi=h.a*64.; vec3 passe=teindre(h.rgb);
   // le passé reste dans ce que montrent les voisins ; immobile, on leur laisse plus de jeu : une tuile fine n'est pas dans toutes les images
   vec3 marge=(haut-bas)*(uPose.x>.5&&vif>.9?.6:.25), b0=bas-marge, b1=haut+marge;
-  vec3 tenu=clamp(passe,b0,b1); float ecart=length(tenu-passe)/(length(m2)+.02); foi*=1.-smoothstep(.1,2.5,ecart)*.8; foi=min(foi,mix(3.,${MARCHE.toFixed(1)},vif)+uPose.x*vif*${(POSE - MARCHE).toFixed(1)});
+  vec3 tenu=clamp(passe,b0,b1); float ecart=length(tenu-passe)/(length(m2)+.02); foi*=1.-smoothstep(.1,1.5,ecart)*mix(1.,.7,uPose.x); foi=min(foi,mix(3.,${MARCHE.toFixed(1)},vif)+uPose.x*vif*${(POSE - MARCHE).toFixed(1)});
   // sans passé, on se contente d'une image adoucie ; avec, seul compte l'échantillon tombé juste ici
   vec3 ici=mix(mou/wm,net/max(wn,1e-4),smoothstep(1.,4.,foi)*smoothstep(0.,.05,wn)); float poids=mix(1.,pic,smoothstep(1.,4.,foi));
   vec3 r=(tenu*foi+ici*poids)/max(foi+poids,1e-4);

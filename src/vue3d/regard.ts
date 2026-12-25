@@ -1289,7 +1289,8 @@ export class Regard {
 
   /** le sujet à dégager de ce qui le cache : son point, et le rayon à ouvrir */
   get sujet(): [number, number, number, number] {
-    if (this.mode === 'pied') return [this.px, this.py + 0.75, this.pz, this.visible ? 1 : 0]
+    // du haut de la muraille, la vue a été choisie franche : on n'ouvre que devant son buste, sans ronger le créneau d'à côté
+    if (this.mode === 'pied') return [this.px, this.py + 0.75, this.pz, this.visible ? (this.plan ? 0.45 : 1) : 0]
     if (this.mode !== 'survol') return [0, 0, 0, 0]
     const p = this.p
     return [p.x, p.y, p.z, percee(p.dist) * Math.max(1.6, p.dist * (this.suivi ? 0.17 : 0.13))]

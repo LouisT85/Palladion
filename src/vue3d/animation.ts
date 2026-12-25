@@ -1,3 +1,4 @@
+import { CARRURE, QUI } from './individus'
 import { OCTETS } from './octets'
 /*
  * LE DÉPLACEMENT DES SOMMETS : foulées, gestes, chutes, vent. Partagé par la
@@ -90,7 +91,7 @@ uniform float uT;
 /** où en est la foulée, en radians */
 float phase(){ return uT*7.5*(.4+iAnim.y)+iAnim.x; }
 mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,s,-s,c); }
-`
+${QUI}`
 /** ce qui n'intéresse que le tracé */
 const TRACE = /* glsl */ `
 uniform vec4 uMod;                 // étirement vertical, coupe, vent, -
@@ -126,7 +127,8 @@ vec3 oO, oD, oU, lO, lD, lU;                            // l'outil de la main dr
 vec3 mD, mG, axD, axG; float accr, ecj, chg;            // les mains, leur prise ; accroupi, jambes ouvertes, charge baissée
 
 /** chacun respire et se balance à son heure, sans dépendre de sa foulée */
-float graine(){ return dot(vec4(mod(iCol.r,4.),iCol.gba),vec4(17.3,9.1,23.7,91.9)); } // au-delà de 4, le rouge dit quel dieu l'a béni
+/** la même d'une image à l'autre, et pour tout ce qu'il porte : ni sa taille ni le dieu qui le bénit n'y entrent */
+float graine(){ float q=qui(); return 91.9+(q>.5?q*.618034:dot(vec3(mod(iCol.rg,4.),iCol.b),vec3(17.3,9.1,23.7))); } // au-delà de 4, le rouge dit quel dieu l'a béni, le vert qui il est
 mat3 rx(float a){ float c=cos(a), s=sin(a); return mat3(1.,0.,0., 0.,c,s, 0.,-s,c); }
 mat3 repere(vec3 u, vec3 n){ return mat3(u,n,cross(u,n)); }
 /** le repère du buste : penché, incliné, tourné */
@@ -496,11 +498,12 @@ void outil(float s, inout vec3 p, inout vec3 n){
   float f=gK<0?0.:gB; O=mix(b.m,O,f); D=normalize(mix(b.r2*vec3(0.,0.,1.),D,f)); U=mix(b.r2*vec3(0.,1.,0.),U,f); U=normalize(U-D*dot(U,D));
   mat3 r=mat3(cross(U,D),U,D); p=O+r*v; n=r*n;
 }
+/** une flèche plantée, un emblème, un cimier ne paraissent que si leur bit est mis, au-dessus de la teinte : voir armurerie.ts */
+bool absente(int os){ return os>33&&mod(floor(iCol.r/floor(exp2(4.+aMat.w)+.5)),2.)<.5; }
 /** l'os d'un corps humain ou de ce qu'il porte ; vrai si le sommet en était un */
 bool humain(int os, float ph, inout vec3 p, inout vec3 n){
   if(os<3||os==5||os==6||os==7||os==8||os==15||os==16||os==18||os==19) return false;
-  // une flèche plantée ne paraît que si son bit est mis, au-dessus de la teinte : voir hampes, dans engins.ts
-  if(os>33&&mod(floor(iCol.r/exp2(4.+floor(aCol.a*255.+.5))),2.)<.5){ p=vec3(0.,-9.,0.); return true; }
+  if(absente(os)){ p=vec3(0.,-9.,0.); return true; }
   animer(ph);
   float cote=os==22||os==33||os==24||os==4||os==28?1.:-1.;
   if(os==31&&aUv.x>30.){ // l'œil vit : la paupière tombe en un éclair, la prunelle saute d'un point à l'autre. aUv porte son centre, voir personnages.ts
@@ -508,7 +511,8 @@ bool humain(int os, float ph, inout vec3 p, inout vec3 n){
     if(k>.5) q=rot(.66*smoothstep(.965,.98,fract(t))*smoothstep(1.,.985,fract(t)))*q;
     else p.x+=q.y*.24*(fract(sin(i*12.99+gr)*437.5)-.5);
     p.yz=q+c; }
-  if(os==20||os==31) tronc(p,n,os==31?1.:smoothstep(.985,1.045,p.y));
+  carrure(os,cote,p,n);
+  if(os==20||os==31||os==36) tronc(p,n,os>30?1.:smoothstep(.985,1.045,p.y));
   else if(os==21||os==22||os==32||os==33){ Jambe j=jg; if(cote>0.) j=jd; jambe(j,cote,os>30?1.:0.,p,n); }
   else if(os==23||os==24||os==3||os==4) peauBras(lesBras(cote),cote,p,n,os<5?1.:0.);
   else if(os==27) etoffe(p,n);
@@ -540,6 +544,7 @@ void placer(out vec3 P, out vec3 N){
   vec3 p=aPos; vec3 n=aNor.xyz;
   int os=int(aMat.y+.5); int mat=int(aMat.x+.5);
   float ph=phase();
+  if(os==37){ if(absente(os)) p=vec3(0.,-9.,0.); os=18; } // l'emblème d'un bouclier tombé
   bool vif=humain(os,ph,p,n);
   if(!vif&&os>0) machine(os,ph,p,n);
   if(iAnim.w>0.){ // la chute : à la renverse, face contre terre, ou sur un flanc
@@ -567,7 +572,7 @@ void placer(out vec3 P, out vec3 N){
 `
 
 /** le tout d'une pièce : la posture y est recalculée à chaque sommet. C'est la référence, celle que mesurent les essais. */
-export const DEPLACEMENT = SOMMET + EXEMPLAIRE + TRACE + SOCLE + POSTURE + 'void outils(){}' + BRAS + TENDRE + CORPS
+export const DEPLACEMENT = SOMMET + EXEMPLAIRE + TRACE + SOCLE + POSTURE + 'void outils(){}' + BRAS + TENDRE + CARRURE + CORPS
 
 /**
  * LA POSTURE, CALCULÉE UNE FOIS PAR HOMME. Elle ne dépend que de lui et de l'heure, et chacun de ses quatre mille
@@ -604,7 +609,7 @@ Bras lesBras(float s){
 void outils(){ vec4 a=posture(24), b=posture(25), c=posture(26), d=posture(27), e=posture(28); oO=a.xyz; oD=vec3(a.w,b.xy); oU=vec3(b.zw,c.x); lO=c.yzw; lD=d.xyz; lU=vec3(d.w,e.xy); }
 `
 /** le corps qui relit sa posture */
-export const DEPLACEMENT_LU = SOMMET + EXEMPLAIRE + TRACE + SOCLE + LIGNE + RELIRE + BRAS + CORPS
+export const DEPLACEMENT_LU = SOMMET + EXEMPLAIRE + TRACE + SOCLE + LIGNE + RELIRE + BRAS + CARRURE + CORPS
 
 /** quinze points par passage : c'est ce que tout pilote sait faire passer du sommet au point */
 const PAR_PASSAGE = POSTURES / 2

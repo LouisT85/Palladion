@@ -26,3 +26,10 @@ export const MAT = {
 } as const
 
 export const PAS = 32 // octets par sommet
+
+/**
+ * Le code du fil, sur une matière unie, dit au shader ce qu'il peint, voir FS_SCENE : de la chair, où l'alpha compte le sang
+ * qui affleure (une oreille, un doigt, une lèvre laissent passer le soleil) ; du poil, dont les brins suivent u ou v, et que
+ * l'alpha éclaircit : un bord de barbe finit brin à brin, sans un sommet de plus. Il y porte aussi sa clarté : voir individus.ts.
+ */
+export const FIL = { POIL_U: 1, POIL_V: 2, CHAIR: 8 } as const

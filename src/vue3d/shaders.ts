@@ -1,5 +1,6 @@
 import { COTE } from './carreaux'
 import { DEPLACEMENT_LU } from './animation'
+import { PARURE } from './individus'
 import { CASES } from './lueurs'
 import { ENTREES_FINES } from './flux'
 import { ETENDUE, GLSL_COUCHES } from './matieres'
@@ -253,17 +254,18 @@ float ras(float y){ for(int i=0;i<4;i++){ vec4 q=uPans[i]; if(q.y<=0.) break; //
   return y; }
 `
 
-const vsScene = (placer: string) => /* glsl */ `#version 300 es
+const vsScene = (placer: string, parure = '') => /* glsl */ `#version 300 es
 precision highp float;
 uniform mat4 uVP; uniform vec3 uOeil;
 uniform vec3 uFondu;               // l'arbre change de modèle entre ces deux distances de l'œil ; 1 : il s'en va, -1 : il vient, 0 : il n'en a qu'un
 ${placer}
 ${APPUI}
+${parure}
 out vec3 vP; out vec3 vN; out vec4 vC; out vec2 vUv; out vec3 vTeinte; flat out int vMat; flat out int vFil; flat out int vBeni; out float vPh; flat out float vFondu; out vec2 vRive; flat out int vLot;
 void main(){ deballer(); { uvec2 e=uvec2(oNor>>24,oNor>>26)&3u; vRive=mix(vec2(e)-1.,vec2(.5),equal(e,uvec2(0u))); vLot=int(oNor>>28); } // voir RIVE
   float loin=clamp((length(uOeil-iPos.xyz)-uFondu.x)/max(uFondu.y-uFondu.x,.01),0.,1.); vFondu=uFondu.z==0.?0.:uFondu.z>0.?loin:1.-loin;
   vec3 P,N; placer(P,N); P.y=ras(P.y);
-  vP=P; vN=N; vC=aCol; vUv=aUv; vMat=int(aMat.x+.5); vFil=int(aMat.z+.5); vBeni=int(iCol.r*.25); vTeinte=vec3(mod(iCol.r,4.),iCol.gb); vPh=iAnim.x;
+  vP=P; vN=N; vC=aCol; vUv=aUv; vMat=int(aMat.x+.5); vFil=int(aMat.z+.5); vBeni=int(iCol.r*.25); vTeinte=vec3(mod(iCol.rg,4.),iCol.b); vPh=iAnim.x;${parure && '\n  { vec4 c=vC; vec3 t=vTeinte; parer(c,t); vC=c; vTeinte=t; }'}
   gl_Position=enLair()?vec4(0.,0.,9.,1.):uVP*vec4(P,1.);
 }`
 
@@ -279,7 +281,7 @@ export const VS_SCENE = vsScene(PLACER_FIXE)
 export const VS_OMBRE = vsOmbre(PLACER_FIXE)
 /** la même ombre, tirée d'un flux quatre fois plus léger : voir flux.ts */
 export const VS_OMBRE_FINE = vsOmbre(ENTREES_FINES + POSER_FIXE)
-export const VS_GENS = vsScene(DEPLACEMENT_LU)
+export const VS_GENS = vsScene(DEPLACEMENT_LU, PARURE)
 export const VS_OMBRE_GENS = vsOmbre(DEPLACEMENT_LU)
 
 /**
@@ -474,6 +476,12 @@ vec2 enY(vec2 v){ return dFdy(v)*uFin; } vec3 enY(vec3 v){ return dFdy(v)*uFin; 
  * « discard » : dès qu'il s'en trouve un, même jamais atteint, les puces de téléphone renoncent à
  * écarter d'avance ce qui est caché, et peignent la rue autant de fois qu'elle a de murs.
  */
+/** les galons, tels qu'on les compte au métier : une case, un fil clair. Le rang du haut d'abord ; le motif reprend toutes les six cases */
+const tisser = (d: string): string => String([...d.split(' ').reverse().join('')].reduce((n, c, i) => n + (c === '#' ? 2 ** i : 0), 0))
+const GALON = {
+  grecque: tisser('#####. #...#. #.#.#. #.###. #....#'),
+  dents: tisser('..#... .###.. .###.. #####. #####.'),
+}
 /**
  * Un même texte, plusieurs programmes : une carte graphique réserve à chaque pixel de quoi tenir le plus long
  * chemin, même s'il n'en prend jamais que le plus court. SOLIDE : ce qui ne troue pas. ARBRE : du bois et des feuilles,
@@ -510,6 +518,10 @@ float trame(){ return fract(52.98*fract(dot(gl_FragCoord.xy+uFuse.x*5.588,vec2(.
 float fbmDes(vec2 p, float s){ float v=.5*bruit(p); if(v+.4375<=s) return s; v+=.25*bruit(p*2.03+vec2(17.1,9.7)); if(v+.1875<=s) return s; v+=.125*bruit(p*4.12+vec2(51.8,29.4)); return v+.0625<=s?s:v+.0625*bruit(p*8.37+vec2(122.3,69.4)); }
 // trois octaves suffisent aux taches et aux souillures : la matière cuite apporte le fin
 float fb2(vec2 p){ return .6*bruit(p)+.28*bruit(p*2.13+vec2(17.1,9.7))+.12*bruit(p*4.7+vec2(51.8,29.4)); }
+#ifndef SOLIDE
+// un galon, case par case : 1 où passe le fil clair ; le motif tient dans les bits d'un entier, entre deux filets
+float maille(int m, vec2 c){ int a=int(mod(c.x,6.)), b=int(c.y); return b==-2||b==6?1.:b<0||b>4?0.:float((m>>(b*6+a))&1); }
+#endif
 void main(){
 #ifndef SOLIDE
   if(vP.y>uMod.y||(uMod.w<0.&&vP.y<-uMod.w-50.)) discard;
@@ -519,7 +531,7 @@ void main(){
 #ifndef SOLIDE
   if(uSujet.w>0.){ // ce qui se dresse entre l'œil et le sujet s'efface en fondu
     vec3 ax=uSujet.xyz-uOeil; float L=length(ax); ax/=L; float t=dot(-V,ax)*dist, q=length(-V*dist-ax*t)/(uSujet.w*mix(.35,1.,clamp(t/L,0.,1.)));
-    float v=max(smoothstep(.6,1.,q),smoothstep(L-uSujet.w*2.,L-uSujet.w*1.1,t)); if(vN.y>.8&&vP.y<uSujet.y-.5) v=1.; if(vMat==7||vFil==3||vFil==4) v*=smoothstep(min(3.,L*.25),min(8.,L*.65),dist);
+    float v=max(smoothstep(.6,1.,q),smoothstep(L-uSujet.w*2.,L-uSujet.w*1.1,t)); v=smoothstep(.35,.65,v); if(vN.y>.8&&vP.y<uSujet.y-.5) v=1.; if(vMat==7||vFil==3||vFil==4) v*=smoothstep(min(3.,L*.25),min(8.,L*.65),dist);
     v=v*1.1-.1; // sous un dixième, plus rien : il resterait des points noirs semés dans le vide
     if(vMat==7){ efface=max(efface,1.-v); if(v<=.02) discard; }
     else if(v<.99&&v<=trame()) discard;
@@ -534,8 +546,8 @@ void main(){
   vec3 r1=cross(dPy,N), r2=cross(N,dPx); vec4 dr=vec4(enX(vRive),enY(vRive)); float det=max(abs(dot(dPx,r1)),1e-12); vec3 Rx=(r1*dr.x+r2*dr.z)/det, Ry=(r1*dr.y+r2*dr.w)/det;
   vec2 ech=1./max(vec2(length(Rx),length(Ry)),1e-5), pu=vec2(length(dr.xz),length(dr.yw))*ech, bord=min(clamp(min(vRive,1.-vRive),0.,1.)*ech,vec2(9.));
   // ── une seule paire de lectures pour toutes les matières, hors de toute branche
-  // vFil, posé par moteur.ts sur le bois rond : 1 et 2, fil selon u ou v ; 3 et 4, de même sous l'écorce ; sur la pierre, 5 dit un seul bloc et 6 de petites pierres ; sur l'enduit, 7 dit torchis (voir calibrer)
-  vec3 K=vFil==5?COUCHE[17]:vFil==6?vec3(COUCHE[3].xy*1.8,C_MOELLON):vFil==7?vec3(${f1(ETENDUE.TORCHIS[0])},${f1(ETENDUE.TORCHIS[1])},C_TORCHIS):vFil==0?COUCHE[vMat]:vFil<3?vec3(${f1(ETENDUE.FIL[0])},${f1(ETENDUE.FIL[1])},C_FIL):vec3(${f1(ETENDUE.ECORCE[0])},${f1(ETENDUE.ECORCE[1])},C_ECORCE);
+  // vFil, posé par moteur.ts sur le bois rond : 1 et 2, fil selon u ou v ; 3 et 4, de même sous l'écorce ; sur la pierre, 5 dit un seul bloc et 6 de petites pierres ; sur l'enduit, 7 dit torchis (voir calibrer) ; 8, de la chair, et sur la même matière 1 et 2 disent du poil (voir FIL dans personnages.ts)
+  vec3 K=vFil==5?COUCHE[17]:vFil==6?vec3(COUCHE[3].xy*1.8,C_MOELLON):vFil==7?vec3(${f1(ETENDUE.TORCHIS[0])},${f1(ETENDUE.TORCHIS[1])},C_TORCHIS):vFil==0||vFil==8?COUCHE[vMat]:vFil<3?vec3(${f1(ETENDUE.FIL[0])},${f1(ETENDUE.FIL[1])},C_FIL):vec3(${f1(ETENDUE.ECORCE[0])},${f1(ETENDUE.ECORCE[1])},C_ECORCE);
   vec2 uv=(vFil==2||vFil==4?vUv.yx:vUv)*K.xy, gx=enX(uv), gy=enY(uv);
 #ifndef SOLIDE
   vec2 tige=rang(vUv);
@@ -564,7 +576,11 @@ void main(){
   vec4 ta=textureGrad(uMatA,vec3(uv,K.z),gx,gy), tn=textureGrad(uMatN,vec3(uv,K.z),gx,gy);
   float bordF=max(fwidth(ta.a)*uFin,.001);
   // au bord d'une pierre plus petite qu'un point d'écran, la teinte s'extrapole sous zéro : sa puissance n'existe pas, et le point sort noir
-  vec3 A=pow(max(vC.rgb,0.),vec3(2.2)); if(vMat==15&&vC.a<.39) A=pow(vTeinte,vec3(2.2))*(vC.a>.002?mix(.2,1.17,smoothstep(.18,.86,vC.r)):.72+.45*vC.r);
+  vec3 A=pow(max(vC.rgb,0.),vec3(2.2)); float crete=smoothstep(.18,.86,vC.r);
+  if(vMat==15&&vC.a<.783){ // la guède et la garance n'ont pas l'éclat d'une encre : plus la teinte crie, plus elle rabat ; le soleil a passé les crêtes, le creux du pli garde la couleur du bain
+    bool sien=vC.a>.39, pli=vC.a>.002&&!sien; if(!sien) A=pow(vTeinte,vec3(2.2));
+    if(pli) crete=mix(crete,.7,.6*smoothstep(.075,.14,max(length(gx),length(gy)))); // le modèle de loin tend un creux sur toute une jupe
+    float vif=min(max(A.r,max(A.g,A.b))-min(A.r,min(A.g,A.b)),.1)*(sien?smoothstep(.41,.5,vC.a):1.); A=mix(A,dot(A,vec3(.3,.59,.11))*vec3(1.16,.98,.6),vif*(pli?.5+.7*crete:1.)); if(!sien) A*=pli?mix(.32,1.15,crete):.66+.44*vC.r; }
   vec3 tex=ta.rgb*2.; vec2 pente=tn.xy*2.-1.; float rug=tn.z, creux=tn.w, haut=ta.a; if(vMat==2&&K.z==C_GALET){ tex=mix(textureLod(uMatA,vec3(uv,K.z),12.).rgb*2.,tex,.4); pente*=.55; }
   float spec=.03, emis=0., trans=0., ao=1., alpha=1., metal=0., mince=0.;
   vec2 W=vP.xz;
@@ -656,23 +672,27 @@ void main(){
     // ce qui se tisse, se peint au pinceau ou porte un poil. L'alpha dit quoi : voir TRAME dans personnages.ts
     float code=vC.a*255., px=max(length(gx),length(gy)), h=fract(dot(vTeinte,vec3(17.13,31.71,53.17)));
     if(code<199.5){ // l'étoffe : des plis fins entre les grands, un fil irrégulier, un galon tissé, de la poussière en bas
-      bool sien=code>99.; float d=sien?(code-100.)*.00303:vC.g*.2, serre=sien?0.:vC.b;
+      bool sien=code>99.; float d=sien?(code-100.)*.00303:vC.g*.5, serre=sien?0.:vC.b;
       vec2 q=vec2(vUv.x*1.55+bruit(vUv*.31)*1.6,vUv.y*.3); float f0=bruit(q), f1=.5, k=smoothstep(.16,.03,px), fil=smoothstep(.035,.008,px);
-      // de loin rien de cela ne se lit : on ne le calcule pas
-      A*=.83+.22*f0;
-      if(k>0.){ f1=bruit(q*vec2(2.7,1.7)+9.); float fr=sin(vUv.x*8.+f0*5.); pente.x+=((f0-bruit(q+vec2(.22,0.)))*1.5+(f1-bruit(q*vec2(2.7,1.7)+vec2(9.22,0.)))*.75)*k+serre*cos(vUv.x*8.+f0*5.)*.34*k; A*=.94+.12*f1+serre*.12*fr*k; }
+      // de loin rien de cela ne se lit : on ne le calcule pas. Et le modèle léger prend à un flanc de pli la normale de tout un pan, qui tournait le dos au soleil : on la rend à sa facette
+      float pan=.8*smoothstep(.07,.13,px); if(pan>0.){ vec3 G=normalize(cross(dPx,dPy)); N=normalize(mix(N,dot(G,V)<0.?-G:G,pan)); }
+      A*=.86+.24*f0; if(!sien) creux*=mix(.3,1.,crete); // le fond d'un pli ne voit qu'un fil de ciel
+      if(k>0.){ f1=bruit(q*vec2(2.7,1.7)+9.); float w=vUv.x*8.+f0*5.; pente.x+=((f0-bruit(q+vec2(.22,0.)))*2.+serre*cos(w)*.34)*k; A*=.94+.12*f1+serre*.12*sin(w)*k; }
       if(fil>0.) A*=mix(1.,textureGrad(uMatA,vec3(vUv*.29,K.z),gx*.29,gy*.29).r*(2.05+.9*(bruit(vec2(vUv.x*2.,vUv.y*31.))-.5)+.7*(bruit(vec2(vUv.x*37.,vUv.y*2.))-.5)),.55*fil);
-      if(d<.16&&(sien||code<2.5)){
-        float y=(d-.014)/.03, x=vUv.x*3., c=fract(x), net=smoothstep(.13,.03,px), lu=dot(A,vec3(.3,.59,.11)), e=max(px*.45,.03);
-        float ligne=smoothstep(.09+e,.09,abs(y+.06))+smoothstep(.09+e,.09,abs(y-1.06)), m;
-        if(h<.3&&!sien){ float r=length(vec2(c-.5,(y-.5)*.9)); m=smoothstep(.3+e,.3,r)*smoothstep(.1,.1+e,r); } // des ocelles
-        else if(h<.55&&!sien) m=smoothstep(-e,e,(1.-abs(c*2.-1.))*.95-y); // des dents de loup
-        else { vec2 t=floor(vec2(c*6.,y*5.)); float a=t.x, b=t.y; m=b>3.5?step(a,4.5):b>2.5?step(a,.5)+step(3.5,a)*step(a,4.5):b>1.5?step(a,.5)+step(1.5,a)*step(a,2.5)+step(3.5,a)*step(a,4.5):b>.5?step(a,.5)+step(1.5,a)*step(a,4.5):step(a,.5)+step(4.5,a); } // la grecque
-        m=mix(.5,m,net)*step(0.,y)*step(y,1.);
-        vec3 bord=sien?vec3(.17,.045,.012):lu>.16?(h>.5?vec3(.2,.028,.018):vec3(.022,.05,.12)):(h>.5?vec3(.52,.36,.13):vec3(.56,.48,.34));
-        A=mix(A,bord*(.6+.6*f0),clamp(ligne+m,0.,1.)*(sien?.72:.86)); A*=1.-.45*smoothstep(.007,.0,d);
-        A*=1.-.3*smoothstep(.55,.75,fbm(vUv*.7+3.))*smoothstep(.09,.0,d); }
-      A=mix(A,vec3(.3,.225,.14)*(.6+.5*f0),smoothstep(.3,.0,pied+(f1-.5)*.12)*(sien?.2:.34)); trans=sien?.32:.2; spec=.02;
+      if(d<.16&&(sien||code<1.5)){
+        // le motif se tisse case par case. Une case garde deux points d'écran à six pas, un à dix ; plus loin, il se fond en une bande unie avant de moirer
+        float cote=sien?.0065:.0075, lu=dot(A,vec3(.3,.59,.11)); vec2 t=vec2(fract(vUv.x*2.)*6.,(d-(sien?.0125:.014))/cote), e=vec2((abs(gx.x)+abs(gy.x))*12.,(abs(dPx.y)+abs(dPy.y))/cote);
+        float f=max(e.x,e.y), large=clamp((4.5-abs(t.y-2.5))/max(e.y,1.)+.5,0.,1.), m=large*.5;
+        if(f<1.7){
+          int motif=sien||h>.55?${GALON.grecque}:h>.3?${GALON.dents}:0; vec2 c=floor(t-.5), w=clamp((t-.5-c-.5)/clamp(e,.01,1.)+.5,0.,1.);
+          float n=mix(mix(maille(motif,c),maille(motif,c+vec2(1,0)),w.x),mix(maille(motif,c+vec2(0,1)),maille(motif,c+1.),w.x),w.y);
+          if(motif==0){ float l=length(t-2.5); n+=clamp((.5-abs(l-2.))/max(f,.01)+.5,0.,1.)+clamp((.65-l)/max(f,.01)+.5,0.,1.); } // les ocelles, eux, sont brodés : de vrais cercles
+          m=mix(m,min(n,1.),smoothstep(1.7,1.,f)); }
+        vec3 bord=sien?vec3(.17,.045,.012):lu>.16?(h>.5?vec3(.2,.028,.018):vec3(.022,.05,.12)):(h>.5?vec3(.47,.3,.1):vec3(.47,.4,.27));
+        if(!sien) A*=1.-.3*large; A=mix(A,bord*(.65+.6*f0)*mix(.5,1.,crete),m*(sien?.72:.7+.25*f1)); }
+      // l'ourlet : ombré par sa couture, puis gris de la route ; et ce qui passe près du sol en ramasse la poussière
+      A*=1.-.45*smoothstep(.007,.0,d); A=mix(A,vec3(.2,.15,.095)*(.6+.5*f0),max(smoothstep(.13,.0,d+(f1-.5)*.16)*.28,smoothstep(.3,.0,pied+(f1-.5)*.12)*(sien?.2:.4)));
+      float nv=1.-abs(dot(Ng,V)); A*=1.+.45*nv*nv*nv; trans=sien?.32:.13; spec=.02; // la laine a un duvet, qui prend le jour au contour
     } else if(code<215.){ // le vase : vernis noir et argile rouge, une frise qui court sur la panse
       float x=fract(vUv.x), v=vUv.y, id=mod(floor(vUv.x),2.), n=0., e=max(px*.6,.004); vec2 p=vec2(x-.5,(v-.34)/.3);
       n=max(n,step(v,.07)); n=max(n,smoothstep(-e,e,(1.-abs(fract(x*3.)*2.-1.))*.13-(v-.09))*step(.09,v)*step(v,.24)); n=max(n,step(abs(v-.27),.011)); n=max(n,step(abs(v-.307),.006)); n=max(n,step(abs(v-.67),.008));
@@ -684,6 +704,11 @@ void main(){
         n=max(n,smoothstep(e*2.,-e*2.,s)); }
       if(code>201.5&&code<203.) n=v>.12&&v<.8?1.-n:n;
       vec3 terre=code>203.?vec3(.5,.36,.2):vec3(.5,.185,.065); A=mix(terre*(.8+.35*fbm(vUv*vec2(3.,8.))),code>203.?vec3(.16,.06,.025):vec3(.014,.011,.012),n)*mix(.75,1.,vC.r); tex=vec3(1); pente=vec2(0); creux=1.; spec=mix(.03,.05,n); rug=mix(.6,.34,n);
+    } else if(code<219.5){ // le cuir : ciré, pâli où il frotte, gercé de près ; le lin encollé d'un corselet : des couches piquées ensemble, chaque carreau rebondit
+      float n=bruit(vUv*1.3+h*9.), k=smoothstep(.16,.03,px);
+      if(code<217.5){ float g=bruit(vUv*vec2(17.,21.)); tex=vec3(1); creux=1.; pente=vec2(n-.5,g-.5)*.4*k; A*=(.62+.55*n)*(1.+.35*(g-.5)*k); spec=.05; rug=.66-.3*n; }
+      else { vec2 c=fract(vUv*vec2(2.2,1.9))-.5, a=abs(c); pente=pente*.6+c*a*1.1*k; A*=(.8+.3*n)*(1.-.2*k*smoothstep(.42,.5,max(a.x,a.y))); spec=.03; }
+      A=mix(A,vec3(.25,.185,.115),smoothstep(.75,.2,pied)*.2);
     } else { // le poil : couché le long du corps, plus clair à contre-jour, hirsute au contour. La plume va par rangs ; la laine frise
       A*=vTeinte; float l=clamp((code-220.)/20.,0.,1.), k=smoothstep(.02,.003,px), s1, s2; tex=vec3(1); creux=1.; rug=.8; spec=.025; trans=.12; pente=vec2(0);
       if(code>250.5){ vec2 q=vUv*31.; vec2 w=q+vec2(bruit(q*.4),bruit(q*.4+7.))*1.7; s1=bruit(w); s2=bruit(w*2.1+3.); pente=vec2(s1-bruit(w+vec2(.3,0.)),s1-bruit(w+vec2(0.,.3)))*1.5*k; A*=.66+.5*s1+.14*s2; creux=.55+.5*s1; l=.9; }
@@ -706,11 +731,25 @@ void main(){
     o=vec4(serrer(c),alpha); return;
   } else if(vMat==16){ A=pow(vTeinte,vec3(2.2))*mix(.55,1.25,vC.a); tex=vec3(1); pente=vec2(0); creux=mix(.6,1.,vC.a); trans=.35; spec=0.; N=vec3(0,1,0);
 #endif
+#ifndef SOLIDE
+  } else if(vMat==11){ // le bronze que l'on porte : martelé, frotté sur ses reliefs, brun où le chiffon ne va pas
+    float n1=fb2(vUv*3.+5.), m0=bruit(vUv*11.+n1*3.); vec2 q=vUv*19.+n1*4.; pente=(vec2(bruit(q),bruit(q+37.))-.5)*.34*pres; metal=1.; rug=.26+.3*n1*n1+.1*m0;
+    float terne=smoothstep(.5,.72,n1*.72+m0*.28+max(-Ng.y,0.)*.12); A*=(.86+.3*m0)*mix(vec3(1.),vec3(.6,.53,.47),terne); rug+=terne*.2;
+    float ver=smoothstep(.62,.8,n1*.6+m0*.4)*smoothstep(.66,.5,vC.r); A=mix(A,vec3(.12,.21,.15),ver*.4); metal=1.-ver*.4;
+#else
   } else if(vMat==11){ // battu au marteau, poli par les mains, verdi où l'eau séjourne
     float n1=fb2(vUv*3.+5.), m0=fb2(vUv*11.+n1*3.); vec2 mt=vec2(bruit(vUv*13.+n1*4.),bruit(vUv*13.+n1*4.+37.))-.5; pente=mt*.12*pres+pente*.6; rug=.24+.2*bruit(vUv*7.)+.22*n1; metal=1.; A*=.78+.42*m0+.14*arete;
     float ver=smoothstep(.6,.84,n1*.7+m0*.3+max(-Ng.y,0.)*.14+smoothstep(.4,0.,pied)*.1)*smoothstep(.82,.74,vC.r); A=mix(A,vec3(.12,.21,.15)*(.6+.8*m0),ver*.3); metal=1.-ver*.3; rug=mix(rug,.8,ver*.6);
+#endif
   } else if(vMat==13){ A*=mix(vec3(.8,.78,.74),vec3(1.1,1.02,.9),fbm(W*.3+vP.y*.4)); ao=mix(.6,1.,smoothstep(0.,.5,pied)); A=mix(A,vec3(.13,.13,.06),smoothstep(.55,.75,fbm(W*1.1+vP.y)+max(-Ng.z,0.)*.15)*.45*smoothstep(-.2,.5,N.y));
   } else if(vMat==14){ tex=vec3(1); A=vec3(.03,.026,.022); rug=.35; spec=.05; emis=uNuit*(.7+.3*sin(uT*3.+vP.x*5.+vP.z));
+#ifndef SOLIDE
+  } else if(vFil==8){ // la chair : un peu grasse, et le soleil passe où elle est mince
+    float n=clamp((haut-.1)*27.,0.,1.); A*=mix(vec3(1.06,.95,.93),vec3(.95,1.03,1.04),n); rug=.56; spec=.034; trans=vC.a; pente*=1.4;
+  } else if(vMat==0&&(vFil==1||vFil==2)){ // le poil : le fil du bois fait les brins ; là où il est clairsemé, les plus gros seuls restent, et la peau paraît dessous
+    float n=clamp((haut-.1)*8.,0.,1.); alpha=vC.a<.004?1.:clamp((.55-vC.a*2.2+n*1.5)*2.5,0.,1.); if(alpha<.1) discard;
+    tex=vec3(mix(1.,dot(tex,vec3(.42)),.85)); pente*=1.8; rug=.6; spec=.024; trans=.08;
+#endif
 #endif
   }
   A*=tex;
@@ -748,13 +787,20 @@ void main(){
   ao*=ciel*mix(1.,creux,.85);
   vec3 dir=uSoleilCol*s; float dif=max(nl,0.)*mix(1.,creux,.45);
   vec3 col=A*(1.-metal)*(dir*dif+ambiante(N)*ao);
+#ifndef SOLIDE
+  // sous la peau la lumière se diffuse : l'ombre y tourne au rouge avant de tourner au noir, et le contour se voile d'un duvet
+  if(vFil==8){ float q=1.-clamp(nl,0.,1.), v=1.-max(dot(N,V),0.); col+=A*(dir*dif*q*vec3(.36,.07,0.)+ambiante(N)*ao*(vec3(.1,-.02,-.05)+.4*v*v*v)); }
+#endif
   if(dedans) col+=A*(1.-metal)*rebond(vP,N,pied)*mix(1.,creux,.7);
-  col+=A*dir*trans*(vMat==9?max(-dot(N,L),0.)*1.1:max(dot(-V,L)*.5+.3,0.)*(1.-dif)*.6);
+  col+=A*(vFil==8?vec3(2.6,.75,.45):vec3(1.))*dir*trans*(vMat==9?max(-dot(N,L),0.)*1.1:max(dot(-V,L)*.5+.3,0.)*(1.-dif)*.6);
   if(vMat==7){ // la feuille à contre-jour s'allume, d'un vert plus jaune que le sien ; d'autant plus qu'il y a moins d'arbre derrière elle
     float dos=max(dot(-V,L),0.); dos*=dos; col+=A*vec3(1.28,1.15,.54)*dir*(.16+1.15*dos*dos+.25*dos)*mix(.3,1.,mince)*creux; }
   vec3 F0=mix(vec3(spec),A,metal); float fr=pow(1.-max(dot(N,V),0.),5.)*(1.-rug); vec3 F=F0+(1.-F0)*fr*.7;
   col+=dir*max(nl,0.)*F*reflet(N,V,L,rug);
   vec3 R=reflect(-V,N); vec3 env=cielBase(vec3(R.x,abs(R.y),R.z)); env=mix(uAmbBas,env,smoothstep(-.25,.25,R.y));
+#ifndef SOLIDE
+  if(metal>.5) env*=.5+.75*smoothstep(.0,.3,abs(R.y-.07)); // une cuirasse rend le monde : le ciel, le sol, et entre eux la ligne sombre des arbres
+#endif
   col+=env*F*ao*mix(.35,1.7,metal)*(1.-rug*.5);
   if(mo>0.&&metal<.5&&trans<=0.) col+=mouillure(vP,N,V,mo*plat*mix(.45,1.,creux)*ao*(vMat==7?.14:1.),dist); // une feuille mouillée luit, mais trop petite et trop tournée pour rendre tout le ciel : l'olivier y paraîtrait en fleurs
   col+=A*lueurs(vP,N)*mix(1.,creux,.5);
@@ -788,10 +834,12 @@ const restreindre = (src: string, mats: readonly number[], fils: readonly number
 /** ce que peint FS_SOLIDE ; le pavé a son programme, voir PAVE dans morceaux.ts */
 export const MATS_SOLIDE: readonly number[] = [MAT.UNI, MAT.ENDUIT, MAT.PIERRE, MAT.MOELLON, MAT.TUILE, MAT.BOIS, MAT.CHAUME, MAT.MARBRE, MAT.TISSU, MAT.BRONZE, MAT.SOL, MAT.ROCHE, MAT.FENETRE]
 const FILS = [0, 1, 2, 3, 4, 5, 6, 7]
+/** de la chair, il n'y en a que sur les gens : voir FIL dans personnages.ts */
+const FILS_GENS = [...FILS, 8]
 export const FS_SCENE = fsScene()
 /** ce qui marche, vole ou navigue : ni feuille, ni fleur, ni brin, ni pavé, ni terre */
 export const MATS_GENS: readonly number[] = Object.values(MAT).filter((m) => ![MAT.FEUILLE, MAT.PETALE, MAT.HERBE, MAT.PAVE, MAT.SOL].some((n) => n === m))
-export const FS_GENS = restreindre(FS_SCENE, MATS_GENS, FILS)
+export const FS_GENS = restreindre(FS_SCENE, MATS_GENS, FILS_GENS)
 /**
  * Les mêmes, peints une seconde fois sur l'image finie, à la finesse de l'écran : voir `detailler` dans moteur.ts. Un mur
  * les cache d'après la profondeur de la petite image, où ils sont aussi ; la fumée qui passe devant, d'après ce qu'elle a

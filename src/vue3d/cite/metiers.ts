@@ -1,5 +1,6 @@
 import { alea } from '../../components/map/alea'
 import type { File12 } from '../file'
+import { troupe } from '../individus'
 import { C, MAT, Maillage, type Teinte } from '../maillage'
 import { cross, norm, sub, type V3 } from '../maths'
 import { houppier } from '../plantes'
@@ -61,10 +62,10 @@ const levee = (t: number, T = 30): number => {
   return u < 0.4 ? s(u / 0.4) : u < 0.5 ? 1 : u < 0.85 ? 1 - s((u - 0.5) / 0.35) : 0
 }
 const enCharge = (t: number, T = 30): boolean => Math.abs(levee(t + 0.05, T) - levee(t - 0.05, T)) > 1e-4
-const TUNIQUE_COMPAGNON = [0.62, 0.5, 0.36]
+const COMPAGNONS = troupe([0.62, 0.5, 0.36], 4, 0.61)
 /** l'aide qui sert une machine : il n'est pas compté parmi les postes */
 function compagnon(F: Files, p: V3, lacet: number, geste: number, marche = 0, phase = 0): void {
-  F.civil.mettre(p[0], p[1], p[2], lacet, TUNIQUE_COMPAGNON, 0.97, phase, marche, geste)
+  F.civil.mettre(p[0], p[1], p[2], lacet, COMPAGNONS[Math.floor(phase) & 3], 0.97, phase, marche, geste)
 }
 const BRIN = 0.3
 function cordeVive(F: Files, haut: V3, bas: number): void {

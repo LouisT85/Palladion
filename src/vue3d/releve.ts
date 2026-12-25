@@ -8,6 +8,7 @@ import type { Porte } from './seuils'
  * plus proche ; et la garde montante sort des tours pour gagner son créneau.
  */
 export interface Homme {
+  /** sa tenue de bataille, qu'il garde en rentrant : voir armurerie.ts */
   modele: string
   teinte: number[]
   taille: number

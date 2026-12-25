@@ -35,8 +35,9 @@ describe('l’image qui s’accumule', () => {
   })
   it('ce que l’on écrit dans la transparence tient sur deux bits', () => {
     for (const v of Object.values(VIF)) expect(v * 3).toBeCloseTo(Math.round(v * 3), 6)
-    // le chef se distingue de la foule : lui reste au même endroit de l'écran quand le regard le suit
-    expect(new Set(Object.values(VIF)).size).toBe(4)
+    // zéro serait un trou pour ceux que l'on repeint net (voir FS_GENS_NET) : le chef l'écrivait, et restait seul en dents de scie
+    for (const v of Object.values(VIF)) expect(v).toBeGreaterThan(0.3)
+    expect(new Set(Object.values(VIF)).size).toBe(3)
   })
   it('ne lit que par `texelFetch` et `textureLod` : une lecture implicite dans une branche rend n’importe quoi', () => {
     for (const f of [FS_ACCUMULER, FS_MONTRER, FS_SONDER]) {

@@ -393,6 +393,29 @@ seconde, sans une de perdue, et pourtant une marche saccadée : elle l'était pa
 
 ![Un dilemme, le bilan d'une absence, la forge que l'on touche et son contour, trois fronts suivis en direct, et le chef devant un fort puis dans la mêlée](docs/telephone-batailles.jpg)
 
+**Des gens, et non des figurines** (25 décembre 2026). La plus belle finesse montrait mieux les décors que ceux qui les
+habitent : le chef avait un contour en escalier, et les soldats d'un camp se ressemblaient tous.
+
+- **La netteté.** Quand l'image se calcule en plus petit, elle se recompose sur plusieurs instants ; ce qui bouge y perdait ses
+  contours. Le chef est maintenant suivi par son propre mouvement et repassé à la taille de l'écran, comme les gens proches ; son
+  modèle se choisit à la finesse de l'écran et non à celle du calcul (`accumuler.ts`, `mouvement.ts`). Un mur qui s'efface devant
+  lui le fait franchement, sans trame. Le galon d'or de sa cape ne coule plus dans le rouge sur le modèle allégé.
+- **Des visages et des corps** : paupières, nez, lèvres, oreilles, barbes et cheveux brin à brin, une peau que la lumière
+  traverse un peu, des muscles qui se lisent à cinq pas (`personnages.ts`).
+- **Chacun le sien** : un numéro par homme, tiré une fois, donne sa carrure, son teint, son poil, l'usure de son étoffe
+  (`individus.ts`). Il voyage dans la couleur de l'exemplaire : ni modèle ni dessin de plus.
+- **Chacun ses armes** : deux tenues par métier, neuf emblèmes de bouclier, trois cimiers (`armurerie.ts`). Un homme garde les
+  siennes du rang à la mêlée, et son bouclier tombe avec son emblème.
+- **Des étoffes qui tombent** : plis taillés dans le modèle, tunique qui bouffe sur la ceinture, frises tissées case par case,
+  cuir gercé, bronze martelé.
+
+Ce que cela coûte, mesuré sur la puce Intel UHD d'un PC portable au format du téléphone : une image passe d'environ 50 à 53 ms, sur
+l'agora comme pendant un assaut, et l'ouverture de 14,5 à 15,0 s (trois relevés, à une demi-seconde près). Les huit métiers de guerre
+pèsent 2,7 % de plus de près, et moins qu'avant au loin. **Rien de cela n'est encore mesuré sur le téléphone.** Restent
+simples : les mains vues de tout près, le bas des manteaux de dos, et un chef au nom féminin garde un corps d'homme.
+
+![Les mêmes hommes, avant à gauche, après à droite](docs/3d-gens.jpg)
+
 **Limites connues** : dans un navigateur vierge, la vue s'ouvre en 9 s environ, dont 1,5 s d'image figée
 au tout début ; c'est environ une seconde de plus qu'avant le peaufinage. Sur le PC de développement (RTX 5060
 portable), la carte graphique calcule une image en 6,4 à 11,4 ms selon la vue en 1600 × 900. En
@@ -777,7 +800,7 @@ et ce qui le fait bouger. Et tout menu se referme de trois façons : sa **croix*
 | **Contenu** | **41 dilemmes**, **55 missions** en 5 actes verrouillés, **54 hauts faits**, campagne en 5 actes |
 | **Modes** | bac à sable, **campagne « La Chute »**, **siège sans fin**, **défi hebdomadaire** à graine partagée, plus **Nouvelle Partie +** |
 | **Temps** | saisons × 6 météos, cycle jour/nuit, vitesses ×1→×8, pause dès qu'on quitte le jeu, récoltes d'absence jusqu'à 8 h |
-| **Tests** | **2 016 tests** Vitest et **7 parcours** Playwright de bout en bout |
+| **Tests** | **2 426 tests** Vitest et **7 parcours** Playwright de bout en bout |
 | **Sauvegarde** | `localStorage`, 3 emplacements, export/import en texte - aucun serveur, aucun compte |
 
 ## Stack
@@ -801,7 +824,7 @@ npm run dev:test  # mode test : ressources illimitées, chantiers/recrues instan
                   #    bouton « Attaque » pour déclencher un assaut à la demande
 npm run build     # production dans dist/ (châssis, art et récit en trois morceaux)
 npm run preview   # tester le build
-npm test          # 1 910 tests Vitest sur les règles du jeu
+npm test          # 2 426 tests Vitest sur les règles du jeu
 ```
 
 Les sept parcours de bout en bout sont en Playwright **Python** - la technologie déjà présente au

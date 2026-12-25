@@ -104,43 +104,51 @@
   background: #0e1a24;
   text-align: center;
 }
-.v3d-pan {
+.v3d-designe {
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 6;
-  padding: 4px 10px 10px;
-  border-radius: 8px;
+  z-index: 7;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  column-gap: 8px;
+  max-width: 260px;
+  padding: 4px 9px 5px;
+  border-left: 3px solid var(--ton);
+  border-radius: 6px;
   background: #0d1722e0;
-  overflow: hidden;
   color: #f0e8d8;
   font-size: 12.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
   white-space: nowrap;
   pointer-events: none;
 }
+.v3d-designe.nous { --ton: #5cb2ff; }
+.v3d-designe.eux { --ton: #ff573a; }
+.v3d-designe.allie { --ton: #5ce5bd; }
+.v3d-designe.or { --ton: #ffc945; }
+.v3d-designe span {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.v3d-designe small {
+  grid-column: 1 / -1;
+  color: #c9d3d8;
+  font-size: 11.5px;
+}
+.v3d-designe small:empty {
+  display: none;
+}
 /* Les jauges sont des aplats rognés, pas des dégradés : le premier dégradé arrondi coûte au navigateur
    un programme de 260 ms, et c'est l'assaut qui le payait. Rogner ne redispose rien à chaque image. */
-.v3d-pan::after,
-.v3d-assaut .forces i::after,
-.v3d-assaut .front::after,
-.v3d-jauge i::after {
+.v3d-assaut .forces i::after {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
   background: var(--ton, var(--ok));
   clip-path: inset(0 calc(100% - var(--part)) 0 0);
-}
-.v3d-pan::after,
-.v3d-assaut .front::after {
-  top: auto;
-  height: 4px;
-  border-radius: 0 0 5px 5px;
-}
-.v3d-pan.faible {
-  --ok: var(--danger);
 }
 /* le panneau d'un bâtiment occupe la droite : la barre s'écarte */
 .scene:has(> .panneau) .v3d-barre {
@@ -440,19 +448,15 @@
   box-shadow: 0 0 0 1px var(--gold);
 }
 .v3d-assaut .front {
-  --ton: var(--ok);
-  position: relative;
-  padding-bottom: 7px;
   background: #1d3448;
 }
 .v3d-assaut .front small {
   color: #c9d3d8;
   font-size: 11.5px;
 }
-.v3d-assaut .front.a1 { --ton: #e39a3c; }
+.v3d-assaut .front.a1 { border-color: #e39a3c; }
 .v3d-assaut .front.a2,
 .v3d-assaut .front.a3 {
-  --ton: #e4573a;
   border-color: #e4573a;
 }
 .v3d-assaut .front.a2 small,
@@ -468,36 +472,6 @@
 .v3d-assaut .dit:empty {
   display: none;
 }
-.v3d-jauge {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 4;
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  color: #f0e8d8;
-  font-size: 11.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  text-shadow: 0 1px 2px #000, 0 0 5px #000;
-  pointer-events: none;
-}
-.v3d-jauge i {
-  --ton: var(--ok);
-  position: relative;
-  width: 58px;
-  height: 5px;
-  border: 1px solid #0d1722;
-  border-radius: 3px;
-  background: #0d1722c0;
-}
-.v3d-jauge.moyen i { --ton: #e39a3c; }
-.v3d-jauge.bas i { --ton: #e4573a; }
-.v3d-jauge.preux i { --ton: #7fc4ff; width: 44px; }
-.v3d-jauge.adverse i { --ton: #ff5a3d; }
-.v3d-jauge.adverse { color: #ffb39f; }
-.v3d-jauge.coeur i { width: 84px; height: 7px; }
 .v3d-bord {
   position: absolute;
   top: 0;
@@ -718,9 +692,6 @@
   .scene:has(> .bandeau.assaut) .v3d-touches {
     bottom: 262px;
     max-height: calc(100% - 550px);
-  }
-  .v3d-jauge {
-    font-size: 11px;
   }
 }
 /* le mode d'emploi du bas passait sous le menu des ordres */

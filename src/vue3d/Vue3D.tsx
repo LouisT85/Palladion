@@ -1,13 +1,15 @@
 import { useEffect, useReducer, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { BUILDING_IDS, BUILDINGS, GOD_IDS, RES, SECTEURS } from '../game/data'
+import { BUILDING_IDS, BUILDINGS, GOD_IDS, hpAcropole, RES, structureMax } from '../game/data'
 import { useGame } from '../game/store'
 import { ETAPES } from '../game/tutoriel'
 import type { BuildingId } from '../game/types'
 import { OUVRIR_COMPTEUR } from '../components/ui/Compteur'
 import { useRetour, useTelephone, useVolet } from '../components/ui/feuille'
 import { Picto } from '../components/ui/Picto'
+import { choisirJauges, jaugesChoisies, MONTRES, type Montre } from './barres'
 import { CreationChef } from './CreationChef'
+import { Designe, type Nomme } from './designe'
 import { Ordres } from './Ordres'
 import { embaucher, ouvrage } from './ouvrage'
 import { aborder, famille, invite, nouvelles, placeLibre, rapport, vivant, LIEU_DIT, type Cible, type Echange, type Geste } from './paroles'
@@ -20,11 +22,11 @@ import { Plan } from './Plan'
 import { LOIN, memePose, type But, type Mode, type Pose } from './regard'
 import { Relance } from './relance'
 import { Scene3D } from './scene'
-import { devant, etatPan, posteDe, vuesDe, type Destination, type Vue } from './suivi'
+import { devant, posteDe, vuesDe, type Destination, type Vue } from './suivi'
 import { SuiviBataille, type Filme } from './SuiviBataille'
 import { ECHELONS, qualiteChoisie, type Qualite } from './dosage'
 import { Tactile } from './Tactile'
-import { hauteur, LIEUX, R_MUR } from './terrain'
+import { hauteur, LIEUX } from './terrain'
 import './vue3d.css'
 
 const MODES: { id: Mode; nom: string; aide: string }[] = [
@@ -73,6 +75,18 @@ function Cadence({ scene }: { scene: RefObject<Scene3D | null> }) {
   return <p className="v3d-cadence">{dit}</p>
 }
 
+/** le mur ou l'édifice dont on a touché la jauge */
+function ouvrageTouche(id: string): Nomme | null {
+  const s = useGame.getState()
+  if (id.startsWith('pan:')) {
+    const q = s.battle?.secteurs[+id.slice(4)]
+    return q ? { nom: q.nom, max: q.max } : null
+  }
+  const b = BUILDING_IDS.find((k) => id === `bat:${k}`)
+  if (!b) return null
+  return b === 'agora' ? { nom: 'Le Palladion', max: structureMax(b, s.buildings[b].level) + hpAcropole(s.defenses?.acropole ?? 0) } : { nom: BUILDINGS[b].nom, max: structureMax(b, s.buildings[b].level) }
+}
+
 interface Props {
   quitter: () => void
   enPause: boolean
@@ -90,7 +104,6 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
   const boite = useRef<HTMLDivElement>(null)
   const toile = useRef<HTMLCanvasElement>(null)
   const etiquettes = useRef<Partial<Record<BuildingId, HTMLButtonElement | null>>>({})
-  const pans = useRef<(HTMLDivElement | null)[]>([])
   const scene = useRef<Scene3D | null>(null)
   const attente = useRef<HTMLDivElement>(null)
   const appel = useRef<HTMLButtonElement>(null)
@@ -111,12 +124,15 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
   const [pret, setPret] = useState(false)
   const flottants = useRef<HTMLDivElement>(null)
   const marques = useRef<Marques | null>(null)
+  /** l'étiquette de celui que l'on touche dans la bataille */
+  const designe = useRef<Designe | null>(null)
   const [filme, setFilme] = useState<Filme>({ id: null, seul: false, dit: '' })
   const [lieux, setLieux] = useState(false)
   const [touches, setTouches] = useState(false)
   const [ordres, setOrdres] = useState(false)
   const [plus, setPlus] = useState(false)
   const [finesse, setFinesse] = useState<Qualite>(qualiteChoisie)
+  const [jauges, setJauges] = useState<Montre>(jaugesChoisies)
   const [rappel, setRappel] = useState(true)
   const [noir, setNoir] = useState(false)
   const [mot, setMot] = useState('')
@@ -152,6 +168,7 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
     }
     scene.current = sc
     marques.current = new Marques(flottants.current!, (id) => gestes.current.rappeler(id))
+    designe.current = new Designe(boite.current!)
     // trop loin ou porte close : on ferme les yeux le temps d'y être
     sc.regard.fondre = (d: But, ferme: boolean) => {
       setNoir(true)
@@ -194,6 +211,7 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
       setPret(true)
       nommer(sc, b)
       marques.current?.image(sc, useGame.getState(), b.clientWidth, b.clientHeight)
+      designe.current?.image(sc, sc.viesHommes, useGame.getState().battle, ouvrageTouche)
       const c = sc.cadreur
       const id_ = c.vue?.id ?? null
       setFilme((f) => (f.id === id_ && f.seul === c.seul && f.dit === c.dit ? f : { id: id_, seul: c.seul, dit: c.dit }))
@@ -213,6 +231,7 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
       c.removeEventListener('webglcontextlost', perdu)
       sc.m.detruire()
       marques.current?.detruire()
+      designe.current?.detruire()
       scene.current = null
     }
   }, [])
@@ -229,6 +248,9 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
         const o = b.getBoundingClientRect()
         return droite ? o.right - r.left : r.right - o.left
       }
+      // les jauges de vie se retiennent sous le bandeau de l'assaut
+      const bandeau = b.querySelector(':scope > .v3d-assaut')?.getBoundingClientRect()
+      sc.barres.marge = bandeau && bandeau.top - b.getBoundingClientRect().top < 80 ? bandeau.bottom - b.getBoundingClientRect().top : 0
       // et la leçon : Zeus parle à droite de ce qu'il montre
       const parle = telephone.current && s.tutoriel !== null && !!ETAPES[s.tutoriel]?.cibles?.some((c) => c.startsWith('carte-'))
       sc.regard.marges = parle ? [0, 0.42] : (telephone.current ? w < b.clientHeight : w < 760) ? [0, 0] : [Math.max(cote(':scope > .missions', false), cote(':scope > .bandeau.assaut', false)) / w, Math.max(cote(':scope > .panneau', true), cote(':scope > .v3d > .v3d-ordres', true)) / w].map((v) => Math.min(0.42, Math.max(0, v))) as [number, number]
@@ -268,27 +290,6 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
         }
       }
     }
-    // la structure de chaque pan assailli : on doit voir où le mur va céder
-    pans.current.forEach((el, i) => {
-      if (!el) return
-      const q = s.battle?.secteurs[i]
-      const [x, y, , w] = q ? sc.projeter([Math.cos(q.angle) * R_MUR, 9, Math.sin(q.angle) * R_MUR]) : [9, 9, 0, -1]
-      // sous le bandeau, l'étiquette ferait doublon avec lui
-      if (!q || w <= 0 || Math.abs(x) > 1 || y < -1 || (0.5 - y * 0.5) * b.clientHeight < 145) {
-        el.style.display = 'none'
-        return
-      }
-      const e = etatPan(q)
-      const texte = `${q.nom} : ${e.mot}`
-      if (el.textContent !== texte) el.textContent = texte
-      el.style.display = ''
-      el.style.setProperty('--part', `${e.part * 100}%`)
-      el.classList.toggle('faible', e.alerte > 0)
-      // près du bord, l'étiquette se retient dans l'image au lieu d'être coupée
-      const demi = Math.min(texte.length * 4.1 + 14, b.clientWidth / 2)
-      const px = Math.min(b.clientWidth - demi, Math.max(demi, (x * 0.5 + 0.5) * b.clientWidth))
-      el.style.transform = `translate(-50%,-100%) translate(${px.toFixed(1)}px,${((0.5 - y * 0.5) * b.clientHeight).toFixed(1)}px)`
-    })
     // aucun nom sur l'image : un édifice touché se cerne de sa couleur (voir Scene3D.cerner). Seule la leçon montre du doigt
     for (const k of BUILDING_IDS) {
       const el = etiquettes.current[k]
@@ -614,6 +615,10 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
       const volet = useVolet.getState()
       if (telephone.current && volet.ouverte) return volet.ouvrir(null)
       if (telephone.current && gestes.current.fermer()) return
+      // un combattant sous le doigt : on dit qui il est. Le pouce qui marche, lui, ne désigne personne
+      const o = c.getBoundingClientRect()
+      if (e.target === c && !parole.current && useGame.getState().battle && designe.current?.toucher(sc, e.clientX - o.left, e.clientY - o.top)) return
+      designe.current?.fermer()
       if (sc.regard.mode === 'survol') {
         useGame.getState().select(nomme.current ?? viser(e))
       } else if (sc.regard.mode === 'pied') {
@@ -742,6 +747,21 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
         <option value="fine">Image : fine</option>
         <option value="sobre">Image : sobre</option>
       </select>
+      <select
+        aria-label="Jauges de vie des combattants"
+        value={jauges}
+        onChange={(e) => {
+          const q = e.target.value as Montre
+          setJauges(q)
+          choisirJauges(q)
+        }}
+      >
+        {(Object.keys(MONTRES) as Montre[]).map((q) => (
+          <option key={q} value={q}>
+            {MONTRES[q]}
+          </option>
+        ))}
+      </select>
       {(plus || tel) && <Cadence scene={scene} />}
       {tel && <button onClick={() => { fermerVolet(); changer('visite') }}>Visite guidée</button>}
       {chef && (
@@ -767,9 +787,6 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
           nomme.current = b
           doigts.current.bas(e.nativeEvent)
         }} />
-      ))}
-      {SECTEURS.map((q, i) => (
-        <div key={q.id} ref={(el) => { pans.current[i] = el }} className="v3d-pan" style={{ display: 'none' }} />
       ))}
       <button ref={appel} className="v3d-appel" style={{ display: 'none' }} onClick={agir}>
         <kbd>E</kbd>

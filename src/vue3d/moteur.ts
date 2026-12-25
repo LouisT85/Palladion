@@ -231,10 +231,14 @@ const CARRE = 18
 const CARRE_GENS = 6
 /** ce qu'il faut pour que l'image s'accumule : voir accumuler.ts */
 const CUMUL: readonly [nom: string, vs: string, fs: string][] = [['sonder', S.VS_PLEIN, FS_SONDER], ['elan', VS_ELAN, FS_ELAN], ['accumuler', S.VS_PLEIN, FS_ACCUMULER], ['montrer', S.VS_PLEIN, FS_MONTRER], ['averse', S.VS_METEO, S.FS_METEO_NET]]
-/** la part de l'écran que tiennent, au plus, les rectangles des gens peints à sa finesse : eux-mêmes n'en couvrent qu'un cinquième */
-const NETS = 0.3
-/** et jamais plus près de l'œil que cela, en mètres : si gros, ils se lisent sans */
-const NET_PRES = 3.5
+/**
+ * La part de l'écran que tiennent, au plus, les rectangles des gens peints à sa finesse : eux-mêmes n'en couvrent qu'un cinquième.
+ * Au-delà, ce sont les plus proches qui y renoncent, ceux que l'on regarde : à 0,3, la vigie laissait flous le chef et tous ceux du
+ * pied du mur, pour gagner 3 ms sur 47 (puce Intel) ; dans une mêlée d'expédition, rien de mesurable.
+ */
+const NETS = 0.9
+/** et jamais plus près de l'œil que cela, en mètres : là, un passant s'efface. Le chef, lui, est toujours net : c'est lui que l'on regarde */
+const NET_PRES = 2
 const TOITS_U = 170
 const TOITS_PX = 2048
 const REBOND_PX = 256
@@ -533,6 +537,8 @@ export class Moteur {
   /** le tour de l'image dans son cycle, zéro quand elle ne s'accumule pas ; la finesse où se lisent les matières */
   private fuse = 0
   private fin = 1
+  /** la même, que la passe nette ne remplace pas : les deux doivent choisir le même modèle */
+  private finEcran = 1
   /** le sol se contente de moins : un cran de finesse demande quatre fois plus de carreaux à peindre */
   private get finDuSol(): number {
     return Math.sqrt(this.fin)
@@ -2121,7 +2127,7 @@ export class Moteur {
       // 0 et 1 : ses pleins seulement, ou ce qui troue ; 2 : le groupe entier
       let part = 2
       if (genre === 'gens') {
-        if (passe === 'net' ? !g.menu || (cle === 'chef' && sujet[3] > 0) : passe !== 'tout' && (passe === 'chef') !== (cle === 'chef')) continue
+        if (passe === 'net' ? !g.menu : passe !== 'tout' && (passe === 'chef') !== (cle === 'chef')) continue
       } else if (passe !== 'tout' && !(ombre && g.flux)) {
         const [pleins, l] = g.d.base
         const troue = l[0][0] < l[3][1]
@@ -2186,15 +2192,16 @@ export class Moteur {
       /** le modèle que demande la distance de ce carré */
       const accorder = (b: Boite) => {
         if (ombre || !g.legers) return
-        // celui qui est seul de son espèce, le chef surtout, sait où il est : le carré, lui, commence à trois mètres de ses pieds
-        const l = this.leger(g, (g.nb === 1 ? Math.max(0, auMilieu(b, yeux) - 1) : ecart(b)) * this.parMetre)
+        // celui qui est seul de son espèce, le chef surtout, sait où il est : le carré, lui, commence à trois mètres de ses pieds.
+        // Repeint à la finesse de l'écran et suivi de près, il montre son vrai modèle ; toute une foule en ferait autant pour 7 ms sur 55 (puce Intel)
+        const l = this.leger(g, (g.nb === 1 ? Math.max(0, auMilieu(b, yeux) - 1) : ecart(b)) * this.parMetre * (cle === 'chef' ? Math.sqrt(this.finEcran) : 1))
         if (l === modele) return
         if (nb) jeter(de, nb)
         nb = 0
         modele = l
       }
       for (const c of g.carres) {
-        if ((zone && ecart(c.boite) > LOIN_BATI[this.qualite] !== (zone === 'loin')) || !vu(c.boite) || (passe === 'net' && auMilieu(c.boite, yeux) < this.netDes)) {
+        if ((zone && ecart(c.boite) > LOIN_BATI[this.qualite] !== (zone === 'loin')) || !vu(c.boite) || (passe === 'net' && cle !== 'chef' && auMilieu(c.boite, yeux) < this.netDes)) {
           trou += zone || passe === 'net' ? 1e9 : c.nb
           continue
         }
@@ -2946,7 +2953,7 @@ export class Moteur {
     const decale = cumule ? gigue(this.garde!.n, grossit) : ([0, 0] as const)
     this.vp = cumule ? produit(decaler(proj, decale[0], decale[1], this.W, this.H), regard) : droit
     this.fuse = cumule ? 1 + (this.garde!.n % cycle(grossit)) : 0
-    this.fin = cumule ? 1 / grossit : 1
+    this.fin = this.finEcran = cumule ? 1 / grossit : 1
     this.inv = inverse(this.vp)
 
     this.lier(7, this.hasard)
@@ -3033,7 +3040,7 @@ export class Moteur {
       this.communs(p, a, cam, t)
       if (p.u.uPied) gl.uniform3f(p.u.uPied, ...this.pied)
       if (p.u.uSujet) gl.uniform4fv(p.u.uSujet, genre === 'bati' ? this.sujet : [0, 0, 0, 0])
-      if (p.u.uFuse) gl.uniform2f(p.u.uFuse, this.fuse, genre !== 'gens' ? VIF.pierre : passe === 'chef' ? VIF.chef : VIF.gens)
+      if (p.u.uFuse) gl.uniform2f(p.u.uFuse, this.fuse, genre === 'gens' ? VIF.gens : VIF.pierre)
       if (!cumule && (passe === 'reste' || passe === 'arbre' || genre === 'gens')) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE)
       this.dessiner(p, a, genre, this.vp, false, 0, false, passe, zone)
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE)
@@ -3374,7 +3381,7 @@ export class Moteur {
   private elancer(sonde: Cible, droit: M4): boolean {
     const gl = this.gl
     const g = this.garde!
-    const troupes = [...this.groupes].flatMap(([k, o]): [string, Troupe][] => (o.genre === 'gens' && o.places && o.nb && !(k === 'chef' && this.sujet[3] > 0) ? [[k, { v: o.places.v, nb: o.nb, boite: o.boite, menu: o.menu }]] : []))
+    const troupes = [...this.groupes].flatMap(([k, o]): [string, Troupe][] => (o.genre === 'gens' && o.places && o.nb ? [[k, { v: o.places.v, nb: o.nb, boite: o.boite, menu: o.menu }]] : []))
     const d = this.mouvements.suivre(troupes, droit, g.vp)
     // la foule arrive : on y renonce aussitôt pour les plus proches ; elle s'éloigne : on y revient peu à peu, sans clignoter
     this.netDes = Math.max(NET_PRES, this.mouvements.des(NETS), this.netDes - 0.08)

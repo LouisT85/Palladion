@@ -17,8 +17,12 @@ import type { M4 } from './maths'
  * peint droit dans sa texture, sans le voyage aller et retour que font quatre images entières en mémoire.
  */
 
-/** ce qu'un peintre écrit dans la transparence : ce qui suit le chef, ce qui bouge, ce qui ondule, ce qui ne bouge pas. Deux bits la portent : pas d'autre valeur */
-export const VIF = { chef: 0, gens: 1 / 3, souple: 2 / 3, pierre: 1 } as const
+/**
+ * Ce qu'un peintre écrit dans la transparence : ce qui bouge, ce qui ondule, ce qui ne bouge pas. Deux bits la portent : pas d'autre
+ * valeur. Le chef que l'on suit avait la sienne, zéro : on le croyait collé à l'écran. Mais il se balance, la caméra traîne derrière lui,
+ * et ses cheveux comme l'ourlet de sa cape bavaient ; son vrai chemin, celui de tout le monde, le rend presque à la perfection.
+ */
+export const VIF = { gens: 1 / 3, souple: 2 / 3, pierre: 1 } as const
 
 /** la suite de Halton : des décalages qui remplissent le point sans jamais se répéter ni s'aligner */
 export function halton(i: number, base: number): number {
@@ -79,9 +83,9 @@ void main(){
   vec4 un=texelFetch(uA,c,0); vec3 net=un.rgb, mou=textureLod(uA,p/n,0.).rgb, bas=texelFetch(uBas,c,0).rgb, haut=texelFetch(uHaut,c,0).rgb; vec4 fond=texelFetch(uFond,c,0); float vif=fond.w;
   // un homme dont on sait d'où il vient a un passé comme les murs, là où il était
   vec4 elan=vif<.5&&uPose.z>.5?texelFetch(uElan,c,0):vec4(0.); bool sait=elan.w>.25; float pos=elan.w>.75?0.:uPose.x, pic=exp(-mix(1.6,2.5,pos)*dot(e,e));
-  // d'où vient ce point ? ce qui suit le chef est resté au même endroit de l'écran
-  bool chef=vif<.1, passant=vif<.5, pose=pos>.5, la=uPose.y>.5; vec2 q=vQ; float foi=64.; vec3 w=vec3(vQ,0.);
-  if(!pose&&!chef){ q=jadis(fond.x).xy+elan.xy; w=jadis(fond.z); if(un.a<.5) w.xy+=elan.xy; la=la&&all(greaterThan(q,vec2(0.)))&&all(lessThan(q,vec2(1.)));
+  // d'où vient ce point ?
+  bool passant=vif<.5, pose=pos>.5, la=uPose.y>.5; vec2 q=vQ; float foi=64.; vec3 w=vec3(vQ,0.);
+  if(!pose){ q=jadis(fond.x).xy+elan.xy; w=jadis(fond.z); if(un.a<.5) w.xy+=elan.xy; la=la&&all(greaterThan(q,vec2(0.)))&&all(lessThan(q,vec2(1.)));
     // un mur que le pilier cachait à l'image d'avant n'a pas de passé : ce qu'on trouverait là, c'est le pilier
     if(la&&texelFetch(uFondAvant,veille(w.xy),0).y<w.z*.96-.02) foi=0.;
     // au ras d'un pilier, le mur prend le mouvement du pilier : c'est bon pour le bord, mais ce qu'il en garde ne vaut rien

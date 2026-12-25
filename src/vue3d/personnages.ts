@@ -1031,11 +1031,12 @@ export function chlamyde(m: Maillage, o: Cape, K = 1): void {
   const propre = mat !== MAT.TEINTE
   const teinte = propre ? o.t : mel(o.t, [205, 205, 205], 0.6)
   const NV = nb(7, 16, 28, 50)
-  // le galon a ses propres rangs : son bord est net
+  // le galon a ses propres rangs, et ses deux bords sont cousus au même endroit que le rouge : c'est à cela que le modèle de loin
+  // reconnaît une couture qu'il doit garder (voir simplifie.ts) ; à un cheveu près, il mêlait l'or au rouge en longues flammes
   const rangs = o.galon && fin > 0 ? [...Array.from({ length: NV - 1 }, (_, j) => (0.93 * j) / (NV - 2)), 0.9302, 0.96, 0.9898, 0.99, 1] : Array.from({ length: NV + 1 }, (_, j) => j / NV)
   const L = 0.994 - bas + 0.03
   nappe(m, nb(10, 28, 50, 92), rangs.length - 1, (u, _, __, j) => {
-    const w = rangs[j]
+    const w = rangs[j] === 0.9302 ? 0.93 : rangs[j] === 0.9898 ? 0.99 : rangs[j]
     const q = u * 2 - 1
     const [a, d, ouv] = r(w)
     const t = q * ouv

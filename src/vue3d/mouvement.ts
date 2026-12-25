@@ -110,4 +110,4 @@ precision highp float; layout(location=0) in vec4 aCadre; layout(location=1) in 
 void main(){ vElan=aElan; gl_Position=vec4(aCadre.xy+aCadre.zw*(vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.),0.,1.); }`
 export const FS_ELAN = /* glsl */ `#version 300 es
 precision highp float; flat in vec4 vElan; out vec4 o; uniform sampler2D uFond; // le plus proche des neuf voisins, et ce qui bouge : voir FS_SONDER
-void main(){ vec4 f=texelFetch(uFond,ivec2(gl_FragCoord.xy),0); if(f.w>.5||f.w<.1||abs(f.x-vElan.z)>${LARGE.toFixed(2)}) discard; o=vElan; }`
+void main(){ vec4 f=texelFetch(uFond,ivec2(gl_FragCoord.xy),0); if(f.w>.5||abs(f.x-vElan.z)>${LARGE.toFixed(2)}) discard; o=vElan; }`

@@ -37,10 +37,10 @@ export function SuiviBataille({ scene, mode, filme, regarder, rejoindre, suivre,
     return (
       <section className="tel-suivi" aria-label="Suivi de l’assaut">
         {fronts.map((v, i) => (
-          <FrontDirect key={v.id} scene={scene} rang={i} nom={v.nom} presse={!pied && filme.id === v.id} verbe={pied ? 'Rejoindre' : 'Regarder'} toucher={() => (pied ? rejoindre(i) : regarder(v))} />
+          <FrontDirect key={v.id} scene={scene} rang={i} nom={v.nom} presse={filme.id === v.id} verbe={pied ? 'Rejoindre' : 'Regarder'} toucher={() => (pied ? rejoindre(i) : regarder(v))} />
         ))}
         <button className="suivre" aria-pressed={filme.seul} onClick={suivre}>
-          <Picto id="oeil" /> {filme.seul ? 'Suivi automatique' : 'Suivre l’action'}
+          <Picto id="oeil" /> {filme.seul ? 'Suivi automatique' : pied ? 'Vue du front' : 'Suivre l’action'}
         </button>
       </section>
     )
@@ -55,7 +55,7 @@ export function SuiviBataille({ scene, mode, filme, regarder, rejoindre, suivre,
         </span>
         <span className="ambiance">Ambiance {ambiance}</span>
         <button aria-pressed={filme.seul} onClick={suivre}>
-          Suivre l’action <kbd>V</kbd>
+          {pied && !filme.seul ? 'Vue du front' : 'Suivre l’action'} <kbd>V</kbd>
         </button>
       </div>
       <div className="vues" ref={rang} role="group" aria-label={pied ? 'Rejoindre un front ou regarder l’assaut' : 'Points de vue'}>
@@ -63,7 +63,7 @@ export function SuiviBataille({ scene, mode, filme, regarder, rejoindre, suivre,
           const q = b.secteurs[i]
           const e = etatPan(panVu(q, i, scene.current?.vies))
           return (
-            <button key={v.id} className={`front a${e.alerte}`} aria-pressed={!pied && filme.id === v.id} aria-label={`${pied ? 'Rejoindre' : 'Regarder'} : ${q.nom}, ${e.mot}`} onClick={() => (pied ? rejoindre(i) : regarder(v))}>
+            <button key={v.id} className={`front a${e.alerte}`} aria-pressed={filme.id === v.id} aria-label={`${pied ? 'Rejoindre' : 'Regarder'} : ${q.nom}, ${e.mot}`} onClick={() => (pied ? rejoindre(i) : regarder(v))}>
               {pied && 'Aller : '}
               {v.nom} <small>{e.mot}</small>
             </button>

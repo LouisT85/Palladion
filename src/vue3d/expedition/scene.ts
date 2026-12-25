@@ -29,6 +29,7 @@ import { Dosage, tailler } from '../dosage'
 import { lireManette } from '../manette'
 import { Ouverture, PATIENCE } from '../ouverture'
 import { promener, Regard, type Mode, type Pose } from '../regard'
+import { Relief } from '../suivi'
 import { CARREAUX, daller } from '../rues'
 import { maillerDouve, R_MUR, SOL_PX, Y_DOUVE, Y_EAU } from '../terrain'
 import { Vies } from '../vies'
@@ -270,14 +271,23 @@ export class SceneExpedition {
   private hommes(exp: ExpeditionEnCours): Homme[] {
     return exp.battle.fighters.flatMap((f) => {
       const p = f.etat === 'mort' || f.etat === 'fuite' ? null : this.bataille.ou(f.id)
-      return p ? [{ id: f.id, p, nous: f.camp === 'attaque', choc: f.etat === 'melee' || f.etat === 'siege' }] : []
+      return p ? [{ id: f.id, p, nous: f.camp === 'attaque', choc: f.etat === 'melee' || f.etat === 'siege', engin: f.type === 'belier' || f.type === 'char' }] : []
     })
   }
   /** où va la colonne : la porte tant qu'elle tient, puis le cœur de la place */
+  private vise: { quand: number; ou: [number, number] } = { quand: -9, ou: [0, 0] }
   private objectif(exp: ExpeditionEnCours): [number, number] {
+    // relu trois fois par seconde : un ouvrage ne tombe pas plus vite
+    if (this.t - this.vise.quand > 0.35) this.vise = { quand: this.t, ou: this.viserOuvrage(exp) }
+    return this.vise.ou
+  }
+  private viserOuvrage(exp: ExpeditionEnCours): [number, number] {
     if (this.regard.barree && this.v.mur > 0) return [R_MUR, 0]
-    const o = [...(exp.ouvrages ?? [])].filter((o) => o.hp > 0).sort((a, b) => Number(!!b.coeur) - Number(!!a.coeur))[0]
-    const p = o && this.bourg.pieces.find((q) => q.id === o.id)
+    const l = (exp.ouvrages ?? []).filter((o) => o.hp > 0).flatMap((o) => this.bourg.pieces.filter((q) => q.id === o.id).map((p) => ({ p, coeur: !!o.coeur })))
+    // l'ouvrage que les nôtres frappent en ce moment ; à défaut, le cœur de la place
+    const coups = this.hommes(exp).filter((h) => h.nous && h.choc)
+    const presde = ({ p }: (typeof l)[number]) => coups.filter((h) => Math.hypot(h.p[0] - p.x, h.p[2] - p.z) < p.r + 2.5).length
+    const p = l.map((q) => ({ ...q, n: presde(q) })).sort((a, b) => b.n - a.n || Number(b.coeur) - Number(a.coeur))[0]?.p
     return p ? [p.x, p.z] : [0, 0]
   }
   private bati: S.Emprise[] = []
@@ -409,6 +419,9 @@ export class SceneExpedition {
     }
     yield
     this.regard.haies = new Haies(semis)
+    // l'œil de l'escorte évite aussi les branches
+    this.regard.relief = new Relief()
+    this.regard.relief.planter(semis)
     this.cours = new Atelier(new Maillage(33))
     bourg.parure(this.cours, saison)
     yield

@@ -47,6 +47,8 @@ import { enPaix, OEUVRE, PAR_RADIAN } from './animation'
 import { cadence, foulee, modelerOutil, OUTILS, poseDe, type Tache } from './travail'
 import { Obstacles } from './obstacles'
 import { Ouverture, PATIENCE } from './ouverture'
+import { assautRetenu } from './doigts'
+import { replier, Vigie } from './vigie'
 import { auMur, promener, Regard, VUES_TYPES, type But } from './regard'
 import { Cadreur, Relief } from './suivi'
 import { Vies } from './vies'
@@ -122,6 +124,8 @@ export class Scene3D {
   private creuse: Regard['pays'] | null = null
   readonly relief = new Relief()
   readonly cadreur = new Cadreur(this.relief)
+  /** le chef à son poste pendant l'assaut, et ce que l'on voit de là */
+  readonly vigie = new Vigie(this.regard)
   /** heure imposée par le joueur, ou null pour suivre celle du jeu */
   heure: number | null = null
   /** durée moyenne d'une image, en millisecondes */
@@ -177,7 +181,10 @@ export class Scene3D {
     this.dosage = new Dosage(this.m)
     this.finitions = new Finitions(this.m)
     this.regard.relief = this.relief
-    this.regard.prise = () => this.cadreur.lacher()
+    this.regard.prise = () => {
+      this.cadreur.lacher()
+      this.vigie.lacher()
+    }
     this.m.grouper('repere', repere(), false)
     this.files.repere = new File12()
     // chaque habitant est taillé deux fois : de près, et pour la foule au loin
@@ -500,21 +507,27 @@ export class Scene3D {
     const br = s.battle ? s.battle.secteurs.filter((q) => q.breche).map((q) => q.angle) : s.brechesMur
     if (change('ronde', `${n}/${s.tours}/${br.join()}/${JSON.stringify(s.defenses ?? {})}`)) {
       const r = this.regard
-      const guet = r.guet
+      const [guet, dest] = [r.guet, r.dest]
       r.ronde = n === 0 ? null : tracer(n, s.tours, br, s.defenses ?? {})
       this.relief.mur = r.ronde ? { h: r.ronde.h, guets: r.ronde.guets ?? [] } : null
       if (r.perche || r.volee || r.trajet) {
-        // le chef garde sa tour si elle est encore debout ; si le mur lui manque, il se retrouve au pied
+        // le chef garde sa tour si elle est encore debout ; si le mur lui manque, il a reculé sur ce qui tient ; sans mur, il est au pied
         const a = Math.atan2(r.pz, r.px)
         const vide = n === 0 || br.some((b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 0.18)
         const q = T.R_MUR - 3.4
-        if (vide || !r.perche) r.placer(Math.cos(a) * q, Math.sin(a) * q, r.corps)
+        if (r.ronde && r.perche && vide) {
+          const b = replier(r.ronde, a)
+          r.placer(Math.cos(b) * T.R_MUR, Math.sin(b) * T.R_MUR, r.corps, true)
+          if (!r.plan) r.voler()
+        } else if (vide || !r.perche) r.placer(Math.cos(a) * q, Math.sin(a) * q, r.corps)
         else r.placer(r.px, r.pz, r.corps, true)
         const g = !vide && guet ? r.ronde?.guets?.find((g) => g.a === guet.a) : undefined
         if (g) {
           r.guet = g
           r.py = g.y
         }
+        // un pan tombé ailleurs ne l'arrête pas en chemin
+        if (dest && n) r.aller(dest, r.court)
       }
     }
     this.casse.accorder(s, this.decors, dt, now, this.travaux, this.bataille.occupee)
@@ -943,7 +956,8 @@ export class Scene3D {
     const va = r.trajet ? { pas: r.foulee, marche: Math.max(0.3, sol.marche) } : sol
     this.cape.avancer(dt, va.marche, r.corps)
     this.m.traine = { v: this.cape.v, roulis: this.cape.roulis, phase: this.cape.phase, x: r.px, z: r.pz }
-    if (r.mode !== 'pied' || r.visible) F.chef.mettre(r.px, r.py, r.pz, r.corps, this.teinteChef, 1.06, (va.pas - t * cadence(va.marche)) % TAU, va.marche, 0, enPaix(1, this.fixer(r.corps, dt)))
+    const [cx, cy, cz, cl] = this.vigie.fantome ?? [r.px, r.py, r.pz, r.corps]
+    if (r.mode !== 'pied' || r.visible) F.chef.mettre(cx, cy, cz, cl, this.teinteChef, 1.06, (va.pas - t * cadence(va.marche)) % TAU, va.marche, 0, enPaix(1, this.fixer(r.corps, dt)))
     this.proche = this.guetter(s)
     // treuils, soufflets et charges : ils s'arrêtent avec l'ouvrage
     for (const b of ['carriere', 'scierie', 'forge'] as const) {
@@ -984,7 +998,7 @@ export class Scene3D {
     this.m.coques = coques
     this.m.quai = debout('port') > 2 ? 1 : 0
     // là où le chef se rend : un anneau de bronze, posé au sol
-    const d = r.mode === 'pied' ? r.dest : null
+    const d = r.mode === 'pied' && !r.plan ? r.dest : null
     if (d && Math.hypot(d.x - r.px, d.z - r.pz) > 0.8) {
       const y = d.ronde && r.ronde ? r.ronde.h : Math.max(T.hauteur(d.x, d.z, r.douve), r.obstacles?.sol(d.x, d.z, r.obstacles.sol(d.x, d.z, 0)) ?? -9)
       F.repere.mettre(d.x, y + 0.03, d.z, t * 0.6, [1, 1, 1], 1 + Math.sin(t * 3) * 0.07)
@@ -1161,13 +1175,19 @@ export class Scene3D {
     }
     if (!!s.battle !== this.enBataille) {
       this.enBataille = !!s.battle
-      if (this.regard.mode === 'survol') {
+      const poste = assautRetenu()
+      // l'alarme : on monte au poste choisi ; la leçon, elle, garde sa caméra
+      if (s.battle && s.tutoriel === null && (poste === 'muraille' || this.regard.mode === 'pied')) this.vigie.sonner(poste)
+      else if (this.regard.mode === 'survol') {
         // du ciel, le cadreur prend la caméra le temps de l'assaut, et rend ensuite le cadrage d'avant
         const q = s.battle?.secteurs[0]
         this.regard.suivreAssaut(q ? [Math.cos(q.angle) * T.R_MUR, Math.sin(q.angle) * T.R_MUR] : null)
         if (q) this.cadreur.suivre()
       }
-      if (!s.battle) this.cadreur.lacher()
+      if (!s.battle) {
+        this.cadreur.lacher()
+        this.vigie.finir()
+      }
     }
     // un domaine neuf sort de terre
     for (const b of BUILDING_IDS) {
@@ -1184,6 +1204,7 @@ export class Scene3D {
     this.divin.observer(s, s.battle, now, { caserne: [T.LIEUX.caserne.x + 8, 0, T.LIEUX.caserne.z - 7], autel: this.autel(), breches: s.battle ? s.battle.secteurs.filter((q) => q.breche).map((q) => q.angle) : s.brechesMur })
     // le chef marche AVANT qu'on le dessine : une image de retard sur la caméra, et il tremble dès que la cadence hésite
     const suivi = this.regard.mode === 'pied' || this.regard.mode === 'portrait'
+    this.vigie.image(s.battle, dt, (id) => this.bataille.ou(id))
     if (suivi) this.conduire(s, dt, w / h)
     this.peupler(s, dt, now)
     this.souffler(s, dt)
@@ -1254,7 +1275,7 @@ export class Scene3D {
     q.secteurs = b.secteurs
     for (let i = 0; i < b.secteurs.length; i++) {
       const p = b.secteurs[i]
-      q.ouvrage(PAN[i] ?? `pan:${i}`, Math.cos(p.angle) * T.R_MUR, 9, Math.sin(p.angle) * T.R_MUR, true, p.max > 0 && !p.breche && this.vies.vue(PAN[i] ?? `pan:${i}`) < 0.999, 'mur')
+      q.ouvrage(PAN[i] ?? `pan:${i}`, Math.cos(p.angle) * T.R_MUR, 9, Math.sin(p.angle) * T.R_MUR, true, p.max > 0 && !p.breche && !(r.plan && this.vigie.tient && this.vigie.front === i) && this.vies.vue(PAN[i] ?? `pan:${i}`) < 0.999, 'mur')
     }
     // les édifices ne craignent rien tant que le mur tient ; l'agora, que l'ennemi vient prendre, se montre dès qu'il est dedans
     for (const id of BUILDING_IDS) {

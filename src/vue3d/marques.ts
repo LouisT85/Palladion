@@ -32,12 +32,14 @@ export class Marques {
     const r = sc.regard
     const b = s.battle
     const l: Rappel[] = []
-    if (r.mode === 'pied' && r.dest) l.push({ id: 'dest', p: [r.dest.x, r.py + 0.5, r.dest.z], texte: 'Destination', alerte: false })
+    if (r.mode === 'pied' && r.dest && !r.plan) l.push({ id: 'dest', p: [r.dest.x, r.py + 0.5, r.dest.z], texte: 'Destination', alerte: false })
     if (!b || (r.mode !== 'pied' && r.mode !== 'survol')) return l
     b.secteurs.forEach((q, i) => {
       const e = etatPan(q)
       // du ciel on ne rappelle que ce qui presse ; à pied, tout front assailli
       if (r.mode === 'survol' && (!e.alerte || sc.cadreur.vue)) return
+      // celui que la vigie montre est déjà sous les yeux
+      if (r.mode === 'pied' && sc.vigie.tient && sc.vigie.front === i) return
       if (!q.breche && !b.fighters.some((f) => f.camp === 'attaque' && f.secteur === i && f.etat !== 'mort')) return
       l.push({ id: `front${i}`, p: [Math.cos(q.angle) * R_MUR, 3, Math.sin(q.angle) * R_MUR], texte: `${q.nom} : ${e.mot}`, alerte: e.alerte > 0 })
     })
@@ -62,7 +64,8 @@ export class Marques {
       const [x, y, , k] = sc.projeter(q.p)
       if (k > 0 && Math.abs(x) < 0.96 && Math.abs(y) < 0.94) continue
       const sens = k > 0 ? 1 : -1
-      const a = Math.atan2(-y * sens * h, x * sens * w)
+      // de son poste, le bas de l'image est au chef et à ses hommes : les autres fronts se disent sur les côtés
+      const a = Math.atan2(-y * sens * h * (sc.regard.plan ? 0.3 : 1), x * sens * w)
       // derrière soi, on indique le côté le plus court, jamais le plafond
       const [cx, cy] = [(g + d) / 2, (haut + bas) / 2]
       const u = Math.min(Math.abs((d - g) / 2 / (Math.cos(a) || 1e-6)), Math.abs((bas - haut) / 2 / (Math.sin(a) || 1e-6)))

@@ -534,8 +534,8 @@ void main(){
   vec3 r1=cross(dPy,N), r2=cross(N,dPx); vec4 dr=vec4(enX(vRive),enY(vRive)); float det=max(abs(dot(dPx,r1)),1e-12); vec3 Rx=(r1*dr.x+r2*dr.z)/det, Ry=(r1*dr.y+r2*dr.w)/det;
   vec2 ech=1./max(vec2(length(Rx),length(Ry)),1e-5), pu=vec2(length(dr.xz),length(dr.yw))*ech, bord=min(clamp(min(vRive,1.-vRive),0.,1.)*ech,vec2(9.));
   // ── une seule paire de lectures pour toutes les matières, hors de toute branche
-  // vFil, posé par moteur.ts sur le bois rond : 1 et 2, fil selon u ou v ; 3 et 4, de même sous l'écorce ; sur la pierre, 5 dit un seul bloc et 6 de petites pierres ; sur l'enduit, 7 dit torchis (voir calibrer)
-  vec3 K=vFil==5?COUCHE[17]:vFil==6?vec3(COUCHE[3].xy*1.8,C_MOELLON):vFil==7?vec3(${f1(ETENDUE.TORCHIS[0])},${f1(ETENDUE.TORCHIS[1])},C_TORCHIS):vFil==0?COUCHE[vMat]:vFil<3?vec3(${f1(ETENDUE.FIL[0])},${f1(ETENDUE.FIL[1])},C_FIL):vec3(${f1(ETENDUE.ECORCE[0])},${f1(ETENDUE.ECORCE[1])},C_ECORCE);
+  // vFil, posé par moteur.ts sur le bois rond : 1 et 2, fil selon u ou v ; 3 et 4, de même sous l'écorce ; sur la pierre, 5 dit un seul bloc et 6 de petites pierres ; sur l'enduit, 7 dit torchis (voir calibrer) ; 8, de la chair, et sur la même matière 1 et 2 disent du poil (voir FIL dans personnages.ts)
+  vec3 K=vFil==5?COUCHE[17]:vFil==6?vec3(COUCHE[3].xy*1.8,C_MOELLON):vFil==7?vec3(${f1(ETENDUE.TORCHIS[0])},${f1(ETENDUE.TORCHIS[1])},C_TORCHIS):vFil==0||vFil==8?COUCHE[vMat]:vFil<3?vec3(${f1(ETENDUE.FIL[0])},${f1(ETENDUE.FIL[1])},C_FIL):vec3(${f1(ETENDUE.ECORCE[0])},${f1(ETENDUE.ECORCE[1])},C_ECORCE);
   vec2 uv=(vFil==2||vFil==4?vUv.yx:vUv)*K.xy, gx=enX(uv), gy=enY(uv);
 #ifndef SOLIDE
   vec2 tige=rang(vUv);
@@ -711,6 +711,13 @@ void main(){
     float ver=smoothstep(.6,.84,n1*.7+m0*.3+max(-Ng.y,0.)*.14+smoothstep(.4,0.,pied)*.1)*smoothstep(.82,.74,vC.r); A=mix(A,vec3(.12,.21,.15)*(.6+.8*m0),ver*.3); metal=1.-ver*.3; rug=mix(rug,.8,ver*.6);
   } else if(vMat==13){ A*=mix(vec3(.8,.78,.74),vec3(1.1,1.02,.9),fbm(W*.3+vP.y*.4)); ao=mix(.6,1.,smoothstep(0.,.5,pied)); A=mix(A,vec3(.13,.13,.06),smoothstep(.55,.75,fbm(W*1.1+vP.y)+max(-Ng.z,0.)*.15)*.45*smoothstep(-.2,.5,N.y));
   } else if(vMat==14){ tex=vec3(1); A=vec3(.03,.026,.022); rug=.35; spec=.05; emis=uNuit*(.7+.3*sin(uT*3.+vP.x*5.+vP.z));
+#ifndef SOLIDE
+  } else if(vFil==8){ // la chair : un peu grasse, et le soleil passe où elle est mince
+    rug=.56; spec=.034; trans=vC.a; pente*=1.4;
+  } else if(vMat==0&&(vFil==1||vFil==2)){ // le poil : le fil du bois fait les brins ; là où il est clairsemé, les plus gros seuls restent, et la peau paraît dessous
+    float n=clamp((haut-.1)*8.,0.,1.); alpha=vC.a<.004?1.:clamp((1.6-vC.a*2.2+(n-.5)*1.5-.3)*2.5,0.,1.); if(alpha<.1) discard;
+    tex=mix(vec3(1.),tex*1.25,.85); pente*=2.2; rug=.5; spec=.045; trans=.08;
+#endif
 #endif
   }
   A*=tex;
@@ -748,8 +755,12 @@ void main(){
   ao*=ciel*mix(1.,creux,.85);
   vec3 dir=uSoleilCol*s; float dif=max(nl,0.)*mix(1.,creux,.45);
   vec3 col=A*(1.-metal)*(dir*dif+ambiante(N)*ao);
+#ifndef SOLIDE
+  // sous la peau la lumière se diffuse : l'ombre y tourne au rouge avant de tourner au noir, et le contour se voile d'un duvet
+  if(vFil==8){ float q=1.-clamp(nl,0.,1.), v=1.-max(dot(N,V),0.); col+=A*(dir*dif*q*vec3(.62,.12,-.02)+ambiante(N)*ao*(vec3(.1,-.02,-.05)+.4*v*v*v)); }
+#endif
   if(dedans) col+=A*(1.-metal)*rebond(vP,N,pied)*mix(1.,creux,.7);
-  col+=A*dir*trans*(vMat==9?max(-dot(N,L),0.)*1.1:max(dot(-V,L)*.5+.3,0.)*(1.-dif)*.6);
+  col+=A*(vFil==8?vec3(2.6,.75,.45):vec3(1.))*dir*trans*(vMat==9?max(-dot(N,L),0.)*1.1:max(dot(-V,L)*.5+.3,0.)*(1.-dif)*.6);
   if(vMat==7){ // la feuille à contre-jour s'allume, d'un vert plus jaune que le sien ; d'autant plus qu'il y a moins d'arbre derrière elle
     float dos=max(dot(-V,L),0.); dos*=dos; col+=A*vec3(1.28,1.15,.54)*dir*(.16+1.15*dos*dos+.25*dos)*mix(.3,1.,mince)*creux; }
   vec3 F0=mix(vec3(spec),A,metal); float fr=pow(1.-max(dot(N,V),0.),5.)*(1.-rug); vec3 F=F0+(1.-F0)*fr*.7;
@@ -788,10 +799,12 @@ const restreindre = (src: string, mats: readonly number[], fils: readonly number
 /** ce que peint FS_SOLIDE ; le pavé a son programme, voir PAVE dans morceaux.ts */
 export const MATS_SOLIDE: readonly number[] = [MAT.UNI, MAT.ENDUIT, MAT.PIERRE, MAT.MOELLON, MAT.TUILE, MAT.BOIS, MAT.CHAUME, MAT.MARBRE, MAT.TISSU, MAT.BRONZE, MAT.SOL, MAT.ROCHE, MAT.FENETRE]
 const FILS = [0, 1, 2, 3, 4, 5, 6, 7]
+/** de la chair, il n'y en a que sur les gens : voir FIL dans personnages.ts */
+const FILS_GENS = [...FILS, 8]
 export const FS_SCENE = fsScene()
 /** ce qui marche, vole ou navigue : ni feuille, ni fleur, ni brin, ni pavé, ni terre */
 export const MATS_GENS: readonly number[] = Object.values(MAT).filter((m) => ![MAT.FEUILLE, MAT.PETALE, MAT.HERBE, MAT.PAVE, MAT.SOL].some((n) => n === m))
-export const FS_GENS = restreindre(FS_SCENE, MATS_GENS, FILS)
+export const FS_GENS = restreindre(FS_SCENE, MATS_GENS, FILS_GENS)
 /**
  * Les mêmes, peints une seconde fois sur l'image finie, à la finesse de l'écran : voir `detailler` dans moteur.ts. Un mur
  * les cache d'après la profondeur de la petite image, où ils sont aussi ; la fumée qui passe devant, d'après ce qu'elle a

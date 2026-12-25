@@ -164,6 +164,16 @@ export interface Troupe {
   sx: number
   sy: number
   sz: number
+  /** les mêmes sommes, pour ceux qui sont devant leur mur ; où est ce mur, et si la pastille s'y tient */
+  fk: number
+  fx: number
+  fy: number
+  fz: number
+  mx: number
+  mz: number
+  mur: boolean
+  /** combien d'entre eux ne sont pas derrière un mur */
+  vus: number
   debout: number
   vie: number
   traine: number
@@ -186,8 +196,14 @@ export interface Troupe {
 
 const parPrio = (a: Jauge, b: Jauge): number => b.prio - a.prio
 const PLACES = 12
-/** la pastille se tient là où la troupe est la plus dense, non au milieu de ses hommes épars : au-delà de ces mètres, on ne pèse plus guère */
+/**
+ * La pastille se tient devant le mur que la troupe attaque ou garde, avec ceux qui y sont ;
+ * et s'il n'y a presque plus personne là, sur le gros des hommes. Jamais au milieu de gens
+ * épars : ce serait en pleine ville. Au-delà de ces mètres, on ne pèse plus guère.
+ */
 const GROS = 7
+const DEVANT = 10
+const proche = (d2: number, r: number): number => 1 / (1 + (d2 / (r * r)) ** 2)
 
 export class Barres {
   // ── ce que la scène dit à chaque image ──
@@ -319,7 +335,9 @@ export class Barres {
     t.front = front
     const cle = `${camp}/${t.f?.allie ? 'allie/' : ''}${type}/${front}`
     let g = this.troupes.get(cle)
-    if (!g) this.troupes.set(cle, (g = { cle, camp, type, teinte: t.teinte, x: Math.cos(this.secteurs[front]?.angle ?? 0) * R_MUR, y: 1, z: Math.sin(this.secteurs[front]?.angle ?? 0) * R_MUR, s: 0, k: 0, sx: 0, sy: 0, sz: 0, debout: 0, vie: 0, traine: 0, total: 0, prises: false, px: 0, py: 0, l: 0, nb: 0, part: 1, ouvert: 0, a: 0, leve: 0, etage: 0, dehors: true, neuf: true }))
+    const a = this.secteurs[front]?.angle ?? 0
+    const [mx, mz] = [Math.cos(a) * R_MUR, Math.sin(a) * R_MUR]
+    if (!g) this.troupes.set(cle, (g = { cle, camp, type, teinte: t.teinte, x: mx, y: 1, z: mz, s: 0, k: 0, sx: 0, sy: 0, sz: 0, fk: 0, fx: 0, fy: 0, fz: 0, mx, mz, mur: true, vus: 0, debout: 0, vie: 0, traine: 0, total: 0, prises: false, px: 0, py: 0, l: 0, nb: 0, part: 1, ouvert: 0, a: 0, leve: 0, etage: 0, dehors: true, neuf: true }))
     t.troupe = g
   }
 
@@ -329,7 +347,7 @@ export class Barres {
     // une troupe à un seul homme n'en est plus une : son compte date de l'image d'avant
     for (const g of this.troupes.values()) {
       g.nb = g.debout
-      g.s = g.k = g.sx = g.sy = g.sz = g.vie = g.traine = g.total = g.debout = 0
+      g.s = g.k = g.vus = g.fk = g.fx = g.fy = g.fz = g.sx = g.sy = g.sz = g.vie = g.traine = g.total = g.debout = 0
       g.prises = false
     }
     const vite = 1 - Math.exp(-dt * 7)
@@ -387,8 +405,13 @@ export class Barres {
       }
       g.debout++
       g.s += plie
-      const d = ((t.x - g.x) ** 2 + (t.z - g.z) ** 2) / (GROS * GROS)
-      const k = plie / (1 + d * d)
+      if (!t.cache) g.vus += plie
+      const m = plie * proche((t.x - g.mx) ** 2 + (t.z - g.mz) ** 2, DEVANT)
+      g.fk += m
+      g.fx += t.x * m
+      g.fy += (t.y + t.haut) * m
+      g.fz += t.z * m
+      const k = plie * proche((t.x - g.x) ** 2 + (t.z - g.z) ** 2, GROS)
       g.k += k
       g.sx += t.x * k
       g.sy += (t.y + t.haut) * k
@@ -426,9 +449,14 @@ export class Barres {
       t.dx = t.sx
       t.dy = y
       t.dl = l
-      this.prendre(t.sx, y, l + (t.signe >= 0 ? 24 : 0), OUVRAGE.h + 3)
-      this.ecrire(t.sx, y, l, OUVRAGE.h, this.mince(t.part), t.traine, t.eclat, t.a, t.teinte, BARRE)
-      if (t.signe >= 0) this.ecrire(t.sx - l / 2 - 8, y, 12, 12, t.signe, 0, 0, t.a, t.signe === COEUR ? TEINTES.or : TEINTES.creme, SIGNE)
+      // un pan de mur, le cœur de la place : la même pastille que les troupes, son signe devant
+      const plus = t.signe >= 0 ? TROUPE.signe + 3 : 0
+      this.prendre(t.sx, y, l + plus + 8, plus ? TROUPE.h : OUVRAGE.h + 3)
+      if (plus) {
+        this.ecrire(t.sx, y, l + plus + 7, TROUPE.h, 0, 0, 0, t.a, TEINTES.creme, PASTILLE)
+        this.ecrire(t.sx - l / 2 - 1.5, y, TROUPE.signe, TROUPE.signe, t.signe, 0, 0, t.a, t.signe === COEUR ? TEINTES.or : TEINTES.creme, SIGNE)
+      }
+      this.ecrire(t.sx + plus / 2, y, l, OUVRAGE.h, this.mince(t.part), t.traine, t.eclat, t.a, t.teinte, BARRE)
     }
   }
 
@@ -443,9 +471,10 @@ export class Barres {
       if (montre === 'blesses' && indemne && !g.prises) veut = 0
       if (g.s > 0.05) {
         const k = g.neuf ? 1 : 1 - Math.exp(-dt * 3.5)
-        g.x += (g.sx / g.k - g.x) * k
-        g.y += (g.sy / g.k - g.y) * k
-        g.z += (g.sz / g.k - g.z) * k
+        g.mur = g.fk > (g.mur ? 0.1 : 0.22) * g.s
+        g.x += ((g.mur ? g.fx / g.fk : g.sx / g.k) - g.x) * k
+        g.y += ((g.mur ? g.fy / g.fk : g.sy / g.k) - g.y) * k
+        g.z += ((g.mur ? g.fz / g.fk : g.sz / g.k) - g.z) * k
         g.neuf = false
         g.part = g.vie / Math.max(1, g.total)
       } else if (g.debout === 0) g.part = 0
@@ -456,7 +485,7 @@ export class Barres {
         g.py = (0.5 - ((m[1] * g.x + m[5] * y + m[9] * g.z + m[13]) / w) * 0.5) * this.h
       }
       g.dehors = w <= 0.4 || g.px < 20 || g.px > this.l - 20 || g.py < this.marge + 4 || g.py > this.h - 4
-      if (g.dehors) veut = 0
+      if (g.dehors || g.vus < 0.12 * g.s) veut = 0
       g.a = this.vers(g.a, veut, 7)
       const but = indemne && !g.prises ? 0 : 1
       g.ouvert = g.a < 0.02 ? but : this.vers(g.ouvert, but, 7)

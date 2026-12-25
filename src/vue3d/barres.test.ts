@@ -216,6 +216,12 @@ describe('de loin', () => {
     expect(pastilles(l)).toHaveLength(0)
     expect(barres(l).length).toBeGreaterThan(12)
   })
+  it('une troupe entière derrière un mur se tait aussi', () => {
+    const { image } = scene(troupe(), [0, 60, 90])
+    // seul le mercenaire est de ce côté-ci
+    expect(pastilles(image(90, (b) => b[0] < 7))).toHaveLength(0)
+    expect(barres(image(90, (b) => b[0] < 7))).toHaveLength(1)
+  })
   it('toucher la pastille désigne la troupe', () => {
     const { b, image } = scene(troupe(), [0, 60, 90])
     image(90)

@@ -51,7 +51,7 @@ export function decrire(id: string, sc: Champ, vies: Pick<Vies, 'vue'>, b: Battl
     const vie = vies.vue(id)
     const mort = vie <= 0.001 || f.etat === 'mort'
     const nomme = !!f.heros || b.champion?.fighterId === f.id
-    const suite = mort ? 'tombé' : occupation(f, b, sc.contre(id))
+    const suite = mort ? 'à terre' : occupation(f, b, sc.contre(id))
     return { nom: `${nomDe(f, b)}${f.allie ? ' allié' : ''}`, vie: mort ? '0' : `${Math.max(1, Math.round(vie * f.maxHp))} / ${Math.round(f.maxHp)}`, suite: nomme ? `${metier(f).toLowerCase()}, ${suite}` : suite, ton: nomme ? 'or' : f.allie ? 'allie' : camp(f.camp) }
   }
   const o = ouvrage(id)

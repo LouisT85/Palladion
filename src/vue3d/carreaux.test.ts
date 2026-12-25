@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assembler, COTE, fouler } from './carreaux'
+import { aligner, COTE, fouler } from './carreaux'
 import { ortho, produit, regarder } from './maths'
 import type { Boite } from './morceaux'
 
@@ -29,22 +29,22 @@ describe('les carreaux que les gens foulent', () => {
     expect(compte(l)).toBe(0)
   })
 
-  it('les rectangles couvrent ce qui est noté, une fois chacun, et rien d’autre', () => {
+  it('les rangées disent ce qui est noté, sauf ce que l’on excepte, et rien d’autre', () => {
+    const r = new Int32Array(COTE)
     for (let e = 0; e < 60; e++) {
       const [l, sauf] = [vierge(), vierge()]
       for (let i = 0; i < l.length; i++) {
         l[i] = Math.random() < 0.4 ? 1 : 0
         sauf[i] = Math.random() < 0.3 ? 1 : 0
       }
-      const vu = vierge()
-      for (const [x0, y0, x1, y1] of assembler(l, sauf)) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) vu[y * COTE + x]++
-      expect([...vu]).toEqual([...l].map((v, i) => (v && !sauf[i] ? 1 : 0)))
+      const du = [...l].map((v, i) => (v && !sauf[i] ? 1 : 0))
+      expect(aligner(l, r, sauf)).toBe(du.filter(Boolean).length)
+      // comme les lit VS_CARREAUX
+      expect(du.map((_, i) => (r[Math.floor(i / COTE)] >> i % COTE) & 1)).toEqual(du)
     }
   })
 
-  it('un pavé plein ne fait qu’un rectangle', () => {
-    const l = vierge()
-    for (let y = 3; y < 9; y++) for (let x = 2; x < 7; x++) l[y * COTE + x] = 1
-    expect(assembler(l)).toEqual([[2, 3, 7, 9]])
+  it('une carte où personne ne marche ne demande rien', () => {
+    expect(aligner(vierge(), new Int32Array(COTE).fill(9))).toBe(0)
   })
 })

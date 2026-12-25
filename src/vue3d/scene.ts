@@ -40,7 +40,7 @@ import { exercer, rangsDExercice } from './exercice'
 import { dansLeCadre, monter, PAS_DE_RONDE, type Logis } from './releve'
 import { Allees, Battant, PIECES_SEUIL, porteCaserne, portesMaisons, taillerSeuil, type Porte } from './seuils'
 import { File12 } from './file'
-import { identite, quiPorte, signer, troupe } from './individus'
+import { habitant, quiPorte, signer, troupe } from './individus'
 import { greve } from './greve'
 import { Moteur, type Ambiance, type Camera, type Particule } from './moteur'
 import type { Cible } from './paroles'
@@ -656,7 +656,7 @@ export class Scene3D {
   /** la même tunique, la même carrure et le même teint toute sa vie, au poste comme dans la rue ; l'âge blanchit par le modèle */
   private tunique(id: string): number[] {
     const h = this.graine(id)
-    return signer(TUNIQUES[h % TUNIQUES.length], identite((h % 9973) / 9973, true))
+    return signer(TUNIQUES[h % TUNIQUES.length], habitant(h))
   }
 
   /** ce avec quoi l'on peut agir d'ici, le plus proche des gens d'abord */

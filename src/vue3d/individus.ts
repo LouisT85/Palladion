@@ -20,10 +20,11 @@ const PAS_ETOFFE = [0.6711, 0.3805, 0.1459, 0.5281]
 /** au-delà, le poil grisonne */
 const GRIS = 0.88
 
-/** l'entier d'une personne, d'après son hasard de 0 à 1 ; `jeune` : un enfant n'a pas de cheveux gris */
+export const grisonne = (q: number): boolean => reste(q * PAS_CHAIR[1]) > GRIS - 0.01
+/** l'entier d'une personne, d'après son hasard de 0 à 1 ; `jeune` : qui naît, grandit et vieillit sous nos yeux n'a pas de cheveux gris à dix ans */
 export function identite(h: number, jeune = false): number {
   let q = 1 + Math.floor(reste(h) * NOMBRE)
-  while (jeune && reste(q * PAS_CHAIR[1]) > GRIS - 0.01) q = (q % NOMBRE) + 1
+  while (jeune && grisonne(q)) q = (q % NOMBRE) + 1
   return q
 }
 /** la même teinte, portée par cette personne */
@@ -32,6 +33,8 @@ export const signer = (t: readonly number[], q: number): number[] => [t[0], (t[1
 export const quiPorte = (t: readonly number[]): number => Math.floor(t[1] / 4)
 /** le énième d'une troupe sans noms, gardes ou aides : toujours le même à la même place ; `de` distingue une troupe d'une autre */
 export const anonyme = (i: number, de = 0): number => identite(de + i * 0.618034)
+/** un habitant, d'après l'empreinte de son nom : deux empreintes voisines font deux personnes que rien ne rapproche */
+export const habitant = (h: number): number => identite(h * 0.618034, true)
 export const troupe = (t: readonly number[], n: number, de = 0): number[][] => Array.from({ length: n }, (_, i) => signer(t, anonyme(i, de)))
 
 // ── Ce que le modèle dit de lui-même ────────────────────────────────────────
@@ -88,17 +91,20 @@ void carrure(int os, float s, inout vec3 p, inout vec3 n){
 export const PARURE = /* glsl */ `
 void parer(inout vec4 c, inout vec3 t){
   float q=qui(); if(q<.5) return;
-  int os=int(aMat.y+.5), mat=int(aMat.x+.5); vec2 h=fract(q*${v(PAS_CHAIR)}); vec4 e=fract(q*${v(PAS_ETOFFE)});
-  // plus ou moins longtemps à la cuve, passé au soleil, pris par la poussière ; l'écu et le cimier gardent mieux la couleur du camp
-  float g=dot(t,vec3(.3,.5,.2)); vec3 d=t*mix(.7,1.2,e.x)*(1.+vec3(.1,.02,-.1)*(e.y*2.-1.));
-  d=mix(d,vec3(1.04,1.,.9)*(g*.7+.2),.34*e.z*e.z); d=mix(d,vec3(.42,.34,.24),.26*e.w*e.w); t=mix(t,d,os==12||os==18||os==31?.55:1.);
+  int os=int(aMat.y+.5), mat=int(aMat.x+.5);
   if(mat==0&&c.a>.002&&(os>19||os==3||os==4)){ // une machine, une arme à terre y rangent un poids
-    if(c.a<.006) c.rgb*=mix(vec3(1.09,1.12,1.15),vec3(.7,.635,.575),h.x);
-    else if(c.a<.5){ // un poil déjà blanc le reste
-      vec3 p=mix(mix(${rvb(34, 26, 22)},${rvb(62, 41, 27)},smoothstep(.1,.45,h.y)),${rvb(104, 70, 42)},smoothstep(.5,.74,h.y));
-      if(h.y>.78) p=${rvb(92, 43, 25)}; if(h.y>${GRIS.toFixed(2)}) p=mix(${rvb(96, 86, 78)},${rvb(142, 134, 124)},(h.y-${GRIS.toFixed(2)})*${(1 / (1 - GRIS)).toFixed(3)});
-      c.rgb=p*min(dot(c.rgb,vec3(.3,.59,.11))/c.a,1.6); } }
-  else if(mat==11) c.rgb*=mix(vec3(1.08,1.05,.98),vec3(.7,.68,.7),e.w);             // astiqué du matin, ou bruni par dix campagnes
-  else if(mat==0?os!=31:mat==9||mat==15&&c.a>.39) c.rgb*=mix(1.16,.62,e.z)*vec3(1.,1.-.07*e.w,1.-.2*e.w); // le lin jaunit, le cuir noircit
+    vec2 h=fract(q*${v(PAS_CHAIR)});
+    if(c.a<.006){ c.rgb*=mix(vec3(1.09,1.12,1.15),vec3(.7,.635,.575),h.x); return; }
+    if(c.a>.5) return; // un poil déjà blanc le reste
+    vec3 p=mix(mix(${rvb(34, 26, 22)},${rvb(62, 41, 27)},smoothstep(.1,.45,h.y)),${rvb(104, 70, 42)},smoothstep(.5,.74,h.y));
+    if(h.y>.78) p=${rvb(92, 43, 25)}; if(h.y>${GRIS.toFixed(2)}) p=mix(${rvb(96, 86, 78)},${rvb(142, 134, 124)},(h.y-${GRIS.toFixed(2)})*${(1 / (1 - GRIS)).toFixed(3)});
+    c.rgb=p*min(dot(c.rgb,vec3(.3,.59,.11))/c.a,1.6); return; }
+  vec4 e=fract(q*${v(PAS_ETOFFE)});
+  if(mat>14){ // plus ou moins longtemps à la cuve, passé au soleil, pris par la poussière ; l'écu et le cimier gardent mieux la couleur du camp
+    vec3 d=t*mix(.7,1.2,e.x)*(1.+vec3(.1,.02,-.1)*(e.y*2.-1.));
+    d=mix(d,vec3(1.04,1.,.9)*(dot(t,vec3(.3,.5,.2))*.7+.2),.34*e.z*e.z); d=mix(d,vec3(.42,.34,.24),.26*e.w*e.w); t=mix(t,d,os==12||os==18||os==31?.55:1.);
+    if(mat>15||c.a<.39) return; }
+  if(mat==11) c.rgb*=mix(vec3(1.08,1.05,.98),vec3(.7,.68,.7),e.w);                  // astiqué du matin, ou bruni par dix campagnes
+  else if(mat==0?os!=31:mat==9||mat==15) c.rgb*=mix(1.16,.62,e.z)*vec3(1.,1.-.07*e.w,1.-.2*e.w); // le lin jaunit, le cuir noircit
 }
 `

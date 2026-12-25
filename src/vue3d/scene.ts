@@ -1122,6 +1122,7 @@ export class Scene3D {
       if (!this.etalonner(ms, w, h)) return
       this.tirer(ms, w, h)
       this.m.repeter(this.cam, this.amb, this.t)
+      this.dosage.devancer(() => this.m.dimensionner(...tailler(w, h, this.dosage.echelle, devicePixelRatio)), () => this.m.rendre(this.cam, this.amb, this.t), () => this.m.finir())
       this.pret = true
       this.dernier = 0
     }

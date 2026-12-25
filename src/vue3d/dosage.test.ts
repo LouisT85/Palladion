@@ -156,18 +156,18 @@ describe('le réglage automatique', () => {
   })
 })
 
-/** une carte qui ne donne pas son temps, sous une horloge que l'on fait avancer nous-mêmes */
-function etalonner(cout: (palier: number, pixels: number) => number, vues = ['pied', 'ciel'], points = 2.5e6, reveil = 0) {
+/** une carte qui ne donne pas son temps, devant un écran à soixante tours par seconde : ce qui déborde d'un tour attend le suivant. `gene` : ce qui s'ajoute, à cet instant, et ne vient pas de l'image */
+function etalonner(cout: (palier: number, pixels: number) => number, vues = ['pied', 'ciel'], points = 2.5e6, reveil = 0, gene: (t: number) => number = () => 0, tour = 1000 / 60) {
   const m = { qualite: 2, force: false, gpu: null as number | null, retour: null as number | null, sondable: true, hate: false, chronometree: false, regler: (q: number) => void (m.qualite = q), oublierMesures: () => {} }
   const d = new Dosage(m)
   let t = 0
   const horloge = vi.spyOn(performance, 'now').mockImplementation(() => t)
   const mesurer = d.ignore('puce', points, vues)
   let images = 0
-  const prise = (vue: string, k: number) => ({ vue, dessiner: () => { images++; t += cout(m.qualite, d.echelle ** 2) * k * (t < reveil ? 3 : 1) } })
-  if (mesurer) for (const _ of d.etalonner(vues.map((v) => prise(v, v === 'pied' ? 1 : 1.6)), () => {}, () => {})) void _
+  const prise = (vue: string, k: number) => ({ vue, dessiner: () => { images++; t += cout(m.qualite, d.echelle ** 2) * k * (t < reveil ? 3 : 1) + gene(t) } })
+  if (mesurer) for (const _ of d.etalonner(vues.map((v) => prise(v, v === 'pied' ? 1 : 2.2)), () => {}, () => {})) t = Math.max(1, Math.ceil(t / tour - 1e-6)) * tour + 1e-3
   horloge.mockRestore()
-  return { d, m, mesurer, images }
+  return { d, m, mesurer, images, duree: t }
 }
 /** joue `s` secondes à raison d'une image toutes les `ms(i)` ; rend le nombre de changements */
 function jouer(d: Dosage, s: number, ms: (i: number) => number): number {
@@ -315,6 +315,31 @@ describe('un téléphone, que l’on mesure à l’ouverture', () => {
   it('quand baisser ne rend rien, on garde ce qui est beau', () => {
     expect(trancher(new Map([[3, 21], [4, 20.4], [6, 20], [10, 19]]))).toBe(3)
     expect(trancher(new Map([[3, 40], [5, 24], [7, 15], [6, 11]]))).toBe(6)
+    // l'économie d'énergie tient l'écran à trente images par seconde quoi qu'on dessine : on ne descend pas jusqu'en bas pour rien
+    const { d } = etalonner(() => 20)
+    expect(d.etalon.pied.echelon).toBe(3)
+    expect(Object.keys(d.etalon.pied.couts).length).toBeLessThan(7)
+  })
+  it('ce qui tient à l’écran suffit : une image de quinze millisecondes n’est pas trop lourde', () => {
+    const { d } = etalonner((q) => (q > 1 ? 40 : 15), ['pied'])
+    expect(ECHELONS[d.etalon.pied.echelon][0]).toBe(1)
+    expect(d.etalon.pied.couts[ECHELONS[d.etalon.pied.echelon].join(' x')]).toBeCloseTo(16.7, 0)
+  })
+  it('un accroc pendant l’épreuve ne condamne pas un échelon', () => {
+    const calme = etalonner(puissant).d.etalon.pied.echelon
+    localStorage.clear()
+    // un quart de seconde où autre chose prend la carte, au beau milieu
+    expect(etalonner(puissant, ['pied', 'ciel'], 2.5e6, 0, (t) => (t > 1300 && t < 1550 ? 20 : 0)).d.etalon.pied.echelon).toBe(calme)
+  })
+  it('à cent vingt tours par seconde, on ne demande toujours que soixante images', () => {
+    const { d } = etalonner(() => 13, ['pied'], 2.5e6, 0, () => 0, 1000 / 120)
+    expect(d.etalon.pied.echelon).toBe(0)
+  })
+  it('l’épreuve de deux vues ne fait pas attendre dix secondes, même sur une puce faible', () => {
+    for (const c of [puissant, (q: number, k: number) => (6 + 5 * q) * k + 6]) {
+      localStorage.clear()
+      expect(etalonner(c).duree).toBeLessThan(10000)
+    }
   })
   it('la cité et l’expédition gardent chacune leur mesure, même si leurs images n’ont pas la même hauteur', () => {
     expect(etalonner(puissant).mesurer).toBe(true)
@@ -344,6 +369,25 @@ describe('un téléphone, que l’on mesure à l’ouverture', () => {
   })
 })
 
+describe('le palier que l’on tentera', () => {
+  beforeEach(() => localStorage.clear())
+  it('se dessine une fois derrière le rideau, et l’on revient d’où l’on vient', () => {
+    const vus: number[] = []
+    const m = { qualite: 1, force: false, gpu: null, hate: false, regler: (q: number) => void (m.qualite = q), oublierMesures: () => {} }
+    const d = new Dosage(m)
+    d.doser(16)
+    const [la, dessiner] = [d.echelon, () => void vus.push(m.qualite)]
+    expect(ECHELONS[la]).toEqual([1, 1])
+    d.devancer(() => {}, dessiner, () => {})
+    expect(vus).toEqual([2, 1])
+    expect([d.echelon, m.qualite, m.hate]).toEqual([la, 1, false])
+    // le palier du dessus est le même, ou le joueur a choisi : rien à préparer
+    d.choisir('sobre')
+    d.devancer(() => {}, dessiner, () => {})
+    expect(vus).toHaveLength(2)
+  })
+})
+
 describe('une belle image, trente fois par seconde', () => {
   beforeEach(() => localStorage.clear())
   const tel = (q: number, k: number) => (3 + 2.4 * q) * k + 5
@@ -368,6 +412,16 @@ describe('une belle image, trente fois par seconde', () => {
   it('la même mesure donne les deux échelons, et la belle monte plus haut', () => {
     const { d } = etalonner(tel)
     for (const v of ['pied', 'ciel']) expect(d.etalon[v].belle!).toBeLessThan(d.etalon[v].echelon)
+  })
+  it('choisie d’avance, elle s’éprouve à trente images par seconde', () => {
+    const soixante = etalonner(tel).d.etalon.pied.echelon
+    localStorage.clear()
+    localStorage.setItem('palladion-qualite', 'belle')
+    const { d } = etalonner(tel)
+    expect(d.etalon.pied.belle!).toBeLessThan(soixante)
+    // à cet échelon, une image déborde d'un tour d'écran et tient dans deux
+    const [q, e] = ECHELONS[d.etalon.pied.belle!]
+    expect(tel(q, e * e)).toBeLessThan(33.4)
   })
   it('le joueur la choisit en pleine partie : elle s’applique aussitôt, et elle tient à trente images par seconde', () => {
     const { d } = etalonner(tel)
@@ -396,22 +450,23 @@ describe('une belle image, trente fois par seconde', () => {
 
 describe('ce que pèse chaque couche', () => {
   beforeEach(() => localStorage.clear())
-  it('se mesure une fois, à l’ouverture, et l’image retrouve ensuite toutes ses couches', () => {
-    let t = 0
-    const horloge = vi.spyOn(performance, 'now').mockImplementation(() => t)
-    const m = { qualite: 1, force: false, gpu: null, retour: null, sondable: true, hate: false, chronometree: false, accumule: true, sans: new Set<string>() as ReadonlySet<string>, regler: (q: number) => void (m.qualite = q), oublierMesures: () => {} }
-    const d = new Dosage(m)
-    d.ignore('puce', 2.5e6, ['ciel'])
-    const cout = () => 6 + (m.sans.has('ombres') ? 0 : 2) + (m.sans.has('gazon') ? 0 : 1) + (m.accumule ? 0 : 3)
-    for (const _ of d.etalonner([{ vue: 'ciel', dessiner: () => void (t += cout()) }], () => {}, () => {})) void _
-    horloge.mockRestore()
-    const c = d.etalon.ciel.couches!
-    expect(c.entiere).toBeCloseTo(9, 0)
-    expect(c.ombres).toBeCloseTo(2, 0)
-    expect(c.herbe).toBeCloseTo(1, 0)
-    expect(c.gens).toBeCloseTo(0, 0)
-    expect(c['quatre échantillons au lieu du cumul']).toBeCloseTo(3, 0)
-    expect(m.sans.size).toBe(0)
-    expect(m.accumule).toBe(true)
+  it('se lit en centièmes de l’image, même si la puce change de régime pendant la pesée', () => {
+    for (const regime of [() => 1, (t: number) => 1 + t / 4000]) {
+      localStorage.clear()
+      let t = 0
+      const horloge = vi.spyOn(performance, 'now').mockImplementation(() => t)
+      const m = { qualite: 1, force: false, gpu: null, retour: null, sondable: true, hate: false, chronometree: false, sans: new Set<string>() as ReadonlySet<string>, regler: (q: number) => void (m.qualite = q), oublierMesures: () => {} }
+      const d = new Dosage(m)
+      d.ignore('puce', 2.5e6, ['pied', 'ciel'])
+      const cout = () => (4 + (m.sans.has('ombres') ? 0 : 2) + (m.sans.has('gazon') ? 0 : 1) + (m.sans.has('solide') ? 0 : 3)) * regime(t)
+      for (const _ of d.etalonner(['pied', 'ciel'].map((vue) => ({ vue, dessiner: () => void (t += cout()) })), () => {}, () => {})) t = Math.ceil(t / 16.7 + 1e-6) * 16.7
+      horloge.mockRestore()
+      const p = d.etalon.ciel.poids!
+      expect(p['image entière, ms']).toBeGreaterThan(9)
+      for (const [nom, v] of [['ombres', 20], ['bâti', 30], ['herbe', 10], ['gens', 0], ['tout le décor', 60], ['neuf points sur dix', 0]] as const) expect(Math.abs(p[nom] - v), nom).toBeLessThan(3)
+      expect(d.etalon.pied.poids).toBeUndefined()
+      expect(m.sans.size).toBe(0)
+      expect(m.sondable).toBe(true)
+    }
   })
 })

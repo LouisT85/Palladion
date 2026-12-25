@@ -328,6 +328,24 @@ export interface Projectile {
   dmg: number
 }
 
+/**
+ * UN COUP QUI A PORTÉ : qui, sur qui, combien, et comment. Le moteur les note dans
+ * l'ordre ; la vue les lit pour montrer CE coup-là, et non un geste au hasard à côté
+ * d'une jauge qui descend. Seuls les derniers sont gardés (voir `MAX_COUPS`).
+ */
+export interface Coup {
+  /** numéro d'ordre dans la bataille : la vue ne montre chaque coup qu'une fois */
+  n: number
+  at: number
+  /** qui frappe : l'identifiant d'un combattant, `tour:0`, `redoute:0`, ou `dieu:zeus` */
+  de: string
+  /** qui encaisse : un combattant, un pan de mur `pan:0`, ou un ouvrage `bat:donjon` */
+  sur: string
+  dmg: number
+  sorte: 'lame' | 'pointe' | 'trait' | 'pierre' | 'belier' | 'torche' | 'divin'
+  tue?: boolean
+}
+
 export interface BattleEffect {
   id: string
   type: 'foudre' | 'benediction' | 'breche' | 'impact' | 'poussiere' | 'divin' | 'heros'
@@ -458,6 +476,9 @@ export interface BattleState {
   /** fronts d'assaut - chaque secteur de mur cède indépendamment */
   secteurs: SecteurBataille[]
   effects: BattleEffect[]
+  /** les derniers coups portés, du plus ancien au plus récent, et combien il y en a eu en tout */
+  coups?: Coup[]
+  nCoups?: number
   phase: 'approche' | 'siege' | 'melee' | 'fini'
   breche: boolean
   startedAt: number

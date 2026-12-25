@@ -1,4 +1,5 @@
 import type { UnitId } from '../game/types'
+import { garde } from './armurerie'
 import { COMBAT, selonDistance } from './engins'
 import type { File12 } from './file'
 import { borne, type V3 } from './maths'
@@ -70,6 +71,11 @@ export function exercer(n: number, heure: number, nuit: boolean, o: Terrain): vo
   const nb = Math.min(24, nuit ? Math.min(2, n) : n)
   const chef = nb >= 5 && !nuit ? 1 : 0
   const frappeurs = nuit ? 0 : Math.min(3, Math.floor((nb - chef) / 3))
+  // qui revient d'un assaut garde ses armes ; les autres ont celles de leur rang
+  const arme = (i: number) => {
+    const h = o.hommes?.[i]
+    return h ? { k: h.modele, t: h.teinte } : garde(i === 0 || i % 3 === 2 ? 'veteran' : 'soldat', i, o.teinte)
+  }
   const poser = (i: number, x: number, z: number, lacet: number, geste: number, marche = 0, phase = i * 1.7, k = 1) => {
     const id = `e${i}`
     const va = o.allees?.ou(i, heure)
@@ -77,7 +83,8 @@ export function exercer(n: number, heure: number, nuit: boolean, o: Terrain): vo
     const ecoute = o.parle === id
     o.soldats.set(id, { p: [x, 0, z], unite: 'hoplite' })
     const h = o.hommes?.[i]
-    o.files[selonDistance(h?.modele ?? (i === 0 || i % 3 === 2 ? 'veteran' : 'soldat'), o.oeil, x, 0, z)].mettre(x, 0, z, ecoute ? Math.atan2(o.chef.px - x, o.chef.pz - z) : lacet, h?.teinte ?? o.teinte, h?.taille ?? k, phase, ecoute ? 0 : marche, ecoute ? 0 : geste)
+    const g = arme(i)
+    o.files[selonDistance(g.k, o.oeil, x, 0, z)].mettre(x, 0, z, ecoute ? Math.atan2(o.chef.px - x, o.chef.pz - z) : lacet, g.t, h?.taille ?? k, phase, ecoute ? 0 : marche, ecoute ? 0 : geste)
   }
   let i = 0
   if (chef) {
@@ -110,5 +117,8 @@ export function exercer(n: number, heure: number, nuit: boolean, o: Terrain): vo
       poser(i++, x + s * FACE, z, seul ? Math.PI : s ? -Math.PI / 2 : Math.PI / 2, g)
     }
   }
-  for (const q of o.allees?.sortants(heure) ?? []) o.files[selonDistance('soldat', o.oeil, q.x, 0, q.z)].mettre(q.x, 0, q.z, q.lacet, o.teinte, 1, q.phase, q.marche, 0)
+  for (const q of o.allees?.sortants(heure) ?? []) {
+    const g = arme(q.rang)
+    o.files[selonDistance(g.k, o.oeil, q.x, 0, q.z)].mettre(q.x, 0, q.z, q.lacet, g.t, 1, q.phase, q.marche, 0)
+  }
 }

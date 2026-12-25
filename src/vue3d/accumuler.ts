@@ -71,6 +71,8 @@ vec4 relire(vec2 q){ vec2 n=vec2(textureSize(uAvant,0)), p=q*n, c=floor(p-.5)+.5
   s/=w12.x*w12.y+w0.x*w12.y+w3.x*w12.y+w12.x*w0.y+w12.x*w3.y; return max(s,vec4(0.)); }
 /** où était, une image plus tôt, ce que l'on voit là à telle distance ; et à quelle distance */
 vec3 jadis(float d){ float z=(uPlans.y-uPlans.x*uPlans.y/d)/(uPlans.y-uPlans.x); vec4 w=uPasse*vec4(vQ*2.-1.,z*2.-1.,1.); return vec3(w.xy/w.w*.5+.5,w.w); }
+// le point calculé d'alors : la finesse a pu changer d'une image à l'autre
+ivec2 veille(vec2 q){ vec2 n=vec2(textureSize(uFondAvant,0)); return clamp(ivec2(floor(q*n+uGigue.zw)),ivec2(0),ivec2(n)-1); }
 void main(){
   vec2 n=vec2(textureSize(uA,0)), p=vQ*n+uGigue.xy; ivec2 fin=ivec2(n)-1, c=clamp(ivec2(floor(p)),ivec2(0),fin); vec2 ecran=vec2(textureSize(uAvant,0)), e=(vec2(c)+.5-p)*ecran/n;
   // l'échantillon le plus proche et ce qu'il vaut ici ; à défaut, l'image du moment, adoucie
@@ -81,11 +83,11 @@ void main(){
   bool chef=vif<.1, passant=vif<.5, pose=pos>.5, la=uPose.y>.5; vec2 q=vQ; float foi=64.; vec3 w=vec3(vQ,0.);
   if(!pose&&!chef){ q=jadis(fond.x).xy+elan.xy; w=jadis(fond.z); if(un.a<.5) w.xy+=elan.xy; la=la&&all(greaterThan(q,vec2(0.)))&&all(lessThan(q,vec2(1.)));
     // un mur que le pilier cachait à l'image d'avant n'a pas de passé : ce qu'on trouverait là, c'est le pilier
-    if(la&&texelFetch(uFondAvant,clamp(ivec2(floor(w.xy*n+uGigue.zw)),ivec2(0),fin),0).y<w.z*.96-.02) foi=0.;
+    if(la&&texelFetch(uFondAvant,veille(w.xy),0).y<w.z*.96-.02) foi=0.;
     // au ras d'un pilier, le mur prend le mouvement du pilier : c'est bon pour le bord, mais ce qu'il en garde ne vaut rien
     foi=min(foi,mix(12.,1.,smoothstep(.1,.8,length((q-w.xy)*ecran)))); }
   // ce qui vient de passer là, ou vient d'en partir, n'y a pas de passé non plus : une flèche se voit dès sa première image, et ne laisse rien derrière elle
-  if(la&&passant!=(texelFetch(uFondAvant,clamp(ivec2(floor(w.xy*n+uGigue.zw)),ivec2(0),fin),0).w<.5)) foi=0.;
+  if(la&&passant!=(texelFetch(uFondAvant,veille(w.xy),0).w<.5)) foi=0.;
   vec4 h=!la?vec4(0.):pose?texelFetch(uAvant,ivec2(gl_FragCoord.xy),0):relire(q); foi=min(foi,h.a*64.);
   // le passé reste dans ce que montrent les voisins ; immobile, on lui laisse plus de jeu : une tuile fine n'est pas dans toutes les images
   vec3 jeu=haut-bas, marge=jeu*(pose&&vif>.9?.6:0.), tenu=clamp(h.rgb,bas-marge,haut+marge); float ecart=length(tenu-h.rgb)/(length(jeu)*.35+.02);

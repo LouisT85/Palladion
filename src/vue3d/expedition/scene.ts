@@ -589,6 +589,7 @@ export class SceneExpedition {
     const dt = borne(brut / 1000, 0, 0.06)
     this.t += dt
     // tant qu'on se bat, on ne tente pas plus beau : changer de palier arrête l'image un instant, et c'était au milieu de la mêlée
+    if (this.dosage.charge && exp.result) this.dosage.conclure()
     this.dosage.charge = !exp.result
     this.dosage.doser(brut)
     this.m.dimensionner(...tailler(w, h, this.dosage.echelle, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1))

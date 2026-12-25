@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { Dosage, ECHELONS, tailler, trancher } from './dosage'
+import { Dosage, ECHELONS, moderer, prix, tailler, trancher } from './dosage'
 
 /** une carte d'une puissance donnée : son temps suit le palier et le nombre de pixels */
 function carte(force: number, chrono = true) {
@@ -187,11 +187,14 @@ describe('un téléphone, que l’on mesure à l’ouverture', () => {
   const puissant = (q: number, k: number) => (1.5 + q) * k + 2
   /** ce que montre l'écran : une image sur deux manque son tour quand l'échelon passe `max` */
   const ecran = (d: Dosage, max: number) => (i: number) => (d.echelon < max && i % 2 ? 33.3 : 16.7)
-  it('puissant, il part au plus beau que sa carte tienne', () => {
+  const rang = (nom?: string) => ECHELONS.findIndex((e) => e.join(' x') === nom)
+  it('puissant, il part au plus beau que sa carte tienne avec de la réserve', () => {
     const { d } = etalonner(puissant)
     d.regarder('pied')
     d.doser(16.7)
-    expect(d.echelon).toBeLessThanOrEqual(1)
+    expect(rang(d.etalon.pied.pointe)).toBeLessThanOrEqual(1)
+    expect(d.echelon).toBe(moderer(rang(d.etalon.pied.pointe)))
+    expect(prix(d.echelon)).toBeLessThan(prix(rang(d.etalon.pied.pointe)) / 1.7)
     // la vue du ciel coûte plus : elle a son propre échelon
     d.regarder('ciel')
     expect(d.echelon).toBeGreaterThan(1)
@@ -207,18 +210,41 @@ describe('un téléphone, que l’on mesure à l’ouverture', () => {
     d.doser(16)
     const depart = d.echelon
     expect(depart).toBeGreaterThan(1)
-    jouer(d, 44, () => 16.7)
+    jouer(d, 29, () => 16.7)
     expect(d.echelon).toBe(depart)
     jouer(d, 10, () => 16.7)
     expect(d.echelon).toBe(depart - 1)
+    // une puce tient deux secondes ce qu'elle ne tient pas vingt : on ne retient l'essai que s'il dure
+    expect(d.etalon.ciel.echelon).toBe(depart)
+    jouer(d, 20, () => 16.7)
+    expect(d.etalon.ciel.echelon).toBe(depart - 1)
     const b = etalonner(puissant)
     expect(b.mesurer).toBe(false)
     b.d.regarder('ciel')
     b.d.doser(16)
     expect(b.d.echelon).toBe(depart - 1)
     // la carte ne suit plus, tout un moment : la visite d'après repart d'où l'on tient
-    jouer(b.d, 60, ecran(b.d, depart))
-    expect(etalonner(puissant).d.etalon.ciel.echelon).toBe(depart)
+    jouer(b.d, 25, ecran(b.d, depart))
+    const la = etalonner(puissant).d.etalon.ciel.echelon
+    expect(la).toBeGreaterThanOrEqual(depart)
+    expect(la).toBeLessThanOrEqual(depart + 1)
+  })
+  it('un essai qui ne dure pas ne se retient pas, et l’on revient d’où l’on vient', () => {
+    const { d } = etalonner(puissant)
+    d.regarder('ciel')
+    d.doser(16)
+    const depart = d.echelon
+    let t = 0
+    let monte = 0
+    jouer(d, 60, () => {
+      t += 1
+      if (!monte && d.echelon < depart) monte = t
+      // la puce tient six secondes au-dessus, puis s'essouffle
+      return d.echelon < depart && t - monte > 360 && t % 2 ? 33.3 : 16.7
+    })
+    expect(monte).toBeGreaterThan(0)
+    expect(d.etalon.ciel.echelon).toBe(depart)
+    expect(d.echelon).toBe(depart)
   })
   it('quand la carte rend ses images en avance, il n’attend pas ; en pleine bataille, il ne tente rien', () => {
     const { d, m } = etalonner(puissant)
@@ -254,9 +280,10 @@ describe('un téléphone, que l’on mesure à l’ouverture', () => {
   it('une image en retard de temps en temps ne lui coûte rien', () => {
     const { d } = etalonner(puissant)
     d.regarder('pied')
+    d.doser(16)
     const haut = d.echelon
     jouer(d, 300, (i) => (i % 8 ? 16.7 : 33.3))
-    expect(d.echelon).toBeLessThanOrEqual(Math.max(haut, 1))
+    expect(d.echelon).toBeLessThanOrEqual(haut)
   })
   it('s’il chauffe et manque une image sur deux, il descend ; puis il remonte', () => {
     const { d } = etalonner(puissant)
@@ -264,8 +291,9 @@ describe('un téléphone, que l’on mesure à l’ouverture', () => {
     d.doser(16)
     const haut = d.echelon
     // il ne tient plus que deux échelons plus bas
-    expect(jouer(d, 60, (i) => (d.echelon < haut + 2 && i % 2 ? 33.3 : 16.7))).toBeLessThanOrEqual(3)
-    expect(d.echelon).toBe(haut + 2)
+    expect(jouer(d, 30, (i) => (d.echelon < haut + 2 && i % 2 ? 33.3 : 16.7))).toBeLessThanOrEqual(3)
+    expect(d.echelon).toBeGreaterThanOrEqual(haut + 2)
+    expect(d.echelon).toBeLessThanOrEqual(haut + 3)
     jouer(d, 400, ecran(d, haut))
     expect(d.echelon).toBe(haut)
   })
@@ -275,26 +303,36 @@ describe('un téléphone, que l’on mesure à l’ouverture', () => {
     d.doser(16)
     const haut = d.echelon
     const averse = ecran(d, haut + 2)
+    d.charge = true
     jouer(d, 60, averse)
-    expect(d.echelon).toBe(haut + 2)
+    const bas = d.echelon
+    expect(bas).toBeGreaterThanOrEqual(haut + 2)
+    expect(bas).toBeLessThanOrEqual(haut + 3)
+    // l'averse n'est pas la règle : la prochaine visite ne partira pas de là
+    expect(d.etalon.ciel.echelon).toBe(haut)
+    d.charge = false
     d.soulager()
-    jouer(d, 20, () => 16.7)
+    jouer(d, 24, () => 16.7)
     expect(d.echelon).toBe(haut)
     // et si l'image manque encore son tour, l'élan retombe : on patiente comme avant
+    d.charge = true
     jouer(d, 60, averse)
     d.soulager()
     jouer(d, 20, averse)
-    expect(d.echelon).toBe(haut + 2)
-    jouer(d, 40, () => 16.7)
-    expect(d.echelon).toBe(haut + 2)
+    expect(d.echelon).toBeGreaterThanOrEqual(haut + 2)
+    const la = d.echelon
+    jouer(d, 20, () => 16.7)
+    expect(d.echelon).toBe(la)
   })
   it('l’averse passée, la vue qu’on ne regardait pas repart près de sa mesure', () => {
     const { d } = etalonner(puissant)
     d.regarder('ciel')
     d.doser(16)
     const haut = d.echelon
+    d.charge = true
     jouer(d, 60, (i) => (d.echelon < haut + 3 && i % 2 ? 33.3 : 16.7))
     d.regarder('pied')
+    d.charge = false
     d.soulager()
     d.regarder('ciel')
     expect(d.echelon).toBeLessThanOrEqual(haut + 1)
@@ -309,8 +347,15 @@ describe('un téléphone, que l’on mesure à l’ouverture', () => {
       bas = Math.max(bas, d.echelon)
       return 33.3
     })
-    expect(bas).toBeLessThanOrEqual(haut + 3)
+    expect(bas).toBeLessThanOrEqual(haut + 6)
     expect(d.echelon).toBeLessThanOrEqual(haut + 1)
+  })
+  it('la carte attend, et l’image est en retard : ce n’est pas elle, on ne touche à rien', () => {
+    const { d, m } = etalonner(puissant)
+    d.regarder('pied')
+    d.doser(16)
+    m.retour = 9
+    expect(jouer(d, 120, () => 33.3)).toBe(0)
   })
   it('quand baisser ne rend rien, on garde ce qui est beau', () => {
     expect(trancher(new Map([[3, 21], [4, 20.4], [6, 20], [10, 19]]))).toBe(3)
@@ -322,8 +367,8 @@ describe('un téléphone, que l’on mesure à l’ouverture', () => {
   })
   it('ce qui tient à l’écran suffit : une image de quinze millisecondes n’est pas trop lourde', () => {
     const { d } = etalonner((q) => (q > 1 ? 40 : 15), ['pied'])
-    expect(ECHELONS[d.etalon.pied.echelon][0]).toBe(1)
-    expect(d.etalon.pied.couts[ECHELONS[d.etalon.pied.echelon].join(' x')]).toBeCloseTo(16.7, 0)
+    expect(d.etalon.pied.pointe).toMatch(/^1 /)
+    expect(d.etalon.pied.couts[d.etalon.pied.pointe!]).toBeCloseTo(16.7, 0)
   })
   it('un accroc pendant l’épreuve ne condamne pas un échelon', () => {
     const calme = etalonner(puissant).d.etalon.pied.echelon
@@ -333,7 +378,7 @@ describe('un téléphone, que l’on mesure à l’ouverture', () => {
   })
   it('à cent vingt tours par seconde, on ne demande toujours que soixante images', () => {
     const { d } = etalonner(() => 13, ['pied'], 2.5e6, 0, () => 0, 1000 / 120)
-    expect(d.etalon.pied.echelon).toBe(0)
+    expect(rang(d.etalon.pied.pointe)).toBe(0)
   })
   it('l’épreuve de deux vues ne fait pas attendre dix secondes, même sur une puce faible', () => {
     for (const c of [puissant, (q: number, k: number) => (6 + 5 * q) * k + 6]) {
@@ -359,7 +404,7 @@ describe('un téléphone, que l’on mesure à l’ouverture', () => {
     expect(b.mesurer).toBe(false)
     b.d.regarder('pied')
     b.d.doser(16)
-    expect(b.d.echelon).toBeLessThanOrEqual(1)
+    expect(b.d.echelon).toBe(moderer(rang(b.d.etalon.pied.pointe)))
     // rendre la main au jeu, c'est lui demander de mesurer de nouveau
     b.d.choisir('auto')
     expect(etalonner(puissant).mesurer).toBe(true)

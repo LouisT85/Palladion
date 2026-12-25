@@ -27,7 +27,7 @@ const ACOUP = 50
 /** ce qu'on lit d'une scène 3D, la cité comme l'expédition */
 export interface Source {
   m: { gpu: number | null; retour?: number | null; qualite: number; puce: string; traine: { phase: number } | null; verdict?: { ombres: string; recopie: string } | null }
-  dosage: { echelle: number; etalon?: unknown; pas?: number }
+  dosage: { echelle: number; etalon?: object; pas?: number; motif?: string }
   regard: { mode: string; px: number; pz: number; allure: number }
 }
 export interface Contexte {
@@ -80,7 +80,7 @@ export interface Session {
   debut: string
   machine: Record<string, string | number | null>
   /** ce que la carte met à dessiner chaque vue, mesuré à l'ouverture : voir Dosage.etalonner */
-  etalon?: unknown
+  etalon?: object
   releves: Releve[]
   acoups: Acoup[]
   evenements: Fait[]
@@ -191,7 +191,8 @@ export class Fluidite {
     s.machine.carte = src.m.puce
     // ce que l'épreuve du lancement a dit des cartes d'ombre : voir epreuve.ts
     if (src.m.verdict) Object.assign(s.machine, src.m.verdict)
-    s.etalon = src.dosage.etalon
+    // la cité et l'expédition ont chacune la leur
+    s.etalon = { ...s.etalon, ...src.dosage.etalon }
     this.changements(c, src)
     this.vu = performance.now()
     const d = this.dernier ? ms - this.dernier : 0
@@ -284,7 +285,7 @@ export class Fluidite {
     if (a.c.chantiers !== c.chantiers) this.evenement(c.chantiers > a.c.chantiers ? 'un chantier s’ouvre' : 'un chantier s’achève')
     if (a.c.ciel !== c.ciel) this.evenement(`ciel : ${c.ciel}`)
     if (a.c.fenetre !== c.fenetre) this.evenement(c.fenetre ? `ouvre : ${c.fenetre}` : `ferme : ${a.c.fenetre}`)
-    if (a.qualite !== qualite || a.echelle !== echelle) this.evenement(`qualité ${a.qualite} (x${a.echelle}) vers ${qualite} (x${echelle}), ${qualiteChoisie() === 'auto' ? 'réglage automatique' : 'choix du joueur'}`)
+    if (a.qualite !== qualite || a.echelle !== echelle) this.evenement(`qualité ${a.qualite} (x${a.echelle}) vers ${qualite} (x${echelle}), ${qualiteChoisie() === 'auto' ? `réglage automatique${src.dosage.motif ? ` : ${src.dosage.motif}` : ''}` : 'choix du joueur'}`)
   }
 
   /** le jeu cesse de dessiner exprès : le trou qui suit n'est pas un à-coup */

@@ -1,6 +1,6 @@
 import { Traine } from './traine'
 import { alea } from '../components/map/alea'
-import { BUILDING_IDS, BUILDINGS, DAY_MS } from '../game/data'
+import { BUILDING_IDS, BUILDINGS, DAY_MS, hpAcropole, structureMax } from '../game/data'
 import { assainirAllure, type Allure } from '../game/allure'
 import { AGE_ADULTE, AGE_ANCIEN, ageDe } from '../game/lignees'
 import { HERO_IDS, HEROS } from '../game/heros'
@@ -30,6 +30,7 @@ import { hex, MAT } from './maillage'
 import { borne, inverse, projeter, type V3 } from './maths'
 import { Bataille, BLEU } from './bataille'
 import { apparent, Casse } from './casse'
+import { Vies } from './vies'
 import { Effroi } from './effroi'
 import { MODELES, selonDistance } from './engins'
 import { Dosage, tailler } from './dosage'
@@ -204,8 +205,9 @@ export class Scene3D {
     this.defense = new Defense({ files: this.files, gerbe: (...a) => this.gerbe(...a), oeil: () => this.cam?.oeil ?? null })
     this.divin = new Divin(this.m)
     this.divin.installer({ rayon: T.R_MUR, hauteur: (x, z) => T.hauteur(x, z, this.regard.douve), versMonde: T.versMonde })
-    this.bataille = new Bataille({ files: this.files, defense: this.defense, divin: this.divin, foudroyer: (x, z) => this.foudroyer(x, z), gerbe: (...a) => this.gerbe(...a), temps: () => this.t, chef: () => (this.regard.mode === 'pied' ? this.regard : null), parle: () => this.parle, obstacles: () => this.regard.obstacles, oeil: () => this.cam?.oeil ?? null, logis: () => this.logis(), cadre: (x, y, z) => dansLeCadre(this.cam ?? null, x, y, z) })
-    this.casse = new Casse({ m: this.m, regard: this.regard, gerbe: (...a) => this.gerbe(...a), ebouler: (...a) => this.bataille.ebouler(...a), murs: () => this.murs(useGame.getState()) })
+    this.bataille = new Bataille({ files: this.files, defense: this.defense, divin: this.divin, foudroyer: (x, z) => this.foudroyer(x, z), gerbe: (...a) => this.gerbe(...a), temps: () => this.t, chef: () => (this.regard.mode === 'pied' ? this.regard : null), parle: () => this.parle, obstacles: () => this.regard.obstacles, oeil: () => this.cam?.oeil ?? null, logis: () => this.logis(), cadre: (x, y, z) => dansLeCadre(this.cam ?? null, x, y, z),
+      perils: () => this.casse.dangers(), impact: (sur, x, y, z, sorte, part) => this.vies.porter(this.casse.impact(sur, x, y, z, sorte, useGame.getState()) ?? sur, part || 1) })
+    this.casse = new Casse({ m: this.m, regard: this.regard, gerbe: (...a) => this.gerbe(...a), ebouler: (...a) => this.bataille.ebouler(...a), murs: () => this.murs(useGame.getState()), vies: this.vies })
   }
 
   /** ne refait que ce qui a changé : un domaine, l'enceinte, le sol ou les plantes */
@@ -381,7 +383,7 @@ export class Scene3D {
         const br = s.battle ? s.battle.secteurs.filter((q) => q.breche).map((q) => q.angle) : s.brechesMur
         // ce que le mur a encaissé se lit sur la pierre, par douzièmes : seule la tranche touchée se refait
         const part = (hp: number, max: number) => (max > 0 ? borne(Math.round((1 - hp / max) * 12) / 12, 0, 1) : 0)
-        const usure = s.battle ? s.battle.secteurs.map((q): [number, number, number] => [q.angle, 0.75, part(q.hp, q.max)]) : [[0, 9, part(s.wallHp, murMax(s))] as [number, number, number]]
+        const usure = s.battle ? s.battle.secteurs.map((q, i): [number, number, number] => [q.angle, 0.75, part(this.vies.vue(`pan:${i}`), 1)]) : [[0, 9, part(s.wallHp, murMax(s))] as [number, number, number]]
         if (change(b, `${e.level}/${chantier}/${s.tours}/${br.join()}/${!!s.battle}/${usure.map((u) => u[2]).join()}/${JSON.stringify(s.defenses ?? {})}`)) {
           this.pans.vouloir({ n: e.level, tours: s.tours, breches: br, usure, payes: s.defenses ?? {} }, premier)
           this.decors[b] = this.pans.decor
@@ -1044,9 +1046,10 @@ export class Scene3D {
           this.debit[k]--
           if (this.volants.length > 600) continue
           if (q > 2) {
-            // l'incendie : noire, haute, et qui s'étale
+            // l'incendie : noire, haute, et qui s'étale ; le plus grand feu dresse un panache que l'on voit de toute la plaine
             const n = 0.07 + this.R() * 0.1
-            this.volants.push({ x: x + (this.R() - 0.5) * 0.9, y, z: z + (this.R() - 0.5) * 0.9, taille: 0.4, r: n, v: n * 0.95, b: n * 0.9, a: 0, a0: 0.55, graine: this.R() + 0.01, vx: 0.3 + this.R() * 0.25, vy: 1.7 + this.R() * 0.6, vz: (this.R() - 0.5) * 0.35, vie: 0, max: 3.6 + this.R() * 2, grossit: 0.3 + q * 0.17 })
+            const haut = q > 4 ? 1 : 0
+            this.volants.push({ x: x + (this.R() - 0.5) * 0.9, y, z: z + (this.R() - 0.5) * 0.9, taille: 0.4, r: n, v: n * 0.95, b: n * 0.9, a: 0, a0: 0.55 + haut * 0.07, graine: this.R() + 0.01, vx: 0.3 + this.R() * 0.25 + haut * 0.2, vy: 1.7 + haut + this.R() * 0.6, vz: (this.R() - 0.5) * 0.35, vie: 0, max: 3.6 + haut * 3 + this.R() * 2, grossit: haut ? 0.6 : 0.3 + q * 0.17 })
             continue
           }
           const g = 0.5 + this.R() * 0.2 - (b === 'forge' ? 0.2 : 0)
@@ -1105,6 +1108,28 @@ export class Scene3D {
     }
     this.tirer(ms, w, h)
   }
+  /** la vie que l'on voit aux pans et aux édifices, pendant un assaut : `pan:0`, `bat:forge` ; tout ce qui se défait la suit */
+  readonly vies = new Vies()
+  private assaut = false
+  private compterVies(s: Etat, dt: number): void {
+    const b = s.battle
+    // on repart de ce que chacun montre ; après l'assaut les comptes restent : la vue a parfois une image de retard
+    if (b && !this.assaut) this.vies.oublier()
+    this.assaut = !!b
+    if (!b) return
+    b.secteurs.forEach((q, i) => {
+      this.vies.dire(`pan:${i}`, q.max > 0 ? q.hp / q.max : 0)
+      // le mur ouvert se voit à l'instant où l'on y passe
+      if (q.breche) this.vies.porter(`pan:${i}`)
+    })
+    for (const id of BUILDING_IDS) {
+      if (id === 'remparts') continue
+      const e = s.buildings[id]
+      const max = structureMax(id, e.level) + (id === 'agora' ? hpAcropole(s.defenses?.acropole ?? 0) : 0)
+      this.vies.dire(`bat:${id}`, e.ruine ? 0 : max > 0 ? (e.hp ?? max) / max : 1)
+    }
+    this.vies.avancer(dt)
+  }
   private essais: Generator<void, void> | null = null
   /** ce qui se passe derrière le rideau : voir ouverture.ts */
   ouverture = new Ouverture('On taille la pierre…')
@@ -1147,6 +1172,7 @@ export class Scene3D {
     if (this.horloge.tic !== s.lastSeen) this.horloge = { tic: s.lastSeen, a: ms }
     const now = s.lastSeen + Math.min(400, ms - this.horloge.a)
     this.amb = ambianceDe(this.heure ?? phaseJour(now, s.createdAt, DAY_MS), s.saison, s.meteo)
+    this.compterVies(s, dt)
     this.accorder(s, dt, now)
     const tombees = this.regard.haies?.basculer(dt, !!s.battle) ?? []
     if (tombees.length) {
@@ -1169,7 +1195,7 @@ export class Scene3D {
       if (!o) continue
       if (this.pousse[b] !== undefined && this.pousse[b] < 1) this.pousse[b] = Math.min(1, this.pousse[b] + dt / 0.9)
       const u = this.pousse[b] ?? 1
-      o.montee = u < 1 && T.hauteur(T.LIEUX[b].x, T.LIEUX[b].z) < 0.5 ? 0.02 + 0.98 * (1 - (1 - u) ** 3) : 1
+      o.montee = u < 1 && T.hauteur(T.LIEUX[b].x, T.LIEUX[b].z) < 0.5 ? 0.02 + 0.98 * (1 - (1 - u) ** 3) : this.casse.tremble(b)
       const but = this.survol === b ? 0.55 : s.selected === b ? 0.4 : 0
       o.survol += (but - o.survol) * (1 - Math.exp(-dt * 12))
     }

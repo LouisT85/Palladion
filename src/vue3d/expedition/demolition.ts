@@ -1,11 +1,13 @@
 import type { VillageCible } from '../../game/expeditions'
+import type { Coup } from '../../game/types'
 import { palierDe, RUINE, type Palier } from '../cite/degats'
 import { deballer } from '../cite/relais'
 import type { Atelier } from '../cite/commun'
+import { BRAISE, couver, entamer, PLATRE, SCIURE, tressaillir, type Souffle, type Torche } from '../eclats'
 import type { File12 } from '../file'
 import { embraser, type Foyer } from '../flammes'
 import type { Maillage } from '../maillage'
-import { borne, lisse, type V3 } from '../maths'
+import { lisse, type V3 } from '../maths'
 import type { Moteur } from '../moteur'
 import type { Vies } from '../vies'
 import type { Piece } from './decor'
@@ -17,7 +19,6 @@ import { brule, delabrer, modeler, solidite, type Commande, type Etat, type Etat
  * on s'en écarte, il tombe, et la poussière cache l'échange.
  */
 type Quad = [number, number, number, number]
-type Sorte = 'lame' | 'pointe' | 'trait' | 'pierre' | 'belier' | 'torche' | 'divin'
 
 /** entre deux étapes, le temps de voir la précédente */
 const PAS = 0.38
@@ -34,20 +35,14 @@ const LASSE = 1.2
 const SEUL = 9
 const CREDIT = 2.4
 
-const PLATRE = [0.62, 0.56, 0.46]
 const POUSSIERE = [0.66, 0.6, 0.5]
 const CENDRE = [0.42, 0.38, 0.33]
-const SCIURE = [0.5, 0.38, 0.23]
-const BRAISE = [2.6, 1.1, 0.25]
 const BLANC = [1, 1, 1]
 
-export interface Prises {
+export interface Prises extends Souffle {
   m: Moteur
   vies: Vies
-  gerbe: (x: number, y: number, z: number, n: number, c: number[], g: number, taille: number, v: number) => void
   nuage: (x: number, y: number, z: number, r: number, h: number, n: number, c: number[]) => void
-  /** des morceaux qui volent : du bois, ou de la pierre */
-  ebouler: (x: number, z: number, r: number, h: number, bois: boolean, n?: number) => void
   /** un ouvrage est à terre : la carte de ce qui arrête les pas n'est plus la même autour de lui */
   tombe: (p: Piece) => void
 }
@@ -67,7 +62,7 @@ interface Suivi {
   chute: number
   feu: number
   /** là où les torches sont tombées : x, y, z, âge */
-  torches: Quad[]
+  torches: Torche[]
   secousse: number
   /** depuis qu'il est à terre */
   age: number
@@ -171,26 +166,12 @@ export class Demolition {
   }
 
   /** un coup porte sous nos yeux, au point (x, y, z) ; rend l'ouvrage qui l'a reçu, sous le nom que lui donne sa vie */
-  impact(sur: string, x: number, y: number, z: number, sorte: Sorte): string | null {
+  impact(sur: string, x: number, y: number, z: number, sorte: Coup['sorte']): string | null {
     const q = this.suivis.get(sur.replace(/^bat:/, '')) ?? this.proche(x, z)
     if (sur.startsWith('pan:') || !q) return null
     const id = `bat:${q.p.id}`
     if (q.montre === RUINE) return id
-    const { gerbe, ebouler } = this.o
-    const dur = solidite(q.p.id) === 3
-    if (sorte === 'torche') {
-      gerbe(x, y, z, 7, BRAISE, -1, 0.05, 1.6)
-      // la même torche au même endroit nourrit le feu, elle n'en allume pas un second
-      const d = q.torches.find((e) => Math.hypot(e[0] - x, e[1] - y, e[2] - z) < 0.9)
-      if (d) d[3] += 2
-      else if (q.torches.length < 4) q.torches.push([x, y, z, 0])
-      return id
-    }
-    const fort = sorte === 'belier' || sorte === 'pierre' || sorte === 'divin'
-    // la matière saute, sa poussière reste un instant dans l'air
-    gerbe(x, y, z, fort ? 6 : 2, dur ? PLATRE : SCIURE, 1, fort ? 0.5 : 0.16, fort ? 1.6 : 0.7)
-    ebouler(x, z, 0.12, Math.max(0.15, y - 0.4), !dur, fort ? 7 : 2)
-    q.secousse = Math.max(q.secousse, fort ? 1 : 0.35)
+    q.secousse = Math.max(q.secousse, entamer(this.o, q.torches, solidite(q.p.id) === 3, x, y, z, sorte))
     return id
   }
   private proche(x: number, z: number): Suivi | undefined {
@@ -262,7 +243,7 @@ export class Demolition {
     const o = this.o.m.objet(`p-${q.p.id}`)
     if (!o) return
     q.secousse = Math.max(0, q.secousse - dt * 3.2)
-    o.montee = q.secousse > 0.01 ? 1 - Math.abs(Math.sin(this.t * 46)) * q.secousse * Math.min(0.012, 0.05 / q.p.h) : 1
+    o.montee = tressaillir(q.secousse, this.t, q.p.h)
   }
   /** plus rien ne le tient : il craque, la poussière coule des plaies, et l'on recule */
   private craquer(q: Suivi): void {
@@ -338,7 +319,7 @@ export class Demolition {
 
   private *foyers(): Generator<[Suivi, readonly Foyer[], number]> {
     for (const q of this.suivis.values()) {
-      if (q.torches.length) yield [q, q.torches.map(([x, y, z, a]): Quad => [x, y, z, 0.28 + 0.5 * borne(a / 7, 0, 1)]), 1]
+      if (q.torches.length) yield [q, couver(q.torches), 1]
       if (q.etat && q.feu > 0.04 && (q.chute < CRAQUE || q.leve > 0.7)) yield [q, q.etat.foyers, q.feu]
     }
   }

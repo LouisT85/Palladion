@@ -1980,7 +1980,7 @@ export class Bataille {
     // corde tendue, l'archer attend que sa cible soit à portée, puis renonce
     if (tireur && avant < impact && l.coup >= impact - 0.02) l.coup = now < f.nextHit + 900 ? impact - 0.02 : 0.87
     if (arc && avant < impact && l.coup >= impact) this.lacher(l, proie, n)
-    else if (!tireur && !arc && avant < impact && l.coup >= impact && assiege) this.cogner(l, n)
+    else if (!tireur && !arc && avant < impact && l.coup >= impact && assiege) { this.cogner(l, n); this.o.impact?.(`pan:${f.secteur ?? 0}`, l.x, l.y + 1, l.z, f.type === 'belier' ? 'belier' : 'lame', 1) }
     // PROVISOIRE (destruction), en attendant les gestes : qui abat un ouvrage le touche du bout de l'arme
     else if (!tireur && !arc && avant < impact && l.coup >= impact && !l.sur) this.o.impact?.('bat:', l.x + Math.sin(l.lacet) * 0.75, l.y + 1 + f.seed * 0.5, l.z + Math.cos(l.lacet) * 0.75, f.seed * 5 % 1 < 0.3 ? 'torche' : 'lame', 1)
     if (l.coup >= 1) l.coup = -1

@@ -314,6 +314,20 @@ export interface Fighter {
    * couleurs, si bien que l'aide d'un allié ne se voyait que dans le rapport.
    */
   allie?: boolean
+  /**
+   * Le bâtiment auquel il s'en prend, faute d'homme à combattre : `bat:donjon`, et le
+   * centre de l'édifice. `tx`, `ty` sont alors SA place autour, le nez au mur, et `place`
+   * son rang ; une même place n'est jamais donnée deux fois.
+   */
+  vise?: { id: string; x: number; y: number }
+  /** son rang autour du bâtiment, ou le long du pan qu'il assiège */
+  place?: number
+  /** à longueur d'arme de ce qu'il frappe, et depuis quand : le premier coup attend qu'il ait levé le bras */
+  enPlace?: number
+  /** les javelots qu'il a déjà lancés : un peltaste en porte deux, et finit à la lance */
+  lances?: number
+  /** ce qu'un tireur a déjà cédé de terrain (m) : il ne rompt pas sans fin */
+  recul?: number
 }
 
 export interface Projectile {
@@ -324,8 +338,12 @@ export interface Projectile {
   y1: number
   start: number
   dur: number
+  /** un combattant, un pan `pan:0`, ou un ouvrage `bat:donjon` : le même nom que `Coup.sur` */
   targetId: string
   dmg: number
+  /** qui l'a décoché (voir `Coup.de`), et ce que c'est : flèche, balle de fronde, trait enflammé */
+  de?: string
+  sorte?: Coup['sorte']
 }
 
 /**
@@ -337,7 +355,7 @@ export interface Coup {
   /** numéro d'ordre dans la bataille : la vue ne montre chaque coup qu'une fois */
   n: number
   at: number
-  /** qui frappe : l'identifiant d'un combattant, `tour:0`, `redoute:0`, ou `dieu:zeus` */
+  /** qui frappe : l'identifiant d'un combattant, `tour:0`, `redoute:0`, `bastion`, `dieu:zeus`, ou `heros:achille` s'il n'est pas sur le terrain */
   de: string
   /** qui encaisse : un combattant, un pan de mur `pan:0`, ou un ouvrage `bat:donjon` */
   sur: string

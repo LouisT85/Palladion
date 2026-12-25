@@ -20,6 +20,7 @@ import { C, MAT, Maillage, PAS, type Teinte } from '../maillage'
 import { borne, lisse, type V3 } from '../maths'
 import { hauteur, LIEUX, ROUTES } from '../terrain'
 import type { Tache } from '../travail'
+import { concasser } from './blocs'
 import { cos, nuancer, P, PI, sin, type Decor } from './commun'
 import { caillou, chevron, eclat, SUIE, tambour, tesson } from './decombres'
 import { de } from './macon'
@@ -52,9 +53,28 @@ interface Pan {
   d: V3
   n: V3
 }
+/** où l'ouvrage est posé : une place que l'on assiège n'a ni la terre de la cité, ni ses rues, ni ses ouvriers */
+export interface Assiette {
+  x: number
+  z: number
+  /** vers où regarde sa façade */
+  lacet: number
+  hauteur: (x: number, z: number) => number
+  /** à `e` près, passe-t-on ou travaille-t-on ici ? Rien ne doit alors y traîner */
+  gene: (x: number, z: number, e: number) => boolean
+  /** d'où l'on va frapper : les plaies s'ouvrent devant ceux qui les font */
+  fronts?: readonly (readonly [number, number])[]
+  /** au moins tant de plaies : un petit ouvrage que l'on assiège se défait de partout, et dès les premiers coups */
+  plaies?: number
+  /** les pièces qui portent un toit rond : de l'égout au faîte ; un toit droit donne les siennes tout seul */
+  chevrons?: readonly (readonly [V3, V3])[]
+}
 /** l'édifice intact, reconnu une fois pour toutes */
-export interface Releve {
-  id: BuildingId
+export interface Releve<K extends string = BuildingId> {
+  id: K
+  lieu: Assiette
+  /** la cote de la terre sous lui */
+  base: number
   decor: Decor
   m: Maillage
   /** composant de chaque sommet */
@@ -135,8 +155,8 @@ const case_ = (l: { x: number; z: number }, x: number, z: number): number => {
   return i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i
 }
 /** la hauteur à laquelle on pose ses gravats ; -9 là où il n'y a que de l'eau */
-export function solDe(r: Releve, x: number, z: number): number {
-  const k = case_(LIEUX[r.id], x, z)
+export function solDe(r: Releve<string>, x: number, z: number): number {
+  const k = case_(r.lieu, x, z)
   return k < 0 ? -9 : r.sol[k]
 }
 
@@ -147,9 +167,19 @@ const vues = (m: Maillage) => {
 
 // ── reconnaître l'ouvrage ────────────────────────────────────────────────────
 
-export function* relever(id: BuildingId, decor: Decor, niveau: number): Generator<void, Releve> {
+/** un édifice de la cité, à sa place : ses rues et ses ateliers restent libres */
+const chezNous = (id: BuildingId, d: Decor): Assiette => ({
+  ...LIEUX[id],
+  hauteur,
+  gene: (x, z, e) =>
+    ROUTES.some((l) => l.some((p, i) => i > 0 && distance(x, z, l[i - 1], p) < 0.8 + e)) ||
+    d.taches.some((t) => trajets(t).some(([a, b]) => distance(x, z, a, b) < 0.45 + e)) ||
+    d.postes.some((p) => Math.hypot(p[0] - x, p[2] - z) < 0.5 + e),
+})
+export function relever(id: BuildingId, decor: Decor, niveau: number): Generator<void, Releve>
+export function relever<K extends string>(id: K, decor: Decor, niveau: number, l: Assiette): Generator<void, Releve<K>>
+export function* relever(id: string, decor: Decor, niveau: number, l: Assiette = chezNous(id as BuildingId, decor)): Generator<void, Releve<string>> {
   const { m } = decor
-  const l = LIEUX[id]
   const { o, f } = vues(m)
   const nt = m.idx.length
   // les sommets qui se touchent ne font qu'un : on retrouve les morceaux d'un seul tenant
@@ -219,12 +249,12 @@ export function* relever(id: BuildingId, decor: Decor, niveau: number): Generato
   const couvert = new Uint8Array(N * N)
   for (let j = 0; j < N; j++) {
     for (let i = 0; i < N; i++) {
-      const h = hauteur(l.x + (i - N / 2 + 0.5) * G, l.z + (j - N / 2 + 0.5) * G)
+      const h = l.hauteur(l.x + (i - N / 2 + 0.5) * G, l.z + (j - N / 2 + 0.5) * G)
       sol[j * N + i] = h < -0.25 ? -9 : h
     }
     if (j % 6 === 0) yield
   }
-  const base = Math.max(0, hauteur(l.x, l.z))
+  const base = Math.max(0, l.hauteur(l.x, l.z))
   const pans: Pan[] = []
   // de quoi tirer au sort les points frappés, à proportion de ce qu'ils offrent
   type Point = { x: number; y: number; z: number; n: V3; aire: number; toit: boolean; mat: number }
@@ -258,7 +288,8 @@ export function* relever(id: BuildingId, decor: Decor, niveau: number): Generato
           if (k < 0) continue
           if (toit) couvert[k] = 1
           else if (plancher) couvert[k] ||= 2
-          else if (aire > 0.06) sol[k] = Math.max(sol[k], A[1] + (uy * i + vy * j) / s)
+          // une arase, un rondin : des gravats n'y tiennent pas
+          else if (aire > 0.06 && !(l.plaies && d / Math.max(Math.hypot(ux, uz), Math.hypot(vx, vz), Math.hypot(vx - ux, vz - uz)) < 0.3)) sol[k] = Math.max(sol[k], A[1] + (uy * i + vy * j) / s)
         }
     }
     if (MURS.includes(mat) || COUVERTS.includes(mat)) haut = Math.max(haut, ym - base)
@@ -270,13 +301,14 @@ export function* relever(id: BuildingId, decor: Decor, niveau: number): Generato
     if (grand || (aire > 0.03 && ym > base + 0.9 && mat !== MAT.ROCHE && mat !== MAT.FEUILLE && t % 5 === 0)) {
       const face = nn[0] * facade[0] + nn[2] * facade[2]
       const g: Point = { x: 0, y: 0, z: 0, n: nn, aire: aire * (toit ? 1 : face > 0.5 ? 2.2 : 1), toit, mat }
-      ;(grand ? cibles : menues).push(g)
-      // un point au hasard du triangle, mais toujours le même
-      let [u, v] = [de(t, 3), de(t, 4)]
-      if (u + v > 1) [u, v] = [1 - u, 1 - v]
-      g.x = A[0] + ux * u + vx * v
-      g.y = A[1] + uy * u + vy * v
-      g.z = A[2] + uz * u + vz * v
+      // un point au hasard du triangle, mais toujours le même ; un grand pan que l'on assiège en offre plusieurs
+      const de_ = l.fronts && grand ? borne(Math.round(aire / 1.6), 1, 9) : 1
+      g.aire /= de_
+      for (let e = 0; e < de_; e++) {
+        let [u, v] = [de(t, 3 + e * 7), de(t, 4 + e * 7)]
+        if (u + v > 1) [u, v] = [1 - u, 1 - v]
+        ;(grand ? cibles : menues).push({ ...g, x: A[0] + ux * u + vx * v, y: A[1] + uy * u + vy * v, z: A[2] + uz * u + vz * v })
+      }
     }
   }
   for (let c = 0; c < n; c++) {
@@ -300,32 +332,33 @@ export function* relever(id: BuildingId, decor: Decor, niveau: number): Generato
   const coups: Coup[] = []
   if (cibles.length < 6) cibles = cibles.concat(menues)
   const aire = couvert.reduce((a, b) => a + (b === 1 ? 1 : 0), 0) * G * G
-  const nb = cibles.length ? borne(Math.round(aire / 11), 3, 10) : 0
-  const ampleur = borne(Math.sqrt(aire) / 8, 0.8, 1.35)
+  const nb = cibles.length ? borne(Math.round(aire / 11), l.plaies ?? 3, 10) : 0
+  const ampleur = borne(Math.sqrt(aire) / 8, 0.8, 1.35) * (l.plaies ? 0.72 : 1)
   for (let i = 0; i < nb; i++) {
     const veut = i % 5 !== 1 && i % 5 !== 3
     const l0 = cibles.filter((q) => q.toit === veut)
     const choix = l0.length ? l0 : cibles
     const total = choix.reduce((a, q) => a + q.aire, 0)
     let mieux = choix[0]
-    let score = -1
-    for (let k = 0; k < 8; k++) {
+    let score = -Infinity
+    const front = l.fronts?.length ? l.fronts[i % l.fronts.length] : null
+    for (let k = 0; k < (front ? 16 : 8); k++) {
       let u = R() * total
       const q = choix.find((q) => (u -= q.aire) <= 0) ?? choix[0]
-      const ecart = Math.min(6, ...coups.map((e) => Math.hypot(e.x - q.x, (e.y - q.y) * 0.5, e.z - q.z)))
+      const ecart = Math.min(6, ...coups.map((e) => Math.hypot(e.x - q.x, (e.y - q.y) * 0.5, e.z - q.z))) - (front ? Math.hypot(front[0] - q.x, front[1] - q.z) * 1.5 + (q.toit ? 0 : Math.abs(q.y - base - 1.9)) : 0)
       if (ecart > score) [score, mieux] = [ecart, q]
     }
-    coups.push({ x: mieux.x, y: mieux.y, z: mieux.z, t: 0.45 + (i / nb) * 1.35, g: ampleur * (0.85 + R() * 0.35), nx: mieux.toit ? 0 : mieux.n[0], nz: mieux.toit ? 0 : mieux.n[2], toit: mieux.toit, mat: mieux.mat })
+    coups.push({ x: mieux.x, y: mieux.y, z: mieux.z, t: (l.plaies ? 0.2 : 0.45) + (i / nb) * (l.plaies ? 1.6 : 1.35), g: ampleur * (0.85 + R() * 0.35), nx: mieux.toit ? 0 : mieux.n[0], nz: mieux.toit ? 0 : mieux.n[2], toit: mieux.toit, mat: mieux.mat })
     yield
   }
-  return { id, decor, m, de: deQui, corps, coups, pans, sol, couvert, haut, graine, leger: niveau === 1, maconne: niveau >= 3, chutes: new Float32Array(m.n).fill(NaN) }
+  return { id, lieu: l, base, decor, m, de: deQui, corps, coups, pans, sol, couvert, haut, graine, leger: niveau === 1, maconne: niveau >= 3, chutes: new Float32Array(m.n).fill(NaN) }
 }
 
 /**
  * Le palier auquel la matière tombe en ce point. Au-dessus d'un coup, seule la
  * distance à plat compte : ce qui n'est plus porté tombe avec le reste.
  */
-function chute(r: Releve, x: number, y: number, z: number, lisse = false): number {
+function chute(r: Releve<string>, x: number, y: number, z: number, lisse = false): number {
   let t = 9
   for (const c of r.coups) {
     const [dx, dy, dz] = [x - c.x, y < c.y ? c.y - y : 0, z - c.z]
@@ -337,14 +370,12 @@ function chute(r: Releve, x: number, y: number, z: number, lisse = false): numbe
   return t + (lisse ? 0 : (grain(x * 2.3 + 7, y * 2.3, z * 2.3) - 0.5) * 0.5 + (grain(x * 6, y * 6 + 3, z * 6) - 0.5) * 0.2) + (pied < 1 ? (1 - Math.max(0, pied)) * 2.2 : 0)
 }
 // on relit toujours la mémoire, même au premier calcul : elle arrondit, et une ruine doit renaître au bit près
-const chuteDe = (r: Releve, i: number, x: number, y: number, z: number): number => {
+const chuteDe = (r: Releve<string>, i: number, x: number, y: number, z: number): number => {
   if (Number.isNaN(r.chutes[i])) r.chutes[i] = chute(r, x, y, z)
   return r.chutes[i]
 }
 /** le sol qui porte l'ouvrage ici : la terre, ou le haut d'un soubassement */
-const pose = (r: Releve, x: number, z: number): number => Math.max(solDeBase(r), solDe(r, x, z))
-const solDeBase = (r: Releve): number => Math.max(0, hauteurs[r.id] ?? (hauteurs[r.id] = hauteur(LIEUX[r.id].x, LIEUX[r.id].z)))
-const hauteurs: Partial<Record<BuildingId, number>> = {}
+const pose = (r: Releve<string>, x: number, z: number): number => Math.max(r.base, solDe(r, x, z))
 
 /** par cases d'une demi-unité : jusqu'à quel palier il y reste de la matière, et celui où elle n'est plus portée par rien */
 interface Tient {
@@ -352,16 +383,16 @@ interface Tient {
   lache: Uint8Array
 }
 const NY = 40
-const cube = (r: Releve, x: number, y: number, z: number): number => {
-  const c = case_(LIEUX[r.id], x, z)
-  const h = Math.floor((y - solDeBase(r)) / G) + 4
+const cube = (r: Releve<string>, x: number, y: number, z: number): number => {
+  const c = case_(r.lieu, x, z)
+  const h = Math.floor((y - r.base) / G) + 4
   return c < 0 || h < 0 || h >= NY ? -1 : h * N * N + c
 }
 /**
  * Rien ne flotte : à chaque palier on part du sol et l'on remonte de proche en
  * proche dans ce qui reste ; ce qu'on n'atteint pas tombe avec ce qui le portait.
  */
-function* porter(r: Releve): Generator<void, Tient> {
+function* porter(r: Releve<string>): Generator<void, Tient> {
   const { m, corps } = r
   const { o, f } = vues(m)
   const B = corps.boite
@@ -407,7 +438,7 @@ function* porter(r: Releve): Generator<void, Tient> {
         const [x, y, z] = [0, 1, 2].map((q) => f[a + q] + (f[b + q] - f[a + q]) * u + (f[d + q] - f[a + q]) * v)
         // aux trois coins, le sommet le sait peut-être déjà
         const coin = i === s ? t + 1 : j === s ? t + 2 : i + j === 0 ? t : -1
-        mettre(x, y, z, g === GENRE.SOCLE ? 9 : (g === GENRE.ATOME ? blocs[c] : coin < 0 ? chute(r, x, y, z) : chuteDe(r, m.idx[coin], x, y, z)) + TENUES(mat), g === GENRE.SOCLE && B[k + 1] < solDeBase(r) + 1, g === GENRE.ATOME)
+        mettre(x, y, z, g === GENRE.SOCLE ? 9 : (g === GENRE.ATOME ? blocs[c] : coin < 0 ? chute(r, x, y, z) : chuteDe(r, m.idx[coin], x, y, z)) + TENUES(mat), g === GENRE.SOCLE && B[k + 1] < r.base + 1, g === GENRE.ATOME)
         if ((travail += 1) > 350) {
           travail = 0
           yield
@@ -449,7 +480,7 @@ function* porter(r: Releve): Generator<void, Tient> {
   return { reste, lache }
 }
 /** le premier appui sous un point, pour qu'une flamme ne brûle pas dans le vide */
-function appui(r: Releve, n: number, x: number, y: number, z: number): number {
+function appui(r: Releve<string>, n: number, x: number, y: number, z: number): number {
   const t = r.tient!
   const bas = solDe(r, x, z)
   for (let h = y; h > bas + 0.3; h -= G) {
@@ -459,16 +490,18 @@ function appui(r: Releve, n: number, x: number, y: number, z: number): number {
   return bas
 }
 
+/** de ce que l'on a pris d'assaut, il reste peu de chose ; d'un donjon, un moignon plus haut que les maisons */
+const moignon = (r: Releve<string>): number => Math.max(borne(r.haut, 3, 6) * 0.6, r.haut * 0.42)
 /** l'arase d'une ruine : des murs rongés, quelques pans qui résistent */
-function arase(r: Releve, x: number, z: number): number {
+function arase(r: Releve<string>, x: number, z: number): number {
   const g = grain(x * 0.75 + 11, r.graine, z * 0.75)
-  return 0.5 + Math.pow(g, 2.2) * borne(r.haut, 3, 7) * 0.95 + (grain(x * 2.6, 5, z * 2.6) - 0.5) * 0.5
+  return 0.5 + Math.pow(g, 2.2) * (r.lieu.plaies ? moignon(r) : borne(r.haut, 3, 7) * 0.95) + (grain(x * 2.6, 5, z * 2.6) - 0.5) * 0.5
 }
 
 /** celle d'un mur de pierre : plus ample, pour qu'il descende en escalier au lieu de finir en cornes */
-function crete(r: Releve, x: number, z: number): number {
+function crete(r: Releve<string>, x: number, z: number): number {
   const g = grain(x * 0.34 + 11, r.graine, z * 0.34)
-  return 0.6 + Math.pow(g, 1.9) * borne(r.haut, 3, 6) * 0.95
+  return 0.6 + Math.pow(g, 1.9) * (r.lieu.plaies ? moignon(r) : borne(r.haut, 3, 6) * 0.95)
 }
 
 // ── l'appareil : où passent les joints ───────────────────────────────────────
@@ -508,7 +541,7 @@ function appareiller(large: number, h: number, decale: (l: number) => number, ec
 }
 const TAILLE = appareiller(1.05, 0.52, (l) => tirer(l, 0, 8, 1, 3) * 0.9 + (((l % 2) + 2) % 2) * 0.5, (k, l) => (tirer(k, l, 4, 8, 4) - 0.5) * 0.5)
 const TOUT_VENANT = appareiller(0.52, 0.36, (l) => (((l % 2) + 2) % 2) * 0.5 + hacher(l, 31, 0) * 0.3, (k, l) => (hacher(k, l, 32) - 0.5) * 0.5)
-const appareilDe = (r: Releve, mat: number): Appareil | null => (mat === MAT.PIERRE || mat === MAT.MARBRE ? TAILLE : mat === MAT.MOELLON || (mat === MAT.ENDUIT && r.maconne) ? TOUT_VENANT : null)
+const appareilDe = (r: Releve<string>, mat: number): Appareil | null => (mat === MAT.PIERRE || mat === MAT.MARBRE ? TAILLE : mat === MAT.MOELLON || (mat === MAT.ENDUIT && r.maconne) ? TOUT_VENANT : null)
 
 const TENUES = (mat: number): number => (MURS.includes(mat) ? TENUE : mat === MAT.BOIS ? 0.15 : mat === MAT.TISSU ? -0.25 : 0)
 
@@ -560,12 +593,12 @@ function trancher(p: S[], seuil: number, dessus: boolean, l: Aretes): { p: S[]; 
 }
 
 /** l'ouvrage au palier `n` */
-export function* abimer(r: Releve, n: Palier): Generator<void, Abime> {
+export function* abimer(r: Releve<string>, n: Palier): Generator<void, Abime> {
   const { m, corps, decor } = r
   const { lache } = (r.tient ??= yield* porter(r))
   const { o, f, w, s } = vues(m)
   const B = corps.boite
-  const base = solDeBase(r)
+  const { base } = r
   const ruine = n === RUINE
   const seuil = Math.min(n, 3)
   const neuf = new Maillage(r.graine)
@@ -927,38 +960,40 @@ export function* abimer(r: Releve, n: Palier): Generator<void, Abime> {
       const k = cube(r, x, y + d, z)
       return k >= 0 && reste[k] >= seuil && lache[k] > seuil
     })
+  const poutrelle = (f: (k: number) => V3, r0: number, cle: number, i: number) => {
+    const M = 8
+    const vals = Array.from({ length: M + 1 }, (_, k) => {
+      const p = f(k / M)
+      const c = cube(r, ...p)
+      return c >= 0 && lache[c] <= seuil ? -3 : chute(r, ...p) - seuil
+    })
+    if (Math.min(...vals) > 0.25) return
+    // de ce que l'on assiège, la carcasse tient longtemps après le toit
+    const tient = 0.45 + de(cle, i) * 0.8 + (r.lieu.plaies ? 0.7 : 0)
+    for (let k = 0; k < M; ) {
+      if (vals[k] + tient < 0) {
+        k++
+        continue
+      }
+      let j = k
+      while (j < M && vals[j + 1] + tient >= 0) j++
+      // un tronçon que ni mur ni couverture ne touche plus est tombé lui aussi
+      let tenu = false
+      for (let q = k; q <= j && !tenu; q++) tenu = porte(f(q / M))
+      if (j > k && tenu) bois.poutre(f(k / M), f(j / M), r0, MAT.BOIS, n >= 3 && Math.min(vals[k], vals[j]) < 0 ? nuancer(SUIE, 1 + de(cle, 4)) : nuancer(C.bois, 0.75 + de(cle, 5) * 0.3), 5)
+      k = j + 1
+    }
+  }
   for (const [i, p] of r.pans.entries()) {
     if (ruine) break
     const large = Math.hypot(p.b[0] - p.a[0], p.b[2] - p.a[2])
     const nb = Math.max(2, Math.round(large / 0.52))
     const point = (u: number, v: number): V3 => [0, 1, 2].map((k) => (p.a[k] + (p.b[k] - p.a[k]) * u) * (1 - v) + (p.d[k] + (p.c[k] - p.d[k]) * u) * v - p.n[k] * 0.09) as V3
-    const poutrelle = (f: (k: number) => V3, r0: number, cle: number) => {
-      const M = 8
-      const vals = Array.from({ length: M + 1 }, (_, k) => {
-        const p = f(k / M)
-        const c = cube(r, ...p)
-        return c >= 0 && lache[c] <= seuil ? -3 : chute(r, ...p) - seuil
-      })
-      if (Math.min(...vals) > 0.25) return
-      const tient = 0.45 + de(cle, i) * 0.8
-      for (let k = 0; k < M; ) {
-        if (vals[k] + tient < 0) {
-          k++
-          continue
-        }
-        let j = k
-        while (j < M && vals[j + 1] + tient >= 0) j++
-        // un tronçon que ni mur ni couverture ne touche plus est tombé lui aussi
-        let tenu = false
-        for (let q = k; q <= j && !tenu; q++) tenu = porte(f(q / M))
-        if (j > k && tenu) bois.poutre(f(k / M), f(j / M), r0, MAT.BOIS, n >= 3 && Math.min(vals[k], vals[j]) < 0 ? nuancer(SUIE, 1 + de(cle, 4)) : nuancer(C.bois, 0.75 + de(cle, 5) * 0.3), 5)
-        k = j + 1
-      }
-    }
-    for (let k = 0; k < nb; k++) poutrelle((v) => point((k + 0.5) / nb, v), 0.05, k)
-    for (const v of [0.3, 0.68]) poutrelle((u) => point(u, v), 0.062, 40 + v * 10)
+    for (let k = 0; k < nb; k++) poutrelle((v) => point((k + 0.5) / nb, v), 0.05, k, i)
+    for (const v of [0.3, 0.68]) poutrelle((u) => point(u, v), 0.062, 40 + v * 10, i)
     yield
   }
+  if (!ruine) for (const [k, [bas, faite]] of (r.lieu.chevrons ?? []).entries()) poutrelle((v) => [0, 1, 2].map((q) => bas[q] + (faite[q] - bas[q]) * v) as V3, 0.055, k, 90)
 
   // ── ce qui est tombé ──
   const tas = new Maillage(r.graine + 2)
@@ -968,7 +1003,7 @@ export function* abimer(r: Releve, n: Palier): Generator<void, Abime> {
   else yield* joncher(r, n, tas, foyers)
   for (const c of r.coups) if (n >= 3 || c.t < n) impacts.push([c.x, c.y, c.z, c.g * Math.max(0.3, seuil - c.t)])
   // les fûts rompus gisent au pied de leur souche
-  const l = LIEUX[r.id]
+  const l = r.lieu
   if (n >= 2)
     for (let c = 0; c < corps.n; c++) {
       const k = c * 6
@@ -994,6 +1029,8 @@ export function* abimer(r: Releve, n: Palier): Generator<void, Abime> {
     yield
   }
   neuf.oriente = true
+  // la prochaine étape est la chute : il se brisera en blocs
+  if (n === 3) yield* concasser(neuf)
   yield* appreter(neuf)
   const sert = n < 2
   return { palier: n, m: neuf, tas, feux: sert ? decor.feux : [], fumees: sert ? decor.fumees : [], foyers, impacts }
@@ -1019,13 +1056,13 @@ export function* appreter(m: Maillage): Generator<void, void> {
   m.appret = { boite, idx }
 }
 
-function couleurDe(o: Uint8Array, r: Releve, c: number): Teinte {
+function couleurDe(o: Uint8Array, r: Releve<string>, c: number): Teinte {
   const i = r.de.indexOf(c) * PAS
   return [o[i + 16], o[i + 17], o[i + 18]]
 }
 
 /** les volets que le choc a dégondés penchent, chacun de son côté */
-function* pendre(r: Releve, carte: Int32Array, neuf: Maillage, sort: Float32Array): Generator<void> {
+function* pendre(r: Releve<string>, carte: Int32Array, neuf: Maillage, sort: Float32Array): Generator<void> {
   const { o, f } = vues(r.m)
   const B = r.corps.boite
   const { o: no } = vues(neuf)
@@ -1060,14 +1097,16 @@ const distance = (x: number, z: number, [ax, az]: readonly [number, number], [bx
 }
 const trajets = (t: Tache): [readonly [number, number], readonly [number, number]][] => t.map((e, i) => [[e.p[0], e.p[2]], [t[(i + 1) % t.length].p[0], t[(i + 1) % t.length].p[2]]])
 /** là où l'on passe et où l'on travaille, rien ne traîne */
-function gene(r: Releve, x: number, z: number, e: number): boolean {
-  return (
-    ROUTES.some((l) => l.some((p, i) => i > 0 && distance(x, z, l[i - 1], p) < 0.8 + e)) ||
-    r.decor.taches.some((t) => trajets(t).some(([a, b]) => distance(x, z, a, b) < 0.45 + e)) ||
-    r.decor.postes.some((p) => Math.hypot(p[0] - x, p[2] - z) < 0.5 + e)
-  )
-}
+const gene = (r: Releve<string>, x: number, z: number, e: number): boolean => r.lieu.gene(x, z, e)
 
+/** un bout de toile retombé en deux plis */
+function lambeau(m: Maillage, x: number, y: number, z: number, l: number, t: Teinte, cle: number): void {
+  const a = de(cle, 14) * 6.28
+  const p = (u: number, v: number, h: number): V3 => [x + (cos(a) * u - sin(a) * v) * l, y + h * l, z + (sin(a) * u + cos(a) * v) * l]
+  const h = 0.12 + de(cle, 15) * 0.3
+  m.quad(p(-1, 0.6, 0.02), p(0, 0.75, h), p(0.1, -0.6, h * 0.8), p(-0.8, -0.7, 0.02), MAT.TISSU, t)
+  m.quad(p(0, 0.75, h), p(0.9, 0.5, 0.02), p(1, -0.4, 0.02), p(0.1, -0.6, h * 0.8), MAT.TISSU, nuancer(t, 0.82))
+}
 /** un morceau de ce dont l'édifice est fait */
 function morceau(m: Maillage, x: number, y: number, z: number, taille: number, c: Pick<Coup, 'toit' | 'mat'>, cle: number, noir: number): void {
   const q = de(cle, 11)
@@ -1075,7 +1114,10 @@ function morceau(m: Maillage, x: number, y: number, z: number, taille: number, c
   if (c.toit && q < 0.62) {
     if (c.mat === MAT.TUILE) tesson(m, x, y, z, 0.16 + taille * 0.5, g(nuancer(C.toit, 0.7 + de(cle, 12) * 0.5)), cle)
     else eclat(m, x, y, z, 0.3 + taille, MAT.CHAUME, g(nuancer(C.chaume, 0.6 + de(cle, 12) * 0.4)), cle)
-  } else if (q > 0.88) eclat(m, x, y, z, 0.35 + taille * 1.5, MAT.BOIS, g(nuancer(C.bois, 0.6 + de(cle, 12) * 0.5)), cle)
+  } else if (q > 0.88 || c.mat === MAT.BOIS || (c.mat === MAT.TISSU && q > 0.5)) eclat(m, x, y, z, 0.35 + taille * 1.5, MAT.BOIS, g(nuancer(C.bois, 0.6 + de(cle, 12) * 0.5)), cle)
+  else if (c.mat === MAT.UNI) tesson(m, x, y, z, 0.12 + taille * 0.6, g(nuancer(C.argile, 0.7 + de(cle, 12) * 0.5)), cle)
+  // de la toile il reste des lambeaux
+  else if (c.mat === MAT.TISSU) lambeau(m, x, y, z, 0.2 + taille * 1.3, g(nuancer([152, 116, 78], 0.6 + de(cle, 12) * 0.45)), cle)
   else {
     const mur = c.toit || c.mat === MAT.ENDUIT ? MAT.MOELLON : c.mat
     caillou(m, x, y, z, taille, mur === MAT.MOELLON ? MAT.ENDUIT : mur, g(nuancer(mur === MAT.MOELLON ? [158, 138, 108] : mur === MAT.MARBRE ? P.marbre : C.pierreClaire, 0.7 + de(cle, 13) * 0.35)), cle)
@@ -1140,7 +1182,7 @@ const GRAVOIS: Teinte = [160, 144, 118]
 const CENDRE: Teinte = [104, 90, 74]
 
 /** au pied de chaque coup, ce qu'il a fait tomber : le tas grossit d'un palier à l'autre, sans rien déplacer */
-function* joncher(r: Releve, n: number, m: Maillage, foyers: Abime['foyers']): Generator<void> {
+function* joncher(r: Releve<string>, n: number, m: Maillage, foyers: Abime['foyers']): Generator<void> {
   for (const [i, c] of r.coups.entries()) {
     const ro = (n - c.t) * c.g
     if (ro < 0.12) continue
@@ -1179,8 +1221,8 @@ function* joncher(r: Releve, n: number, m: Maillage, foyers: Abime['foyers']): G
 }
 
 /** l'édifice entier est à terre : une nappe de gravats épouse son plan, d'où sortent blocs et poutres calcinées */
-function* ensevelir(r: Releve, m: Maillage, foyers: Abime['foyers']): Generator<void> {
-  const l = LIEUX[r.id]
+function* ensevelir(r: Releve<string>, m: Maillage, foyers: Abime['foyers']): Generator<void> {
+  const l = r.lieu
   const plein = (i: number, j: number) => (i < 0 || j < 0 || i >= N || j >= N ? 0 : r.couvert[j * N + i] ? 1 : 0)
   const H = new Float32Array(N * N)
   const jonche = new Uint8Array(N * N)
@@ -1286,7 +1328,7 @@ function* ensevelir(r: Releve, m: Maillage, foyers: Abime['foyers']): Generator<
 // ── les réparations ──────────────────────────────────────────────────────────
 
 /** en paix, on étaie ce qui penche, on dresse l'échelle, on trie les pierres */
-export function etayer(r: Releve, n: Palier): Maillage {
+export function etayer(r: Releve<string>, n: Palier): Maillage {
   const m = new Maillage(r.graine + 5)
   let echelle = false
   for (const [i, c] of r.coups.entries()) {

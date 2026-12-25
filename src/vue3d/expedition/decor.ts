@@ -6,7 +6,7 @@ import { Atelier, cos, nuancer, P, PI, sin, tourCarree } from '../cite/commun'
 import { caillou, chevron, eclat, SUIE, tesson } from '../cite/decombres'
 import { logis, temple, type Genre } from '../cite/ville'
 import { coiffe } from '../chaume'
-import { C, hex, MAT, type Teinte } from '../maillage'
+import { C, hex, MAT, PAS, type Teinte } from '../maillage'
 import type { V3 } from '../maths'
 import type { Saison3D } from '../plantes'
 import { echouer, parer, type Gabarit } from './cours'
@@ -20,8 +20,11 @@ import { auLarge, lit, versMonde, type Emprise, type Terrain } from './site'
 export interface Piece extends Emprise {
   id: string
   h: number
+  lacet: number
   debout: (a: Atelier) => void
   ruine: (a: Atelier) => void
+  /** les bêtes n'attendent pas le premier coup : ce qu'il reste quand elles ont filé */
+  quitte?: (a: Atelier) => void
 }
 export interface Bourg {
   pieces: Piece[]
@@ -223,14 +226,14 @@ const hutteRuine = (r: number) => (a: Atelier) => {
   for (let i = 0; i < 5; i++) m.sphere((m.rnd() - 0.5) * r, 0.05, (m.rnd() - 0.5) * r, 0.7, MAT.CHAUME, nuancer(C.chaume, 0.42), 9, 0.3)
   charpente(a, r * 2, r * 2, 0.8, 8)
 }
-function enclos(a: Atelier): void {
+function enclos(a: Atelier, betes = true): void {
   a.cloture([[-1.9, -1.6], [1.9, -1.6], [1.9, 1.6], [0.6, 1.6]])
   a.cloture([[-0.6, 1.6], [-1.9, 1.6], [-1.9, -1.6]])
   const { m } = a
   m.boite(-0.9, 0, -1, 1.2, 0.3, 0.45, MAT.BOIS, C.bois)
   m.sphere(1.1, 0.1, -0.9, 0.55, MAT.CHAUME, C.chaume, 9, 0.5)
   // les chèvres
-  for (const [x, z, l, t] of [[-0.6, 0.3, 0.6, C.creme], [0.7, 0.2, -1.1, C.boisSombre], [0.1, -0.6, 2.4, C.boisClair]] as [number, number, number, Teinte][])
+  if (betes) for (const [x, z, l, t] of [[-0.6, 0.3, 0.6, C.creme], [0.7, 0.2, -1.1, C.boisSombre], [0.1, -0.6, 2.4, C.boisClair]] as [number, number, number, Teinte][])
     a.dans(x, 0, z, l, () => {
       m.sphere(0, 0.42, 0, 0.17, MAT.CHAUME, t, 9, 0.16)
       m.sphere(0, 0.43, -0.16, 0.16, MAT.CHAUME, t, 9, 0.15)
@@ -373,7 +376,10 @@ const tourBoisRuine = (a: Atelier) => {
   const { m } = a
   for (const [x, z, y] of [[-1, -1, 2.3], [1, -1, 1.2], [1, 1, 0.8], [-1, 1, 1.7]]) m.poutre([x * 1.6, -0.2, z * 1.6], [x * 1.5, y, z * 1.5], 0.16, MAT.BOIS, SUIE, 8, 0.1)
   // la guérite est tombée d'un bloc à côté de ses mâts
-  m.pavillon(1.1, 0.1, 1.2, 2.2, 2.2, 0.8, MAT.CHAUME, nuancer(C.chaume, 0.45), 0.3)
+  const n0 = m.n
+  m.pavillon(1.1, 0.1, 1.2, 2.2, 2.2, 0.8, MAT.CHAUME, C.chaume, 0.3)
+  const b = m.tampon()
+  for (let i = n0; i < m.n; i++) for (let k = 16; k < 19; k++) b[i * PAS + k] *= 0.36
   gravats(a, 3.6, 3.6, 34, MAT.BOIS, C.bois, 0.3)
   // la route de la porte passe au pied : la charpente ne s'y couche pas
   charpente(a, 2.8, 2.8, 1.5, 12, 2)
@@ -575,7 +581,7 @@ const FORMES: Record<VillageCible['decor'], Record<string, Forme>> = {
     'grande-hutte': [3.7, 5.6, 1, rond(3.2, 2.3), hutteRuine(3.2)],
     'hutte-o': [2.6, 4.2, 0.9, rond(2.1, 1.8), hutteRuine(2.1)],
     'hutte-e': [2.5, 4, 0.2, rond(2, 1.75), hutteRuine(2)],
-    enclos: [2.3, 1, 0, enclos, (a) => (a.cloture([[-1.9, -1.6], [0.4, -1.6]]), a.cloture([[1.9, 0.2], [1.9, 1.6]]), tasRuine(1.5, C.chaume)(a))],
+    enclos: [2.3, 1, 0, (a) => enclos(a), (a) => (a.cloture([[-1.9, -1.6], [0.4, -1.6]]), a.cloture([[1.9, 0.2], [1.9, 1.6]]), tasRuine(1.5, C.chaume)(a))],
     butin: [1.6, 1.2, -0.3, reserves, tasRuine(1.4, C.chaume)],
   },
   comptoir: {
@@ -862,7 +868,7 @@ export function bourgDe(v: VillageCible): Bourg {
     const [x, z] = versMonde(o.x, o.y)
     const [r, h, lacet, debout, ruine] = F[o.id]
     const poser = (f: (a: Atelier) => void) => (a: Atelier) => a.dans(x, 0, z, lacet, () => f(a))
-    return { id: o.id, x, z, r, h, debout: poser(debout), ruine: poser(ruine) }
+    return { id: o.id, x, z, r, h, lacet, debout: poser(debout), ruine: poser(ruine), quitte: o.id === 'enclos' ? poser((a) => enclos(a, false)) : undefined }
   })
   const grands = VOISINS[v.decor]
   const voisins = [...grands, ...habiter(v.decor, [...pieces, ...grands.map(([x, z, r]) => ({ x, z, r })), ...ARBRES[v.decor].map(([, x, z]) => ({ x, z, r: 0.6 }))])]

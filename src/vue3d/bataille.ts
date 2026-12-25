@@ -121,6 +121,8 @@ export interface Outillage {
   logis?: () => Logis
   /** un coup vient de porter, à l'écran, sur un pan (`pan:0`) ou un ouvrage (`bat:donjon`) : où, comment, et la part de sa vie qu'il coûte ; `bat:` tout court quand le moteur ne nomme pas ses coups */
   impact?: (sur: string, x: number, y: number, z: number, sorte: Coup['sorte'], part: number) => void
+  /** ce qui craque et va tomber : on s'en écarte */
+  perils?: () => readonly { x: number; z: number; r: number }[]
   /** ce point est-il sous les yeux du joueur ? Nul ne disparaît tant qu'on le regarde. */
   cadre?: (x: number, y: number, z: number) => boolean
 }
@@ -880,6 +882,7 @@ export class Bataille {
       } else if (l.descente) this.descendre(l, n, dt)
       else {
         let [gx, gz] = this.but(b, l, n)
+        for (const q of this.o.perils?.() ?? []) if (Math.hypot(gx - q.x, gz - q.z) < q.r) { const a = Math.atan2(l.z - q.z, l.x - q.x); [gx, gz] = [q.x + Math.cos(a) * q.r, q.z + Math.sin(a) * q.r] }
         const c = this.duels.champions
         if (c && !c.a_(l)) {
           // on fait cercle : nul ne se mêle du combat des chefs
@@ -2835,14 +2838,14 @@ export class Bataille {
     }
   }
   /** un édifice s'abat sur lui-même */
-  ebouler(x: number, z: number, r: number, h: number, bois = false): void {
-    for (let i = 0; i < 26; i++) {
+  ebouler(x: number, z: number, r: number, h: number, bois = false, n = 26): void {
+    for (let i = 0; i < n; i++) {
       const a = this.R() * TAU
       const d = Math.sqrt(this.R()) * r
       const v = 0.6 + this.R() * 1.8
       this.eclats.push({ x: x + Math.cos(a) * d, y: 0.4 + this.R() * h, z: z + Math.sin(a) * d, vx: Math.cos(a) * v, vy: this.R() * 1.8, vz: Math.sin(a) * v, lacet: this.R() * TAU, roule: this.R() * 0.4, k: (0.12 + this.R() * 0.3) * Math.min(1, 0.3 + h / 6), age: this.R() * 2, bois })
     }
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < (n < 26 ? 0 : 12); i++) {
       const a = (i / 12) * TAU
       this.o.gerbe(x + Math.cos(a) * r * 0.8, 0.3 + this.R() * h * 0.6, z + Math.sin(a) * r * 0.8, 5, PLATRE, 1, 1.2, 1.8)
     }

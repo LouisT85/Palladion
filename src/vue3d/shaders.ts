@@ -206,6 +206,7 @@ layout(location=6) in vec4 iCol;
 layout(location=7) in vec4 iAnim;
 uniform float uT;
 uniform vec4 uMod;                 // étirement vertical, coupe, vent, chute en secondes ; négatif, -(50 + la cote sous laquelle on ne dessine plus)
+uniform vec4 uSocle;               // de ce qui tombe : le milieu, la cote du sol, la demi-largeur
 void placer(out vec3 P, out vec3 N){
   vec3 p=aPos, n=aNor.xyz; int mat=int(aMat.x+.5);
   p.y*=uMod.x; p*=iCol.w; if(iAnim.y>0.){ p.xz*=iAnim.xy; n=normalize(vec3(n.x/iAnim.x,n.y,n.z/iAnim.y)); } float c=cos(iPos.w), s=sin(iPos.w); mat2 r=mat2(c,-s,s,c);
@@ -216,9 +217,16 @@ void placer(out vec3 P, out vec3 N){
     p.z+=k*sin(uT*1.3+p.z*.3+p.x*.4)*.09;
   }
   if(mat==9){ float k=aCol.a; p.z+=k*sin(uT*3.2+p.x*1.6+p.y*1.1)*.16*uMod.z; p.x+=k*sin(uT*2.6+p.y*1.5)*.06; }
-  if(uMod.w>0.){ // l'édifice s'affaisse par pans : chacun cède à son heure, et la terre l'avale
-    vec2 q=floor(aPos.xz*.5); float h=fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453), g=fract(h*17.3), t=max(0.,uMod.w-h*.45), d=4.6*t*t;
-    p.y-=d; p.xz+=(vec2(h,g)-.5)*min(d,3.)*.42;
+  if(uMod.w>0.){
+    if(aMat.y>63.5){ // taillé en blocs, voir blocs.ts : le cœur s'effondre d'abord, des murs les uns s'écroulent sur place, les autres basculent dehors ; chacun tombe d'une pièce
+      int b=int(aMat.y+.5)-64; bool coeur=(b&1)==1; float A=(float(b/12)+.5)*.3927, et=float((b/2)%6), h=fract(float(b)*.618), verse=coeur?0.:step(.45,fract(float(b/36)*.754+.31));
+      vec2 u=vec2(cos(A),sin(A)); vec3 C=vec3(uSocle.x+u.x*uSocle.w*(coeur?.35:.8),uSocle.y+(et+.5)*1.6,uSocle.z+u.y*uSocle.w*(coeur?.35:.8)), e=p-C;
+      float t=max(0.,uMod.w-(coeur?h*.14:.14+h*.24+(5.-et)*.03)), v=min(t,sqrt(max(C.y-uSocle.y-.4,.04)/4.9)), a=v*(h-.5)*2.2+verse*min(1.45,v*v*1.9), c1=cos(a), s1=sin(a), r=dot(e.xz,u), nr=dot(n.xz,u), k=1.-smoothstep(1.5,2.05,uMod.w);
+      e=vec3(e.x-u.x*r,e.y*c1-r*s1,e.z-u.y*r)+vec3(u.x,0.,u.y)*(r*c1+e.y*s1); n=vec3(n.x-u.x*nr,n.y*c1-nr*s1,n.z-u.y*nr)+vec3(u.x,0.,u.y)*(nr*c1+n.y*s1);
+      C.xz+=u*v*(coeur?0.:.25+h*.6+verse*(.5+et*.45)); C.y-=4.9*v*v+(t-v)*.6; p=C+e*k;
+    } else { // d'un seul tenant : il s'affaisse, le milieu d'abord, sans se déchirer
+      vec2 e=aPos.xz-uSocle.xz; float l=length(e), k=min(l/max(uSocle.w,.5),1.2), t=max(0.,uMod.w-(.5+.5*sin(e.x*.9+e.y*.7+1.))*.16-k*.26), d=4.6*t*t; p.y-=d; p.xz+=e/max(l,.01)*min(d,2.5)*.16*k;
+    }
   }
   P=p; N=n;
 }

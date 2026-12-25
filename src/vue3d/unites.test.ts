@@ -30,4 +30,14 @@ describe('les cartes du monde', () => {
       prises.set(u, c)
     }
   })
+
+  // un morceau partagé et son hôte qui donnent le même nom à deux uniformes : le programme entier ne compile pas, et seul l'écran le dit
+  it('aucun programme ne déclare deux fois le même uniforme', () => {
+    const programmes = Object.entries(SHADERS).flatMap(([nom, v]): [string, string][] => (typeof v === 'string' && v.includes('void main(') ? [[nom, v]] : []))
+    expect(programmes.length).toBeGreaterThan(20)
+    for (const [nom, src] of programmes) {
+      const noms = [...src.replace(/\/\/.*$/gm, '').matchAll(/uniform\s+(?:(?:low|medium|high)p\s+)?\w+\s+([^;]+);/g)].flatMap((m) => m[1].split(',').map((e) => e.trim().replace(/\[.*/, '')))
+      expect(noms.filter((e, i) => noms.indexOf(e) !== i), nom).toEqual([])
+    }
+  })
 })

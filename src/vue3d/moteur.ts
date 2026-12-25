@@ -1375,6 +1375,10 @@ export class Moteur {
     }
     return recoller(l)
   }
+  /** autour de quoi tombe ce qui tombe : voir POSER_FIXE */
+  private pietiner(u: WebGLUniformLocation | undefined, b: Boite): void {
+    if (u) this.gl.uniform4f(u, (b[0] + b[3]) / 2, Math.max(0, b[1]), (b[2] + b[5]) / 2, Math.max(b[3] - b[0], b[5] - b[2]) / 2)
+  }
   objet(cle: string): Objet | undefined {
     return this.objets.get(cle)
   }
@@ -1994,6 +1998,7 @@ export class Moteur {
         continue
       }
       gl.uniform4f(p.u.uMod, o.montee, o.coupe, a.vent, o.chute)
+      if (o.chute > 0) this.pietiner(p.u.uSocle, o.boite)
       if (p.u.uSurvol) gl.uniform1f(p.u.uSurvol, o.survol)
       if (p.u.uGraine) gl.uniform1f(p.u.uGraine, (cle.charCodeAt(0) * 7 + cle.length * 13) % 11)
       gl.bindVertexArray(o.vao)
@@ -2171,6 +2176,7 @@ export class Moteur {
       const o = this.objets.get(r.cle)!
       if (!vu(o.boite)) continue
       gl.uniform4f(p.u.uMod, o.montee, o.coupe, a.vent, o.chute)
+      if (o.chute > 0) this.pietiner(p.u.uSocle, o.boite)
       if (p.u.uGraine) gl.uniform1f(p.u.uGraine, (r.cle.charCodeAt(0) * 7 + r.cle.length * 13) % 11)
       gl.uniform1f(p.u.uRang, i + 1)
       gl.bindVertexArray(o.vao)
@@ -2715,6 +2721,7 @@ export class Moteur {
       if (m !== nom) p = this.ombrer((nom = m), v, a, t)
       if ('nb' in q) gl.uniform4f(p.u.uMod, 1, 1e4, a.vent, 0)
       else gl.uniform4f(p.u.uMod, q.montee, q.coupe, a.vent, q.chute)
+      if (!('nb' in q) && q.chute > 0) this.pietiner(p.u.uSocle, q.boite)
       if (flux) {
         gl.uniform3f(p.u.uCoin, ...flux.coin)
         gl.uniform3f(p.u.uGrain, ...flux.grain)

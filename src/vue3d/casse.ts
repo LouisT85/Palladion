@@ -1,18 +1,21 @@
 import { BUILDING_IDS, BUILDINGS, hpAcropole, structureMax } from '../game/data'
 import { RELEVEMENT_MS, relationEffective, type useGame } from '../game/store'
-import type { BuildingId } from '../game/types'
+import type { BuildingId, Coup } from '../game/types'
 import type { Decor } from './cite'
 import { partager, relevement } from './cite/chantier'
 import { abimer, appreter, etayer, palierDe, relever, RUINE, type Abime, type Palier, type Releve } from './cite/degats'
 import { preparer, type Commande } from './cite/relais'
 import type { Peril } from './effroi'
+import { BRAISE, couver, entamer, PLATRE, tressaillir, type Souffle, type Torche } from './eclats'
 import type { File12 } from './file'
+import { embraser } from './flammes'
 import type { Maillage } from './maillage'
-import { borne, lisse } from './maths'
+import { borne } from './maths'
 import type { Moteur } from './moteur'
 import { Obstacles } from './obstacles'
 import type { Regard } from './regard'
 import { hauteur, LIEUX } from './terrain'
+import type { Vies } from './vies'
 
 type Etat = ReturnType<typeof useGame.getState>
 type Edifice = Exclude<BuildingId, 'remparts'>
@@ -32,8 +35,10 @@ const MARGE = 0.05
 /** le cœur de la cité, tombé, ne se relève pas au premier point rendu */
 const COEUR = 0.15
 /** l'effondrement, en secondes, et l'instant où la poussière cache l'échange */
-const AFFAISSEMENT = 1.7
+const AFFAISSEMENT = 2.1
 const VOILE = 0.55
+/** en pleine bataille, il craque et tremble avant de céder : c'est le temps de s'en écarter */
+const CRAQUE = 0.7
 /** combien de temps un incendie survit au dernier coup */
 const BRULE = 16
 /** l'ennemi vainqueur dans les rues, rien ne se relève ; il en sort en vingt secondes, puis l'épilogue le suit au loin deux minutes : on n'attend pas jusque-là */
@@ -43,8 +48,6 @@ const TOUR = 0.35
 /** un nouvel assaut presse les bâtisseurs qu'on avait fait attendre */
 const HATE = 2.5
 type Etale = Generator<void | 'attend', void>
-const PLATRE = [0.62, 0.56, 0.46]
-const BRAISE = [2.6, 1.1, 0.25]
 
 /**
  * Le niveau que l'œil doit reconnaître : celui d'avant l'effondrement, même à terre.
@@ -53,14 +56,17 @@ const BRAISE = [2.6, 1.1, 0.25]
 export function apparent(e: Etat['buildings'][BuildingId]): number {
   return e.ruine ? (e.niveauAvant !== undefined && e.niveauAvant > e.level ? e.niveauAvant : Math.min(4, e.level + 1)) : e.level
 }
-/** le palier où en est un édifice, sachant où il en était : on descend au seuil, on ne remonte qu'après l'avoir franchi pour de bon */
-export function palierVise(s: Pick<Etat, 'buildings' | 'defenses'>, b: Edifice, avant: Palier = 0): Palier {
+/**
+ * Le palier où en est un édifice, sachant où il en était : on descend au seuil, on ne remonte qu'après l'avoir franchi pour de bon.
+ * `vue` : ce que l'œil a vu perdre pendant l'assaut (voir vies.ts) ; le moteur, lui, a déjà compté la suite.
+ */
+export function palierVise(s: Pick<Etat, 'buildings' | 'defenses'>, b: Edifice, avant: Palier = 0, vue = 0): Palier {
   const e = s.buildings[b]
   // l'agora n'est jamais dite en ruine : le cœur à zéro, c'est la défaite
-  if (e.ruine || (b === 'agora' && e.hp !== undefined && e.hp <= 0)) return RUINE
+  if (e.ruine || (b === 'agora' && e.hp !== undefined && e.hp <= 0)) return vue > 1e-3 && avant !== RUINE ? (Math.max(avant, palierDe(vue)) as Palier) : RUINE
   const max = structureMax(b, e.level) + (b === 'agora' ? hpAcropole(s.defenses?.acropole ?? 0) : 0)
   if (!(max > 0) || e.hp === undefined) return 0
-  const part = e.hp / max
+  const part = Math.max(vue, e.hp / max)
   if (avant === RUINE && b === 'agora' && part < COEUR) return RUINE
   const p = palierDe(part)
   const tenu = avant === RUINE ? (b === 'agora' ? 3 : 0) : avant
@@ -92,16 +98,19 @@ interface Suivi {
   /** l'arase d'une réparation, de 0 à 1, ou -1 : l'état neuf monte, l'ancien s'efface devant lui */
   reprise: number
   feu: number
+  /** secondes depuis qu'il craque */
+  craque: number
+  secousse: number
   coup: number
   hp: number
   etais: Palier
 }
 
-export interface Prises {
+export interface Prises extends Souffle {
   m: Moteur
   regard: Regard
-  gerbe: (x: number, y: number, z: number, n: number, c: number[], g: number, taille: number, v: number) => void
-  ebouler: (x: number, z: number, r: number, h: number) => void
+  /** pendant un assaut, tout ce qui se défait suit la vie que l'on voit : `bat:forge` */
+  vies?: Vies
   /** tout ce qui arrête le chef, chaque édifice dans l'état où on le voit */
   murs: () => Maillage[]
 }
@@ -121,7 +130,38 @@ export class Casse {
   private paix = Infinity
   /** quand le dernier chantier retardé s'est ouvert */
   private depart = -9
+  /** là où les torches sont tombées, et sur quoi */
+  private torches = new Map<BuildingId, Torche[]>()
+  private zones: { x: number; z: number; r: number }[] = []
   constructor(private o: Prises) {}
+
+  /** un coup porte à l'écran ; rend l'édifice qui l'a reçu, sous le nom que lui donne sa vie */
+  impact(sur: string, x: number, y: number, z: number, sorte: Coup['sorte'], s: Pick<Etat, 'buildings'>): string | null {
+    if (sur.startsWith('pan:')) return null
+    let b = sur.slice(4) as BuildingId
+    if (!LIEUX[b]) {
+      const loin = (e: BuildingId) => Math.hypot(LIEUX[e].x - x, LIEUX[e].z - z) - LIEUX[e].r
+      // ce que le moteur a déjà abattu est encore debout pour l'œil : c'est bien lui que l'on frappe
+      b = EDIFICES.filter((e) => apparent(s.buildings[e]) > 0 && this.palier(e) < RUINE).reduce<BuildingId>((a, e) => (loin(e) < loin(a) ? e : a), 'agora')
+      if (loin(b) > 4) return null
+    }
+    const l = this.torches.get(b) ?? []
+    if (this.palier(b) === RUINE) return `bat:${b}`
+    const choc = entamer(this.o, l, true, x, y, z, sorte)
+    const q = this.suivis.get(b as Edifice)
+    if (q) q.secousse = Math.max(q.secousse, choc)
+    if (l.length) this.torches.set(b, l)
+    return `bat:${b}`
+  }
+  /** ce qu'il reste de sa hauteur pendant qu'il tremble : 1 au repos */
+  tremble(b: BuildingId): number {
+    const q = this.suivis.get(b as Edifice)
+    return q ? tressaillir(q.secousse, this.t, LIEUX[b].h) : 1
+  }
+  /** ce qui craque et ce qui tombe : les soldats s'en écartent */
+  dangers(): readonly { x: number; z: number; r: number }[] {
+    return this.zones
+  }
 
   /** l'état montré : 0 intact, 4 en ruine */
   palier(b: BuildingId): Palier {
@@ -179,6 +219,12 @@ export class Casse {
     this.neuve += dt
     const muet = this.neuve < 1.5
     const guerre = !!s.battle
+    this.zones.length = 0
+    for (const [b, l] of this.torches) {
+      for (const e of l) e[3] += dt
+      // une torche s'éteint avec l'assaut, ou sous les gravats
+      if (this.palier(b) === RUINE || this.paix > 6) this.torches.delete(b)
+    }
     this.paix = guerre ? 0 : this.paix + dt
     // la bataille ne se dit perdue qu'une image après s'être tue
     const tenu = !guerre && this.paix < (occupee ? PATIENCE : 0.4)
@@ -197,7 +243,7 @@ export class Casse {
         continue
       }
       let q = this.suivis.get(b)
-      const compte = palierVise(s, b, q?.vise)
+      const compte = palierVise(s, b, q?.vise, guerre ? this.o.vies?.vue(`bat:${b}`) : 0)
       // une ruine que le jeu a déjà relevée le reste à l'image jusqu'à la fin de son propre relèvement
       const vise = q && (q.sursis >= 0 || tenu) ? (Math.max(compte, q.vise) as Palier) : compte
       const menace = b !== 'agora' && e.level > 1 && !e.ruine && (zeus || (poseidon && b === 'port'))
@@ -207,12 +253,13 @@ export class Casse {
       }
       if (!q) {
         if (!vise && !menace && !(guerre && s.battle!.breche)) continue
-        q = { decor: d, niveau: n, releve: null, prets: new Map(), lots: null, montre: 0, vise, chute: -1, chantier: 0, debut: 0, futur: null, bois: null, sursis: -1, reprise: -1, feu: 0, coup: vise && !muet ? this.t : -99, hp: e.hp ?? 0, etais: 0 }
+        q = { decor: d, niveau: n, releve: null, prets: new Map(), lots: null, montre: 0, vise, chute: -1, chantier: 0, debut: 0, futur: null, bois: null, sursis: -1, reprise: -1, feu: 0, craque: 0, secousse: 0, coup: vise && !muet ? this.t : -99, hp: e.hp ?? 0, etais: 0 }
         this.suivis.set(b, q)
       }
       q.vise = vise
       if (e.hp !== undefined && e.hp < q.hp) q.coup = this.t
       q.hp = e.hp ?? q.hp
+      q.secousse = Math.max(0, q.secousse - dt * 3.2)
       // les flammes montent vite et meurent lentement
       const brule = q.montre >= 2 && this.t - q.coup < BRULE
       q.feu += ((brule ? 1 : 0) - q.feu) * (1 - Math.exp(-dt / (brule ? 0.9 : 5)))
@@ -241,7 +288,10 @@ export class Casse {
         if (attendu) q.vise = palierVise(s, b)
       }
       else if (q.montre !== vise && q.chute < 0 && q.reprise < 0) {
-        if (vise > q.montre ? q.prets.has(vise) : !vise || q.prets.has(vise)) this.montrer(b, q, vise, muet)
+        if (vise > q.montre ? q.prets.has(vise) : !vise || q.prets.has(vise)) {
+          if (vise === RUINE && guerre && !muet && q.craque < CRAQUE) this.craquer(b, q, dt)
+          else this.montrer(b, q, vise, muet)
+        }
       }
 
       // la paix revenue, on étaie
@@ -255,6 +305,8 @@ export class Casse {
       // ce qu'il faut tailler maintenant, puis ce dont on aura besoin
       const tailler = (p: number, l: typeof file) => q.prets.has(p) || l.push([`${b}/${p}`, () => this.tailler(b, q, p as Palier)])
       if (q.vise && q.montre !== q.vise) tailler(q.vise, file)
+      // le moteur l'a déjà abattu, l'œil pas encore : sa ruine doit être prête
+      if (e.ruine && q.montre !== RUINE && q.vise !== RUINE) tailler(RUINE, file)
       urgent ||= vise === RUINE && !q.prets.has(RUINE)
       if (menace) tailler(RUINE, plustard)
       if (guerre && !e.ruine) {
@@ -326,10 +378,23 @@ export class Casse {
     if (p) r.placer(p[0], p[1], r.corps)
   }
 
+  /** plus rien ne le tient : il tressaille, la poussière coule de ses plaies, et l'on recule */
+  private craquer(b: Edifice, q: Suivi, dt: number): void {
+    const l = LIEUX[b]
+    q.craque += dt
+    this.zones.push({ x: l.x, z: l.z, r: l.r + 1.8 })
+    q.secousse = 0.5 + q.craque
+    if (Math.floor(q.craque * 9) === Math.floor((q.craque - dt) * 9)) return
+    const c = q.releve?.coups[Math.floor(this.t * 9) % Math.max(1, q.releve.coups.length)]
+    if (!c) return
+    this.o.gerbe(c.x, c.y, c.z, 3, PLATRE, 1, 0.5, 0.6)
+    this.o.ebouler(c.x, c.z, 0.4, Math.max(0.6, c.y - hauteur(c.x, c.z)), false, 2)
+  }
   private montrer(b: Edifice, q: Suivi, p: Palier, muet: boolean): void {
     const { m, gerbe, ebouler } = this.o
     const avant = q.montre
     q.montre = p
+    q.craque = 0
     if (p < avant) {
       // on répare : ni éclats ni flammes, l'ouvrage remonte assise par assise
       const vieux = avant === RUINE ? `ruine-${b}` : b
@@ -394,6 +459,7 @@ export class Casse {
     const o = m.objet(b)
     if (o) o.chute = q.chute
     const l = LIEUX[b]
+    this.zones.push({ x: l.x, z: l.z, r: l.r + 1.8 })
     // la poussière sort par le pied, de tous les côtés à la fois
     if (Math.floor(avant * 14) !== Math.floor(q.chute * 14) && q.chute < 1.3) {
       const k = Math.floor(q.chute * 14)
@@ -470,24 +536,16 @@ export class Casse {
     if (q.chantier) return []
     const nb = q.montre === 2 ? 1 : 2
     // une ruine fume encore longtemps après les flammes
-    const noire = a.foyers.slice(0, nb).map(([x, y, z, h]): Quad => [x, y + h * 0.7, z, q.feu > 0.15 ? 2.01 + q.feu * (0.3 + h * 0.4) : q.montre === RUINE ? 0.7 : 0])
+    const noire = a.foyers.slice(0, nb).map(([x, y, z, h]): Quad => [x, y + h * 0.7, z, q.feu > 0.15 ? (q.feu > 0.6 && y === a.foyers[0][1] ? 4.5 : 2.01 + q.feu * (0.3 + h * 0.4)) : q.montre === RUINE ? 0.7 : 0])
     return [...a.fumees, ...noire.filter((f) => f[3] > 0)]
   }
   /** les flammes, une par foyer */
   image(brasier: File12): void {
+    for (const l of this.torches.values()) embraser(brasier, couver(l), 1, this.t)
     for (const q of this.suivis.values()) {
       const a = q.montre ? q.prets.get(q.montre) : undefined
       if (!a || q.feu < 0.04 || q.chantier || q.reprise >= 0 || (q.chute >= 0 && q.chute < VOILE)) continue
-      a.foyers.forEach(([x, y, z, h], i) => {
-        const k = h * lisse(0, 0.8, q.feu) * (0.92 + 0.08 * Math.sin(this.t * 5 + i * 2))
-        brasier.mettre(x, y, z, i * 1.3, [1, 1, 1], k, i)
-        // un foyer s'étale : de petites flammes tout autour, qui montent et retombent chacune à son tour
-        for (let j = 0; j < (h > 0.8 ? 4 : 2); j++) {
-          const [a, r] = [i * 2.2 + j * 1.9, h * (0.3 + 0.13 * j)]
-          const u = 0.34 + 0.26 * Math.abs(Math.sin(this.t * (0.7 + j * 0.23) + i * 1.7 + j * 2.1))
-          brasier.mettre(x + Math.cos(a) * r, y - 0.08, z + Math.sin(a) * r, a, [1, 1, 1], k * u, i + j * 7)
-        }
-      })
+      embraser(brasier, a.foyers, q.feu, this.t)
     }
   }
 }

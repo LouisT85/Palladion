@@ -161,6 +161,22 @@ describe.each(SCENES)('chaque dégât a son coup : %s', (_nom, scene) => {
 })
 
 describe('ce que chacun a en main', () => {
+  it('un archer descendu du créneau file le long du mur, il ne saute pas dehors', () => {
+    let descendus = 0
+    for (const [id, mur] of [['village-dardanien', 2], ['cite-lesbos', 3], ['forteresse-mysienne', 4]] as const) {
+      poserAlea(creerAlea(17 + mur))
+      const [b, m, toits] = raid(id, { hoplite: 28, lancier: 12, archer: 12, belier: 2, char: 2 })
+      mener(b, m, toits, () => {
+        for (const f of b.fighters) {
+          if (f.camp !== 'defense' || !estTireur(f.type) || f.etat === 'mort' || f.etat === 'fuite') continue
+          if (f.etat === 'melee') descendus++
+          expect(auCentre(b.geo, f), `${id} : ${f.id}`).toBeLessThan(RAYON_METRES + 1)
+        }
+      })
+    }
+    expect(descendus).toBeGreaterThan(0)
+  })
+
   it('un bélier cogne, une lance pique, un arc enflamme, une fronde lapide', () => {
     poserAlea(creerAlea(3))
     const [b, mur, toits] = assaut({ pillard: 10, guerrier: 6, archer: 5, belier: 3 }, 2)

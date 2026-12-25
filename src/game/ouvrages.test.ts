@@ -312,7 +312,11 @@ function hauteur(mo: Montage, selecteur: string): number {
  * Le pas se dit en SECONDES (`TICK_MS / 1000`). Ce banc passait 250 : mille fois trop,
  * les hommes s'y téléportaient d'un toit à l'autre, et la fenêtre « moins d'une minute »
  * ne mesurait que les coups, jamais la marche. Au pas juste, l'ancien moteur mettait déjà
- * 79 s à raser la forteresse ; il en met 85 maintenant qu'on fait le tour des maisons.
+ * de 47 à 79 s à raser la forteresse ; il en met de 59 à 76.
+ *
+ * Et la colonne qu'on y menait, douze hoplites, ne la prenait qu'une fois sur deux (56 %
+ * avec l'ancien moteur, 55 % avec celui-ci, cent graines) : le test ne tenait qu'à ses
+ * trois graines. Quatorze la prennent cent fois sur cent, avant comme après.
  *
  * Le moteur tourne ici à pas de 250 ms exactement. Le navigateur, lui, est plus
  * LENT que cela - la sonde a relevé 26 s de démolition au camp contre 21 s ici -
@@ -322,7 +326,7 @@ function hauteur(mo: Montage, selecteur: string): number {
 const RAIDS: [string, Record<string, number>][] = [
   ['camp-pillards', { hoplite: 5 }],
   ['fort-acheen', { hoplite: 8, belier: 2 }],
-  ['forteresse-mysienne', { hoplite: 12, belier: 3, peltaste: 5 }],
+  ['forteresse-mysienne', { hoplite: 14, belier: 3, peltaste: 5 }],
 ]
 
 interface Issue {
@@ -421,7 +425,7 @@ describe('le raid, rejoué par le moteur', () => {
     graineFixe(5)
     const camp = await rejouer('camp-pillards', { hoplite: 5 }, 5)
     graineFixe(5)
-    const fort = await rejouer('forteresse-mysienne', { hoplite: 12, belier: 3, peltaste: 5 }, 5)
+    const fort = await rejouer('forteresse-mysienne', { hoplite: 14, belier: 3, peltaste: 5 }, 5)
     expect(fort.demolition).toBeGreaterThan(camp.demolition)
     expect(fort.raid).toBeGreaterThan(camp.raid * 1.6)
   })

@@ -147,3 +147,19 @@ export function trajet(geo: BattleGeo, f: Point, but: Point, ouvertures: readonl
   const p = etape(geo, f, but, ouvertures)
   return p === but ? metres(geo, f, but) : metres(geo, f, p) + metres(geo, p, but)
 }
+
+/** le long du rempart, trois mètres font cela d'angle : cosinus et sinus écrits */
+const [COSL, SINL] = [0.9950041652780258, 0.09983341664682815]
+
+/** il allait en `p` : si le rempart l'en sépare, il longe le mur en s'éloignant de `v` */
+export function duMemeCote(geo: BattleGeo, f: Point, p: Point, v: Point): Point {
+  const R = RAYON_METRES
+  const dedans = auCentre(geo, f) < R + EPAIS
+  const r = auCentre(geo, p)
+  if (dedans ? r < R - 2 : r > R + 2) return p
+  const [kx, ky] = echelle(geo)
+  const [ax, ay] = [(f.x - geo.cx) * kx, (f.y - geo.cy) * ky]
+  const s = ax * (v.y - geo.cy) * ky - ay * (v.x - geo.cx) * kx > 0 ? -SINL : SINL
+  const k = (dedans ? R - 2 : R + 2) / Math.max(1, auCentre(geo, f))
+  return { x: geo.cx + ((ax * COSL - ay * s) * k) / kx, y: geo.cy + ((ax * s + ay * COSL) * k) / ky }
+}

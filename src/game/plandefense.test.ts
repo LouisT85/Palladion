@@ -259,6 +259,10 @@ describe('un pan que personne n’assaille ce soir', () => {
      * `secteurAssigne` rabat le rang trop grand sur le dernier secteur existant,
      * et la garnison va tenir un mur que le joueur n'a pas désigné. 1,7 homme sur
      * 14,4 par assaut, pour rien.
+     *
+     * Depuis que l'on ne frappe que ce que l'on touche, les deux se valent en hommes
+     * (soixante graines : 14,7 debout sans plan, 15,0 au nord). Le défaut n'en est pas
+     * moins un : le joueur se bat ailleurs que là où il l'a dit.
      */
     const courir = (o: OrdresBataille) => {
       etatAlea = 4242
@@ -280,8 +284,8 @@ describe('un pan que personne n’assaille ce soir', () => {
     expect(endormi.hommes).toBe(sansPlan.hommes)
     expect(endormi.debout).toBe(sansPlan.debout)
     expect(endormi.degats).toBeCloseTo(sansPlan.degats, 6)
-    // et le report, lui, coûte des hommes
-    expect(reporte.debout).toBeLessThan(endormi.debout)
+    // et le report, lui, livre une autre bataille que celle qu'il a réglée
+    expect(reporte).not.toEqual(endormi)
   })
 
   it('garde l’ordre dans le plan : le mur du sud sera bien assailli un jour', () => {

@@ -20,7 +20,7 @@ import {
 import { hasard } from './defi'
 import { EXPEDITION_TIMEOUT_MS } from './expeditions'
 import { statsCombatHeros } from './heros'
-import { RAYON_METRES, auCentre, etape, marcher, metres, trajet, type Point } from './mesures'
+import { RAYON_METRES, auCentre, duMemeCote, etape, marcher, metres, trajet, type Point } from './mesures'
 import { JET, emprise, nbPlaces, placeAutour, placeLibre, type Emprise } from './places'
 import type {
   BattleGeo,
@@ -201,10 +201,10 @@ function auLarge(geo: BattleGeo, angle: number, m: number): { x: number; y: numb
  * la parade, ils s'engouffraient tous à la fois dans la brèche, et la place tombait trop vite.
  */
 const FRONT = 12
-/** l'écart entre deux hommes le long du mur, en radians : deux mètres trente */
-const COUDE = 0.07
+/** l'écart entre deux hommes le long du mur, en radians : deux mètres soixante */
+const COUDE = 0.075
 /** sans mur à serrer de près, on arrive en ordre lâche */
-const LACHES = 0.1
+const LACHES = 0.088
 /** où l'on se tient au pied du mur, et de combien le rang suivant attend derrière (m) */
 const AU_PIED = 1.7
 const RANG = 2.4
@@ -214,6 +214,11 @@ function posteSiege(geo: BattleGeo, i: number, angleSecteur = 0, coude = COUDE):
   const k = i % FRONT
   const angle = angleSecteur + (k % 2 ? -1 : 1) * (Math.floor(k / 2) + 0.5) * coude
   return auLarge(geo, angle, AU_PIED + RANG * Math.floor(i / FRONT))
+}
+/** sur le chemin de ronde, jamais au-delà : un archer posté dans le vide redescendait du mauvais côté */
+function auCreneau(geo: BattleGeo, x: number, y: number): { x: number; y: number } {
+  const k = Math.min(1, RAYON_METRES / Math.max(1, auCentre(geo, { x, y })))
+  return { x: geo.cx + (x - geo.cx) * k, y: geo.cy + (y - geo.cy) * k }
 }
 /** un tireur se tient au large : il voit le créneau, et l'on ne cogne pas un mur avec un arc */
 function posteTireur(geo: BattleGeo, i: number, angleSecteur = 0): { x: number; y: number } {
@@ -352,7 +357,7 @@ const CADENCE_BASTION = 1500
 /** ce qu'un mourant a perdu de sa force */
 const FAIBLESSE = 0.24
 /** ce qu'encaisse un hoplite dont le voisin joint son bouclier au sien */
-const SERRES = 0.9
+const SERRES = 0.82
 /** d'aussi près (m), un tireur rompt ; et en deçà de `TROP_PRES`, il ne peut plus bander l'arc */
 const RUPTURE = 3.7
 const TROP_PRES = 3.2
@@ -383,7 +388,7 @@ const DECOUVERT = 0.16
 /** le peltaste court à l'ennemi en lançant : combien de javelots, de quelle distance (m), et ce que vaut chacun */
 const JAVELOTS = 2
 const LANCER = 9
-const JAVELINE = 0.8
+const JAVELINE = 0.6
 /** les équipes de démolition ; ce que vaut un trait enflammé, et un bélier, contre un toit */
 const EQUIPE = 4
 const FEU = 0.7
@@ -722,7 +727,8 @@ export function creerBataille(opts: OptionsBataille): BattleState {
     const mult = n / visibles
     const partAlliee = Math.round(((opts.renforts?.[u] ?? 0) / n) * visibles)
     for (let k = 0; k < visibles; k++) {
-      const p = postes[creneau++ % postes.length]
+      const poste = postes[creneau++ % postes.length]
+      const [p, t] = [auCreneau(geo, poste.x + (hasard() - 0.5) * 14, poste.y - 6), auCreneau(geo, poste.x, poste.y - 6)]
       const def = UNITS[u]
       fighters.push({
         id: uid('arc'),
@@ -732,10 +738,10 @@ export function creerBataille(opts: OptionsBataille): BattleState {
         hp: def.hp * mult,
         maxHp: def.hp * mult,
         atk: def.atk * mult,
-        x: p.x + (hasard() - 0.5) * 14,
-        y: p.y - 6,
-        tx: p.x,
-        ty: p.y - 6,
+        x: p.x,
+        y: p.y,
+        tx: t.x,
+        ty: t.y,
         speed: 40,
         etat: 'siege', // sur les murs
         nextHit: now + 800 + hasard() * 800,
@@ -1186,7 +1192,8 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
   const ciel = ctx.mods ?? CIEL_CLAIR
   // la boue, la neige et la canicule freinent tout le monde de la même façon
   const dt = ctx.dt * ciel.vitesse
-  const geo = b.geo
+  // une copie simple : `b` est un brouillon d'immer, et l'on mesure des milliers de distances par battement
+  const geo: BattleGeo = { ...b.geo, porte: { ...b.geo.porte }, ralliement: { ...b.geo.ralliement }, place: { ...b.geo.place }, spawn: { ...b.geo.spawn } }
   const atkVivants = vivants(b, 'attaque')
   const defVivants = vivants(b, 'defense')
   /** ceux qui rompent ce battement : le store en fait un son et une ligne */
@@ -1561,9 +1568,11 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
     }
     if (!v) return false
     const l = Math.max(0.2, e)
-    const p = { x: f.x + ((f.x - v.x) / l) * 3, y: f.y + ((f.y - v.y) / l) * 3 }
-    // il a le mur, ou rien, dans le dos ; et l'on ne se dégage pas de qui vous tient déjà
-    const libre = e > CONTACT * 0.6 && (f.recul ?? 0) < SOUFFLE && (ctx.wallLevel <= 0 || Math.abs(auCentre(geo, p) - RAYON_METRES) > 2)
+    let p = { x: f.x + ((f.x - v.x) / l) * 3, y: f.y + ((f.y - v.y) / l) * 3 }
+    // le mur dans le dos, il file le long : l'archer descendu du créneau sautait dehors, et la mêlée le suivait dans les champs
+    if (ctx.wallLevel > 0) p = duMemeCote(geo, f, p, v)
+    // l'on ne se dégage pas de qui vous tient déjà
+    const libre = e > CONTACT * 0.6 && (f.recul ?? 0) < SOUFFLE
     if (libre) {
       const de = { x: f.x, y: f.y }
       marcher(geo, f, p.x, p.y, dt, RECULE)

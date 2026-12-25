@@ -6,6 +6,7 @@ import { enPaix, OEUVRE } from './animation'
 import { BAIE_POTERNE, baieDe, OUVERT } from './cite/enceintes'
 import { BRAS, CITERNE, engins } from './cite/ouvrages'
 import { ecart, PASSERELLE, POTERNE, type Enceinte, type Payes } from './cite/murs'
+import { garde } from './armurerie'
 import { COMBAT, selonDistance } from './engins'
 import type { File12 } from './file'
 import { anonyme, signer, troupe } from './individus'
@@ -295,7 +296,8 @@ export class Defense {
     const [x, z] = point(g.a, g.demi * 0.4, g.vc + g.demi * 0.35)
     const l = Math.PI / 2 - g.a - 0.35 + Math.sin(v.t * 0.5) * 0.2
     const joue = this.sonne > 0 && this.sonne < 4.7
-    F[selonDistance('soldat', this.o.oeil(), x, g.y, z)].mettre(x, g.y, z, l, GARDES[0], 1.05, 2.3, 0, joue ? COMBAT.GRIMPER : 0)
+    const h = garde('soldat', 5, GARDES[0])
+    F[selonDistance(h.k, this.o.oeil(), x, g.y, z)].mettre(x, g.y, z, l, h.t, 1.05, 2.3, 0, joue ? COMBAT.GRIMPER : 0)
     if (joue) F['d-trompe'].mettre(x + Math.sin(l) * 0.08, g.y + 1.15 * 1.05, z + Math.cos(l) * 0.08, l, BLANC, 1, 0, 0.28 + 0.05 * Math.sin(v.t * 6))
   }
 
@@ -323,7 +325,8 @@ export class Defense {
       const p = cible && (v.ou(cible.id) ?? monde(cible))
       const but = p ? Math.atan2(p[0] - q[0], p[2] - q[2]) : Math.PI / 2 - TOUR_ANGLES[i] + Math.sin(v.t * 0.4 + i * 2) * 0.5
       a.lacet += tourner(a.lacet, but) * (1 - Math.exp(-v.dt * 6))
-      this.o.files[selonDistance('archer', this.o.oeil(), ...q)].mettre(...q, a.lacet, GARDES[(1 + i) % 24], 1.05, i * 1.7, 0, a.coup >= 0 ? COMBAT.ARC + Math.min(0.995, a.coup) : 0)
+      const h = garde('archer', i, GARDES[(1 + i) % 24])
+      this.o.files[selonDistance(h.k, this.o.oeil(), ...q)].mettre(...q, a.lacet, h.t, 1.05, i * 1.7, 0, a.coup >= 0 ? COMBAT.ARC + Math.min(0.995, a.coup) : 0)
     })
   }
 
@@ -356,8 +359,8 @@ export class Defense {
         g.lance = false
       }
       const l = q ? Math.atan2(q[0] - x, q[2] - z) : Math.PI / 2 - a + (i - 1) * 0.5
-      const modele = i === 1 ? 'archer' : 'soldat'
-      this.o.files[selonDistance(modele, this.o.oeil(), x, p.h, z)].mettre(x, p.h, z, l, GARDES[8 + i], 1.05, i, 0, g.coup > 0 ? (i === 1 ? COMBAT.ARC : COMBAT.HAUT) + Math.min(0.995, g.coup) : 0)
+      const h = garde(i === 1 ? 'archer' : 'soldat', i, GARDES[8 + i])
+      this.o.files[selonDistance(h.k, this.o.oeil(), x, p.h, z)].mettre(x, p.h, z, l, h.t, 1.05, i, 0, g.coup > 0 ? (i === 1 ? COMBAT.ARC : COMBAT.HAUT) + Math.min(0.995, g.coup) : 0)
     })
   }
 
@@ -379,8 +382,8 @@ export class Defense {
         const [x, z] = point(a, 0, vv + (aller ? 0.24 : -0.24))
         const l = aller ? -a : Math.PI - a
         const m = b ? 1.05 : 0.6
-        const modele = i % 3 === 1 ? 'archer' : 'soldat'
-        this.o.files[selonDistance(modele, this.o.oeil(), x, 0, z)].mettre(x, 0.03, z, l, GARDES[(12 + j * 3 + i) % 24], 1.02, i * 2, m)
+        const h = garde(i % 3 === 1 ? 'archer' : 'soldat', i + j * 3, GARDES[(12 + j * 3 + i) % 24])
+        this.o.files[selonDistance(h.k, this.o.oeil(), x, 0, z)].mettre(x, 0.03, z, l, h.t, 1.02, i * 2, m)
       }
     }
   }

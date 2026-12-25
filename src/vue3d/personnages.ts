@@ -27,7 +27,7 @@ export function avecFinesse<T>(q: Finesse, f: () => T): T {
     fin = avant
   }
 }
-const nb = (loin: number, melee: number, pres: number, portrait: number): number => [loin, melee, pres, portrait][fin]
+export const nb = (loin: number, melee: number, pres: number, portrait: number): number => [loin, melee, pres, portrait][fin]
 
 // ── La trame ────────────────────────────────────────────────────────────────
 /**
@@ -726,10 +726,12 @@ export interface Heaume {
   crin?: { mat: number; t: Teinte; haut?: number } | null
   /** le casque fermé, à nasal et longues paragnathides */
   ferme?: boolean
+  /** le corinthien : une face de bronze où ne s'ouvrent que les yeux et une fente */
+  corinthien?: boolean
 }
 /** un casque de bronze martelé, au tour de la tête ; à poser sur un crâne sans cheveux ou à cheveux longs */
 export function casque(m: Maillage, h: Heaume = {}, v: Traits = TRAITS): void {
-  const { mat = MAT.BRONZE, t = C.bronze, crin = { mat: MAT.UNI, t: C.rouge }, ferme = true } = h
+  const { mat = MAT.BRONZE, t = C.bronze, crin = { mat: MAT.UNI, t: C.rouge }, ferme = true, corinthien = false } = h
   const k = crane(v)
   const os = m.os
   m.os = OS.TETE
@@ -743,6 +745,18 @@ export function casque(m: Maillage, h: Heaume = {}, v: Traits = TRAITS): void {
     const evase = 0.011 * (1 - w) ** 5 * lisse(1.6, 2.8, abs(a))
     return gonfler(p, 0.0125 + 0.0025 * (w < 0.07 ? 1 : 0) + evase + 0.004 * cloche(p[0], 0.009) * w)
   }, { mat, boucle: true, t: (_, w) => teinter(t, w < 0.07 ? 1.18 : 0.97) })
+  if (corinthien) {
+    // du front au menton, le bord de l'ouverture : l'amande de l'œil, puis la fente
+    const fente = courbe([[1.024, 0.24], [1.05, 0.16], [1.082, 0.17], [1.096, 0.3], [1.108, 0.74], [1.122, 0.8], [1.133, 0.6], [1.141, 0.14], [1.15, 0.05]])
+    for (const s of [-1, 1])
+      nappe(m, nb(2, 5, 8, 14), nb(5, 10, 16, 28), (u, w) => {
+        const y = mix(1.148, 1.026 + 0.034 * lisse(0.1, 1, u), w)
+        const a = s * mix(fente(y)[0], 1.55, u)
+        const p = k.peau(a, y)
+        const q = k.masque(p[0], p[1])
+        return gonfler([p[0], p[1], p[2] > 0 ? max(p[2], q - 0.002) : p[2]], 0.0122 + 0.0025 * sin(u * PI) + 0.006 * lisse(0.7, 1, w) * (1 - u))
+      }, { mat, envers: s > 0, t: (u, w) => teinter(t, u < 0.05 || w > 0.95 ? 1.2 : 0.95) })
+  } else
   // les paragnathides épousent la joue
   for (const s of [-1, 1])
     nappe(m, nb(2, 5, 8, 14), nb(3, 5, 8, 14), (u, w) => {

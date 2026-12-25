@@ -32,6 +32,7 @@ import { Barres } from './barres'
 import { Bataille, BLEU } from './bataille'
 import { apparent, Casse } from './casse'
 import { Effroi } from './effroi'
+import { garde } from './armurerie'
 import { MODELES, selonDistance } from './engins'
 import { Dosage, tailler } from './dosage'
 import { lireManette } from './manette'
@@ -917,7 +918,8 @@ export class Scene3D {
         const y = g.y - 1.4 * Math.max(0, 1 - Math.max(0, releve - 1 - i * 1.3) / 1.6)
         if (y < g.y - 1.35) continue
         this.soldats.set(id, { p: [x, y, z], unite: 'archer' })
-        F[selonDistance('archer', this.cam?.oeil ?? null, x, y, z)].mettre(x, y, z, this.parle === id ? Math.atan2(r.px - x, r.pz - z) : Math.PI / 2 - g.a + Math.sin(t * 0.25 + i * 2) * 0.7, VIGIES[i % VIGIES.length], 1, i * 1.7)
+        const h = garde('archer', i, VIGIES[i % VIGIES.length])
+        F[selonDistance(h.k, this.cam?.oeil ?? null, x, y, z)].mettre(x, y, z, this.parle === id ? Math.atan2(r.px - x, r.pz - z) : Math.PI / 2 - g.a + Math.sin(t * 0.25 + i * 2) * 0.7, h.t, 1, i * 1.7)
       }
       for (let i = 0; i < surMur - enTour; i++) {
         let a = 0.22 + ((i + 0.5) / (surMur - enTour)) * 5.84
@@ -935,7 +937,8 @@ export class Scene3D {
         const marche = m.marche ? foulee(PAS_DE_RONDE) : 0
         const phase = m.marche ? (m.chemin / (PAR_RADIAN * marche) - t * cadence(marche)) % TAU : i
         this.soldats.set(`g${i}`, { p: [Math.cos(a) * r, RONDE[n], Math.sin(a) * r], unite: lance ? 'lancier' : 'archer' })
-        F[selonDistance(lance ? 'soldat' : 'archer', this.cam?.oeil ?? null, Math.cos(a) * r, RONDE[n], Math.sin(a) * r)].mettre(Math.cos(a) * r, RONDE[n], Math.sin(a) * r, this.parle === `g${i}` ? Math.atan2(this.regard.px - Math.cos(a) * r, this.regard.pz - Math.sin(a) * r) : m.lacet, RONDIERS[i % RONDIERS.length], 1, phase, marche)
+        const h = garde(lance ? 'soldat' : 'archer', i, RONDIERS[i % RONDIERS.length])
+        F[selonDistance(h.k, this.cam?.oeil ?? null, Math.cos(a) * r, RONDE[n], Math.sin(a) * r)].mettre(Math.cos(a) * r, RONDE[n], Math.sin(a) * r, this.parle === `g${i}` ? Math.atan2(this.regard.px - Math.cos(a) * r, this.regard.pz - Math.sin(a) * r) : m.lacet, h.t, 1, phase, marche)
       }
       this.bataille.reconnaitre(n, s.tours)
       if (!suite) this.bataille.veiller(dt)

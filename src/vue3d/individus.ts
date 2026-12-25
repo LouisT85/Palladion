@@ -72,8 +72,9 @@ void carrure(int os, float s, inout vec3 p, inout vec3 n){
     float a=clamp((y-M0.y)/(E0.y-M0.y),0.,1.), b=clamp((y-E0.y)/(S0.y-E0.y),0.,1.); vec2 x=mix(mix(M0.xz,E0.xz,a),S0.xz,b); x.x*=s;
     p.xz=x+(p.xz-x)*(1.+.2*c*smoothstep(.56,.68,y)); p.x+=s*.0145*c*b; return; }
   if(os==21||os==22){ vec2 x=vec2(s*.07,0.); p.xz=x+(p.xz-x)*(1.+(.16*c+.05*h.y*h.y)*smoothstep(.07,.2,y)); return; }
-  if(os!=20&&os!=27&&os!=14&&os!=31&&os!=35) return;
-  float w=os==31?1.:os==20?smoothstep(.985,1.045,y):0., k=c*(.06+.05*smoothstep(.68,.88,y)*smoothstep(1.02,.96,y))*(1.-w);
+  bool chef=os==31||os==36; // la tête, et le cimier qui s'y dresse
+  if(os!=20&&os!=27&&os!=14&&!chef&&os!=35) return;
+  float w=chef?1.:os==20?smoothstep(.985,1.045,y):0., k=c*(.06+.05*smoothstep(.68,.88,y)*smoothstep(1.02,.96,y))*(1.-w);
   float g=(y-.75)/.085, v=h.y*h.y*smoothstep(-.02,.06,p.z)*exp(-g*g)*(1.-w); // le ventre pousse devant, et l'on voit d'en haut qu'il est rond
   n.y+=n.z*p.z*v*.4*2.*g/.085;
   p.x*=1.+k+.13*v; p.z*=1.+k*.8+.4*v;
@@ -101,7 +102,7 @@ void parer(inout vec4 c, inout vec3 t){
   vec4 e=fract(q*${v(PAS_ETOFFE)});
   if(mat>14){ // plus ou moins longtemps à la cuve, passé au soleil, pris par la poussière ; l'écu et le cimier gardent mieux la couleur du camp
     vec3 d=t*mix(.7,1.2,e.x)*(1.+vec3(.1,.02,-.1)*(e.y*2.-1.));
-    d=mix(d,vec3(1.04,1.,.9)*(dot(t,vec3(.3,.5,.2))*.7+.2),.34*e.z*e.z); d=mix(d,vec3(.42,.34,.24),.26*e.w*e.w); t=mix(t,d,os==12||os==18||os==31?.55:1.);
+    d=mix(d,vec3(1.04,1.,.9)*(dot(t,vec3(.3,.5,.2))*.7+.2),.34*e.z*e.z); d=mix(d,vec3(.42,.34,.24),.26*e.w*e.w); t=mix(t,d,os==12||os==18||os==31||os==36?.55:1.);
     if(mat>15||c.a<.39) return; }
   if(mat==11) c.rgb*=mix(vec3(1.08,1.05,.98),vec3(.7,.68,.7),e.w);                  // astiqué du matin, ou bruni par dix campagnes
   else if(mat==0?os!=31:mat==9||mat==15) c.rgb*=mix(1.16,.62,e.z)*vec3(1.,1.-.07*e.w,1.-.2*e.w); // le lin jaunit, le cuir noircit

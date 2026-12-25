@@ -10,6 +10,7 @@ import { hauteurVolee, planDeBataille, surPasserelle, type Enceinte, type Payes 
 import { Chemins } from './chemins'
 import { aLame, Carnet, DELAI, gesteContre, planter, salve, souffrance, type Ordre } from './coups'
 import { Affrontement, allonge, ARME, Duels, IMPACT, vaillant, type Duelliste } from './duels'
+import { garde, tenue, vetir } from './armurerie'
 import { CAISSE, COMBAT, DEPOUILLES, ECHELLE, selonDistance } from './engins'
 import type { Defense } from './defense'
 import { File12 } from './file'
@@ -132,6 +133,8 @@ export interface Outillage {
 interface Suivi extends Duelliste {
   f: Fighter
   vu: number
+  /** le modèle qui le dessine ; `modele`, lui, dit son métier */
+  tenue: string
   teinte: number[]
   taille: number
   /** trajet en cours entre deux positions du moteur, et la place vraie qui en découle */
@@ -520,7 +523,7 @@ export class Bataille {
       if (l.mort >= 0 || l.parti) continue
       if (d.age > EPILOGUE.sous || (!l.rendu && d.age > EPILOGUE.hors && !this.o.cadre?.(l.x, l.y, l.z))) l.parti = true
       else if (!l.rendu) reste++
-      if (l.rendu && !l.f.heros) hommes[l.numero] = { modele: l.modele, teinte: l.teinte, taille: l.taille }
+      if (l.rendu && !l.f.heros) hommes[l.numero] = { modele: l.tenue, teinte: l.teinte, taille: l.taille }
     }
     if (!reste && d.age > ACCLAME + 3) {
       this.derniere = null
@@ -736,8 +739,9 @@ export class Bataille {
     const t = f.heros ? hex(HEROS[f.heros].couleur).map((v) => (v / 255) * 1.12) : (eux ? (f.type === 'pillard' || this.L.brigands ? BRUN : f.type === 'mercenaire' ? SANG : ROUGE) : f.allie ? OLIVE : BLEU).map((v) => v * nuance)
     const [lx, lz] = [x - this.L.cx, z - this.L.cz]
     const lacet = att ? Math.atan2(-lx, -lz) : Math.atan2(lx, lz)
+    const h = tenue(modele, f.seed)
     return {
-      f, vu: 0, modele, teinte: f.heros ? t : signer(t, identite(f.seed)), taille: f.heros ? 1.3 : (f.type === 'mercenaire' ? 1.14 : 1.05) + (((f.seed * 13.7) % 1) - 0.5) * 0.08,
+      f, vu: 0, modele, tenue: h.k, teinte: vetir(f.heros ? t : signer(t, identite(f.seed)), h.bits), taille: f.heros ? 1.3 : (f.type === 'mercenaire' ? 1.14 : 1.05) + (((f.seed * 13.7) % 1) - 0.5) * 0.08,
       rayon: f.type === 'belier' ? 0 : f.type === 'char' ? 0.8 : f.heros ? 0.55 : 0.41,
       ax: x, az: z, bx: x, bz: z, u: 1, fx: f.x, fy: f.y, mx: x, mz: z, gx: x, gz: z, ex: 0, ez: 0, serreX: 0, serreZ: 0, wx: x, wz: z, direct: true, allure: 2, va: false,
       x, y: 0, z, vx: 0, vz: 0, px: x, pz: z, sol: 0, solX: 1e9, solZ: 0, vy: 0,
@@ -2003,7 +2007,7 @@ export class Bataille {
       return this.o.gerbe(l.x - dx * 0.5, l.y + 0.75, l.z - dz * 0.5, 2, PLATRE, 1, 0.1, 0.5)
     }
     // de face, le bouclier en prend la moitié ; couvert, presque toutes
-    const pare = !machine && !l.nu && cote !== 3 && !!DEPOUILLES[l.modele]?.[1] && this.R() < (l.abri > 0.5 ? 0.92 : cote === 2 ? 0.2 : 0.55)
+    const pare = !machine && !l.nu && cote !== 3 && !!DEPOUILLES[l.tenue]?.[1] && this.R() < (l.abri > 0.5 ? 0.92 : cote === 2 ? 0.2 : 0.55)
     if (plante && !machine) l.fiches = planter(l.fiches, cote, pare, this.R())
     this.eclater(pare ? 'pare' : 'touche', l.x - dx * (pare ? 0.36 : 0.15), l.y + 0.85, l.z - dz * (pare ? 0.36 : 0.15), dx, dz)
     this.vies.porter(l.f.id, o.tue ? 1 : o.part)
@@ -2197,7 +2201,7 @@ export class Bataille {
       // on se couvre quand les traits arrivent ; au pied du mur, un sur trois ne s'y fie jamais
       const couvre = l.coup < 0 && l.reacU < 0 && !v && !calme && f.type !== 'char' && !l.nu && (l.alerte > 0 || (assiege && n > 0 && l.v < 1 && f.seed > 0.62))
       l.abri = borne(l.abri + (couvre ? 1 : -1) * dt * 3.4, 0, 1)
-      if (f.etat === 'fuite' && !l.nu && f.seed < 0.55 && l.v > 1.5 && DEPOUILLES[l.modele]) {
+      if (f.etat === 'fuite' && !l.nu && f.seed < 0.55 && l.v > 1.5 && DEPOUILLES[l.tenue]) {
         // qui jette son bouclier court plus vite
         l.nu = true
         this.jeterArme(l, 1)
@@ -2312,7 +2316,7 @@ export class Bataille {
   }
   /** l'arme (0) ou le bouclier (1) quitte la main */
   private jeterArme(l: Suivi, quoi: 0 | 1): void {
-    const k = DEPOUILLES[l.modele]?.[quoi]
+    const k = DEPOUILLES[l.tenue]?.[quoi]
     if (!k) return
     const s = quoi ? 1 : -1
     const [c, d] = [Math.cos(l.lacet), Math.sin(l.lacet)]
@@ -2331,7 +2335,7 @@ export class Bataille {
     for (const q of this.tombes) {
       q.age += dt
       // un bouclier retourné repose sur sa bosse
-      const bas = q.sol + (q.k === 'lanceT' ? 0.02 : q.but < 0 ? (q.k === 'huitT' ? 0.15 : 0.12) * q.taille : 0.05)
+      const bas = q.sol + (q.k === 'lanceT' ? 0.02 : q.but < 0 ? (q.k.startsWith('huit') ? 0.15 : 0.12) * q.taille : 0.05)
       if (q.y > bas || q.vy > 0) {
         q.vy -= dt * 10
         q.x += q.vx * dt
@@ -2459,8 +2463,9 @@ export class Bataille {
         x += Math.sin(l.lacet) * CAISSE
         z += Math.cos(l.lacet) * CAISSE
         if (l.mort < 0) y += 0.42
-        F[selonDistance('soldat', oeil, x, y, z)].mettre(x, y, z, l.lacet, teinte, k / l.taille, phase, 0, g, chute)
-      } else F[selonDistance(l.modele, oeil, x, y, z)].mettre(x, y, z, l.lacet, teinte, k, phase, marche, g, chute)
+        const h = garde('soldat', Math.floor(f.seed * 97), teinte)
+        F[selonDistance(h.k, oeil, x, y, z)].mettre(x, y, z, l.lacet, h.t, k / l.taille, phase, 0, g, chute)
+      } else F[selonDistance(l.tenue, oeil, x, y, z)].mettre(x, y, z, l.lacet, teinte, k, phase, marche, g, chute)
       if (l.fiches) this.herisser(l, oeil, x, y, z, teinte, k, phase, marche, g, chute)
       if (torche && l.coup < IMPACT) {
         F.torche.mettre(x, y, z, l.lacet, teinte, k, phase, marche, g, chute)
@@ -2536,7 +2541,7 @@ export class Bataille {
     const plie = l.chute > 3 && l.chute !== 6
     const u = Math.min(1, l.mort / (l.lent ? 1.9 : plie ? 1.05 : l.chute === 6 ? 0.62 : 0.58 + (l.chute % 2) * 0.16))
     if (!l.pose || l.mort < 1.2) this.pencher(l)
-    if (u > 0.5 && !l.nu && DEPOUILLES[l.modele]) {
+    if (u > 0.5 && !l.nu && DEPOUILLES[l.tenue]) {
       l.nu = true
       if (l.mort < 2.5 && !l.pose && !l.perche) {
         this.jeterArme(l, 0)
@@ -2556,7 +2561,7 @@ export class Bataille {
     const oeil = this.o.oeil?.() ?? null
     const g = COMBAT.GARDE + Math.max(0.005, l.garde * 0.99)
     const chute = enChute(l.chute, c, l.nu)
-    this.o.files[selonDistance(l.modele, oeil, l.x, y, l.z)].mettre(l.x, y, l.z, l.lacet, l.teinte, l.taille, l.px_, l.pz_, g, chute)
+    this.o.files[selonDistance(l.tenue, oeil, l.x, y, l.z)].mettre(l.x, y, l.z, l.lacet, l.teinte, l.taille, l.px_, l.pz_, g, chute)
     if (l.fiches && l.enfoui < 0) this.herisser(l, oeil, l.x, y, l.z, l.teinte, l.taille, l.px_, l.pz_, g, chute)
   }
   /** la pente du sol là où il se couche, prise des pieds à la tête et d'une épaule à l'autre */

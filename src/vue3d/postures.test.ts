@@ -37,13 +37,13 @@ describe('la posture écrite puis relue', () => {
   it.each([0, 173].flatMap((qui) => GESTES.map((g) => [qui, ...g] as const)))('%i, %s : chaque sommet tombe au même endroit', (qui, _, marche, geste, chute) => {
     const poser = (P: Programme) => {
       P.ecrire('uT', 7.31); P.ecrire('uMod', [1, 9e9, 0.3, 0]); P.ecrire('uTraine', [0, 0, 0, 0]); P.ecrire('uChef', [1e6, 1e6])
-      P.ecrire('iPos', [3, 0.2, -4, 0.8]); P.ecrire('iCol', [0.24, 0.32 + 4 * qui, 0.5, 1]); P.ecrire('iAnim', [0.9, marche, geste, chute]); P.ecrire('aNor', [0.6, 0.64, 0.48, 0]); P.ecrire('aCol', [0.5, 0.5, 0.5, 0]); P.ecrire('aUv', [0.2, 0.3])
+      P.ecrire('iPos', [3, 0.2, -4, 0.8]); P.ecrire('iCol', [16.24, 0.32 + 4 * qui, 0.5, 1]); P.ecrire('iAnim', [0.9, marche, geste, chute]); P.ecrire('aNor', [0.6, 0.64, 0.48, 0]); P.ecrire('aCol', [0.5, 0.5, 0.5, 0]); P.ecrire('aUv', [0.2, 0.3])
     }
     poser(refait); poser(relu)
     refait.appeler('ranger')
     for (const i of N) relu.ecrire(`w${i}`, refait.lire(`w${i}`))
-    // tous les os d'un corps et de ce qu'il porte : la main, le coude, le genou, l'étoffe, la lance, l'arc, l'outil
-    for (let os = 3; os < 36; os++)
+    // tous les os d'un corps et de ce qu'il porte : la main, le coude, le genou, l'étoffe, la lance, l'arc, l'outil ; les 16 du rouge font paraître l'emblème et le cimier
+    for (let os = 3; os < 38; os++)
       for (const p of [[0.2, 0.6, 0.05], [-0.13, 0.95, -0.04], [0.08, 0.3, 0.02]]) {
         const [a, b] = [refait, relu].map((P) => { P.ecrire('aPos', p); P.ecrire('aMat', [1, os, 0, 0]); return P.appeler('placer', [0, 0, 0], [0, 0, 0]).slice(1).flat() as number[] })
         a.forEach((v, k) => expect(Math.abs(v - b[k]), `os ${os}, nombre ${k}`).toBeLessThan(1e-6))

@@ -33,10 +33,11 @@ const GESTES: [string, number, number, number][] = [
 describe('la posture écrite puis relue', () => {
   it('tient dans la ligne', () => expect(ECRIT).toHaveLength(POSTURES))
 
-  it.each(GESTES)('%s : chaque sommet tombe au même endroit', (_, marche, geste, chute) => {
+  // un homme sans nom, puis quelqu'un : son identité est au-dessus du vert, voir individus.ts
+  it.each([0, 173].flatMap((qui) => GESTES.map((g) => [qui, ...g] as const)))('%i, %s : chaque sommet tombe au même endroit', (qui, _, marche, geste, chute) => {
     const poser = (P: Programme) => {
       P.ecrire('uT', 7.31); P.ecrire('uMod', [1, 9e9, 0.3, 0]); P.ecrire('uTraine', [0, 0, 0, 0]); P.ecrire('uChef', [1e6, 1e6])
-      P.ecrire('iPos', [3, 0.2, -4, 0.8]); P.ecrire('iCol', [0.24, 0.32, 0.5, 1]); P.ecrire('iAnim', [0.9, marche, geste, chute]); P.ecrire('aNor', [0.6, 0.64, 0.48, 0]); P.ecrire('aCol', [0.5, 0.5, 0.5, 0]); P.ecrire('aUv', [0.2, 0.3])
+      P.ecrire('iPos', [3, 0.2, -4, 0.8]); P.ecrire('iCol', [0.24, 0.32 + 4 * qui, 0.5, 1]); P.ecrire('iAnim', [0.9, marche, geste, chute]); P.ecrire('aNor', [0.6, 0.64, 0.48, 0]); P.ecrire('aCol', [0.5, 0.5, 0.5, 0]); P.ecrire('aUv', [0.2, 0.3])
     }
     poser(refait); poser(relu)
     refait.appeler('ranger')

@@ -1,7 +1,8 @@
 import { SQUELETTE } from '../animation'
+import { FIL } from '../codes'
 import { C, MAT, Maillage, OS, PAS, type Teinte } from '../maillage'
 import { borne, cross, dot, lisse, mix, norm, sub, type V3 } from '../maths'
-import { avecFinesse, casque, courbe, FIL, nappe, personnage, tube, type Finesse, type Genre } from '../personnages'
+import { avecFinesse, casque, courbe, nappe, personnage, tube, type Finesse, type Genre } from '../personnages'
 
 /*
  * ═══════════════════════════════ LE STATUAIRE ═══════════════════════════════

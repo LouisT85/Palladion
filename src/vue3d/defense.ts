@@ -8,6 +8,7 @@ import { BRAS, CITERNE, engins } from './cite/ouvrages'
 import { ecart, PASSERELLE, POTERNE, type Enceinte, type Payes } from './cite/murs'
 import { COMBAT, selonDistance } from './engins'
 import type { File12 } from './file'
+import { anonyme, signer, troupe } from './individus'
 import { borne, lisse, mix, type V3 } from './maths'
 import * as T from './terrain'
 
@@ -21,8 +22,12 @@ import * as T from './terrain'
 type Etat = ReturnType<typeof useGame.getState>
 type Projectile = BattleState['projectiles'][number]
 const BLEU = [0.22, 0.32, 0.46]
-const LIN = [0.66, 0.56, 0.42]
+/** ceux qui servent l'enceinte, puis celles qui puisent, chacune avec son hydrie */
+const GARDES = troupe(BLEU, 24, 0.17)
+const PUISEUSES = troupe([0.66, 0.56, 0.42], 3, 0.43)
 const BLANC = [1, 1, 1]
+const HYDRIES = troupe(BLANC, 3, 0.43)
+const POURVOYEUR = signer([0.38, 0.42, 0.22], anonyme(0, 0.77))
 const PLATRE = [0.72, 0.68, 0.58]
 const BOIS = [0.34, 0.22, 0.11]
 const SUIE = [0.2, 0.18, 0.17]
@@ -290,7 +295,7 @@ export class Defense {
     const [x, z] = point(g.a, g.demi * 0.4, g.vc + g.demi * 0.35)
     const l = Math.PI / 2 - g.a - 0.35 + Math.sin(v.t * 0.5) * 0.2
     const joue = this.sonne > 0 && this.sonne < 4.7
-    F[selonDistance('soldat', this.o.oeil(), x, g.y, z)].mettre(x, g.y, z, l, BLEU, 1.05, 2.3, 0, joue ? COMBAT.GRIMPER : 0)
+    F[selonDistance('soldat', this.o.oeil(), x, g.y, z)].mettre(x, g.y, z, l, GARDES[0], 1.05, 2.3, 0, joue ? COMBAT.GRIMPER : 0)
     if (joue) F['d-trompe'].mettre(x + Math.sin(l) * 0.08, g.y + 1.15 * 1.05, z + Math.cos(l) * 0.08, l, BLANC, 1, 0, 0.28 + 0.05 * Math.sin(v.t * 6))
   }
 
@@ -318,7 +323,7 @@ export class Defense {
       const p = cible && (v.ou(cible.id) ?? monde(cible))
       const but = p ? Math.atan2(p[0] - q[0], p[2] - q[2]) : Math.PI / 2 - TOUR_ANGLES[i] + Math.sin(v.t * 0.4 + i * 2) * 0.5
       a.lacet += tourner(a.lacet, but) * (1 - Math.exp(-v.dt * 6))
-      this.o.files[selonDistance('archer', this.o.oeil(), ...q)].mettre(...q, a.lacet, BLEU, 1.05, i * 1.7, 0, a.coup >= 0 ? COMBAT.ARC + Math.min(0.995, a.coup) : 0)
+      this.o.files[selonDistance('archer', this.o.oeil(), ...q)].mettre(...q, a.lacet, GARDES[(1 + i) % 24], 1.05, i * 1.7, 0, a.coup >= 0 ? COMBAT.ARC + Math.min(0.995, a.coup) : 0)
     })
   }
 
@@ -352,7 +357,7 @@ export class Defense {
       }
       const l = q ? Math.atan2(q[0] - x, q[2] - z) : Math.PI / 2 - a + (i - 1) * 0.5
       const modele = i === 1 ? 'archer' : 'soldat'
-      this.o.files[selonDistance(modele, this.o.oeil(), x, p.h, z)].mettre(x, p.h, z, l, BLEU, 1.05, i, 0, g.coup > 0 ? (i === 1 ? COMBAT.ARC : COMBAT.HAUT) + Math.min(0.995, g.coup) : 0)
+      this.o.files[selonDistance(modele, this.o.oeil(), x, p.h, z)].mettre(x, p.h, z, l, GARDES[8 + i], 1.05, i, 0, g.coup > 0 ? (i === 1 ? COMBAT.ARC : COMBAT.HAUT) + Math.min(0.995, g.coup) : 0)
     })
   }
 
@@ -375,7 +380,7 @@ export class Defense {
         const l = aller ? -a : Math.PI - a
         const m = b ? 1.05 : 0.6
         const modele = i % 3 === 1 ? 'archer' : 'soldat'
-        this.o.files[selonDistance(modele, this.o.oeil(), x, 0, z)].mettre(x, 0.03, z, l, BLEU, 1.02, i * 2, m)
+        this.o.files[selonDistance(modele, this.o.oeil(), x, 0, z)].mettre(x, 0.03, z, l, GARDES[(12 + j * 3 + i) % 24], 1.02, i * 2, m)
       }
     }
   }
@@ -400,8 +405,8 @@ export class Defense {
       const marche = geste === 1 ? 0 : 0.55
       const main = geste === 1 ? OEUVRE.PRENDRE + ((u < 0.5 ? (u - 0.36) / 0.14 : (u - 0.88) / 0.12) % 1) * 0.99 : geste === 2 ? OEUVRE.PORTER : 0
       const chute = enPaix(geste ? 1 : 0)
-      this.o.files.femme.mettre(x, y, z, l, LIN, 0.98, i * 2, marche, geste ? 20 + main : 0, chute)
-      if (geste === 2) this.o.files['o-amphore'].mettre(x, y, z, l, BLANC, 0.98, i * 2, marche, 20 + main, chute)
+      this.o.files.femme.mettre(x, y, z, l, PUISEUSES[i], 0.98, i * 2, marche, geste ? 20 + main : 0, chute)
+      if (geste === 2) this.o.files['o-amphore'].mettre(x, y, z, l, HYDRIES[i], 0.98, i * 2, marche, 20 + main, chute)
     }
   }
 
@@ -447,11 +452,11 @@ export class Defense {
       }
       const p1 = servir(0.05, -1.5)
       const vers = (p: V3) => Math.atan2(g.p[0] - p[0], g.p[2] - p[2])
-      F.civil.mettre(...p1, vers(p1), BLEU, 1, 0, 0, tourne ? 20 + OEUVRE.TREUIL + ((v.t * 0.95) % 1) * 0.99 : 0, enPaix(1))
+      F.civil.mettre(...p1, vers(p1), GARDES[22], 1, 0, 0, tourne ? 20 + OEUVRE.TREUIL + ((v.t * 0.95) % 1) * 0.99 : 0, enPaix(1))
       // le pourvoyeur se baisse à la réserve, puis pose le trait dans la glissière
       const p2 = servir(0.72, -0.3)
       const u = tire && depuis > 1.2 && depuis < 3 ? (depuis - 1.2) / 1.8 : -1
-      F.civil.mettre(...p2, u >= 0 && u < 0.5 ? m.lacet + 2.6 : vers(p2), [0.38, 0.42, 0.22], 0.98, 1, 0, u >= 0 ? 20 + OEUVRE.PRENDRE + u * 0.99 : 0, enPaix(1))
+      F.civil.mettre(...p2, u >= 0 && u < 0.5 ? m.lacet + 2.6 : vers(p2), POURVOYEUR, 0.98, 1, 0, u >= 0 ? 20 + OEUVRE.PRENDRE + u * 0.99 : 0, enPaix(1))
     })
   }
   /** pose le fût, les bras, la corde et le trait d'un engin, tendu ou détendu ; brisé, il pend sur son pied */

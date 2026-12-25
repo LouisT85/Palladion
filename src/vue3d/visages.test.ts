@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { ALLURE_DEFAUT, type Allure } from '../game/allure'
 import { dieu } from './dieux'
 import { MAT, OS, PAS, type Maillage } from './maillage'
-import { avecFinesse, FIL, GENRES, habiller, personnage, visageDe } from './personnages'
+import { FIL } from './codes'
+import { avecFinesse, GENRES, habiller, personnage, visageDe } from './personnages'
 import * as SHADERS from './shaders'
 
 const [FILET, ALPHA] = [30, 19]
@@ -16,7 +17,7 @@ const compter = (m: Maillage) => {
     if (o[k + 28] === MAT.UNI && o[k + FILET] === FIL.CHAIR) r.chair++
     if (!poilu(o, k)) continue
     r.poil++
-    if (o[k + ALPHA] > 235) r.perdu++
+    if (o[k + ALPHA] >> 4 > 13) r.perdu++
   }
   return r
 }

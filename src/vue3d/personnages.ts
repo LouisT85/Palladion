@@ -1,5 +1,7 @@
 import { type Allure } from '../game/allure'
 import { SQUELETTE } from './animation'
+import { reconnaitre } from './individus'
+import { FIL } from './codes'
 import { C, hex, MAT, Maillage, OS, PAS, type Teinte } from './maillage'
 import { borne, cross, lisse, mix, norm, sub, type V3 } from './maths'
 
@@ -228,12 +230,6 @@ const MENTON = 1.036
 const HT = 0.164
 const YEUX: V3 = [0.0225, 1.1185, 0]
 
-/**
- * Le code du fil dit au shader ce qu'il peint, voir FS_SCENE : de la chair, où l'alpha compte le sang qui affleure
- * (une oreille, un doigt, une lèvre laissent passer le soleil) ; du poil, dont les brins suivent u ou v, et que
- * l'alpha éclaircit : un bord de barbe finit brin à brin, sans un sommet de plus.
- */
-export const FIL = { POIL_U: 1, POIL_V: 2, CHAIR: 8 } as const
 const enFil = <T>(m: Maillage, fil: number, f: () => T): T => {
   const av = m.fil
   m.fil = fil
@@ -1398,6 +1394,7 @@ function corps(h: Habit): Maillage {
   const k = tete(m, v, peau, poil, { rase: h.coiffure === 'rase' || (casqueMis && h.coiffure !== 'long'), barbe: h.barbe })
   chevelure(m, k, h.coiffure, poil, v, casqueMis)
   pilosite(m, k, h.barbe, poil, v.age)
+  reconnaitre(m, de, poil)
   const gros = casqueMis || h.coiffure === 'rase' ? 0.0015 : h.coiffure === 'boucles' ? 0.0175 : h.coiffure === 'long' ? 0.013 : h.coiffure === 'chignon' ? 0.01 : 0.0125
   if (h.parure === 'laurier') laurier(m, k, gros)
   if (h.parure === 'bandeau') bandeau(m, k, gros, v.enfant || v.femme ? (h.second ?? C.rouge) : C.or, v.femme || v.enfant ? MAT.UNI : MAT.BRONZE)

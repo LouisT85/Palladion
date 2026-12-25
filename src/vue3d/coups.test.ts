@@ -55,6 +55,8 @@ function jouer(b: BattleState, n: number, L: Lieu, secondes = 60, cibles?: Cible
   const ms: number[] = []
   let tic = 0
   let fini = 0
+  // au plus fort de la mêlée, à combien est le voisin
+  const voisins: number[] = []
   for (let now = 0; now < secondes * 1000 && fini < 2; now += 1000 / 60) {
     if (now >= tic + 250) {
       tic = Math.floor(now / 250) * 250
@@ -68,6 +70,10 @@ function jouer(b: BattleState, n: number, L: Lieu, secondes = 60, cibles?: Cible
     bat.image({ lastSeen: tic, battle: null, stats: {} } as never, 1 / 60, now, { b, n, tours: n })
     ms.push(performance.now() - t0)
     images++
+    if (images % 30 === 0 && b.phase === 'melee') {
+      const M = [...interne.suivis.values()].filter((l) => l.f.etat === 'melee' && l.mort < 0 && !['archer', 'frondeur', 'belier'].includes(l.f.type))
+      if (M.length > 19) voisins.push(M.map((l) => Math.min(...M.map((q) => (q === l ? 99 : Math.hypot(q.x - l.x, q.z - l.z))))).sort((a, c) => a - c)[M.length >> 1])
+    }
     // la vie vue ne descend que si un coup vient de porter sur cet homme, ou si la patience est à bout
     const recus = new Set(montres.slice(contacts).map((m) => m.sur))
     contacts = montres.length
@@ -89,7 +95,7 @@ function jouer(b: BattleState, n: number, L: Lieu, secondes = 60, cibles?: Cible
   const vus = new Set(montres.map((m) => m.n))
   for (const c of dits.values()) if (!vus.has(c.n) && (tombes.get(c.sur) ?? 1e9) - c.at < 3900) soldes++
   ms.sort((a, c) => a - c)
-  return { montres, dits, pire, soldes, glisse: glisse / perdu, dettes: dettes / images, impacts, files, bat, ms: ms.reduce((a, c) => a + c, 0) / ms.length, ms99: ms[Math.floor(ms.length * 0.99)] }
+  return { voisin: voisins.reduce((a, c) => a + c, 0) / Math.max(1, voisins.length), montres, dits, pire, soldes, glisse: glisse / perdu, dettes: dettes / images, impacts, files, bat, ms: ms.reduce((a, c) => a + c, 0) / ms.length, ms99: ms[Math.floor(ms.length * 0.99)] }
 }
 const raid = (mur = 0) => creerBataille({ attaquants: [{ enemy: 'hoplite', count: 14 }, { enemy: 'lancier', count: 12 }, { enemy: 'archer', count: 6 }, { enemy: 'peltaste', count: 4 }], defenseurs: { lancier: 16, hoplite: 10, archer: 6 } as never, wallLevel: mur, wallHpTotal: mur ? 150 : 0, now: 0, geo: GEO_EXPEDITION, campJoueur: 'attaque' })
 const cite = () => creerBataille({ attaquants: [{ enemy: 'pillard', count: 14 }, { enemy: 'guerrier', count: 18 }, { enemy: 'mercenaire', count: 6 }], defenseurs: { lancier: 14, hoplite: 12, archer: 8 } as never, wallLevel: 2, now: 0, geo: GEO_VILLAGE, campJoueur: 'defense', wallHpTotal: 160, tours: 2, fronts: [{ nom: 'est', angle: 0, spawn: GEO_VILLAGE.spawn }] })
@@ -104,8 +110,10 @@ describe('les coups du moteur, à l’écran', () => {
     const dits = [...q.dits.values()].filter((c) => !c.sur.includes(':')).length
     if (mesure) {
       const d = q.montres.filter((m) => m.de).map((m) => m.d).sort((a, b) => a - b)
-      console.log(nom, 'dits', dits, 'montrés', vus.length, 'soldés', q.soldes, 'glissé', q.glisse.toFixed(3), 'dettes', q.dettes.toFixed(2), 'portée', d[Math.floor(d.length / 2)]?.toFixed(2), d[d.length - 1]?.toFixed(2), 'ms', q.ms.toFixed(2), q.ms99.toFixed(2))
+      console.log(nom, 'dits', dits, 'montrés', vus.length, 'soldés', q.soldes, 'glissé', q.glisse.toFixed(3), 'dettes', q.dettes.toFixed(2), 'portée', d[Math.floor(d.length / 2)]?.toFixed(2), d[d.length - 1]?.toFixed(2), 'voisin', q.voisin.toFixed(2), 'ms', q.ms.toFixed(2), q.ms99.toFixed(2))
     }
+    // le moteur empile ; à l'œil, chacun garde la place de ses coudes
+    expect(q.voisin).toBeGreaterThan(0.8)
     expect(dits).toBeGreaterThan(40)
     expect(new Set(vus).size).toBe(vus.length)
     for (const m of q.montres) {

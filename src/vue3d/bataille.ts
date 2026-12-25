@@ -842,9 +842,9 @@ export class Bataille {
       }
       for (const q of this.traits.values()) if (!q.fini) compter(q.ordre, 0)
     }
-    let libres = 0
-    for (const l of this.suivis.values()) if (l.f.camp === 'defense' && l.f.etat === 'melee' && l.mort < 0 && l.front === null) libres++
-    this.ampleur = Math.min(3.4, Math.sqrt(libres) * 0.42)
+    let [garde, assaut] = [0, 0]
+    for (const l of this.suivis.values()) if (l.f.etat === 'melee' && l.mort < 0 && l.front === null) l.f.camp === 'defense' ? garde++ : assaut++
+    this.ampleur = Math.min(3.4, Math.sqrt(Math.max(garde, assaut)) * 0.42)
     this.former(b)
     this.opposer()
     if (this.fin > 0 && !this.ordre && this.fin > ACCLAME) this.repartir(b)
@@ -1147,8 +1147,8 @@ export class Bataille {
       for (let r = d * 0.5; r < d + 4; r += 0.2)
         if (this.chemins!.libre(x + ux * r, z + uz * r)) return this.chemins!.libre(x + ux * (r + w), z + uz * (r + w)) ? [x + ux * (r + w), z + uz * (r + w)] : [x + ux * (r + 0.15), z + uz * (r + 0.15)]
     }
-    if (f.camp === 'defense' && f.etat === 'melee' && !f.heros) {
-      // le moteur envoie toute la réserve au même point : à l'œil, elle s'y déploie
+    if (f.etat === 'melee' && !f.heros) {
+      // le moteur envoie toute une troupe au même point : à l'œil, elle s'y déploie
       const [a, r] = [f.seed * 97, Math.sqrt((f.seed * 31.7) % 1) * this.ampleur]
       const [x, z] = [l.mx + Math.cos(a) * r, l.mz + Math.sin(a) * r]
       if (this.chemins!.libre(x, z)) return [x, z]
@@ -1178,7 +1178,8 @@ export class Bataille {
     const x = v.x + dx * e - dz * w
     const z = v.z + dz * e + dx * w
     const h = Math.hypot(cx - x, cz - z)
-    const k = h > 0.01 ? Math.min(0.35, h * 0.18) / h : 0
+    // le moteur les entasse sur quelques pas ; tant qu'on est dans la mêlée, rien ne presse d'y revenir
+    const k = h > Math.max(0.01, this.ampleur) ? Math.min(0.35, h * 0.18) / h : 0
     return [x + (cx - x) * k, z + (cz - z) * k]
   }
   /** le combat fini, on acclame ; puis les défenseurs gagnent la caserne, les pillards la plaine */
@@ -1691,6 +1692,8 @@ export class Bataille {
           if (p.bloque > PATIENCE || q.bloque > PATIENCE) m = 0.5
           if (!face) {
             if (p.f.camp !== q.f.camp) m += 0.2
+            // sorti du rang pour frapper, il faut de l'air autour des coudes ; à son rang, on reste bouclier contre bouclier
+            else if (p.front === null || q.front === null || p.ordre || q.ordre || p.ordres.length || q.ordres.length) m += 0.4
             // on fait cercle autour d'un héros qui se bat
             if ((p.f.heros && p.rival) || (q.f.heros && q.rival)) m += 0.35
           }

@@ -17,6 +17,8 @@ export interface Homme {
   nous: boolean
   /** il frappe, un homme ou un mur */
   choc: boolean
+  /** un bélier, un char : son toit cacherait tout le reste */
+  engin?: boolean
 }
 export interface Foyer {
   /** celui des nôtres autour de qui l'on se bat */
@@ -155,7 +157,7 @@ export class Escorte {
         this.f = f
         if (r.mode === 'pied') {
           this.placer(r, f, hommes)
-          this.degager(r)
+          this.degager(r, hommes)
         }
       }
     }
@@ -191,7 +193,7 @@ export class Escorte {
     const but = Math.hypot(vers[0] - c[0], vers[1] - c[2])
     // en marche on regarde devant soi ; au contact, la mêlée, et un peu l'ouvrage qu'elle attaque
     const k = f.melee ? 0.3 * lisse(15, 6, but) : Math.min(0.5, 5 / (but || 1))
-    const cible: V3 = [mix(c[0], vers[0], k), c[1] + 0.9 + 1.2 * k, mix(c[2], vers[1], k)]
+    const cible: V3 = [mix(c[0], vers[0], k), c[1] + (f.melee ? 0.4 : -0.4) + 1.6 * k, mix(c[2], vers[1], k)]
     const oeil = derriere(c, [r.px, r.py, r.pz], this.cap, this.place)
     const d = Math.hypot(oeil[0] - cible[0], oeil[2] - cible[2])
     const p = (r.plan ??= { oeil, cible, fov: 0.9 })
@@ -201,10 +203,11 @@ export class Escorte {
     p.face = [c[0], c[2]]
   }
   /** un toit, un mur entre l'œil et la mêlée : il monte, ou tourne autour, et n'y revient pas pour un rien */
-  private degager(r: Regard): void {
+  private degager(r: Regard, l: Homme[]): void {
     if (!this.c || this.cap === null) return
     const [c, cap] = [this.c, this.cap]
     const chef: V3 = [r.px, r.py, r.pz]
+    const engins = l.filter((h) => h.engin && loin(h.p, chef) < 16)
     const gene = (q: [number, number]): number => {
       const o = derriere(c, chef, cap, q)
       let g = [[0, 0], [0.45, 0], [-0.45, 0], [0, 0.45], [0, -0.45]].some(([x, z]) => r.arrete(o[0] + x, o[1], o[2] + z)) ? 2 : 0
@@ -214,6 +217,9 @@ export class Escorte {
         for (let i = 1; i < n; i++) if (r.arrete(mix(o[0], p[0], i / n), mix(o[1], p[1], i / n), mix(o[2], p[2], i / n))) k++
         g += k ? (0.25 + k / n) * w : 0
       }
+      // entre l'œil et le combat, ou tout contre l'œil
+      for (const h of engins)
+        for (let i = 0; i < 6; i++) if (Math.hypot(mix(o[0], c[0], i / 9) - h.p[0], mix(o[2], c[2], i / 9) - h.p[2]) < 2.6 && mix(o[1], c[1], i / 9) < h.p[1] + 4.6 - i * 0.3) g += 0.22
       return g
     }
     const ici = gene(this.place)
@@ -221,7 +227,7 @@ export class Escorte {
     // dégagé depuis un moment, il redescend vers sa place naturelle ; bouché, il en cherche une autre
     if (!this.bouche && this.place === PLACES[0]) return
     if (this.bouche && this.bouche < 0.7) return
-    let [mieux, note] = [this.place, ici + this.cout(this.place) - 0.18]
+    let [mieux, note] = [this.place, ici + this.cout(this.place) - (this.bouche ? 0.18 : 0.04)]
     for (const q of PLACES) {
       if (this.cout(q) >= note) continue
       const g = gene(q) + this.cout(q)

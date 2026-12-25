@@ -134,6 +134,7 @@ export class Vigie {
   private t = 1
   private examen = 0
   private gene = 0
+  private halte = 0
   private vide = 0
   private fini = -1
 
@@ -215,7 +216,7 @@ export class Vigie {
   }
   /** la fin a été montrée et la main est au repos : c'est le moment de rendre la vue */
   get aRendre(): boolean {
-    return this.fini > APRES && this.r.repos > 3.5
+    return this.fini > APRES && (this.r.mode !== 'pied' || this.r.repos > 3.5)
   }
   /**
    * La vue d'avant l'alarme. À pied c'est fait ici : le chef retrouve sa place, la caméra y revole.
@@ -266,7 +267,9 @@ export class Vigie {
     const q = b.secteurs[this.front]
     if (dedans > 1 || (q.breche && n > 0 && proche < 6)) return 'cour'
     if (m === 'cour') return this.vide > 3 ? 'mur' : 'cour'
-    return m === 'mur' || (n > 0 && proche < 10) ? 'mur' : 'loin'
+    // plus la tour est haute, plus tôt son parapet cache ceux qui approchent : on descend avant de les perdre
+    const seuil = 10 + Math.max(0, (this.r.guet?.y ?? 0) - 5) * 1.6
+    return m === 'mur' || (n > 0 && proche < seuil) ? 'mur' : 'loin'
   }
 
   /** le premier cadre d'où rien ne gêne, à défaut le moins gêné */
@@ -313,7 +316,9 @@ export class Vigie {
   }
   /** par-dessus le parapet d'abord, de côté ensuite, et l'on ne descend qu'une fois sorti : jamais au travers de la tour */
   private oeil(): V3 {
-    const [a, b, t] = [this.de, this.cadre!.oeil, this.t]
+    const [a, c, t] = [this.de, this.cadre!, this.t]
+    // d'une tour à ciel ouvert, l'œil se hausse à mesure qu'ils avancent, pour les suivre par-dessus les créneaux
+    const b: V3 = c.guet?.toit === null ? [c.oeil[0], c.oeil[1], c.oeil[2] + 1.3 * lisse(32, 16, this.point[1])] : c.oeil
     if (!a || t >= 1) return b
     const bas = b[2] < a[2]
     return [mix(a[0], b[0], lisse(0.12, 0.9, t)), mix(a[1], b[1], lisse(0, 0.62, t)), mix(a[2], b[2], bas ? lisse(0.3, 1, t) : lisse(0, 0.7, t))]
@@ -353,11 +358,13 @@ export class Vigie {
       this.examen = 0
     }
     if (this.route) {
-      if (r.enMarche || r.repos < 1) return
-      this.route = false
       const [x, , z] = duFront(this.angle, ...this.cadre!.chef, 0)
-      // arrêté en chemin par le joueur : la vue est à lui
-      if (Math.hypot(r.px - x, r.pz - z) > 5) return this.lacher()
+      const loin = Math.hypot(r.px - x, r.pz - z) > 5
+      // arrêté en chemin, ce peut être le temps d'un fondu ; au-delà, c'est que le joueur l'a voulu
+      this.halte = r.enMarche || !loin ? 0 : this.halte + dt
+      if (this.halte > 0.8) return this.lacher()
+      if (loin || r.enMarche || r.repos < 1) return
+      this.route = false
       this.viser(0)
       this.poser()
       return r.voler()

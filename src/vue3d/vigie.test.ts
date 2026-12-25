@@ -198,6 +198,26 @@ describe('un autre front', () => {
     expect(v.tient).toBe(false)
     expect(r.plan).toBeNull()
   })
+  it('si une brèche barre la ronde, le temps du fondu ne fait pas perdre la vue', () => {
+    const a = assaut([0, 1.5])
+    const { r, v, jouer } = monter(3, a)
+    a.mettre(1, 2)
+    jouer(3)
+    // plus aucun chemin : le fondu le dépose là-bas un tiers de seconde plus tard
+    let va: (() => void) | null = null
+    r.fondre = (d) => void (va = () => r.deposer(d))
+    r.aller = (d) => {
+      r.arreter()
+      r.fondre!(d, false)
+    }
+    v.courir(a.b, a.ou, 1)
+    jouer(0.34)
+    va!()
+    jouer(3)
+    expect(v.tient).toBe(true)
+    expect(r.plan).not.toBeNull()
+    expect(Math.abs(deg(Math.atan2(r.pz, r.px) - 1.5))).toBeLessThan(0.3)
+  })
   it('à l’alarme, on va où cela presse, et à la porte si rien ne départage', () => {
     const a = assaut([0, 1.5, -1.5])
     const { v } = cite(3)

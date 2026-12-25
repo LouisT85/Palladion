@@ -28,6 +28,7 @@ import { Dosage, tailler } from '../dosage'
 import { lireManette } from '../manette'
 import { Ouverture, PATIENCE } from '../ouverture'
 import { promener, Regard, type Mode, type Pose } from '../regard'
+import { Relief } from '../suivi'
 import { CARREAUX, daller } from '../rues'
 import { maillerDouve, R_MUR, SOL_PX, Y_DOUVE, Y_EAU } from '../terrain'
 import { Haies, pave, VARIANTES } from '../voirie'
@@ -266,7 +267,7 @@ export class SceneExpedition {
   private hommes(exp: ExpeditionEnCours): Homme[] {
     return exp.battle.fighters.flatMap((f) => {
       const p = f.etat === 'mort' || f.etat === 'fuite' ? null : this.bataille.ou(f.id)
-      return p ? [{ id: f.id, p, nous: f.camp === 'attaque', choc: f.etat === 'melee' || f.etat === 'siege' }] : []
+      return p ? [{ id: f.id, p, nous: f.camp === 'attaque', choc: f.etat === 'melee' || f.etat === 'siege', engin: f.type === 'belier' || f.type === 'char' }] : []
     })
   }
   /** où va la colonne : la porte tant qu'elle tient, puis le cœur de la place */
@@ -414,6 +415,9 @@ export class SceneExpedition {
     }
     yield
     this.regard.haies = new Haies(semis)
+    // l'œil de l'escorte évite aussi les branches
+    this.regard.relief = new Relief()
+    this.regard.relief.planter(semis)
     this.cours = new Atelier(new Maillage(33))
     bourg.parure(this.cours, saison)
     yield

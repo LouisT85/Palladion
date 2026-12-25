@@ -95,4 +95,58 @@ describe('l’escorte', () => {
     expect(r.suivi!.dist).toBeLessThan(20)
     expect(r.suivi!.x).toBeCloseTo(0.7, 0)
   })
+  it('l’œil est derrière lui et plus haut que les casques, la mêlée au milieu de l’image, sans qu’on ait à approcher', () => {
+    const [e, r] = [new Escorte(plaine), chef()]
+    jouer(e, r, 240)
+    const { oeil, cible } = r.plan!
+    expect(oeil[1]).toBeGreaterThan(3)
+    // à portée de vue d'un geste d'homme, et le chef entre l'œil et la mêlée
+    const [mx, mz] = [0.7, 1.5]
+    expect(Math.hypot(oeil[0] - mx, oeil[2] - mz)).toBeLessThan(12)
+    expect(Math.hypot(oeil[0] - mx, oeil[2] - mz)).toBeGreaterThan(Math.hypot(r.px - mx, r.pz - mz))
+    const l = Math.hypot(cible[0] - oeil[0], cible[2] - oeil[2])
+    expect(((mx - oeil[0]) * (cible[0] - oeil[0]) + (mz - oeil[2]) * (cible[2] - oeil[2])) / l / Math.hypot(mx - oeil[0], mz - oeil[2])).toBeGreaterThan(0.95)
+  })
+  it('un toit devant l’œil : il monte ou tourne, il n’y reste pas', () => {
+    const [e, r] = [new Escorte(plaine), chef()]
+    jouer(e, r, 240)
+    const [x, y, z] = r.plan!.oeil
+    r.arrete = (a, b, c) => Math.hypot(a - x, c - z) < 1.5 && b < y + 0.8
+    jouer(e, r, 80)
+    const [a, b, c] = r.plan!.oeil
+    expect(Math.hypot(a - x, c - z) > 1.5 || b > y + 0.8).toBe(true)
+  })
+  it('le toit d’un bélier ne reste pas devant la mêlée', () => {
+    const [e, r] = [new Escorte(plaine), chef()]
+    jouer(e, r, 240)
+    const [x, , z] = r.plan!.oeil
+    const belier: Homme = { ...h('b1', (x + 0.7) / 2, (z + 1.5) / 2), engin: true }
+    for (let i = 0; i < 80; i++) {
+      e.image(0.05, r, () => [...melee, belier], [0, 0])
+      r.camera(0.05, 2)
+    }
+    const o = r.plan!.oeil
+    expect(o[1] > 5 || Math.hypot(o[0] - x, o[2] - z) > 2).toBe(true)
+  })
+  it('tourner la tête laisse l’œil où il est ; un pas ramène la caméra dans le dos du chef', () => {
+    const suivre = () => {
+      const [e, r] = [new Escorte(plaine), chef()]
+      r.prise = () => e.lacher(r)
+      jouer(e, r, 240)
+      return { e, r }
+    }
+    const { e, r } = suivre()
+    const avant = r.camera(0.02, 2).oeil
+    r.tourner(200, 0)
+    jouer(e, r, 20)
+    expect(e.active).toBe(false)
+    const c = r.camera(0.02, 2).oeil
+    expect(Math.hypot(c[0] - avant[0], c[1] - avant[1], c[2] - avant[2])).toBeLessThan(0.1)
+
+    const q = suivre()
+    q.r.pouce = [0, -1, false]
+    jouer(q.e, q.r, 2)
+    expect(q.e.active).toBe(false)
+    expect(q.r.plan).toBeNull()
+  })
 })

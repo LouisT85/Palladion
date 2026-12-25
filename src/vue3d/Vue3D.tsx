@@ -281,7 +281,8 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
     // la structure de chaque pan assailli : on doit voir où le mur va céder
     pans.current.forEach((el, i) => {
       if (!el) return
-      const q = s.battle?.secteurs[i]
+      // celui que la vigie montre a déjà sa tuile, et le mur lui-même sous les yeux
+      const q = sc.regard.plan && sc.vigie.tient && sc.vigie.front === i ? undefined : s.battle?.secteurs[i]
       const [x, y, , w] = q ? sc.projeter([Math.cos(q.angle) * R_MUR, 9, Math.sin(q.angle) * R_MUR]) : [9, 9, 0, -1]
       // sous le bandeau, l'étiquette ferait doublon avec lui
       if (!q || w <= 0 || Math.abs(x) > 1 || y < -1 || (0.5 - y * 0.5) * b.clientHeight < 145) {
@@ -401,7 +402,8 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
     clore()
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur() // Espace doit sauter, pas recliquer
     if (m !== 'survol') sc?.cadreur.lacher()
-    if (m !== 'pied') sc?.vigie.quitter()
+    // l'alarme qui attend qu'on referme le miroir ou une fenêtre attend toujours
+    if (m !== 'pied' && !sc?.vigie.attend) sc?.vigie.quitter()
     sc?.regard.changer(m)
     // du ciel, l'assaut se filme tout seul jusqu'au premier geste
     if (m === 'survol' && useGame.getState().battle) sc?.cadreur.suivre()
@@ -442,7 +444,12 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
     const sc = scene.current
     if (!sc) return
     const v = sc.vigie
-    if (v.attend && useGame.getState().battle) return v.attend === 'ciel' ? changer('survol') : prendrePoste()
+    if (v.attend && useGame.getState().battle) {
+      // au premier coup de trompe, toujours la porte ; les autres fronts ont leurs boutons
+      if (v.attend === 'muraille') return prendrePoste(0)
+      v.attend = null
+      return changer('survol')
+    }
     if (!v.aRendre) return
     const q = v.rendre()
     if (!q) return
@@ -537,7 +544,7 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
     const sc = scene.current
     const s = useGame.getState()
     if (!sc || !s.battle) return
-    if (sc.regard.mode !== 'pied') return prendrePoste(i)
+    if (sc.regard.mode !== 'pied' || (i === sc.vigie.front && !sc.vigie.route)) return prendrePoste(i)
     clore()
     sc.vigie.courir(s.battle, (id) => sc.ou(id), i)
   }

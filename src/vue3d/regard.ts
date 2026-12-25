@@ -323,7 +323,9 @@ export class Regard {
     if (this.derniere) {
       this.vers(this.derniere)
       this.psite = Math.max(this.psite, -0.42)
-      this.passage = { de: this.derniere, t: 0, d: 0.75 }
+      // de tout près, un clin d'œil ; d'au-dessus des toits, on revole jusqu'à lui
+      const loin = Math.hypot(this.derniere.oeil[0] - this.px, this.derniere.oeil[2] - this.pz) > 12
+      this.passage = { de: this.derniere, t: 0, d: loin ? 0 : 0.75, vol: loin }
     }
     this.plan = this.vu = null
     this.libre = false

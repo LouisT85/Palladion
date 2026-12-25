@@ -35,22 +35,30 @@ export interface Cadre {
   cible: V3
   /** l'œil n'a pas de place fixe : toujours à tant de pas dans le dos du chef, à l'opposé de ce que l'on vise */
   recul?: number
+  /** l'œil a quitté le mur : au-dessus des toits, à tant de pas de ce que l'on vise, tourné de tant depuis le côté du chef */
+  survol?: [tourne: number, pas: number]
 }
 /** la place de l'œil dans ce cadre, selon ce que l'on vise */
 export function oeilDe(c: Cadre, p: V3): V3 {
-  if (!c.recul) return c.oeil
+  if (!c.recul && !c.survol) return c.oeil
   const [a, b] = [plat(...c.chef), plat(p[0], p[1])]
+  if (c.survol) {
+    const q = Math.atan2(a[1] - b[1], a[0] - b[0]) + c.survol[0]
+    return [...rond(b[0] + Math.cos(q) * c.survol[1], b[1] + Math.sin(q) * c.survol[1]), c.oeil[2]]
+  }
   // un peu de côté : le chef tient un tiers de l'image, pas le milieu
   const q = Math.atan2(a[1] - b[1], a[0] - b[0]) + 0.2 * Math.sign(c.chef[0])
-  return [...rond(a[0] + Math.cos(q) * c.recul, a[1] + Math.sin(q) * c.recul), c.oeil[2]]
+  return [...rond(a[0] + Math.cos(q) * c.recul!, a[1] + Math.sin(q) * c.recul!), c.oeil[2]]
 }
 
 /** d'où l'on peut voir ce moment-là, le meilleur d'abord ; `cote` 1 : à droite de la porte */
 export function cadresDe(m: Moment, ronde: Ronde | null, a: number): Cadre[] {
   const l: Cadre[] = []
   if (m === 'fond') {
-    // ils sont loin dans les rues : par-dessus l'épaule du chef, et plus haut si un toit les cache
-    for (const h of [3.4, 5.6, 8, 11]) for (const s of [1, -1]) l.push({ chef: ronde ? [6.9 * s, ronde.r1 - R_MUR] : [5 * s, -7], oeil: [8 * s, 5, (ronde?.h ?? 1.2) + h], cible: [0, -22, 0.8], recul: (ronde ? 5 : 6) + (h - 3.4) * 0.5 })
+    // ils sont loin dans les rues : par-dessus l'épaule du chef si on les voit de là, sinon au-dessus des toits, tout près d'eux
+    const chef = (s: number): [number, number] => (ronde ? [6.9 * s, ronde.r1 - R_MUR] : [5 * s, -7])
+    for (const h of [3.4, 5.6]) for (const s of [1, -1]) l.push({ chef: chef(s), oeil: [8 * s, 5, (ronde?.h ?? 1.2) + h], cible: [0, -22, 0.8], recul: (ronde ? 5 : 6) + (h - 3.4) * 0.5 })
+    for (const s of [1, -1]) for (const [h, pas] of [[7, 10], [9.5, 9.5], [12, 8.5]]) for (const e of [0, 0.6, -0.6, 1.3, -1.3]) l.push({ chef: chef(s), oeil: [8 * s, -14, h], cible: [0, -22, 0.8], survol: [e, pas] })
     return l
   }
   if (!ronde) {
@@ -234,10 +242,25 @@ export class Vigie {
     this.moment = this.juger(b, 'loin')
     // on ne monte pas à la tour pour en redescendre : là-bas, ils sont déjà au mur ou presque
     this.cadre = this.choisir(this.moment, false)
-    r.rendre(true)
+    if (r.guet && r.ronde) this.quitterTour(r.guet, r.ronde)
+    else r.rendre(true)
     this.tient = this.route = true
     this.halte = this.relances = this.course = 0
     r.aller(this.but(this.cadre), true, !r.perche)
+  }
+  /** l'escalier d'une tour ne montre que ses pierres : il repart du pied, du côté où il va, et l'œil le rejoint par-dessus */
+  private quitterTour(g: Guet, ronde: Ronde): void {
+    const r = this.r
+    const s = Math.sign(tour(this.angle - g.a)) || 1
+    const q = replier(ronde, g.a + (s * (g.w / 2 + 1.4)) / R_MUR)
+    this.fantome = [r.px, r.py, r.pz, r.corps]
+    r.placer(Math.cos(q) * R_MUR, Math.sin(q) * R_MUR, r.corps, true)
+    // le long du mur, dans le sens de la course
+    r.plac = Math.atan2(-Math.sin(q) * s, -Math.cos(q) * s)
+    r.psite = -0.2
+    r.plan = null
+    r.libre = false
+    r.voler()
   }
   /** le joueur a pris la main */
   lacher(): void {
@@ -307,7 +330,7 @@ export class Vigie {
   private juger(b: BattleState, m: Moment): Moment {
     const { n, dedans, proche } = this.vu
     const q = b.secteurs[this.front]
-    if (dedans > 1 || (q.breche && n > 0 && proche < 6)) return this.vu.v < (m === 'fond' ? -9 : -13) ? 'fond' : 'cour'
+    if (dedans > 1 || (q.breche && n > 0 && proche < 6)) return this.vu.v < -5 && Math.hypot(...plat(this.vu.u, this.vu.v)) > (m === 'fond' ? 10 : 14) ? 'fond' : 'cour'
     if (m === 'cour' || m === 'fond') return this.vide > 3 ? 'mur' : 'cour'
     // plus la tour est haute, plus tôt son parapet cache ceux qui approchent : on descend avant de les perdre
     const seuil = 10 + Math.max(0, (this.r.guet?.y ?? 0) - 5) * 1.6
@@ -322,7 +345,8 @@ export class Vigie {
       const [x, , z] = duFront(this.angle, ...c.chef, 0)
       const d = Math.hypot(x - this.r.px, z - this.r.pz)
       // il est déjà d'un côté de la porte : passer de l'autre, par-dessus une brèche, demande une bonne raison
-      const g = this.gener(c, this.moment === 'fond' ? this.point : c.cible) + i * 0.035 + (this.r.perche && d > 6 && d < 16 ? 0.4 : 0)
+      // là-haut on n'y retourne pas pour un rien, et l'on n'en revient pas non plus à chaque pas qu'ils font
+      const g = this.gener(c, m === 'fond' ? this.point : c.cible) + (c.survol ? (this.cadre?.survol ? 0 : 0.3) + (i - 4) * 0.015 : i * 0.035) + (this.r.perche && d > 6 && d < 16 ? 0.4 : 0)
       if (g < note) [mieux, note] = [c, g]
     })
     return mieux
@@ -339,9 +363,11 @@ export class Vigie {
       const n = Math.max(4, Math.ceil(d / 0.6))
       let k = 0
       for (let i = 1; i < n; i++) if (r.arrete(mix(o[0], p[0], (i * d) / n / l), mix(o[1], p[1], (i * d) / n / l), mix(o[2], p[2], (i * d) / n / l))) k++
-      g += (k / n) * poids
+      // de loin, une maison ne prend que trois pas du rayon et cache tout
+      g += (k / n + (k && (c.recul || c.survol) ? 0.33 : 0)) * poids
     }
     for (const e of [-1.8, 0, 1.8]) sonder(duFront(this.angle, cible[0] + e, cible[1], cible[2] + 0.4), 1, c.recul ? 60 : 18)
+    if (c.survol) return g
     const [cx, , cz] = duFront(this.angle, c.chef[0], c.chef[1], 0)
     sonder([cx, (c.guet?.y ?? r.ronde?.h ?? 0) + 1.3, cz], 0.5, 9)
     return g
@@ -371,12 +397,20 @@ export class Vigie {
     const b: V3 = c.guet?.toit === null ? [c.oeil[0], c.oeil[1], c.oeil[2] + 1.3 * lisse(32, 16, this.point[1])] : oeilDe(c, this.point)
     if (!a || t >= 1) return b
     const bas = b[2] < a[2]
+    if (c.survol || a[1] < -8) {
+      // au travers de la ville, tout droit : le long du mur, on en ferait le tour
+      const [p, q, k] = [plat(a[0], a[1]), plat(b[0], b[1]), lisse(0, 1, t)]
+      return [...rond(mix(p[0], q[0], k), mix(p[1], q[1], k)), mix(a[2], b[2], lisse(0, 0.7, t))]
+    }
     return [mix(a[0], b[0], lisse(0.12, 0.9, t)), mix(a[1], b[1], lisse(0, 0.62, t)), mix(a[2], b[2], bas ? lisse(0.3, 1, t) : lisse(0, 0.7, t))]
   }
   private poser(): void {
     const c = this.cadre!
     const oeil = duFront(this.angle, ...this.oeil())
     const cible = duFront(this.angle, ...this.point)
+    // de là-haut, l'édifice qu'ils abattent monte dans l'image : on vise plus haut, qu'il ne passe pas sous le bandeau
+    if (c.survol) cible[1] += 1.5
+    if (c.survol || (this.t < 1 && this.de && this.de[1] < -8)) oeil[1] = Math.max(oeil[1], (this.r.relief?.autour(oeil[0], oeil[2], 1) ?? -9) + 1)
     const [dx, dy, dz] = [cible[0] - oeil[0], cible[1] - oeil[1], cible[2] - oeil[2]]
     const d = Math.hypot(dx, dz)
     // loin, le champ se resserre : on les compte ; tout près, il s'ouvre. Dans la cour, ce sont des hommes que l'on veut voir
@@ -405,6 +439,7 @@ export class Vigie {
       const m = this.juger(b, this.moment)
       if (m !== this.moment) this.passer(m)
       else if (!this.route) {
+        this.changer()
         this.veiller(this.examen)
         this.rallier(this.examen)
       }
@@ -451,6 +486,16 @@ export class Vigie {
     this.gene = 0
     if (de.guet !== a.guet || Math.hypot(de.chef[0] - a.chef[0], de.chef[1] - a.chef[1]) > 2) this.r.aller(this.but(c), true, false)
     if (!this.route) this.viser(0)
+  }
+  /** au fond de la ville, une autre bande fait plus de mal : l'œil y va, d'un vol */
+  private changer(): void {
+    if (this.moment !== 'fond' || !this.vu.n) return
+    const p = this.auFond(this.vu.u, this.vu.v)
+    const [a, b] = [plat(p[0], p[1]), plat(this.point[0], this.point[1])]
+    if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 8) return
+    this.point = p
+    this.glisser(this.choisir('fond'))
+    this.gene = 0
   }
   /** écarté de sa place par un pan qui tombe, il y revient : la vue l'attend là */
   private rallier(dt: number): void {

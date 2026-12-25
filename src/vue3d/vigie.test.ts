@@ -140,6 +140,38 @@ describe('le chef à son poste', () => {
       if (n) expect(Math.hypot(r.px - ici[0], r.pz - ici[1])).toBeLessThan(3)
     })
 
+  it('des maisons les cachent : l’œil passe au-dessus des toits, tout près, et revient au chef dès qu’il fait un pas', () => {
+    const { r, v, b, ou, mettre, jouer } = monter(3)
+    rompre(r, b, 3)
+    mettre(0, -4)
+    jouer(5)
+    // un anneau de maisons autour de la place où ils pillent
+    const place = duFront(0, 0, -23, 0)
+    const dans = (x: number, z: number) => Math.hypot(x - place[0], z - place[2])
+    r.arrete = (x, y, z) => y < 4.6 && dans(x, z) > 6.5 && dans(x, z) < 9.5
+    mettre(0, -24)
+    const avant = r.camera(0, 2.1)
+    let [p, pas] = [avant, 0]
+    for (let t = 0; t < 6; t += DT) {
+      v.image(b, DT, ou)
+      const c = r.camera(DT, 2.1)
+      pas = Math.max(pas, Math.hypot(...[0, 1, 2].map((i) => c.oeil[i] - p.oeil[i])))
+      p = c
+    }
+    // un vol, pas une coupe
+    expect(pas).toBeLessThan(1.2)
+    const l = lire(b, 0, ou)
+    const q = duFront(0, l.u, l.v, 0.8)
+    expect(Math.hypot(p.oeil[0] - q[0], p.oeil[2] - q[2])).toBeLessThan(12)
+    expect(angleVers(p, q)).toBeLessThan(0.12)
+    for (let i = 1; i < 40; i++) expect(r.arrete(...([0, 1, 2].map((k) => p.oeil[k] + ((q[k] - p.oeil[k]) * i) / 40) as V3))).toBe(false)
+    r.pouce = [0, -1, false]
+    r.camera(DT, 2.1)
+    r.pouce = [0, 0, false]
+    expect(v.tient).toBe(false)
+    const c = jouer(3)
+    expect(Math.hypot(c.oeil[0] - r.px, c.oeil[2] - r.pz)).toBeLessThan(5)
+  })
   it('entrés, ils se séparent : on regarde la bande la plus serrée, et l’on ne saute pas de l’une à l’autre', () => {
     const { b, ou } = assaut()
     const l = b.fighters.map((f) => ou(f.id)!)
@@ -297,6 +329,28 @@ describe('un autre front', () => {
     r.aller({ x: Math.cos(0.6) * R_MUR, z: Math.sin(0.6) * R_MUR, ronde: true })
     r.camera(DT, 2.1)
     expect(r.guet).toBeNull()
+  })
+  it('de sa tour, il ne refait pas l’escalier : il part du pied, dans le sens de la course', () => {
+    for (const angle of [1.5, -1.5]) {
+      const a = assaut([0, angle])
+      const { r, v, jouer } = monter(3, a)
+      jouer(4)
+      expect(r.guet).not.toBeNull()
+      v.courir(a.b, a.ou, 1)
+      expect(r.guet).toBeNull()
+      expect(r.trajet).toBeNull()
+      expect(r.perche).toBe(true)
+      expect(v.fantome).not.toBeNull()
+      const depart = Math.atan2(r.pz, r.px)
+      const c = jouer(3)
+      expect((deg(Math.atan2(r.pz, r.px)) - depart) * angle).toBeGreaterThan(0.2)
+      expect(r.arrete(...c.oeil)).toBe(false)
+      // la caméra regarde où il va
+      const [x, , z] = devant(c)
+      const la = deg(Math.atan2(r.pz, r.px))
+      expect((-Math.sin(la) * x + Math.cos(la) * z) * Math.sign(angle)).toBeGreaterThan(0.5)
+      expect(v.fantome).toBeNull()
+    }
   })
   it('la route est trop longue : passé neuf secondes, l’œil y va d’un trait', () => {
     const a = assaut([0, 1.5])

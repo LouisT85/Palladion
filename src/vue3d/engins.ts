@@ -29,7 +29,7 @@ const MG: V3 = [-0.212, 0.516, 0.085]
 const BOUC: V3 = [-0.27, 0.62, 0.06]
 
 const nu = (al: Partial<Allure>): Maillage =>
-  G.habiller({ silhouette: 'tunique', carrure: 'moyenne', coiffure: 'rase', barbe: 'courte', parure: 'aucune', peau: '#b98357', poil: '#3b281b', tunique: '#ffffff', cape: null, ...al })
+  G.habiller({ silhouette: 'tunique', carrure: 'moyenne', coiffure: 'rase', barbe: 'courte', parure: 'aucune', peau: '#b98357', poil: '#3b281b', tunique: '#ffffff', cape: null, ...al }, G.visageDe(al))
 /** une troupe se taille à la finesse de la mêlée : on en voit cent à la fois */
 const troupe = (f: () => Maillage, finesse: G.Finesse = 1) => () => G.incarner(G.avecFinesse(finesse, f))
 const assombrir = (t: Teinte, k: number): Teinte => [Math.min(255, t[0] * k), Math.min(255, t[1] * k), Math.min(255, t[2] * k)]

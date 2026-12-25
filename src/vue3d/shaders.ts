@@ -580,7 +580,7 @@ void main(){
   if(vMat==15&&vC.a<.783){ // la guède et la garance n'ont pas l'éclat d'une encre : plus la teinte crie, plus elle rabat ; le soleil a passé les crêtes, le creux du pli garde la couleur du bain
     bool sien=vC.a>.39, pli=vC.a>.002&&!sien; if(!sien) A=pow(vTeinte,vec3(2.2));
     if(pli) crete=mix(crete,.7,.6*smoothstep(.075,.14,max(length(gx),length(gy)))); // le modèle de loin tend un creux sur toute une jupe
-    float vif=min(max(A.r,max(A.g,A.b))-min(A.r,min(A.g,A.b)),.32)*(sien?smoothstep(.41,.5,vC.a):1.); A=mix(A,dot(A,vec3(.3,.59,.11))*vec3(1.16,.98,.6),vif*(pli?.5+.7*crete:1.)); if(!sien) A*=pli?mix(.32,1.,crete):.6+.4*vC.r; }
+    float vif=min(max(A.r,max(A.g,A.b))-min(A.r,min(A.g,A.b)),.1)*(sien?smoothstep(.41,.5,vC.a):1.); A=mix(A,dot(A,vec3(.3,.59,.11))*vec3(1.16,.98,.6),vif*(pli?.5+.7*crete:1.)); if(!sien) A*=pli?mix(.32,1.15,crete):.66+.44*vC.r; }
   vec3 tex=ta.rgb*2.; vec2 pente=tn.xy*2.-1.; float rug=tn.z, creux=tn.w, haut=ta.a; if(vMat==2&&K.z==C_GALET){ tex=mix(textureLod(uMatA,vec3(uv,K.z),12.).rgb*2.,tex,.4); pente*=.55; }
   float spec=.03, emis=0., trans=0., ao=1., alpha=1., metal=0., mince=0.;
   vec2 W=vP.xz;

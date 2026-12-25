@@ -3013,7 +3013,7 @@ export class Moteur {
   }
 
   /** ce qu'on sonde de chaque image avant de la joindre aux autres : trois toiles pour un seul passage */
-  private sonde(): Sonde {
+  private creuset(): Sonde {
     const gl = this.gl
     const [bas, haut, fond] = [this.cible(this.W, this.H, gl.RGB10_A2), this.cible(this.W, this.H, gl.RGB10_A2), this.cible(this.W, this.H)]
     gl.bindFramebuffer(gl.FRAMEBUFFER, bas.fb)
@@ -3032,7 +3032,7 @@ export class Moteur {
       if (!this.progs.sonder || !this.progs.accumuler || !this.progs.montrer) return false
     }
     const { width: w, height: h } = this.canvas
-    this.garde ??= { c: [this.cible(w, h), this.cible(w, h)], sondes: [this.sonde(), this.sonde()], vp: this.vp, bon: false, n: 0, gigue: [0, 0] }
+    this.garde ??= { c: [this.cible(w, h), this.cible(w, h)], sondes: [this.creuset(), this.creuset()], vp: this.vp, bon: false, n: 0, gigue: [0, 0] }
     return true
   }
 

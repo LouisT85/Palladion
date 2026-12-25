@@ -519,7 +519,7 @@ void main(){
 #ifndef SOLIDE
   if(uSujet.w>0.){ // ce qui se dresse entre l'œil et le sujet s'efface en fondu
     vec3 ax=uSujet.xyz-uOeil; float L=length(ax); ax/=L; float t=dot(-V,ax)*dist, q=length(-V*dist-ax*t)/(uSujet.w*mix(.35,1.,clamp(t/L,0.,1.)));
-    float v=max(smoothstep(.6,1.,q),smoothstep(L-uSujet.w*2.,L-uSujet.w*1.1,t)); v=smoothstep(.2,.8,v); if(vN.y>.8&&vP.y<uSujet.y-.5) v=1.; if(vMat==7||vFil==3||vFil==4) v*=smoothstep(min(3.,L*.25),min(8.,L*.65),dist);
+    float v=max(smoothstep(.6,1.,q),smoothstep(L-uSujet.w*2.,L-uSujet.w*1.1,t)); v=smoothstep(.35,.65,v); if(vN.y>.8&&vP.y<uSujet.y-.5) v=1.; if(vMat==7||vFil==3||vFil==4) v*=smoothstep(min(3.,L*.25),min(8.,L*.65),dist);
     v=v*1.1-.1; // sous un dixième, plus rien : il resterait des points noirs semés dans le vide
     if(vMat==7){ efface=max(efface,1.-v); if(v<=.02) discard; }
     else if(v<.99&&v<=trame()) discard;

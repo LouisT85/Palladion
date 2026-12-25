@@ -437,6 +437,40 @@ muette tant que l'enceinte tient, qui ouvre le feu à la brèche sur ce qui est 
 
 ![Un assaut sur trois fronts](docs/bataille.jpg)
 
+**Des combats que l'on suit d'homme en homme** (25 décembre 2026).
+
+- **Le chef prend son poste.** À l'alerte, il monte sur la tour, au-dessus de la porte - la cité n'en a qu'une -, et la vue
+  regarde le front par-dessus son épaule. Elle suit la bataille à la brèche, puis dans les rues. Menu, « Pendant un assaut » :
+  « Sur la muraille » (d'office) ou « Vue du ciel » (`vigie.ts`) ;
+- **chacun a sa jauge** : bleue pour les vôtres, rouge pour l'ennemi. Elle suit le coup que l'on voit, pas le calcul qui le
+  précède. Menu, « Jauges » : toutes, blessés seulement, aucune (`barres.ts`, `vies.ts`) ;
+- **on frappe ce que l'on touche** : chaque assaillant a sa place au contact, au pied du mur ou autour de la maison, et rien ne
+  perd de vie avant que quelqu'un y soit. Le coup part, porte, repousse ; la flèche vole de l'archer à sa cible ; un quart des
+  coups portés à un édifice sont des torches lancées ;
+- **un mur debout sépare vraiment** : on ne se bat plus à travers la pierre, et la charge se serre pour passer la poterne ;
+- **les édifices tombent en cinq états** : intact, fendu, éventré, en feu, ruine. Les blocs se détachent, le toit éclate, les murs
+  s'abattent, et le butin reste au sol (`expedition/demolition.ts`, `cite/blocs.ts`, `flammes.ts`, `eclats.ts`).
+
+Les règles ayant changé, l'équilibre a un peu bougé : au banc d'essai, vos chances de victoire montent en moyenne de 0,2 à 2,6
+points, mais des parties serrées basculent franchement, dans un sens ou dans l'autre (`equilibre.test.ts`). Un rapport de duel établi
+avant cette version peut être refusé après.
+
+![Le poste du chef, la mêlée, et la chute d'un hameau](docs/combats.jpg)
+
+**Une image nette, même en « minimale ».** Quatre changements dans la façon de peindre, pour le téléphone :
+
+- **les ombres ne sautent plus.** Une recopie d'ombres écrivait dans la mauvaise carte : très probablement le défaut du pilote
+  [signalé chez Mozilla](https://bugzilla.mozilla.org/show_bug.cgi?id=1505508) sur des puces de la même famille que celle du
+  téléphone. Le jeu ne recopie plus rien de cette façon ; une épreuve au lancement vérifie ses cartes d'ombre, et le journal de
+  fluidité garde sa réponse (`epreuve.ts`) ;
+- **l'image s'affine en s'accumulant** : chaque image n'en calcule qu'une part, décalée d'une fraction de point, et la précédente
+  complète, y compris quand la caméra marche (`accumuler.ts`) ;
+- **les gens en mouvement ne bavent pas** : l'image sait d'où vient chacun (`mouvement.ts`), et les plus proches se repeignent à la
+  finesse de l'écran ;
+- **la posture se calcule une fois par homme**, et non plus à chacun de ses quatre mille sommets, dans l'image, son ombre et la passe
+  nette (`postures.ts`) : sur la puce Intel, une image de mêlée à 56 hommes passe de 56 à 50 ms, sans différence visible, et
+  l'ouverture du jeu reste à son niveau d'avant.
+
 ### Chaque habitant a un nom, un métier, un âge - et une famille
 
 Un villageois naît paysan, bûcheron, tailleur de pierre, forgeron, prêtre ou docker. **À son
@@ -511,6 +545,8 @@ Trois façons d'y marcher :
   village : un assaut encaissé pendant ce temps se sent jusqu'au camp.
 
 ![L'assaut de la cité de Lesbos](docs/expedition.jpg)
+
+La place tombe sous les yeux avant que l'on compte le butin : la fanfare et le compte rendu attendent la fin de la chute.
 
 ### Les Olympiens, alliés et juges - et ça se voit
 

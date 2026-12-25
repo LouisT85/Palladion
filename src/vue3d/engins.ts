@@ -49,18 +49,23 @@ function cuirasse(al: Partial<Allure>): Maillage {
   }
   return m
 }
-/** un guerrier cuirassé, dont on change le bronze pour une autre matière et le cuir des lambrequins pour une autre peau */
-function arme(al: Partial<Allure>, mat: number, t: Teinte, franges: Teinte): Maillage {
+/** un guerrier cuirassé, dont on change le bronze pour une autre matière (voir TRAME) et le cuir des lambrequins pour une autre peau */
+function arme(al: Partial<Allure>, trame: typeof G.TRAME.CUIR | typeof G.TRAME.LIN, t: Teinte, franges: Teinte): Maillage {
   const m = cuirasse(al)
   const b = m.tampon()
   const f = new Float32Array(b.buffer)
   for (let i = 0; i < m.n; i++) {
     const o = i * PAS
     const os = b[o + 29]
-    // les jambières restent de bronze
-    const [de, vers]: [Teinte, Teinte] | [null, null] = b[o + 28] === MAT.BRONZE && os === OS.TRONC ? [C.bronze, t] : b[o + 28] === MAT.UNI && os === OS.ETOFFE ? [[128, 82, 50], franges] : [null, null]
+    // les jambières restent de bronze, et les boutons
+    const [de, vers]: [Teinte, Teinte] | [null, null] = b[o + 28] === MAT.BRONZE && os === OS.TRONC && b[o + 17] < 165 ? [C.bronze, t] : b[o + 19] === G.TRAME.CUIR ? [[128, 82, 50], franges] : [null, null]
     if (!de) continue
-    if (os === OS.TRONC) b[o + 28] = mat
+    if (b[o + 28] === MAT.BRONZE) {
+      b[o + 28] = MAT.TEINTE
+      f[i * 8 + 5] *= 15
+      f[i * 8 + 6] *= 5
+    }
+    if (os === OS.TRONC) b[o + 19] = trame
     // la sueur et la poussière montent du bas
     const k = (b[o + 16] / de[0]) * (0.8 + 0.25 * lisse(0.66, 0.92, f[i * 8 + 1]) - 0.1 * Math.abs(Math.sin(f[i * 8] * 61 + f[i * 8 + 1] * 37)))
     for (let q = 0; q < 3; q++) b[o + 16 + q] = Math.min(255, vers[q] * k)
@@ -210,15 +215,15 @@ function casqueAcheen(m: Maillage, roi = false): void {
 }
 /** corselet de lin encollé, à lambrequins : le fantassin troyen reste clair */
 function lin(): Maillage {
-  return arme({}, MAT.TISSU, hex('#a4957a'), hex('#978663'))
+  return arme({}, G.TRAME.LIN, hex('#c2b391'), hex('#bcab84'))
 }
 /** la courroie qui passe d'une épaule à la hanche opposée */
 function baudrier(m: Maillage, t: Teinte = CUIR): void {
   m.os = OS.TRONC
   G.tube(m, Array.from({ length: 13 }, (_, i): V3 => {
     const a = (i / 12) * Math.PI * 2
-    return [Math.sin(a) * 0.132 - 0.004, 0.83 + Math.sin(a) * 0.125, Math.cos(a) * 0.104 - 0.002]
-  }), () => 0.011, 5, 22, MAT.UNI, t, 0.45, [0, 0, 1])
+    return [Math.sin(a) * 0.139 - 0.004, 0.83 + Math.sin(a) * 0.125, Math.cos(a) * 0.112 - 0.002]
+  }), () => 0.011, 5, 22, MAT.TEINTE, t, 0.45, [0, 0, 1], () => [G.TRAME.CUIR], [0.02, 0.6])
   m.os = 0
 }
 /** demi-hauteur de l'arc : la même dans `armer`, qui tire la corde */
@@ -263,7 +268,7 @@ function soldat(): Maillage {
 }
 /** le second visage de la ligne : cuir clouté, bouclier à cercles, casque fermé */
 function veteran(): Maillage {
-  const m = arme({ barbe: 'longue', poil: '#5a4634', peau: '#a87548' }, MAT.UNI, hex('#543622'), hex('#66452a'))
+  const m = arme({ barbe: 'longue', poil: '#5a4634', peau: '#a87548' }, G.TRAME.CUIR, hex('#543622'), hex('#66452a'))
   G.casque(m, { crin: { mat: MAT.UNI, t: hex('#d8cdb2'), haut: 0.05 } })
   rondache(m, 0.255, MAT.TEINTE, B, C.or, 'cercles')
   lance(m, 1.58)
@@ -297,7 +302,7 @@ function frondeur(): Maillage {
   return m
 }
 function acheen(): Maillage {
-  const m = arme({ barbe: 'longue', poil: '#241812', peau: '#a87548' }, MAT.UNI, hex('#46301f'), hex('#5a3a26'))
+  const m = arme({ barbe: 'longue', poil: '#241812', peau: '#a87548' }, G.TRAME.CUIR, hex('#46301f'), hex('#5a3a26'))
   casqueAcheen(m)
   huit(m, 1, MAT.TEINTE, B)
   lance(m, 1.7)

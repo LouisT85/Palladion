@@ -2982,6 +2982,8 @@ export class Moteur {
     const droite = norm(cross(avant, [0, 1, 0]))
     const haut = cross(droite, avant)
     const lumi: V3 = add(mul(a.lumiere, 0.32), mul(a.ambHaut, 0.9))
+    // ce qui vole devant le décor le rend remuant d'autant : l'image qui s'accumule ne l'effacera pas. Voir VIF
+    if (cumule) gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA)
     if (this.particules.length) {
       const d = this.particules
         .map((q) => ({ q, z: (q.x - cam.oeil[0]) * avant[0] + (q.y - cam.oeil[1]) * avant[1] + (q.z - cam.oeil[2]) * avant[2] }))
@@ -3026,9 +3028,7 @@ export class Moteur {
     if (a.chute) airs.push([a.chute - 1, a.chute === 1 ? 16000 : 9000, lumi])
     if ((a.dor ?? 0) > 0.1 && face > 0.05 && this.qualite > 0) airs.push([2, 420, mul(a.lumiere, (a.dor ?? 0) * borne(face * 2, 0, 1))])
     if (a.feuilles && cam.oeil[1] < 20) airs.push([3, Math.round(260 * a.feuilles), add(mul(a.lumiere, 0.34), a.ambHaut)])
-    if (airs.length) {
-      p = this.progs.meteo
-      gl.useProgram(p.p)
+    const pleuvoir = (p: Prog) => {
       gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
       this.communs(p, a, cam, t)
       gl.uniform3f(p.u.uDroite, ...droite)
@@ -3039,6 +3039,10 @@ export class Moteur {
         gl.uniform3f(p.u.uLum, ...lum)
         gl.drawArrays(gl.TRIANGLES, 0, nb * 6)
       }
+    }
+    if (airs.length && !cumule) {
+      gl.useProgram(this.progs.meteo.p)
+      pleuvoir(this.progs.meteo)
     }
     gl.disable(gl.BLEND)
     gl.disable(gl.DEPTH_TEST)
@@ -3171,6 +3175,17 @@ export class Moteur {
     }
     // ce qu'on accroche au monde, un nom, un doigt, ne tremble pas avec la grille
     this.vp = droit
+    // l'averse tombe sur l'image finie : une goutte n'est qu'une fois au même endroit, le cumul l'effacerait
+    if (cumule && airs.length) {
+      p = this.progs.averse
+      this.plein(p, null)
+      gl.enable(gl.BLEND)
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+      this.lier(1, this.hdr.prof, p.u.uProf)
+      gl.uniform4f(p.u.uTirage, this.canvas.width, this.canvas.height, a.expo * 2.6, a.dor ?? 0)
+      pleuvoir(p)
+      gl.disable(gl.BLEND)
+    }
     // ── 7. Les jauges de vie, dans l'écran déjà branché et à sa définition
     if (this.barres?.composer(this.vp, cam.fov, this.derriere)) this.barres.dessiner(this.progs.barres, this.canvas.width)
     gl.bindVertexArray(null)
@@ -3191,10 +3206,11 @@ export class Moteur {
 
   /** de quoi garder l'image d'avant ; faux tant que les programmes ne sont pas arrivés */
   private accumuler(): boolean {
-    if (!this.progs.sonder || !this.progs.accumuler || !this.progs.montrer) {
-      for (const [nom, fs] of [['sonder', FS_SONDER], ['accumuler', FS_ACCUMULER], ['montrer', FS_MONTRER]]) if (!this.progs[nom] && !this.enCours.some((e) => e.nom === nom)) this.lancer(nom, S.VS_PLEIN, fs)
+    const manque = () => !this.progs.sonder || !this.progs.accumuler || !this.progs.montrer || !this.progs.averse
+    if (manque()) {
+      for (const [nom, vs, fs] of [['sonder', S.VS_PLEIN, FS_SONDER], ['accumuler', S.VS_PLEIN, FS_ACCUMULER], ['montrer', S.VS_PLEIN, FS_MONTRER], ['averse', S.VS_METEO, S.FS_METEO_NET]]) if (!this.progs[nom] && !this.enCours.some((e) => e.nom === nom)) this.lancer(nom, vs, fs)
       this.relier()
-      if (!this.progs.sonder || !this.progs.accumuler || !this.progs.montrer) return false
+      if (manque()) return false
     }
     const { width: w, height: h } = this.canvas
     this.garde ??= { c: [this.cible(w, h), this.cible(w, h)], sondes: [this.creuset(), this.creuset()], vp: this.vp, bon: false, n: 0, gigue: [0, 0] }

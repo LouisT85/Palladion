@@ -75,19 +75,21 @@ void main(){
   // l'échantillon le plus proche et ce qu'il vaut ici ; à défaut, l'image du moment, adoucie
   vec3 net=texelFetch(uA,c,0).rgb, mou=textureLod(uA,p/n,0.).rgb, bas=texelFetch(uBas,c,0).rgb, haut=texelFetch(uHaut,c,0).rgb; vec4 fond=texelFetch(uFond,c,0); float vif=fond.w, pic=exp(-mix(1.6,2.5,uPose.x)*dot(e,e));
   // d'où vient ce point ? ce qui suit le chef est resté au même endroit de l'écran
-  bool chef=vif<.1, pose=uPose.x>.5, la=uPose.y>.5; vec2 q=vQ; float foi=64.;
-  if(!pose&&!chef){ q=jadis(fond.x).xy; vec3 w=jadis(fond.z); la=la&&all(greaterThan(q,vec2(0.)))&&all(lessThan(q,vec2(1.)));
+  bool chef=vif<.1, passant=vif<.5, pose=uPose.x>.5, la=uPose.y>.5; vec2 q=vQ; float foi=64.; vec3 w=vec3(vQ,0.);
+  if(!pose&&!chef){ q=jadis(fond.x).xy; w=jadis(fond.z); la=la&&all(greaterThan(q,vec2(0.)))&&all(lessThan(q,vec2(1.)));
     // un mur que le pilier cachait à l'image d'avant n'a pas de passé : ce qu'on trouverait là, c'est le pilier
-    if(texelFetch(uFondAvant,clamp(ivec2(floor(w.xy*n+uGigue.zw)),ivec2(0),fin),0).y<w.z*.96-.02) foi=0.;
+    if(la&&texelFetch(uFondAvant,clamp(ivec2(floor(w.xy*n+uGigue.zw)),ivec2(0),fin),0).y<w.z*.96-.02) foi=0.;
     // au ras d'un pilier, le mur prend le mouvement du pilier : c'est bon pour le bord, mais ce qu'il en garde ne vaut rien
     foi=min(foi,mix(12.,1.,smoothstep(.1,.8,length((q-w.xy)*ecran)))); }
+  // ce qui vient de passer là, ou vient d'en partir, n'y a pas de passé non plus : une flèche se voit dès sa première image, et ne laisse rien derrière elle
+  if(la&&passant!=(texelFetch(uFondAvant,clamp(ivec2(floor(w.xy*n+uGigue.zw)),ivec2(0),fin),0).w<.5)) foi=0.;
   vec4 h=!la?vec4(0.):pose?texelFetch(uAvant,ivec2(gl_FragCoord.xy),0):relire(q); foi=min(foi,h.a*64.);
   // le passé reste dans ce que montrent les voisins ; immobile, on lui laisse plus de jeu : une tuile fine n'est pas dans toutes les images
   vec3 jeu=haut-bas, marge=jeu*(pose&&vif>.9?.6:0.), tenu=clamp(h.rgb,bas-marge,haut+marge); float ecart=length(tenu-h.rgb)/(length(jeu)*.35+.02);
   foi*=1.-smoothstep(.1,1.5,ecart)*mix(1.,.7,uPose.x); foi=min(foi,mix(4.,${MARCHE.toFixed(1)},vif)+uPose.x*vif*${(POSE - MARCHE).toFixed(1)});
   // sans passé, on se contente d'une image adoucie ; avec, seul compte l'échantillon tombé juste ici. En marche, nul point n'attend trop longtemps le sien
   // un passant, un oiseau, la cape qui vole : dès que le passé les dément on l'oublie, et l'on préfère un bord doux à un bord en dents de peigne
-  bool passant=vif<.5; if(passant) foi*=1.-smoothstep(.1,.9,ecart); float su=smoothstep(1.,4.,foi)*(passant?mix(.5,1.,uPose.x):1.); pic=max(pic,.2*(1.-uPose.x)); vec3 ici=mix(mou,net,su*smoothstep(0.,.3,pic)); float poids=mix(1.,pic,su);
+  float calme=passant?1.-smoothstep(.02,.35,ecart):1.; foi*=calme; float su=smoothstep(1.,4.,foi)*(passant?mix(.5,1.,uPose.x*calme):1.); pic=max(pic,.2*(1.-uPose.x)); vec3 ici=mix(mou,net,su*smoothstep(0.,.3,pic)); float poids=mix(1.,pic,su);
   o=vec4((tenu*foi+ici*poids)/max(foi+poids,1e-4),min(foi+poids,63.)/64.); }`
 
 /** ce qu'on a gardé, à l'écran : un rien de piqué, borné par ses voisins, et le grain */

@@ -37,6 +37,13 @@ vec3 serrer(vec3 c){ return c/(1.+max(c.r,max(c.g,c.b))*.25); }
 vec3 ouvrir(vec3 c){ return c/max(1.-max(c.r,max(c.g,c.b))*.25,.004); }
 `
 
+/** de la lumière à l'écran */
+const PELLICULE = /* glsl */ `
+// courbe filmique (Hable) : un pied qui creuse les ombres, une épaule qui retient les blancs
+vec3 film(vec3 x){ return (x*(.22*x+.03)+.002)/(x*(.22*x+.3)+.06)-.0333; }
+// les couches de la pellicule bavent l'une sur l'autre : une lumière forte blanchit au lieu de saturer, un ocre au soleil va vers la crème et non vers la moutarde
+vec3 pellicule(vec3 c){ c=c*.87+vec3(c.r*.03+c.g*.07+c.b*.03,c.r*.05+c.g*.05+c.b*.03,c.r*.03+c.g*.06+c.b*.04); return pow(clamp(film(c)/film(vec3(8.5)),0.,1.),vec3(1./2.2)); }`
+
 /** ciel analytique, partagé par le fond, la brume et les reflets de l'eau */
 export const CIEL = /* glsl */ `
 uniform vec3 uSoleil;      // direction de l'astre qui éclaire
@@ -1279,14 +1286,19 @@ void main(){ int id=gl_VertexID/6; int c=gl_VertexID%6; float i=float(id);
     vA=smoothstep(13.5,10.,d)*smoothstep(1.2,2.4,d); float a=uT*(1.1+2.*h(i+3.))+i, b=uT*(.8+1.5*h(i+4.))+i*2.; vec3 u=normalize(vec3(cos(a),sin(b)*.8,sin(a))), w=normalize(cross(u,vec3(sin(b),.4,cos(a))));
     p+=(u*q.x*.5+w*(q.y*2.-1.))*(.028+.022*h(i+5.)); vT=mix(vec3(.5,.13,.03),vec3(.62,.36,.07),h(i+6.))*(.65+.6*abs(w.y)); }
   gl_Position=uVP*vec4(p,1.); }`
-export const FS_METEO = /* glsl */ `#version 300 es
+const fsMeteo = (net: boolean) => /* glsl */ `#version 300 es
 precision highp float; in float vA; in vec2 vQ; in vec3 vT; uniform float uType; uniform vec3 uLum; out vec4 o;
 ${PLAGE}
-void main(){ float a=vA; vec2 q=vec2(vQ.x,vQ.y*2.-1.); float r=length(q);
+${net ? `${PELLICULE}
+uniform sampler2D uProf; uniform vec4 uTirage; // la profondeur de la scène ; la définition de l'écran, l'exposition, les rais dorés` : ''}
+void main(){ float a=vA;${net ? ' if(gl_FragCoord.z>textureLod(uProf,gl_FragCoord.xy/uTirage.xy,0.).r) discard;' : ''} vec2 q=vec2(vQ.x,vQ.y*2.-1.); float r=length(q);
   if(uType>2.5){ float w=(1.-q.y*q.y)*(.8+.25*q.y); a*=smoothstep(w,w-.18,abs(q.x)); if(a<.02) discard; o=vec4(serrer(uLum*vT*(1.-.35*smoothstep(.12,.0,abs(q.x)))),a); }
   else if(uType>1.5) o=vec4(serrer(uLum*3.2),a*smoothstep(1.,.1,r));
   else if(uType>.5) o=vec4(serrer(uLum*1.5),a*smoothstep(1.,.3,r)*.9);
-  else o=vec4(serrer(uLum*1.15),a*.2); }`
+  else o=vec4(serrer(uLum*1.15),a*.2);${net ? ' o=vec4(pellicule(ouvrir(o.rgb)*uTirage.z*mix(vec3(1.),vec3(1.05,1.,.86),uTirage.w)),o.a*(uType<.5?1.35:1.));' : ''} }`
+export const FS_METEO = fsMeteo(false)
+/** la même averse, tombée sur l'image finie : à la finesse de l'écran, et sans que l'image qui s'accumule ne l'efface */
+export const FS_METEO_NET = fsMeteo(true)
 
 export const VS_ECLAIR = /* glsl */ `#version 300 es
 precision highp float; layout(location=0) in vec4 aP; uniform mat4 uVP; out float vA; out float vU; void main(){ vA=aP.w; int c=gl_VertexID%6; vU=c==1||c>3?-1.:1.; gl_Position=uVP*vec4(aP.xyz,1.); }`
@@ -1409,8 +1421,7 @@ ${PLAGE}
 float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 ${NETTETE}
 ${cerne ? CERNE : ''}
-// courbe filmique (Hable) : un pied qui creuse les ombres, une épaule qui retient les blancs
-vec3 film(vec3 x){ return (x*(.22*x+.03)+.002)/(x*(.22*x+.3)+.06)-.0333; }
+${PELLICULE}
 void main(){
   // un soupçon de piqué, borné par les voisins : la netteté sans liseré
   vec2 t=1./vec2(textureSize(uA,0)); vec4 m4=texture(uA,vQ); vec3 m=m4.rgb;
@@ -1430,10 +1441,7 @@ void main(){
   c+=(texture(uB1,vQ).rgb*(.11+.05*uChamp.y)+large.rgb/(lg+.02)*large.a*(.1+.12*uChamp.y))*uHalo;
   // les rais emplissent l'air : plus il y en a jusqu'à la chose, plus ils se voient
   c+=uTeinte*texture(uRais,vQ).r*uRayons*mix(.25,1.,smoothstep(2.,35.,zl));
-  // les couches de la pellicule bavent l'une sur l'autre : une lumière forte blanchit au lieu de saturer, un ocre au soleil va vers la crème et non vers la moutarde
-  c*=uExpo*2.6*mix(vec3(1.),vec3(1.05,1.,.86),uChamp.y); c=c*.87+vec3(c.r*.03+c.g*.07+c.b*.03,c.r*.05+c.g*.05+c.b*.03,c.r*.03+c.g*.06+c.b*.04);
-  c=film(c)/film(vec3(8.5));
-  c=pow(clamp(c,0.,1.),vec3(1./2.2));
+  c=pellicule(c*uExpo*2.6*mix(vec3(1.),vec3(1.05,1.,.86),uChamp.y));
   // étalonnage : ombres un peu froides, lumières de crème
   float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,mix(1.3-.3*smoothstep(.6,1.,l),1.04,uNuit));
   // sous la lune l'œil ne voit plus le vert : l'ombre tire au bleu, les braises gardent leur feu

@@ -27,7 +27,7 @@ const ACOUP = 50
 /** ce qu'on lit d'une scène 3D, la cité comme l'expédition */
 export interface Source {
   m: { gpu: number | null; retour?: number | null; qualite: number; puce: string; traine: { phase: number } | null }
-  dosage: { echelle: number; etalon?: unknown }
+  dosage: { echelle: number; etalon?: unknown; pas?: number }
   regard: { mode: string; px: number; pz: number; allure: number }
 }
 export interface Contexte {
@@ -221,7 +221,7 @@ export class Fluidite {
         ips: r1((n * 1000) / this.cumul),
         mediane: r1(this.normale),
         pire: Math.round(Math.max(...this.durees)),
-        lentes: this.durees.filter((d) => d > 33.5).length,
+        lentes: this.durees.filter((d) => d > ((src.dosage.pas ?? 1) > 1 ? 50 : 33.5)).length,
         cpu: r1(this.cpus.reduce((a, b) => a + b, 0) / n),
         cpuPire: r1(Math.max(...this.cpus)),
         gpu: src.m.gpu === null ? null : r1(src.m.gpu),

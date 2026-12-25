@@ -16,6 +16,7 @@ import type { Plein } from './pleins'
 import { enEntiers } from './precision'
 import * as G from './gazon'
 import * as S from './shaders'
+import { cycle, decaler, FS_ACCUMULER, FS_MONTRER, gigue, VIF } from './accumuler'
 import { DENSE, FS_AGRANDIR, PIQUE } from './agrandir'
 import * as D from './shaders-divins'
 
@@ -474,6 +475,21 @@ export class Moteur {
   /** l'écran veut l'image plus grande qu'on ne la peint : voir agrandir.ts */
   private agrandit = false
   private petite: Cible | null = null
+  /** l'image se cumule d'une fois sur l'autre : voir accumuler.ts. Seul un écran dense s'en sert : un ordinateur calcule tous ses points */
+  get accumule(): boolean {
+    return this.cumuler
+  }
+  set accumule(v: boolean) {
+    // les cibles ne sont pas les mêmes : elles se referont au prochain `dimensionner`
+    if (v !== this.cumuler) this.H = -1
+    this.cumuler = v
+  }
+  private cumuler = true
+  /** le tour de l'image dans son cycle, zéro quand elle ne s'accumule pas ; la finesse où se lisent les matières */
+  private fuse = 0
+  private fin = 1
+  /** ce qu'on a gardé, à la taille de l'écran : deux toiles qui se relaient, d'où l'on regardait, si elles valent encore, et combien d'images s'y sont suivies */
+  private garde: { c: [Cible, Cible]; vp: M4; bon: boolean; n: number } | null = null
   /** ce que l'on suit des yeux et le rayon à dégager devant lui : voir `Regard.sujet` */
   sujet: [number, number, number, number] = [0, 0, 0, 0]
   /** plus près de l'œil que cela, un passant s'efface ; par les yeux du chef, on tolère les visages */
@@ -482,6 +498,8 @@ export class Moteur {
   champ = 0
   /** embrasement du ciel par la foudre, 0..1 */
   flash = 0
+  /** les couches dont on se passe, le temps de peser les autres : voir `Dosage.etalonner` */
+  sans: ReadonlySet<string> = new Set()
   /** ce que les murs cachent à l'œil : voir masque.ts */
   readonly masque = new Masque()
   readonly sondeur = new Sondeur()
@@ -1363,6 +1381,11 @@ export class Moteur {
       gl.deleteRenderbuffer(this.silhouettes.d)
       gl.deleteFramebuffer(this.silhouettes.fb)
     }
+    for (const c of this.garde?.c ?? []) {
+      gl.deleteTexture(c.tex)
+      gl.deleteFramebuffer(c.fb)
+    }
+    this.garde = null
     this.silhouettes = null
     this.ms = null
     this.hdr = this.corps = this.apres = this.nuees = this.petite = null
@@ -1399,6 +1422,13 @@ export class Moteur {
     this.W = w
     this.H = h
     this.jeterCibles()
+    const hdr = this.cible(w, h)
+    this.hdr = this.creuser(hdr)
+    const m = (v: number, k: number) => Math.max(1, v >> k)
+    this.ao = [0, 1].map(() => this.cible(m(w, 1), m(h, 1), gl.RG16F))
+    this.halo = [2, 2, 4, 4, 2, 2, 2, 2].map((k) => this.cible(m(w, k), m(h, k)))
+    this.nuees = this.cible(m(w, 1), m(h, 1))
+    if (this.cumule) return
     const n = Math.min(PALIERS[this.qualite].echantillons, this.echantillonsMax)
     const c = gl.createRenderbuffer()!
     gl.bindRenderbuffer(gl.RENDERBUFFER, c)
@@ -1411,16 +1441,14 @@ export class Moteur {
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c)
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d)
     this.ms = { fb, c, d }
-    const hdr = this.cible(w, h)
-    this.hdr = this.creuser(hdr)
-    const m = (v: number, k: number) => Math.max(1, v >> k)
-    this.ao = [0, 1].map(() => this.cible(m(w, 1), m(h, 1), gl.RG16F))
-    this.halo = [2, 2, 4, 4, 2, 2, 2, 2].map((k) => this.cible(m(w, k), m(h, k)))
-    this.nuees = this.cible(m(w, 1), m(h, 1))
+  }
+  private get cumule(): boolean {
+    return this.accumule && this.agrandit
   }
 
   /** où tirer l'image avant de l'agrandir ; null quand elle va droit à l'écran */
   private reduite(): Cible | null {
+    if (this.cumule && this.garde) return (this.petite ??= this.cible(this.W, this.H, this.gl.RGB10_A2))
     if (!this.agrandit || this.W >= this.canvas.width) return null
     if (!this.progs.agrandir) {
       // une fenêtre passée en cours de route sur un écran dense : le temps que le programme arrive, le tirage étire lui-même
@@ -1463,6 +1491,8 @@ export class Moteur {
     f1('uTapis', G.lisiere(this.qualite))
     f1('uPlage', a.plage ?? 0)
     f1('uT', t)
+    if (u.uFuse) gl.uniform2f(u.uFuse, this.fuse, 1)
+    f1('uFin', this.fin)
     this.lierTraine(p)
     f1('uEclair', this.flash)
     // les mêmes nuages qu'au-dessus : voir FS_CIEL
@@ -2132,7 +2162,7 @@ export class Moteur {
     gl.uniform1f(u.uSouche, q.pied)
   }
   private tondre(a: Ambiance, cam: Camera, t: number): void {
-    if (!this.pousses.length) return
+    if (!this.pousses.length || this.sans.has('gazon')) return
     const gl = this.gl
     const p = this.progs.gazon
     gl.useProgram(p.p)
@@ -2622,10 +2652,16 @@ export class Moteur {
 
   rendre(cam: Camera, a: Ambiance, t: number): void {
     const gl = this.gl
-    if (gl.isContextLost() || !this.ms || !this.hdr) return
+    if (gl.isContextLost() || !this.hdr) return
     const proj = perspective(cam.fov, this.W / this.H, PRES, LOIN)
-    const vue = regarder(cam.oeil, cam.cible)
-    this.vp = produit(proj, vue)
+    const regard = regarder(cam.oeil, cam.cible)
+    const cumule = this.cumule && this.accumuler()
+    const droit = produit(proj, regard)
+    const grossit = this.canvas.width / this.W
+    const decale = cumule ? gigue(this.garde!.n, grossit) : ([0, 0] as const)
+    this.vp = cumule ? produit(decaler(proj, decale[0], decale[1], this.W, this.H), regard) : droit
+    this.fuse = cumule ? 1 + (this.garde!.n % cycle(grossit)) : 0
+    this.fin = cumule ? 1 / grossit : 1
     this.inv = inverse(this.vp)
 
     this.lier(7, this.hasard)
@@ -2663,11 +2699,11 @@ export class Moteur {
     gl.disable(gl.CULL_FACE)
     gl.enable(gl.POLYGON_OFFSET_FILL)
     gl.polygonOffset(1.4, 2)
-    this.cadrer(cam, a, t)
+    if (!this.sans.has('ombres')) this.cadrer(cam, a, t)
     gl.disable(gl.POLYGON_OFFSET_FILL)
     const montre = !!this.divin?.dieu && this.incarner(this.divin.dieu, a, cam, t)
     const pas = [0, 16, 32, 44][this.qualite]
-    if (pas) {
+    if (pas && !this.sans.has('nuages')) {
       const n = this.progs.nuages
       gl.disable(gl.DEPTH_TEST)
       gl.depthMask(false)
@@ -2682,7 +2718,7 @@ export class Moteur {
 
     // ── 2. La scène : le bâti d'abord, il cache beaucoup de sol
     this.masque.lever(cam.oeil, cam.cible, cam.fov, this.W / this.H, this.sujet, this.etals.get('bati'), this.objets)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.ms.fb)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, (this.ms ?? this.hdr).fb)
     gl.viewport(0, 0, this.W, this.H)
     gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT)
     let p = this.progs.scene
@@ -2704,13 +2740,15 @@ export class Moteur {
     // le chef que l'on suit passe le premier : de dos, il couvre un dixième de l'image, et ce qu'il cache ne se peint plus
     const suivi = this.sujet[3] > 0
     for (const [nom, genre, passe, zone] of [...(suivi ? [['gens', 'gens', 'chef']] : []), ['solide', 'bati', 'solide', 'pres'], ['solideLoin', 'bati', 'solide', 'loin'], ['pave', 'bati', 'pave'], ['scene', 'bati', 'reste'], ['arbre', 'bati', 'arbre'], ['gens', 'gens', suivi ? 'foule' : 'tout'], ['herbe', 'herbe', 'tout'], ['fleur', 'fleur', 'tout'], ['sol', 'sol', 'tout']] as [string, Genre, Passe, Zone][]) {
+      if (this.sans.has(nom)) continue
       p = this.progs[nom]
       gl.useProgram(p.p)
       gl.uniformMatrix4fv(p.u.uVP, false, this.vp)
       this.communs(p, a, cam, t)
       if (p.u.uPied) gl.uniform3f(p.u.uPied, ...this.pied)
       if (p.u.uSujet) gl.uniform4fv(p.u.uSujet, genre === 'bati' ? this.sujet : [0, 0, 0, 0])
-      if (passe === 'reste' || passe === 'arbre' || genre === 'gens') gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE)
+      if (p.u.uFuse) gl.uniform2f(p.u.uFuse, this.fuse, genre !== 'gens' ? VIF.pierre : passe === 'chef' ? VIF.chef : VIF.gens)
+      if (!cumule && (passe === 'reste' || passe === 'arbre' || genre === 'gens')) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE)
       this.dessiner(p, a, genre, this.vp, false, 0, false, passe, zone)
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE)
     }
@@ -2727,14 +2765,14 @@ export class Moteur {
     gl.uniform1i(p.u.uPas, pas)
     this.communs(p, a, cam, t)
     this.lier(4, this.nuees!.tex, p.u.uNuees)
-    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    if (!this.sans.has('ciel')) gl.drawArrays(gl.TRIANGLES, 0, 3)
 
     // ── 3. L'eau, puis ce qui flotte dans l'air
     gl.enable(gl.BLEND)
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE)
     gl.depthMask(true)
     const coques = this.coques.slice(0, S.COQUES_MAX)
-    for (const [cle, e] of this.eaux) {
+    if (!this.sans.has('eau')) for (const [cle, e] of this.eaux) {
       const dort = cle === 'douve' ? 1 : cle === 'fleuve' ? 2 : 0
       p = this.progs[dort ? cle : 'eau']
       gl.useProgram(p.p)
@@ -2842,6 +2880,7 @@ export class Moteur {
     const vu = q.halo && as[3] > 0 ? borne(1.5 - Math.max(Math.abs(as[0]), Math.abs(as[1])), 0, 1) * (1 - a.couvert) * (1 - a.nuit * 0.8) : 0
 
     // ── 4. On résout le suréchantillonnage, couleur puis profondeur
+    if (this.ms) {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.ms.fb)
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.hdr.fb)
     gl.blitFramebuffer(0, 0, this.W, this.H, 0, 0, this.W, this.H, gl.COLOR_BUFFER_BIT, gl.NEAREST)
@@ -2850,12 +2889,13 @@ export class Moteur {
       gl.blitFramebuffer(0, 0, this.W, this.H, 0, 0, this.W, this.H, gl.DEPTH_BUFFER_BIT, gl.NEAREST)
     // les quatre échantillons ont servi : inutile de les ranger en mémoire, cinquante mégaoctets par image
     gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT])
+    }
 
     const peinte = this.divin ? this.empreindre(this.divin, a, cam, t) : this.hdr
 
     // ── 5. Occlusion ambiante et halo
     const trois = () => gl.drawArrays(gl.TRIANGLES, 0, 3)
-    if (q.occlusion) {
+    if (q.occlusion && !this.sans.has('occlusion')) {
     p = this.progs.ssao
     this.plein(p, this.ao[0])
     this.lier(0, this.hdr.prof, p.u.uProf)
@@ -2879,7 +2919,7 @@ export class Moteur {
         trois()
       }
     }
-    if (q.halo) {
+    if (q.halo && !this.sans.has('halo')) {
     p = this.progs.seuil
     // d'abord l'image entière, réduite : elle sert au flou du lointain, et le halo s'en tire
     this.plein(p, this.halo[4])
@@ -2952,15 +2992,55 @@ export class Moteur {
     gl.uniform1f(p.u.uNuit, a.nuit)
     gl.uniform1f(p.u.uT, t)
     trois()
-    if (petite) {
+    if (petite && cumule) this.fondre(petite, droit, decale, t)
+    else if (petite) {
       p = this.progs.agrandir
       this.plein(p, null)
       this.lier(0, petite.tex, p.u.uA)
       gl.uniform1f(p.u.uT, t)
       trois()
     }
+    // ce qu'on accroche au monde, un nom, un doigt, ne tremble pas avec la grille
+    this.vp = droit
     gl.bindVertexArray(null)
     this.sonder(instant)
+  }
+
+  /** de quoi garder l'image d'avant ; faux tant que les programmes ne sont pas arrivés */
+  private accumuler(): boolean {
+    if (!this.progs.accumuler || !this.progs.montrer) {
+      for (const [nom, fs] of [['accumuler', FS_ACCUMULER], ['montrer', FS_MONTRER]]) if (!this.progs[nom] && !this.enCours.some((e) => e.nom === nom)) this.lancer(nom, S.VS_PLEIN, fs)
+      this.relier()
+      if (!this.progs.accumuler || !this.progs.montrer) return false
+    }
+    const { width: w, height: h } = this.canvas
+    this.garde ??= { c: [this.cible(w, h), this.cible(w, h)], vp: this.vp, bon: false, n: 0 }
+    return true
+  }
+
+  /** l'image du moment rejoint celles d'avant, puis on montre le tout */
+  private fondre(petite: Cible, droit: M4, [x, y]: readonly [number, number], t: number): void {
+    const gl = this.gl
+    const g = this.garde!
+    const [avant, apres] = g.n & 1 ? [g.c[1], g.c[0]] : g.c
+    const pose = g.bon && droit.every((v, i) => Math.abs(v - g.vp[i]) < 1e-6 * (1 + Math.abs(v)))
+    let p = this.progs.accumuler
+    this.plein(p, apres)
+    this.lier(0, petite.tex, p.u.uA)
+    this.lier(1, this.hdr!.prof, p.u.uProf)
+    this.lier(2, avant.tex, p.u.uAvant)
+    gl.uniformMatrix4fv(p.u.uPasse, false, produit(g.vp, inverse(droit)))
+    gl.uniform2f(p.u.uGigue, x, y)
+    gl.uniform2f(p.u.uPose, pose ? 1 : 0, g.bon ? 1 : 0)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    p = this.progs.montrer
+    this.plein(p, null)
+    this.lier(0, apres.tex, p.u.uA)
+    gl.uniform1f(p.u.uT, t)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    g.vp = droit
+    g.bon = true
+    g.n++
   }
 
   detruire(): void {

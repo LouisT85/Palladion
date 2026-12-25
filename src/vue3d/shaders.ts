@@ -433,6 +433,8 @@ in vec3 vP; in vec3 vN; in vec4 vC; in vec2 vUv; in vec3 vTeinte; flat in int vM
 out vec4 o;
 uniform vec3 uOeil; uniform vec2 uBeni; // l'égide et l'ardeur, tant qu'elles durent
 uniform vec4 uMod; uniform float uPlage;
+uniform vec2 uFuse; // le tour de l'image quand elle s'accumule, zéro sinon ; ce que l'on écrit dans la transparence (voir accumuler.ts)
+uniform float uFin; // ce qu'un point de l'écran prend d'un point calculé : la matière se lit à la finesse de l'écran
 uniform float uNeige, uMouille, uBrume, uSurvol, uGraine;
 uniform vec4 uSujet; // ce que l'on suit des yeux, et le rayon à dégager devant lui ; négatif : la distance où un passant s'efface
 uniform sampler2DArray uMatA, uMatN;
@@ -449,6 +451,8 @@ ${REBOND}
 ${MOUILLURE}
 ${COUVRE}
 ${HERBIER}
+// une trame qui change à chaque image quand l'image s'accumule : ce qui s'efface devient un voile
+float trame(){ return fract(52.98*fract(dot(gl_FragCoord.xy+uFuse.x*5.588,vec2(.0671,.00584)))); }
 // fbm, ou s tant qu'elle ne le dépasse pas : pour qui ne commence qu'à ce seuil, une lecture ou deux suffisent le plus souvent
 float fbmDes(vec2 p, float s){ float v=.5*bruit(p); if(v+.4375<=s) return s; v+=.25*bruit(p*2.03+vec2(17.1,9.7)); if(v+.1875<=s) return s; v+=.125*bruit(p*4.12+vec2(51.8,29.4)); return v+.0625<=s?s:v+.0625*bruit(p*8.37+vec2(122.3,69.4)); }
 // trois octaves suffisent aux taches et aux souillures : la matière cuite apporte le fin
@@ -465,10 +469,10 @@ void main(){
     float v=max(smoothstep(.6,1.,q),smoothstep(L-uSujet.w*2.,L-uSujet.w*1.1,t)); if(vN.y>.8&&vP.y<uSujet.y-.5) v=1.; if(vMat==7||vFil==3||vFil==4) v*=smoothstep(min(3.,L*.25),min(8.,L*.65),dist);
     v=v*1.1-.1; // sous un dixième, plus rien : il resterait des points noirs semés dans le vide
     if(vMat==7){ efface=max(efface,1.-v); if(v<=.02) discard; }
-    else if(v<.99&&v<=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))) discard;
+    else if(v<.99&&v<=trame()) discard;
   }
   // un passant qui frôle l'œil boucherait l'image : il s'efface lui aussi
-  if(uSujet.w<0.&&smoothstep(.6,1.,dist/-uSujet.w)*1.1-.1<=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))&&dist<-uSujet.w) discard;
+  if(uSujet.w<0.&&smoothstep(.6,1.,dist/-uSujet.w)*1.1-.1<=trame()&&dist<-uSujet.w) discard;
 #endif
   // une face vue de dos se retourne ; une face enroulée à l'envers mais tournée vers l'œil garde sa normale (les yeux des gens en luisaient)
   vec3 Ng=normalize(vN); float sens=gl_FrontFacing||dot(Ng,V)>0.?1.:-1.; vec3 N=vMat==7||vMat==18?Ng:Ng*sens;
@@ -479,7 +483,7 @@ void main(){
   // ── une seule paire de lectures pour toutes les matières, hors de toute branche
   // vFil, posé par moteur.ts sur le bois rond : 1 et 2, fil selon u ou v ; 3 et 4, de même sous l'écorce ; sur la pierre, 5 dit un seul bloc et 6 de petites pierres ; sur l'enduit, 7 dit torchis (voir calibrer)
   vec3 K=vFil==5?COUCHE[17]:vFil==6?vec3(COUCHE[3].xy*1.8,C_MOELLON):vFil==7?vec3(${f1(ETENDUE.TORCHIS[0])},${f1(ETENDUE.TORCHIS[1])},C_TORCHIS):vFil==0?COUCHE[vMat]:vFil<3?vec3(${f1(ETENDUE.FIL[0])},${f1(ETENDUE.FIL[1])},C_FIL):vec3(${f1(ETENDUE.ECORCE[0])},${f1(ETENDUE.ECORCE[1])},C_ECORCE);
-  vec2 uv=(vFil==2||vFil==4?vUv.yx:vUv)*K.xy, gx=dFdx(uv), gy=dFdy(uv);
+  vec2 uv=(vFil==2||vFil==4?vUv.yx:vUv)*K.xy, gx=dFdx(uv)*uFin, gy=dFdy(uv)*uFin;
 #ifndef SOLIDE
   vec2 tige=rang(vUv);
   if(vMat==7){ // au-delà du cinquième niveau, les cases de l'herbier se mêleraient : on s'arrête avant
@@ -645,6 +649,7 @@ void main(){
     float f=1.-abs(x)/max(w,.02); f+=(n2-.5)*mix(.9,2.6,y)-.42*y-(1.-smoothstep(0.,.2,y))*(.25+1.1*n1); f=min(f,smoothstep(1.,.8,abs(vUv.x))*2.);
     alpha=smoothstep(.02,.42,f)*mix(.95,.6,y); if(alpha<.1) discard;
     float ch=clamp(f*1.05+.28*(1.-y)-.38*y,0.,1.); vec3 c=mix(vec3(.7,.075,.008),vec3(1.05,.3,.035)*1.6,smoothstep(.05,.4,ch)); c=mix(c,vec3(1.,.54,.13)*1.9,smoothstep(.5,1.,ch));
+    if(uFuse.x>0.){ if(alpha<=trame()) discard; alpha=uFuse.y; }
     o=vec4(serrer(c),alpha); return;
   } else if(vMat==16){ A=pow(vTeinte,vec3(2.2))*mix(.55,1.25,vC.a); tex=vec3(1); pente=vec2(0); creux=mix(.6,1.,vC.a); trans=.35; spec=0.; N=vec3(0,1,0);
 #endif
@@ -707,6 +712,9 @@ void main(){
     float li=pow(1.-max(dot(N,V),0.),2.2), g=bruit(vP.xz*7.+vec2(0.,vP.y*5.-uT*2.4));
     if((vBeni&1)==1) { float o=smoothstep(.55,1.,sin(vP.y*4.6-uT*2.1+vPh)); col+=vec3(1.5,.9,.22)*mix(1.,.32,uNuit)*uBeni.x*(li*(.75+1.1*o)+.09*o+(vMat==11?.16+.3*g:0.)); }
     if((vBeni&2)==2) col+=vec3(2.1,.34,.05)*uBeni.y*(vMat==11?.07+.42*g*g:li*(.15+.45*g)); }
+#endif
+#ifndef SOLIDE
+  if(uFuse.x>0.){ if(alpha<=trame()) discard; alpha=uFuse.y; }
 #endif
   o=vec4(serrer(voiler(col,V,dist,uBrume)),alpha);
 }`
@@ -978,7 +986,7 @@ void main(){ vec3 V=uOeil-vP; float dist=length(V), s=vH.w, pet=vH.z; V/=dist; v
   vec3 col=brin(A,N,V,s,max(vH.x,.75*pet),vH.y,pet)+A*(uSoleilCol*s*.2+uAmbHaut*.35)*pet;
   if(uNuit>.02) col+=A*lueurs(vP,vec3(0.,1.,0.))*vH.y;
   col+=uSoleilCol*s*reflet(N,V,uSoleil,mix(.5,.3,uMouille))*.04*vH.x*(1.-pet);
-  o=vec4(serrer(voiler(col,V,dist,uBrume)),1.); }`
+  o=vec4(serrer(voiler(col,V,dist,uBrume)),2./3.); }` // elle ondule : voir VIF dans accumuler.ts
 
 export const VS_PLEIN = /* glsl */ `#version 300 es
 out vec2 vQ;
@@ -1375,7 +1383,7 @@ ${cerne ? CERNE : ''}
 vec3 film(vec3 x){ return (x*(.22*x+.03)+.002)/(x*(.22*x+.3)+.06)-.0333; }
 void main(){
   // un soupçon de piqué, borné par les voisins : la netteté sans liseré
-  vec2 t=1./vec2(textureSize(uA,0)); vec3 m=texture(uA,vQ).rgb;
+  vec2 t=1./vec2(textureSize(uA,0)); vec4 m4=texture(uA,vQ); vec3 m=m4.rgb;
   vec3 a1=texture(uA,vQ+vec2(t.x,0)).rgb, a2=texture(uA,vQ-vec2(t.x,0)).rgb, a3=texture(uA,vQ+vec2(0,t.y)).rgb, a4=texture(uA,vQ-vec2(0,t.y)).rgb;
   vec3 mi=min(m,min(min(a1,a2),min(a3,a4))), ma=max(m,max(max(a1,a2),max(a3,a4))); m=clamp(m+(m-(a1+a2+a3+a4)*.25)*uPique,mi,ma);
   vec3 c=ouvrir(m); vec4 a=texture(uAO,vQ);
@@ -1404,7 +1412,7 @@ void main(){
   vec2 v=vQ-.5; c*=1.-dot(v,v)*.38;
   ${cerne ? 'c=cerne(c,zl);' : ''}
   if(uGrain>0.) c+=(h21(gl_FragCoord.xy+fract(uT)*61.)-.5)/200.; // une image à agrandir reçoit son grain ensuite
-  o=vec4(c,1.);
+  o=vec4(c,uGrain>0.?1.:m4.a);
 }`
 export const FS_FINAL = fsFinal(false)
 export const FS_FINAL_CERNE = fsFinal(true)

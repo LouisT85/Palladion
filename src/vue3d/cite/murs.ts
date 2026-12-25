@@ -171,7 +171,8 @@ export function tracer(n: number, tours: number, breches: number[], payes: Payes
     .filter((a) => presDe(breches, a) > 0.26)
     .map((a) => ({ a, d: n === 2 ? 0.17 : 0.19, y: h + (n === 2 ? 1.75 : 2.05), v0: n === 2 ? -0.15 : -1.6 }))
   const garnitures: Garniture[] = []
-  const sortes: Garniture['quoi'][] = n === 1 ? ['brasero', 'pierres', 'banc', 'javelots', 'cordes'] : ['brasero', 'pierres', 'ratelier', 'marmite', 'javelots', 'banc', 'cible', 'cordes']
+  // la première place est entre l'œil et le chef à son poste (voir vigie.ts) : du feu là, et les flammes lui mangent les jambes
+  const sortes: Garniture['quoi'][] = n === 1 ? ['pierres', 'brasero', 'banc', 'javelots', 'cordes'] : ['pierres', 'brasero', 'ratelier', 'marmite', 'javelots', 'banc', 'cible', 'cordes']
   const seches: Garniture['quoi'][] = ['ratelier', 'banc', 'javelots', 'cordes']
   for (let i = 0; n >= 1 && i < 38; i++) {
     const a = 0.24 + i * 0.157

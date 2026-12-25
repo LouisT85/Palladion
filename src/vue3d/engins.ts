@@ -627,8 +627,8 @@ export function fleche(): Maillage {
   trait(m, -0.62, 0, 1.5)
   // la traînée : deux rubans clairs qui s'effilent. La case de la phase dit leur longueur ; fichée, la flèche n'en a plus.
   for (const [a, b] of [[1, 0], [0, 1]]) {
-    const e = 0.011
-    const c: Teinte = [252, 242, 214]
+    const e = 0.0085
+    const c: Teinte = [226, 208, 170]
     m.panneau([[-a * e, -b * e, -0.58], [a * e, b * e, -0.58], [a * 0.002, b * 0.002, -0.58], [-a * 0.002, -b * 0.002, -0.58]], [[0, 0], [0.1, 0], [0.1, 0.1], [0, 0.1]], [0, 1, 0], MAT.UNI, c, [0, 0, 255, 255])
   }
   return m

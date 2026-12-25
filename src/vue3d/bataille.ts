@@ -119,7 +119,7 @@ export interface Outillage {
   defense?: Pick<Defense, 'depart' | 'belier' | 'passage' | 'payes'>
   /** où les hommes d'armes se tiennent en temps de paix : c'est là qu'ils rentrent */
   logis?: () => Logis
-  /** un coup vient de porter, à l'écran, sur un pan (`pan:0`) ou un ouvrage (`bat:donjon`) : où, comment, et la part de sa vie qu'il coûte */
+  /** un coup vient de porter, à l'écran, sur un pan (`pan:0`) ou un ouvrage (`bat:donjon`) : où, comment, et la part de sa vie qu'il coûte ; `bat:` tout court quand le moteur ne nomme pas ses coups */
   impact?: (sur: string, x: number, y: number, z: number, sorte: Coup['sorte'], part: number) => void
   /** ce point est-il sous les yeux du joueur ? Nul ne disparaît tant qu'on le regarde. */
   cadre?: (x: number, y: number, z: number) => boolean
@@ -396,6 +396,7 @@ export class Bataille {
   private maisonsDe: Arrets | null = null
   /** tracés de route encore permis dans cette image */
   private credit = 0
+  private phalange = 1
   private releve = 0
   /** le camp du joueur : ses couleurs, sa bannière, ceux à qui il parle */
   private nous: 'attaque' | 'defense' = 'defense'
@@ -745,13 +746,17 @@ export class Bataille {
     if (this.releve > 0.4) {
       this.releve = 0
       for (const f of this.fronts.values()) f.serrer()
+      // des hoplites en nombre se tiennent bouclier contre bouclier ; des lanciers gardent leurs coudées
+      let [h, m] = [0, 0]
+      for (const f of b.fighters) if (f.camp === this.nous && f.etat !== 'mort' && f.type !== 'archer' && f.type !== 'frondeur') m++, (h += f.type === 'hoplite' ? 1 : 0)
+      this.phalange = h > 3 && h * 2 >= m ? 0.84 : 1
     }
     for (const camp of ['attaque', 'defense'] as const) {
       const m = b.moral?.[camp] ?? 1
       this.stupeur[camp] = Math.max(0, this.stupeur[camp] - dt)
       this.peur[camp] = mix(this.peur[camp], Math.max(this.stupeur[camp] > 0 ? 1 : 0, lisse(0.55, 0.25, m) * 0.8), 1 - Math.exp(-dt * 3))
       const c = b.ordres?.ligne
-      if (camp === this.nous) for (const [k, f] of this.fronts) if (k !== '-1' || camp === 'defense') f.serrerLesRangs(c === 'mur' ? 0.74 : 1)
+      if (camp === this.nous) for (const [k, f] of this.fronts) if (k !== '-1' || camp === 'defense') f.serrerLesRangs(c === 'mur' ? 0.74 : this.phalange)
     }
     // les traits en l'air : qui va être touché, et par où
     for (const p of b.projectiles) {
@@ -802,6 +807,14 @@ export class Bataille {
       // qui court trop longtemps après son coup y renonce : la jauge glissera seule
       if (l.ordres.length) {
         for (const o of l.ordres) o.age += dt
+        // le mur a cédé, ou un défenseur se dresse : on ne cogne plus la pierre
+        if (f.etat === 'melee')
+          for (const o of l.ordres)
+            if (!o.v && (f.cibleId || !o.ou)) {
+              o.age = 99
+              const i = o.sur.startsWith('pan:') ? b.secteurs[+o.sur.slice(4)] : undefined
+              if (i?.breche) this.o.impact?.(o.sur, ...this.surLeMur(i.angle, 1.6, n), o.sorte, o.part)
+            }
         l.ordres = l.ordres.filter((o) => o.age < (!o.v ? DELAI.mur : o.tue ? DELAI.fatal : DELAI.homme) && l.mort < 0 && !(o.v && o.v.mort >= 0))
       }
     }
@@ -2220,7 +2233,9 @@ export class Bataille {
       this.o.gerbe(...p, lourd ? 9 : 2, PLATRE, 1, lourd ? 0.45 : 0.2, lourd ? 1.4 : 0.7)
       this.o.gerbe(...p, lourd ? 12 : 5, l.sorte === COMBAT.HACHE || lourd ? BOIS : ETINCELLE, l.sorte === COMBAT.HACHE || lourd ? 1 : -1, l.sorte === COMBAT.HACHE || lourd ? 0.07 : 0.035, 2.1)
     }
-    this.rendre(l.ordres, p)
+    // le moteur ne nomme pas ses coups : celui-ci montre tout ce qui est dû
+    if (!this.carnet.actif) this.o.impact?.(assiege ? `pan:${l.f.secteur ?? 0}` : 'bat:', ...p, l.f.type === 'belier' ? 'belier' : aLame(l.modele) ? 'lame' : 'pointe', 1)
+    else this.rendre(l.ordres, p)
   }
   private rendre(ordres: Ordre<Duelliste>[], p: V3): void {
     const ici = ordres.find((o) => !o.v)?.sur

@@ -1,0 +1,396 @@
+import type { BattleState } from '../game/types'
+import type { Guet } from './cite/murs'
+import { borne, lisse, mix, type V3 } from './maths'
+import type { But, Mode, Plan, Pose, Regard, Ronde } from './regard'
+import type { Ou } from './suivi'
+import { R_MUR } from './terrain'
+
+/*
+ * ═══════════════════════════ LE CHEF SUR LA MURAILLE ═══════════════════════════
+ * L'alarme sonne : le chef est à son poste, au-dessus de la porte, et l'on voit
+ * par-dessus son épaule ce qui vient. L'ennemi au loin d'abord ; puis le pied du
+ * mur, quand il y pose ses échelles ; puis la brèche et la cour, s'il entre.
+ *
+ * La vigie ne tient la vue que tant que le joueur n'y touche pas : le premier
+ * geste la lui rend (voir Regard.detacher et Regard.rendre), un bouton la reprend.
+ */
+export type Moment = 'loin' | 'mur' | 'cour'
+
+const tour = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+/** un point devant un front : `u` pas à droite de qui regarde la plaine, `v` pas au-delà de l'axe du mur */
+export const duFront = (a: number, u: number, v: number, y: number): V3 => {
+  const [b, r] = [a + u / R_MUR, R_MUR + v]
+  return [Math.cos(b) * r, y, Math.sin(b) * r]
+}
+
+/** une place pour le chef et une pour l'œil, dans le repère du front */
+export interface Cadre {
+  chef: [number, number]
+  guet?: Guet
+  oeil: V3
+  cible: V3
+}
+
+/** d'où l'on peut voir ce moment-là, le meilleur d'abord ; `cote` 1 : à droite de la porte */
+export function cadresDe(m: Moment, ronde: Ronde | null, a: number): Cadre[] {
+  const l: Cadre[] = []
+  if (!ronde) {
+    // pas de mur : un peu en retrait de la ligne, l'œil assez haut pour voir par-dessus les casques
+    for (const [e, h] of [[0, 4.8], [7, 5], [-7, 5], [0, 7.5], [13, 5.5], [-13, 5.5]]) for (const s of [1, -1]) l.push({ chef: [e + 1.6 * s, -9], oeil: [e + 3.4 * s, -15.6, h], cible: [0, 4, 0.8] })
+    return l
+  }
+  const [H, bord] = [ronde.h, ronde.r1 - R_MUR]
+  if (m === 'loin')
+    for (const g of [...(ronde.guets ?? [])].sort((p, q) => tour(q.a - a) - tour(p.a - a))) {
+      // une tour au droit du front : c'est de là-haut qu'on voit le mieux venir
+      const u = tour(g.a - a) * R_MUR
+      const s = Math.sign(u) || 1
+      if (ronde.h > 2.5 && g.sorte !== 'bastion' && Math.abs(u) < 4.5) l.push({ chef: [u - 0.2 * s, 1.1], guet: g, oeil: [u + 0.75 * s, -1.6, Math.min(g.y + 2.1, (g.toit ?? 99) - 0.65)], cible: [0, 16, 0.5] })
+    }
+  for (const s of [1, -1])
+    if (m === 'loin') l.push({ chef: [4.4 * s, bord], oeil: [5.2 * s, -4, H + 2.4], cible: [0.6 * s, 12, 0] }, { chef: [6.2 * s, bord], oeil: [7.6 * s, -3, H + 2.4], cible: [s, 12, 0] })
+    else if (m === 'mur') l.push({ chef: [6.9 * s, bord], oeil: [10.4 * s, 2.9, H + 3.1], cible: [0.5 * s, 3, 0.5] }, { chef: [6.9 * s, bord], oeil: [9.4 * s, 1.6, H + 3.4], cible: [1.2 * s, 4, 0.5] })
+    else l.push({ chef: [6.9 * s, bord], oeil: [9.6 * s, 1.4, H + 3.4], cible: [0, -3, 0.6] }, { chef: [6.9 * s, bord], oeil: [9.8 * s, -1.5, H + 3.8], cible: [0, -4, 0.6] })
+  return l
+}
+
+/** ce qui se passe devant ce front : combien ils sont, jusqu'où ils sont venus, et où se tient le gros */
+export interface Lecture {
+  n: number
+  dedans: number
+  proche: number
+  u: number
+  v: number
+}
+export function lire(b: BattleState, i: number, ou: Ou): Lecture {
+  const a = b.secteurs[i].angle
+  const l: [number, number, number][] = []
+  let proche = Infinity
+  for (const f of b.fighters) {
+    if (f.camp !== 'attaque' || f.secteur !== i || f.etat === 'mort' || f.etat === 'fuite') continue
+    const p = ou(f.id)
+    if (!p) continue
+    const v = Math.hypot(p[0], p[2]) - R_MUR
+    l.push([tour(Math.atan2(p[2], p[0]) - a) * R_MUR, v, f.etat === 'siege' || f.etat === 'melee' ? 2.5 : 1])
+    proche = Math.min(proche, v)
+  }
+  // le gros de la troupe : les plus avancés pèsent, les traînards non
+  let [u, v, k] = [0, 0, 0]
+  for (const [x, y, z] of l) {
+    const w = z / (1 + Math.max(0, y - proche) / 5) ** 2
+    u += x * w
+    v += y * w
+    k += w
+  }
+  return { n: l.length, dedans: l.filter((q) => q[1] < -1.8).length, proche, u: k ? u / k : 0, v: k ? v / k : 0 }
+}
+
+/** où monter quand l'alarme sonne : sur le mur, ou plus haut encore */
+export type Poste = 'muraille' | 'ciel'
+/** ce que l'on regardait avant l'alarme */
+interface Avant {
+  mode: Mode
+  pose: Pose
+  x: number
+  z: number
+  corps: number
+  perche: boolean
+  plac: number
+  psite: number
+}
+/** ce morceau de ronde tient-il encore ? sinon, l'angle le plus proche où l'on se tienne à l'air libre */
+export function replier(ronde: Ronde, a: number): number {
+  const plein = (q: number) => ronde.coupes.some(([c, d, plein]) => plein && Math.abs(tour(q - c)) < d + 0.03) || !!ronde.guets?.some((g) => Math.abs(tour(q - g.a)) * R_MUR < g.w / 2 + 0.5)
+  for (let i = 0; i < 80; i++) {
+    const q = a + ((i + 1) >> 1) * (i % 2 ? 0.025 : -0.025)
+    if (!plein(q)) return q
+  }
+  return a
+}
+/** le temps de voir la victoire, ou la défaite, avant de rendre la vue */
+export const APRES = 6.5
+
+export class Vigie {
+  /** l'alarme a sonné : on y montera dès que rien ne couvre l'image */
+  attend: Poste | null = null
+  /** la vigie tient la caméra */
+  tient = false
+  /** le front que l'on regarde */
+  front = 0
+  moment: Moment = 'loin'
+  /** le chef court vers un autre front */
+  route = false
+  /** le chef tel qu'on le voyait en bas, le temps que l'œil s'en éloigne : il ne disparaît pas sous nos yeux */
+  fantome: [number, number, number, number] | null = null
+  private avant: Avant | null = null
+  /** le joueur a bougé la caméra depuis que la vue lui a été donnée */
+  private touche = false
+  private cadre: Cadre | null = null
+  private angle = 0
+  private vu: Lecture = { n: 0, dedans: 0, proche: 99, u: 0, v: 20 }
+  private point: V3 = [0, 16, 0.5]
+  /** l'œil en chemin d'une place à l'autre, dans le repère du front */
+  private de: V3 | null = null
+  private t = 1
+  private examen = 0
+  private gene = 0
+  private vide = 0
+  private fini = -1
+
+  constructor(private r: Regard) {}
+
+  /** un assaut commence, et le joueur veut le vivre de là */
+  sonner(ou: Poste): void {
+    this.avant ??= this.retenir()
+    this.attend = ou
+    this.fini = -1
+    this.touche = false
+  }
+  private retenir(): Avant {
+    const r = this.r
+    return { mode: r.mode, pose: { ...r.but }, x: r.px, z: r.pz, corps: r.corps, perche: r.perche, plac: r.plac, psite: r.psite }
+  }
+
+  /** le chef à son poste, et l'œil qui y vole ; le regard est déjà « à pied », `deja` s'il l'était avant */
+  prendre(b: BattleState, ou: Ou, deja = false, front = this.menace(b)): void {
+    const r = this.r
+    this.avant ??= this.retenir()
+    this.attend = null
+    this.route = this.touche = false
+    this.front = front
+    this.angle = b.secteurs[front].angle
+    this.vu = lire(b, front, ou)
+    this.moment = this.juger(b, 'loin')
+    const c = (this.cadre = this.choisir(this.moment))
+    const [x, , z] = duFront(this.angle, c.chef[0], c.chef[1], 0)
+    r.arreter()
+    // déjà là : on ne le bouscule pas, seul l'œil revient
+    if (!deja || r.trajet || r.guet !== (c.guet ?? null) || Math.hypot(r.px - x, r.pz - z) > 2.5) {
+      this.fantome = deja ? [r.px, r.py, r.pz, r.corps] : null
+      if (c.guet) r.jucher(c.guet, x, z)
+      else r.deposer({ x, z, ronde: !!r.ronde })
+    }
+    const [fx, , fz] = duFront(this.angle, 0, 20, 0)
+    r.corps = Math.atan2(fx - r.px, fz - r.pz)
+    this.point = [...c.cible]
+    this.de = null
+    this.viser(0)
+    r.plan = null
+    r.libre = false
+    this.poser()
+    r.voler()
+    this.tient = true
+  }
+  /** un autre front : le chef y court par le chemin de ronde, la caméra dans son dos */
+  courir(b: BattleState, ou: Ou, front: number): void {
+    const r = this.r
+    const ici = this.tient && !this.route && this.front === front
+    if (ici) return
+    this.front = front
+    this.angle = b.secteurs[front].angle
+    this.vu = lire(b, front, ou)
+    this.moment = this.juger(b, 'loin')
+    // on ne monte pas à la tour pour en redescendre : là-bas, ils sont déjà au mur ou presque
+    this.cadre = this.choisir(this.moment, false)
+    r.rendre(true)
+    this.tient = this.route = true
+    r.aller(this.but(this.cadre), true, !r.perche)
+  }
+  /** le joueur a pris la main */
+  lacher(): void {
+    this.tient = this.route = false
+    this.touche = true
+  }
+  /** il a choisi une autre vue : on ne le ramène pas sur le mur */
+  quitter(): void {
+    this.lacher()
+    this.touche = false
+    this.attend = null
+    this.fantome = null
+  }
+  /** l'assaut est terminé */
+  finir(): void {
+    this.attend = null
+    if (this.avant) this.fini = 0
+  }
+  /** la fin a été montrée et la main est au repos : c'est le moment de rendre la vue */
+  get aRendre(): boolean {
+    return this.fini > APRES && this.r.repos > 3.5
+  }
+  /**
+   * La vue d'avant l'alarme. À pied c'est fait ici : le chef retrouve sa place, la caméra y revole.
+   * Sinon on dit où retourner ; null, il n'y a rien à défaire.
+   */
+  rendre(): { mode: Mode; pose: Pose | null } | null {
+    const [q, r, tenait, touche] = [this.avant, this.r, this.tient, this.touche]
+    this.avant = null
+    this.fini = -1
+    this.lacher()
+    if (!q) return null
+    if (r.mode === 'survol') return touche ? null : { mode: q.mode === 'pied' ? 'pied' : 'survol', pose: q.mode === 'survol' ? q.pose : null }
+    if (r.mode !== 'pied') return null
+    // il se promène déjà ailleurs, et c'est à pied qu'il était
+    if (q.mode === 'pied' && !tenait) return r.rendre(true), null
+    if (tenait) {
+      this.fantome = [r.px, r.py, r.pz, r.corps]
+      r.placer(q.x, q.z, q.corps, q.perche && !!r.ronde)
+    }
+    r.plan = null
+    r.libre = false
+    if (q.mode !== 'pied') return { mode: 'survol', pose: q.mode === 'survol' ? q.pose : null }
+    ;[r.plac, r.psite] = [q.plac, q.psite]
+    r.voler()
+    return null
+  }
+
+  /** le front où cela presse le plus */
+  menace(b: BattleState): number {
+    let [m, mieux] = [0, -Infinity]
+    b.secteurs.forEach((q, i) => {
+      const n = b.fighters.filter((f) => f.camp === 'attaque' && f.secteur === i && f.etat !== 'mort' && f.etat !== 'fuite').length
+      // à force égale, la porte : c'est là qu'on l'attend
+      const p = n + (q.breche ? 12 : 0) + (i === 0 ? 4 : 0) - (n ? 0 : 50)
+      if (p > mieux) [m, mieux] = [i, p]
+    })
+    return m
+  }
+
+  private but(c: Cadre): But {
+    const [x, , z] = duFront(this.angle, c.chef[0], c.chef[1], 0)
+    const [fx, , fz] = duFront(this.angle, 0, 9, 0)
+    return { x, z, ronde: !!this.r.ronde, vers: [fx, fz] }
+  }
+  /** de loin en près, puis dedans : on ne revient en arrière que si le mur est relevé et la cour vide */
+  private juger(b: BattleState, m: Moment): Moment {
+    const { n, dedans, proche } = this.vu
+    const q = b.secteurs[this.front]
+    if (dedans > 1 || (q.breche && n > 0 && proche < 6)) return 'cour'
+    if (m === 'cour') return this.vide > 3 ? 'mur' : 'cour'
+    return m === 'mur' || (n > 0 && proche < 10) ? 'mur' : 'loin'
+  }
+
+  /** le premier cadre d'où rien ne gêne, à défaut le moins gêné */
+  private choisir(m: Moment, tours = true): Cadre {
+    const l = cadresDe(m, this.r.ronde, this.angle).filter((c) => tours || !c.guet)
+    let [mieux, note] = [l[0], Infinity]
+    l.forEach((c, i) => {
+      const g = this.gener(c, c.cible) + i * 0.035
+      if (g < note) [mieux, note] = [c, g]
+    })
+    return mieux
+  }
+  /** ce qui gêne la vue d'ici : l'œil dans la pierre, un mur devant l'action, ou devant le chef */
+  gener(c: Cadre, cible: V3): number {
+    const r = this.r
+    const o = duFront(this.angle, ...c.oeil)
+    let g = 0
+    for (const [x, y, z] of [[0, 0, 0], [0.4, 0, 0], [-0.4, 0, 0], [0, 0, 0.4], [0, 0, -0.4], [0, 0.35, 0], [0, -0.35, 0]]) if (r.arrete(o[0] + x, o[1] + y, o[2] + z)) g += 0.6
+    const sonder = (p: V3, poids: number, loin: number) => {
+      const d = Math.min(loin, Math.hypot(p[0] - o[0], p[1] - o[1], p[2] - o[2]))
+      const l = Math.hypot(p[0] - o[0], p[1] - o[1], p[2] - o[2]) || 1
+      const n = Math.max(4, Math.ceil(d / 0.6))
+      let k = 0
+      for (let i = 1; i < n; i++) if (r.arrete(mix(o[0], p[0], (i * d) / n / l), mix(o[1], p[1], (i * d) / n / l), mix(o[2], p[2], (i * d) / n / l))) k++
+      g += (k / n) * poids
+    }
+    for (const e of [-1.8, 0, 1.8]) sonder(duFront(this.angle, cible[0] + e, cible[1], cible[2] + 0.4), 1, 18)
+    const [cx, , cz] = duFront(this.angle, c.chef[0], c.chef[1], 0)
+    sonder([cx, (c.guet?.y ?? r.ronde?.h ?? 0) + 1.3, cz], 0.5, 9)
+    return g
+  }
+
+  /** ce que l'on vise : le gros de la troupe, sans jamais perdre le chef du cadre */
+  private viser(dt: number): void {
+    const c = this.cadre!
+    const { n, u, v } = this.vu
+    const p: V3 =
+      !n ? c.cible
+      : this.moment === 'loin' ? [borne(u, -14, 14) * 0.8, borne(v, 9, 46), c.cible[2]]
+      : this.moment === 'mur' ? [mix(c.cible[0], borne(u, -5, 5), 0.6), borne(v, 1, 9) * 0.6 + 1, 0.7]
+      : [borne(u, -16, 16), borne(v, -24, 7), 0.8]
+    // un pas de côté de l'un d'eux ne fait pas tourner la tête
+    if (!dt || Math.hypot(p[0] - this.point[0], p[1] - this.point[1]) > (this.moment === 'loin' ? 2.5 : 1.4)) this.point = p
+  }
+  /** par-dessus le parapet d'abord, de côté ensuite, et l'on ne descend qu'une fois sorti : jamais au travers de la tour */
+  private oeil(): V3 {
+    const [a, b, t] = [this.de, this.cadre!.oeil, this.t]
+    if (!a || t >= 1) return b
+    const bas = b[2] < a[2]
+    return [mix(a[0], b[0], lisse(0.12, 0.9, t)), mix(a[1], b[1], lisse(0, 0.62, t)), mix(a[2], b[2], bas ? lisse(0.3, 1, t) : lisse(0, 0.7, t))]
+  }
+  private poser(): void {
+    const c = this.cadre!
+    const oeil = duFront(this.angle, ...this.oeil())
+    const cible = duFront(this.angle, ...this.point)
+    const [dx, dy, dz] = [cible[0] - oeil[0], cible[1] - oeil[1], cible[2] - oeil[2]]
+    const d = Math.hypot(dx, dz)
+    // loin, le champ se resserre : on les compte ; tout près, il s'ouvre. Dans la cour, ce sont des hommes que l'on veut voir
+    const fov = this.moment === 'cour' ? mix(0.88, 0.66, lisse(9, 22, d)) : mix(0.95, 0.74, lisse(16, 38, d))
+    // jamais si haut que le chef sorte par le bas : d'une tour il est juste sous l'œil, ailleurs un peu plus loin
+    const y = Math.min(dy, -d * (c.guet ? 0.2 : 0.3))
+    const plan: Plan = this.r.plan ?? { oeil, cible, fov, pas: 0.4 }
+    plan.oeil = oeil
+    plan.cible = [cible[0], oeil[1] + y, cible[2]]
+    plan.fov = fov
+    plan.face = [cible[0], cible[2]]
+    this.r.plan = plan
+  }
+  /** à chaque image, avant que la caméra ne se place */
+  image(b: BattleState | null, dt: number, ou: Ou): void {
+    const r = this.r
+    if (this.fini >= 0) this.fini += dt
+    if (this.fantome && r.vole > 0.34) this.fantome = null
+    if (!this.tient) return
+    if (r.mode !== 'pied') return this.lacher()
+    this.examen += dt
+    if (b && this.examen > 0.25) {
+      const q = b.secteurs[this.front] ?? b.secteurs[0]
+      this.vu = lire(b, this.front, ou)
+      this.vide = q.breche || this.vu.dedans ? 0 : this.vide + this.examen
+      const m = this.juger(b, this.moment)
+      if (m !== this.moment) this.passer(m)
+      else if (!this.route) this.veiller(this.examen)
+      this.examen = 0
+    }
+    if (this.route) {
+      if (r.enMarche || r.repos < 1) return
+      this.route = false
+      const [x, , z] = duFront(this.angle, ...this.cadre!.chef, 0)
+      // arrêté en chemin par le joueur : la vue est à lui
+      if (Math.hypot(r.px - x, r.pz - z) > 5) return this.lacher()
+      this.viser(0)
+      this.poser()
+      return r.voler()
+    }
+    this.t = Math.min(1, this.t + dt / 2.2)
+    this.viser(dt)
+    this.poser()
+  }
+  private glisser(c: Cadre): void {
+    this.de = this.oeil()
+    this.t = 0
+    this.cadre = c
+  }
+  /** l'assaut change de visage : l'œil change de place, et le chef le rejoint par l'échelle et la ronde */
+  private passer(m: Moment): void {
+    this.moment = m
+    const c = this.choisir(m)
+    const [de, a] = [this.cadre!, c]
+    this.glisser(c)
+    this.gene = 0
+    if (de.guet !== a.guet || Math.hypot(de.chef[0] - a.chef[0], de.chef[1] - a.chef[1]) > 2) this.r.aller(this.but(c), true, false)
+    if (!this.route) this.viser(0)
+  }
+  /** une maison qui s'élève, une branche : si la vue reste bouchée, on se déplace */
+  private veiller(dt: number): void {
+    const g = this.gener(this.cadre!, this.point)
+    this.gene = g > 0.45 ? this.gene + dt : 0
+    if (this.gene < 1.5) return
+    this.gene = -6
+    const c = this.choisir(this.moment, !!this.cadre!.guet)
+    if (this.gener(c, this.point) < g - 0.25) {
+      this.glisser(c)
+      this.r.aller(this.but(c), true, false)
+    }
+  }
+}

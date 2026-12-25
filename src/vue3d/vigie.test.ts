@@ -1,0 +1,301 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { BattleState } from '../game/types'
+import { tracer } from './cite/murs'
+import { assautRetenu, retenirAssaut } from './doigts'
+import type { V3 } from './maths'
+import { Regard } from './regard'
+import { R_MUR } from './terrain'
+import { APRES, cadresDe, duFront, lire, replier, Vigie } from './vigie'
+
+const DT = 1 / 30
+const deg = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+
+/** dix assaillants à `v` pas du mur, devant le front `i` ; on les avance à la main */
+function assaut(angles = [0]) {
+  const places = new Map<string, V3>()
+  const fighters = angles.flatMap((_, i) => Array.from({ length: 10 }, (_, k) => ({ id: `${i}-${k}`, camp: 'attaque', secteur: i, etat: 'marche', type: 'pillard', hp: 10, maxHp: 10 })))
+  const b = { phase: 'approche', secteurs: angles.map((angle, i) => ({ nom: `front ${i}`, angle, hp: 100, max: 100, breche: false })), fighters, champion: null, effects: [], startedAt: 1 } as unknown as BattleState
+  const mettre = (i: number, v: number) => fighters.forEach((f, k) => f.secteur === i && places.set(f.id, duFront(angles[i], (k % 10) - 4.5, v + (k % 3), 0)))
+  angles.forEach((_, i) => mettre(i, 40))
+  return { b, mettre, ou: (id: string) => places.get(id) ?? null }
+}
+function cite(n: number, tours = 0) {
+  const r = new Regard()
+  r.ronde = n ? tracer(n, tours, []) : null
+  r.mur = n > 0
+  r.douve = n >= 3
+  const v = new Vigie(r)
+  r.prise = () => v.lacher()
+  return { r, v }
+}
+/** l'alarme, puis le poste, comme le fait la vue */
+function monter(n: number, a = assaut(), depuis: 'survol' | 'pied' = 'survol') {
+  const { r, v } = cite(n)
+  r.changer(depuis)
+  if (depuis === 'pied') r.placer(4, 9)
+  r.camera(DT, 2.1)
+  v.sonner('muraille')
+  const deja = r.mode === 'pied'
+  r.changer('pied')
+  v.prendre(a.b, a.ou, deja)
+  const jouer = (s: number) => {
+    let c = r.camera(0, 2.1)
+    for (let t = 0; t < s; t += DT) {
+      v.image(a.b, DT, a.ou)
+      c = r.camera(DT, 2.1)
+    }
+    return c
+  }
+  return { ...a, r, v, jouer }
+}
+const devant = (c: { oeil: V3; cible: V3 }) => {
+  const d = [c.cible[0] - c.oeil[0], c.cible[1] - c.oeil[1], c.cible[2] - c.oeil[2]]
+  const l = Math.hypot(...d)
+  return d.map((x) => x / l) as V3
+}
+const angleVers = (c: { oeil: V3; cible: V3 }, p: V3) => {
+  const d = devant(c)
+  const q = devant({ oeil: c.oeil, cible: p })
+  return Math.acos(Math.min(1, d[0] * q[0] + d[1] * q[1] + d[2] * q[2]))
+}
+
+describe('le chef à son poste', () => {
+  for (const n of [0, 1, 2, 3, 4])
+    it(`niveau ${n} : derrière lui, l’ennemi au milieu de l’image, l’œil hors de la pierre, de l’approche à la brèche`, () => {
+      const { r, v, b, ou, mettre, jouer } = monter(n)
+      const juger = (quand: string) => {
+        const c = jouer(6)
+        expect(v.tient, quand).toBe(true)
+        expect(r.arrete(...c.oeil), `${quand} : l’œil dans un mur`).toBe(false)
+        const l = lire(b, 0, ou)
+        // une demi-hauteur d'image fait 0,37 à 0,47 radian
+        expect(angleVers(c, duFront(0, l.u, l.v, 0.8)), `${quand} : l’ennemi hors du cadre`).toBeLessThan(0.42)
+        // le chef est devant l'œil, et dans l'image
+        expect(angleVers(c, [r.px, r.py + 1, r.pz]), `${quand} : le chef hors du cadre`).toBeLessThan(0.95)
+      }
+      juger('au loin')
+      expect(v.moment).toBe('loin')
+      if (n >= 2) expect(r.guet?.sorte).toBe('porte')
+      expect(Math.abs(Math.atan2(r.pz, r.px))).toBeLessThan(0.25)
+      mettre(0, 2)
+      juger('au pied du mur')
+      if (n) expect(v.moment).toBe('mur')
+      if (!n) return
+      b.secteurs[0].breche = true
+      r.ronde = tracer(n, 0, [0])
+      mettre(0, -5)
+      juger('dans la cour')
+      expect(v.moment).toBe('cour')
+      // la brèche s'est ouverte à côté de lui, pas sous lui
+      expect(r.perche).toBe(true)
+      expect(r.py).toBeCloseTo(r.ronde.h, 1)
+    })
+
+  it('le vol est court, continu, et passe par-dessus les tours', () => {
+    const { r, v, b, ou } = monter(4, assaut(), 'pied')
+    let avant = r.camera(0, 2.1)
+    let n = 0
+    while (r.enVol && n++ < 200) {
+      v.image(b, DT, ou)
+      const c = r.camera(DT, 2.1)
+      expect(Math.hypot(...[0, 1, 2].map((i) => c.oeil[i] - avant.oeil[i]))).toBeLessThan(3)
+      // la tête tourne, elle ne bascule jamais d'un coup
+      expect(Math.acos(Math.min(1, devant(c).reduce((s, x, i) => s + x * devant(avant)[i], 0)))).toBeLessThan(0.25)
+      avant = c
+    }
+    expect(n * DT).toBeGreaterThan(0.9)
+    expect(n * DT).toBeLessThan(2.6)
+  })
+
+  it('le mur relevé et la cour vide, on se remet à regarder dehors', () => {
+    const { v, b, mettre, jouer } = monter(3)
+    b.secteurs[0].breche = true
+    mettre(0, -4)
+    jouer(2)
+    expect(v.moment).toBe('cour')
+    b.secteurs[0].breche = false
+    mettre(0, 5)
+    jouer(5)
+    expect(v.moment).toBe('mur')
+  })
+})
+
+describe('la main du joueur', () => {
+  it('tourner la tête ne déplace pas l’image d’un pas, et la vigie ne revient pas d’elle-même', () => {
+    const { r, v, jouer } = monter(3)
+    const avant = jouer(5)
+    r.tourner(1, 0)
+    const c = r.camera(DT, 2.1)
+    expect(Math.hypot(...[0, 1, 2].map((i) => c.oeil[i] - avant.oeil[i]))).toBeLessThan(0.02)
+    expect(angleVers(c, avant.cible)).toBeLessThan(0.02)
+    expect(v.tient).toBe(false)
+    r.tourner(300, 0)
+    const tourne = jouer(1)
+    expect(angleVers(tourne, avant.cible)).toBeGreaterThan(0.6)
+    expect(angleVers(jouer(12), tourne.cible)).toBeLessThan(0.05)
+  })
+  it('le stick ramène la caméra dans le dos du chef, dans le même cap', () => {
+    const { r, v, jouer } = monter(3)
+    const avant = devant(jouer(5))
+    r.pouce = [0, -1, false]
+    r.camera(DT, 2.1)
+    expect(r.plan).toBeNull()
+    expect(v.tient).toBe(false)
+    expect(Math.cos(r.plac - Math.atan2(avant[0], -avant[2]))).toBeGreaterThan(0.98)
+    r.pouce = [0, 0, false]
+    const c = jouer(2)
+    expect(Math.hypot(c.oeil[0] - r.px, c.oeil[2] - r.pz)).toBeLessThan(4.5)
+  })
+  it('un bouton rend le point de vue, sans bousculer le chef qui n’a pas bougé', () => {
+    const { r, v, b, ou, jouer } = monter(3)
+    const avant = jouer(5)
+    r.tourner(300, 40)
+    jouer(1)
+    const [x, z] = [r.px, r.pz]
+    v.prendre(b, ou, true, 0)
+    const c = jouer(4)
+    expect([r.px, r.pz]).toEqual([x, z])
+    expect(v.fantome).toBeNull()
+    expect(Math.hypot(...[0, 1, 2].map((i) => c.oeil[i] - avant.oeil[i]))).toBeLessThan(0.2)
+  })
+  it('pincer resserre le champ sans quitter le poste', () => {
+    const { r, jouer } = monter(3)
+    const f = jouer(5).fov
+    r.zoomer(0.6)
+    expect(jouer(1).fov).toBeLessThan(f * 0.75)
+    expect(r.plan).not.toBeNull()
+  })
+})
+
+describe('un autre front', () => {
+  it('le chef y court par la ronde, la caméra dans son dos, puis la vue s’y installe', () => {
+    const a = assaut([0, 1.5])
+    const { r, v, jouer } = monter(3, a)
+    a.mettre(0, 2)
+    a.mettre(1, 2)
+    jouer(8)
+    r.itineraire = null
+    v.courir(a.b, a.ou, 1)
+    expect(r.plan).toBeNull()
+    jouer(2)
+    expect(r.perche).toBe(true)
+    const c = jouer(12)
+    expect(v.front).toBe(1)
+    expect(v.tient).toBe(true)
+    expect(Math.abs(deg(Math.atan2(r.pz, r.px) - 1.5))).toBeLessThan(0.3)
+    expect(angleVers(c, duFront(1.5, 0, 3, 0.8))).toBeLessThan(0.35)
+  })
+  it('le joueur qui l’arrête en route garde la main', () => {
+    const a = assaut([0, 1.5])
+    const { r, v, jouer } = monter(1, a)
+    jouer(3)
+    v.courir(a.b, a.ou, 1)
+    jouer(1.5)
+    r.pouce = [0, 1, false]
+    jouer(0.2)
+    r.pouce = [0, 0, false]
+    jouer(2)
+    expect(v.tient).toBe(false)
+    expect(r.plan).toBeNull()
+  })
+  it('à l’alarme, on va où cela presse, et à la porte si rien ne départage', () => {
+    const a = assaut([0, 1.5, -1.5])
+    const { v } = cite(3)
+    expect(v.menace(a.b)).toBe(0)
+    a.b.secteurs[2].breche = true
+    expect(v.menace(a.b)).toBe(2)
+  })
+})
+
+describe('la fin de l’assaut', () => {
+  const finir = (m: ReturnType<typeof monter>, s: number) => {
+    m.v.finir()
+    for (let t = 0; t < s; t += DT) {
+      m.v.image(null, DT, () => null)
+      m.r.camera(DT, 2.1)
+    }
+  }
+  it('la vue du ciel revient telle qu’elle était, une fois la victoire montrée', () => {
+    const { r, v } = cite(3)
+    r.poser({ x: 5, z: 7, dist: 60, lacet: 0.3 })
+    r.camera(DT, 2.1)
+    const a = assaut()
+    v.sonner('muraille')
+    r.changer('pied')
+    v.prendre(a.b, a.ou)
+    const m = { ...a, r, v, jouer: () => r.camera(DT, 2.1) }
+    finir(m, APRES - 1)
+    expect(v.aRendre).toBe(false)
+    finir(m, APRES + 1)
+    expect(v.aRendre).toBe(true)
+    expect(v.rendre()).toMatchObject({ mode: 'survol', pose: { x: 5, z: 7, dist: 60, lacet: 0.3 } })
+    expect(v.aRendre).toBe(false)
+  })
+  it('à pied, le chef retrouve sa place ; mais s’il se promène déjà ailleurs, on l’y laisse', () => {
+    const m = monter(3, assaut(), 'pied')
+    m.jouer(4)
+    finir(m, APRES + 1)
+    expect(m.v.rendre()).toBeNull()
+    expect([m.r.px, m.r.pz]).toEqual([4, 9])
+    expect(m.v.fantome).not.toBeNull()
+
+    const l = monter(3, assaut(), 'pied')
+    l.jouer(4)
+    l.r.pouce = [0.6, 0, false]
+    l.jouer(0.5)
+    l.r.pouce = [0, 0, false]
+    finir(l, APRES + 5)
+    const [x, z] = [l.r.px, l.r.pz]
+    expect(l.v.rendre()).toBeNull()
+    expect([l.r.px, l.r.pz]).toEqual([x, z])
+  })
+  it('passé au ciel de son plein gré, il n’est ramené nulle part de force', () => {
+    const m = monter(3, assaut(), 'pied')
+    m.jouer(3)
+    m.v.quitter()
+    m.r.changer('survol')
+    m.r.tourner(50, 0)
+    finir(m, APRES + 1)
+    expect(m.r.mode).toBe('survol')
+    expect(m.v.rendre()).toBeNull()
+  })
+})
+
+describe('le mur qui s’effondre', () => {
+  for (const n of [1, 2, 3, 4])
+    it(`niveau ${n} : le chef recule sur ce qui tient`, () => {
+      const ronde = tracer(n, 4, [0])
+      for (const a of [-0.17, -0.05, 0, 0.1, 0.17]) {
+        const b = replier(ronde, a)
+        expect(ronde.coupes.some(([c, d, plein]) => plein && Math.abs(deg(b - c)) < d)).toBe(false)
+        expect(Math.abs(deg(b - a)) * R_MUR).toBeLessThan(14)
+      }
+      expect(replier(ronde, 0.62)).toBe(0.62)
+    })
+})
+
+describe('les cadres', () => {
+  it('au droit de chaque front, avec ou sans tours, il y a une vue franche', () => {
+    for (const n of [1, 2, 3, 4])
+      for (const tours of [0, 4])
+        for (const angle of [0, 1.5, -1.5])
+          for (const m of ['loin', 'mur', 'cour'] as const) {
+            const { r, v } = cite(n, tours)
+            ;(v as unknown as { angle: number }).angle = angle
+            const l = cadresDe(m, r.ronde, angle).map((c) => v.gener(c, c.cible))
+            expect(Math.min(...l), `niveau ${n}, ${tours} tours, front ${angle}, ${m}`).toBeLessThan(0.3)
+          }
+  })
+})
+
+describe('le choix du joueur', () => {
+  it('la muraille par défaut ; le ciel, s’il l’a choisi, se retient', () => {
+    const tiroir = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (k: string) => tiroir.get(k) ?? null, setItem: (k: string, v: string) => void tiroir.set(k, v) })
+    expect(assautRetenu()).toBe('muraille')
+    retenirAssaut('ciel')
+    expect(assautRetenu()).toBe('ciel')
+    expect(tiroir.has('palladion-regard')).toBe(false)
+    vi.unstubAllGlobals()
+  })
+})

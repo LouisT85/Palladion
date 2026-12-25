@@ -1,4 +1,5 @@
 import type { Regard } from './regard'
+import type { Poste } from './vigie'
 
 /** la hauteur d'écran pour laquelle le regard a été réglé : une même part d'écran y vaut un même angle, au pouce comme à la souris */
 const HAUT = 900
@@ -17,6 +18,38 @@ export function retenirRegard(m: string): void {
     localStorage.setItem(CLE_REGARD, m)
   } catch {
     // stockage refusé : on redemandera
+  }
+}
+/** en expédition, on commence toujours derrière le chef, au milieu de ses hommes ; qui préfère le ciel le retrouve la fois d'après */
+const CLE_RAID = 'palladion-raid'
+export function raidRetenu(): 'pied' | 'survol' {
+  try {
+    return localStorage.getItem(CLE_RAID) === 'survol' ? 'survol' : 'pied'
+  } catch {
+    return 'pied'
+  }
+}
+export function retenirRaid(m: string): void {
+  try {
+    localStorage.setItem(CLE_RAID, m)
+  } catch {
+    // stockage refusé : derrière le chef
+  }
+}
+/** pendant un assaut, d'où l'on regarde : un choix à part, et la muraille tant que rien n'est dit */
+const CLE_ASSAUT = 'palladion-assaut'
+export function assautRetenu(): Poste {
+  try {
+    return localStorage.getItem(CLE_ASSAUT) === 'ciel' ? 'ciel' : 'muraille'
+  } catch {
+    return 'muraille'
+  }
+}
+export function retenirAssaut(p: Poste): void {
+  try {
+    localStorage.setItem(CLE_ASSAUT, p)
+  } catch {
+    // stockage refusé : la muraille
   }
 }
 

@@ -11,19 +11,20 @@ import { CreationChef } from './CreationChef'
 import { Ordres } from './Ordres'
 import { embaucher, ouvrage } from './ouvrage'
 import { aborder, famille, invite, nouvelles, placeLibre, rapport, vivant, LIEU_DIT, type Cible, type Echange, type Geste } from './paroles'
-import { Doigts, regardRetenu, retenirRegard } from './doigts'
+import { assautRetenu, Doigts, regardRetenu, retenirAssaut, retenirRegard } from './doigts'
 import { contexte, journal } from './fluidite'
 import { Attente } from './Attente'
 import { Marques } from './marques'
 import { attendre } from './ouverture'
 import { Plan } from './Plan'
-import { LOIN, memePose, type But, type Mode, type Pose } from './regard'
+import { DEPART, LOIN, memePose, type But, type Mode, type Pose } from './regard'
 import { Relance } from './relance'
 import { Scene3D } from './scene'
-import { devant, etatPan, posteDe, vuesDe, type Destination, type Vue } from './suivi'
+import { devant, etatPan, vuesDe, type Destination, type Vue } from './suivi'
 import { SuiviBataille, type Filme } from './SuiviBataille'
 import { ECHELONS, qualiteChoisie, type Qualite } from './dosage'
 import { Tactile } from './Tactile'
+import type { Poste } from './vigie'
 import { hauteur, LIEUX, R_MUR } from './terrain'
 import './vue3d.css'
 
@@ -117,6 +118,7 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
   const [ordres, setOrdres] = useState(false)
   const [plus, setPlus] = useState(false)
   const [finesse, setFinesse] = useState<Qualite>(qualiteChoisie)
+  const [poste, setPoste] = useState<Poste>(assautRetenu)
   const [rappel, setRappel] = useState(true)
   const [noir, setNoir] = useState(false)
   const [mot, setMot] = useState('')
@@ -192,11 +194,16 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
       }
       if (!sc.pret) return attendre(attente.current, sc.ouverture)
       setPret(true)
+      // une fenêtre ouverte, une conversation, un volet : l'alarme attend qu'on les referme
+      const e = useGame.getState()
+      if (etaitPret && !voiles.length && !e.panel && !e.popOuvert && !parole.current && sc.regard.mode !== 'portrait' && !(telephone.current && useVolet.getState().ouverte)) gestes.current.vigie()
       nommer(sc, b)
       marques.current?.image(sc, useGame.getState(), b.clientWidth, b.clientHeight)
       const c = sc.cadreur
-      const id_ = c.vue?.id ?? null
-      setFilme((f) => (f.id === id_ && f.seul === c.seul && f.dit === c.dit ? f : { id: id_, seul: c.seul, dit: c.dit }))
+      const v = sc.regard.mode === 'pied' ? sc.vigie : null
+      const id_ = v ? (v.tient ? `front${v.front}` : null) : (c.vue?.id ?? null)
+      const seul = v ? v.tient : c.seul
+      setFilme((f) => (f.id === id_ && f.seul === seul && f.dit === c.dit ? f : { id: id_, seul, dit: c.dit }))
       if (!etaitPret) journal.evenement(`cité prête en ${Math.round(performance.now() - debut)} ms`)
       journal.image(ms, performance.now() - avant, sc, contexte(VUES[sc.regard.mode]))
     }
@@ -232,12 +239,15 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
       // et la leçon : Zeus parle à droite de ce qu'il montre
       const parle = telephone.current && s.tutoriel !== null && !!ETAPES[s.tutoriel]?.cibles?.some((c) => c.startsWith('carte-'))
       sc.regard.marges = parle ? [0, 0.42] : (telephone.current ? w < b.clientHeight : w < 760) ? [0, 0] : [Math.max(cote(':scope > .missions', false), cote(':scope > .bandeau.assaut', false)) / w, Math.max(cote(':scope > .panneau', true), cote(':scope > .v3d > .v3d-ordres', true)) / w].map((v) => Math.min(0.42, Math.max(0, v))) as [number, number]
+      // au téléphone couché, le stick et les fronts tiennent la gauche, les boutons la droite
+      sc.regard.zone = telephone.current && w > b.clientHeight ? [0.21, 0.12] : sc.regard.marges
     }
     // l'invite flotte au-dessus de ce qu'on peut toucher ; en survol, au-dessus de l'habitant pointé
     const el = appel.current
     if (el) {
       const pied = sc.regard.mode === 'pied' && !sc.regard.enVol
-      const c: Cible | null = parole.current ? null : pied ? sc.proche : null
+      // de son poste il regarde : rien ne s'interpose entre lui et le front
+      const c: Cible | null = parole.current || sc.regard.plan ? null : pied ? sc.proche : null
       const g = c?.genre === 'habitant' ? sc.gens.get(c.id) : c?.genre === 'soldat' ? sc.soldats.get(c.id)?.p : undefined
       const [x, y, , w] = g ? sc.projeter([g[0], g[1] + 1.5, g[2]]) : [0, -0.42, 0, 1]
       const vite = rapide.current
@@ -332,6 +342,7 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
     if (!sc || sc.regard.mode !== 'pied') return
     const c = sc.proche
     if (!c || parole.current) return
+    sc.regard.rendre()
     if (c.genre === 'escalier' || c.genre === 'descente') sc.gravir(c)
     else montrer(c)
   }
@@ -390,6 +401,7 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
     clore()
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur() // Espace doit sauter, pas recliquer
     if (m !== 'survol') sc?.cadreur.lacher()
+    if (m !== 'pied') sc?.vigie.quitter()
     sc?.regard.changer(m)
     // du ciel, l'assaut se filme tout seul jusqu'au premier geste
     if (m === 'survol' && useGame.getState().battle) sc?.cadreur.suivre()
@@ -398,6 +410,46 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
     setLieux(false)
     setPlus(false)
     if (m !== 'survol') useGame.getState().select(null)
+  }
+  /** le chef à son poste au-dessus de la porte, ou devant ce front-là */
+  const prendrePoste = (front?: number) => {
+    const sc = scene.current
+    const b = useGame.getState().battle
+    if (!sc || !b) return
+    const deja = sc.regard.mode === 'pied'
+    changer('pied')
+    setOrdres(false)
+    setRappel(false)
+    sc.vigie.prendre(b, (id) => sc.ou(id), deja, front)
+  }
+  /** la vue que le joueur choisit lui-même : pendant un assaut, elle se retient pour le suivant */
+  const choisirVue = (m: Mode) => {
+    if (tel) fermerVolet()
+    if (!useGame.getState().battle || lecon) {
+      if (tel) retenirRegard(m)
+      return changer(m)
+    }
+    if (m !== 'visite') choisirPoste(m === 'pied' ? 'muraille' : 'ciel')
+    if (m === 'pied') prendrePoste()
+    else changer(m)
+  }
+  const choisirPoste = (p: Poste) => {
+    setPoste(p)
+    retenirAssaut(p)
+  }
+  /** l'alarme sonne, ou l'assaut est terminé : la vue change d'elle-même, une fois */
+  const vigie = () => {
+    const sc = scene.current
+    if (!sc) return
+    const v = sc.vigie
+    if (v.attend && useGame.getState().battle) return v.attend === 'ciel' ? changer('survol') : prendrePoste()
+    if (!v.aRendre) return
+    const q = v.rendre()
+    if (!q) return
+    changer(q.mode)
+    if (q.mode !== 'survol') return
+    sc.regard.poser(q.pose ?? DEPART)
+    sc.regard.voler()
   }
   const image = useRef(0)
   const toucher = useRef<(e: PointerEvent) => void>(() => {})
@@ -411,8 +463,10 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
     if (!sc) return
     setLieux(false)
     clore()
-    if (sc.regard.mode === 'pied') sc.regard.aller(d, true, true)
-    else {
+    if (sc.regard.mode === 'pied') {
+      sc.regard.rendre()
+      sc.regard.aller(d, true, true)
+    } else {
       if (sc.regard.mode !== 'survol') changer('survol')
       sc.cadreur.lacher()
       approche.current = false
@@ -426,6 +480,7 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
     const r = sc?.regard
     if (!sc || !r || r.mode === 'portrait') return
     if (r.mode === 'pied') {
+      r.rendre()
       setOrdres(false)
       clore()
       // un bouton qui disparaît garde le clavier : on le rend au chef
@@ -473,6 +528,7 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
   const suivreAction = () => {
     const sc = scene.current
     if (!sc || !useGame.getState().battle) return
+    if (sc.regard.mode === 'pied') return prendrePoste(sc.vigie.front)
     if (sc.regard.mode === 'survol' && sc.cadreur.seul) return sc.cadreur.lacher()
     if (sc.regard.mode !== 'survol') changer('survol')
     sc.cadreur.suivre()
@@ -481,9 +537,9 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
     const sc = scene.current
     const s = useGame.getState()
     if (!sc || !s.battle) return
-    if (sc.regard.mode !== 'pied') changer('pied')
+    if (sc.regard.mode !== 'pied') return prendrePoste(i)
     clore()
-    sc.regard.aller(sc.regard.enVue(posteDe(s.battle, i, s.buildings.remparts.level > 0)), true, true)
+    sc.vigie.courir(s.battle, (id) => sc.ou(id), i)
   }
   const menace = () => {
     const l = useGame.getState().battle?.secteurs
@@ -503,12 +559,6 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
     const i = l.findIndex((v) => v.id === scene.current?.cadreur.vue?.id)
     regarder(l[(i + 1) % l.length])
   }
-  /** la bascule du téléphone : ce choix-là se retient */
-  const basculer = (m: Mode) => {
-    retenirRegard(m)
-    fermerVolet()
-    changer(m)
-  }
   const fermerVolet = () => useVolet.getState().ouvrir(null)
   const ouvrirLieux = (v: boolean) => {
     setLieux(v)
@@ -518,8 +568,8 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
     if (tel) fermerVolet()
   }
   // les écouteurs vivent aussi longtemps que la vue : ils lisent ici les gestes du moment
-  const gestes = useRef({ rappeler, suivreAction, suivante, menace, lieux: () => {}, ordres: () => {}, visiterChantier: (_: BuildingId) => {}, fermer: () => false as boolean, agir, batirIci })
-  gestes.current = { rappeler, suivreAction, suivante, menace, lieux: () => ouvrirLieux(!lieux), ordres: () => ouvrirOrdres(!ordres), visiterChantier, fermer: () => ordres && (setOrdres(false), true), agir, batirIci }
+  const gestes = useRef({ vigie, rappeler, suivreAction, suivante, menace, lieux: () => {}, ordres: () => {}, visiterChantier: (_: BuildingId) => {}, fermer: () => false as boolean, agir, batirIci, choisirVue })
+  gestes.current = { vigie, choisirVue, rappeler, suivreAction, suivante, menace, lieux: () => ouvrirLieux(!lieux), ordres: () => ouvrirOrdres(!ordres), visiterChantier, fermer: () => ordres && (setOrdres(false), true), agir, batirIci }
   // d'où que parte l'ordre (menu, touche R, fiche, dialogue), la caméra va voir les travaux
   useEffect(
     () =>
@@ -545,6 +595,9 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
   useEffect(() => {
     if (!pret) return
     if (lecon) return changer('survol')
+    // la partie s'ouvre en plein assaut : la vigie prendra son poste, ou l'a déjà pris
+    const v = scene.current?.vigie
+    if (v?.attend || v?.tient) return setMode(scene.current!.regard.mode)
     // la scène s'ouvre toujours du ciel : la quitter pour la carte 2D puis y revenir laissait
     // « Votre chef » allumé sans jamais redescendre. En plein assaut, on reste au-dessus.
     if (!aFaconner) changer(useGame.getState().battle || useGame.getState().mode === null || (tel && regardRetenu() === 'survol') ? 'survol' : 'pied')
@@ -566,7 +619,7 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
     if (scene.current && !oui) scene.current.essai = null
   }
   // le geste « retour » du téléphone défait le dernier pas : un panneau, puis la promenade
-  useRetour(mode === 'pied' || mode === 'visite', () => (tel ? basculer : changer)('survol'))
+  useRetour(mode === 'pied' || mode === 'visite', () => choisirVue('survol'))
   useRetour(ordres, () => setOrdres(false))
   useRetour(lieux, () => setLieux(false))
   useRetour(touches, () => setTouches(false))
@@ -622,6 +675,9 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
         // un second clic au même endroit : on court
         const vite = performance.now() - dernier < 380
         dernier = performance.now()
+        // de son poste, un doigt qui effleure l'image ne l'envoie pas courir : il en faut deux
+        if (sc.regard.plan && !vite) return
+        if (d) sc.regard.rendre()
         if (d) sc.regard.aller(d, vite || Math.hypot(d.x - sc.regard.px, d.z - sc.regard.pz) > LOIN)
       }
     }
@@ -670,7 +726,7 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
         return
       }
       if (r.mode !== 'pied') return
-      if (e.code === 'Escape') return parole.current ? clore() : changer('survol')
+      if (e.code === 'Escape') return parole.current ? clore() : gestes.current.choisirVue('survol')
       if (parole.current) return
       if (e.code.startsWith('Arrow')) e.preventDefault()
       if (e.code === 'KeyE') return void (e.repeat || gestes.current.agir())
@@ -741,6 +797,18 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
         <option value="maximale">Image : maximale</option>
         <option value="fine">Image : fine</option>
         <option value="sobre">Image : sobre</option>
+      </select>
+      <select
+        aria-label="Vue pendant un assaut"
+        value={poste}
+        onChange={(e) => {
+          const p = e.target.value as Poste
+          choisirPoste(p)
+          if (assaut && !lecon) p === 'ciel' ? changer('survol') : prendrePoste()
+        }}
+      >
+        <option value="muraille">Pendant un assaut : sur la muraille</option>
+        <option value="ciel">Pendant un assaut : vue du ciel</option>
       </select>
       {(plus || tel) && <Cadence scene={scene} />}
       {tel && <button onClick={() => { fermerVolet(); changer('visite') }}>Visite guidée</button>}
@@ -823,7 +891,7 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
       <div ref={flottants} />
       {!creation && pret && !panne && (
         <>
-          <Plan scene={scene} mode={mode} aller={aller} ouvert={lieux} ouvrir={ouvrirLieux} changer={tel ? basculer : undefined} ordonner={tel && !assaut && !lecon ? () => ouvrirOrdres(!ordres) : undefined} />
+          <Plan scene={scene} mode={mode} aller={aller} ouvert={lieux} ouvrir={ouvrirLieux} changer={tel ? choisirVue : undefined} ordonner={tel && !assaut && !lecon ? () => ouvrirOrdres(!ordres) : undefined} />
           <SuiviBataille scene={scene} mode={mode} filme={filme} regarder={regarder} rejoindre={rejoindre} suivre={suivreAction} tel={tel} />
           {tel && mode === 'survol' && (
             <button
@@ -875,7 +943,7 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
           {rappel && !touches && !echange && <p className="v3d-aide">{auDoigt && mode !== 'visite' ? (mode === 'pied' ? 'Pouce gauche : marcher, plus loin pour courir. Glisser ailleurs : regarder' : 'Glisser pour tourner, deux doigts pour se déplacer, pincer pour approcher') : MODES.find((m) => m.id === mode)?.aide}</p>}
           <div className="v3d-groupe" role="group" aria-label="Caméra">
             {MODES.map((m) => (
-              <button key={m.id} aria-pressed={mode === m.id} onClick={() => changer(m.id)}>
+              <button key={m.id} aria-pressed={mode === m.id} onClick={() => choisirVue(m.id)}>
                 {m.nom}
               </button>
             ))}

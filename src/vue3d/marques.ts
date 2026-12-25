@@ -83,12 +83,14 @@ export class Marques {
     const r = sc.regard
     const b = s.battle
     const l: Rappel[] = []
-    if (r.mode === 'pied' && r.dest) l.push({ id: 'dest', p: [r.dest.x, r.py + 0.5, r.dest.z], texte: 'Destination', alerte: false })
+    if (r.mode === 'pied' && r.dest && !r.plan) l.push({ id: 'dest', p: [r.dest.x, r.py + 0.5, r.dest.z], texte: 'Destination', alerte: false })
     if (!b || (r.mode !== 'pied' && r.mode !== 'survol')) return l
     b.secteurs.forEach((q, i) => {
       const e = etatPan(q)
       // du ciel on ne rappelle que ce qui presse ; à pied, tout front assailli
       if (r.mode === 'survol' && (!e.alerte || sc.cadreur.vue)) return
+      // celui que la vigie montre est déjà sous les yeux
+      if (r.mode === 'pied' && sc.vigie.tient && sc.vigie.front === i) return
       if (!q.breche && !b.fighters.some((f) => f.camp === 'attaque' && f.secteur === i && f.etat !== 'mort')) return
       l.push({ id: `front${i}`, p: [Math.cos(q.angle) * R_MUR, 3, Math.sin(q.angle) * R_MUR], texte: `${q.nom} : ${e.mot}`, alerte: e.alerte > 0 })
     })

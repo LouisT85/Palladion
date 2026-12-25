@@ -4,7 +4,7 @@ import { useGame } from '../../game/store'
 import { Picto } from '../../components/ui/Picto'
 import { hauteurPiece } from './decor'
 import { useRetour, useTelephone } from '../../components/ui/feuille'
-import { Doigts, regardRetenu, retenirRegard } from '../doigts'
+import { Doigts, raidRetenu, retenirRaid } from '../doigts'
 import { Tactile } from '../Tactile'
 import { contexte, journal } from '../fluidite'
 import { Attente } from '../Attente'
@@ -32,6 +32,7 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
   const sortie = useRef(quitter)
   sortie.current = quitter
   const images = useRef(0)
+  const dernier = useRef(-1e9)
   const viser = useRef<(e: PointerEvent) => void>(() => {})
   const [mode, setMode] = useState<'pied' | 'survol'>('pied')
   const [pret, setPret] = useState(false)
@@ -74,10 +75,14 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
     else sc.escorte.lacher(sc.regard)
     setSuit(oui)
   }
+  const choisir = (m: 'pied' | 'survol') => {
+    retenirRaid(m)
+    changer(m)
+  }
   useRetour(mode === 'pied', () => changer('survol'))
-  // au téléphone, on retrouve la façon de voir choisie dans la cité
+  // d'abord le combat, derrière le chef ; le ciel, pour qui l'a choisi la dernière fois
   useEffect(() => {
-    if (pret && tel && regardRetenu() === 'survol') changer('survol')
+    if (pret && raidRetenu() === 'survol') changer('survol')
   }, [pret]) // eslint-disable-line react-hooks/exhaustive-deps
   // une réplique ne reste pas : la bataille continue
   useEffect(() => {
@@ -158,6 +163,8 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
     const exp = useGame.getState().expedition
     if (!exp) return
     // debout, les ordres tiennent le bas et changent de taille : le pouce se pose juste au-dessus
+    // le stick à gauche, les boutons à droite : le combat se tient au milieu de ce qui reste
+    sc.regard.zone = tel && b.clientWidth > b.clientHeight ? [0.17, 0.12] : [0, 0]
     if (auDoigt && images.current++ % 20 === 0) {
       const o = b.parentElement?.querySelector('.exp3d-commandes')?.getBoundingClientRect()
       const bas = b.getBoundingClientRect().bottom
@@ -207,7 +214,12 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
       if (sc?.regard.mode !== 'pied') return
       if (parole.current) return clore()
       const r = c.getBoundingClientRect()
+      // un doigt qui effleure l'image ne disperse pas l'escorte : il en faut deux
+      const vite = performance.now() - dernier.current < 380
+      dernier.current = performance.now()
+      if (sc.regard.plan && !vite) return
       sc.escorte.lacher(sc.regard)
+      sc.regard.rendre(true)
       sc.regard.arreter()
       sc.regard.but2 = sc.viserSol(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2)
     }
@@ -282,9 +294,7 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
           <button
             className="tel-regard"
             onClick={() => {
-              const m = mode === 'pied' ? 'survol' : 'pied'
-              retenirRegard(m)
-              changer(m)
+              choisir(mode === 'pied' ? 'survol' : 'pied')
             }}
           >
             <Picto id={mode === 'pied' ? 'oeil' : 'personne'} /> {mode === 'pied' ? 'Ciel' : 'Chef'}
@@ -294,10 +304,10 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
         <div className="exp3d-vues">
           <p className="v3d-aide">{auDoigt ? AIDES_DOIGT[mode] : AIDES[mode]}</p>
           <div className="v3d-groupe" role="group" aria-label="Caméra">
-            <button aria-pressed={mode === 'pied'} onClick={() => changer('pied')}>
+            <button aria-pressed={mode === 'pied'} onClick={() => choisir('pied')}>
               Votre chef
             </button>
-            <button aria-pressed={mode === 'survol'} onClick={() => changer('survol')}>
+            <button aria-pressed={mode === 'survol'} onClick={() => choisir('survol')}>
               Vue du ciel
             </button>
           </div>

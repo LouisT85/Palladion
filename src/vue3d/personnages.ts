@@ -36,12 +36,15 @@ const nb = (loin: number, melee: number, pres: number, portrait: number): number
  * frise, v monte du pied à la lèvre. POIL, PLUME et LAINE multiplient leur couleur par la teinte.
  */
 export const TRAME = { BORDE: 1, UNIE: 2, PROPRE: 100, SEULE: 199, VASE: 200, ROUGE: 202, FRUSTE: 205, POIL: 220, HIRSUTE: 240, PLUME: 247, LAINE: 253 } as const
+/** de la chair ou du poil, à lire le fil d'un sommet : voir FIL */
+const estDuCorps = (fil: number): boolean => fil === FIL.CHAIR || fil === FIL.POIL_U || fil === FIL.POIL_V
 /** rend au tissu son ancien codage : la lumière des dieux lit autre chose dans l'alpha */
 export function lisser(m: Maillage): void {
   const b = m.tampon()
   for (let i = 0; i < m.n; i++) {
     const o = i * PAS
     const k = b[o + 19]
+    if (b[o + 28] === MAT.UNI && estDuCorps(b[o + 30])) b[o + 19] = b[o + 30] = 0
     if (b[o + 28] !== MAT.TEINTE || !k) continue
     if (k < TRAME.PROPRE) b[o + 17] = b[o + 18] = b[o + 16]
     else b[o + 28] = MAT.TISSU
@@ -253,7 +256,7 @@ interface Crane {
 const remonte = (a: number, y: number): number => (0.06 * sin(a / 2) ** 2 - 0.0085 * cloche(abs(a) - 1.25, 0.48)) * (1 - min(1, borne((y - MENTON) / HT, 0, 1) / 0.62)) ** 2
 function crane(v: Traits): Crane {
   const homme = !v.femme && !v.enfant
-  const j = v.machoire * 0.0036 - (v.femme ? 0.0036 : 0) - (v.enfant ? 0.0016 : 0)
+  const j = v.machoire * 0.0036 - (v.femme ? 0.0046 : 0) - (v.enfant ? 0.0012 : 0)
   const L = 1 + v.large * 0.05
   // demi-largeur, avancée du visage, recul de la nuque, selon la hauteur dans la tête
   const prof = courbe([
@@ -282,6 +285,7 @@ function crane(v: Traits): Crane {
   const l = 1 + v.nez * 0.22 - (v.enfant ? 0.4 : v.femme ? 0.2 : 0)
   const nez = courbe([[1.0795, 0], [1.0835, 0.0066], [1.087, 0.0134 * l], [1.092, 0.0176 * l], [1.098, 0.0152 * l + v.busque * 0.0012], [1.107, 0.0112 * l + v.busque * 0.0028], [1.118, 0.0074 * l + v.busque * 0.0016], [1.128, 0.0044], [1.14, 0.0012], [1.15, 0]])
   const large = courbe([[1.08, 0.0084], [1.087, 0.0086], [1.093, 0.0076], [1.1, 0.006], [1.11, 0.0054], [1.122, 0.0056], [1.133, 0.008], [1.15, 0.011]])
+  const etroit = homme ? 1 : 0.86
   const aile = 0.0092 * (1 + v.narines * 0.16 - (v.femme || v.enfant ? 0.12 : 0))
   const ride = max(0, v.age - 0.2)
   const vieux = max(0, v.age - 0.45)
@@ -289,16 +293,16 @@ function crane(v: Traits): Crane {
     const s = abs(x)
     let z = 0
     // l'orbite, plus creuse contre le nez, et l'arcade qui la surplombe
-    z -= 0.0104 * exp(-(((s - YEUX[0]) / 0.0135) ** 2) - ((y - YEUX[1]) / 0.0092) ** 2)
+    z -= (homme ? 0.0104 : 0.009) * exp(-(((s - YEUX[0]) / 0.0135) ** 2) - ((y - YEUX[1]) / 0.0092) ** 2)
     z -= 0.0026 * cloche(s - 0.0098, 0.0046) * cloche(y - 1.1205, 0.0078)
     z += (0.0044 * doux + v.arcade * 0.002) * exp(-(((s - 0.0188) / 0.0158) ** 2) - ((y - 1.1338) / 0.0058) ** 2)
     // le nez a une arête et deux pans, pas un dos rond
-    if (y > 1.0795 && y < 1.15) z += nez(y)[0] * exp(-((s / large(y)[0]) ** 2.7))
-    z += 0.0064 * (v.enfant ? 0.6 : v.femme ? 0.78 : 1) * cloche(s - aile, 0.0037) * cloche(y - 1.0872, 0.0045)
+    if (y > 1.0795 && y < 1.15) z += nez(y)[0] * exp(-((s / (large(y)[0] * etroit)) ** 2.7))
+    z += 0.0064 * (v.enfant ? 0.55 : v.femme ? 0.64 : 1) * cloche(s - aile, 0.0037) * cloche(y - 1.0872, 0.0045)
     z -= 0.0022 * cloche(s - aile - 0.0055, 0.0026) * cloche(y - 1.0868, 0.007)
     // la bouche : deux lèvres, le sillon, l'ombre dessous
-    const b = 0.0158 + v.levres * 0.0012 - (v.enfant ? 0.003 : 0)
-    const e = 1 + v.levres * 0.4 + (v.femme ? 0.3 : 0)
+    const b = 0.0158 + v.levres * 0.0012 - (v.enfant ? 0.003 : v.femme ? 0.0024 : 0)
+    const e = 1 + v.levres * 0.36 + (v.femme ? 0.3 : 0)
     const l = y - v.sourire * 8 * s * s
     z += 0.0044 * cloche(s, 0.0245) * cloche(y - 1.0665, 0.0145)
     z += 0.0038 * e * cloche(s, b) * cloche(l - 1.0706 + s * 0.05, 0.0031) - 0.0011 * cloche(x, 0.0025) * cloche(y - 1.0757, 0.004)
@@ -358,7 +362,7 @@ function tete(m: Maillage, v: Traits, peau: Teinte, poil: Teinte, { rase, barbe 
   m.os = OS.TETE
   const rouge: Teinte = [min(255, peau[0] * 1.03), peau[1] * 0.78, peau[2] * 0.78]
   const froid: Teinte = [peau[0] * 0.72, peau[1] * 0.78, peau[2] * 0.86]
-  const levre: Teinte = mel(peau, v.femme ? [146, 58, 54] : [126, 68, 62], v.enfant ? 0.34 : v.femme ? 0.6 : 0.5)
+  const levre: Teinte = mel(peau, v.femme ? [146, 58, 54] : [126, 68, 62], v.enfant ? 0.34 : v.femme ? 0.66 : 0.56)
   const loin = fin === 0
   const colonnes = semer(loin ? COLONNES_LOIN : COLONNES)
   const rangs = semer(loin ? RANGS_LOIN : RANGS)
@@ -375,7 +379,7 @@ function tete(m: Maillage, v: Traits, peau: Teinte, poil: Teinte, { rase, barbe 
     const face = lisse(-0.012, 0.016, p[2])
     let c: Teinte = peau
     // le front est doré, le milieu du visage sanguin, la mâchoire d'un homme plus froide
-    c = mel(c, rouge, face * borne(0.36 * cloche(s - 0.034, 0.0145) * cloche(y - 1.0955, 0.0125) + 0.4 * cloche(s, 0.0115) * cloche(y - 1.09, 0.0085) + 0.12 * cloche(y - 1.095, 0.024), 0, 0.6))
+    c = mel(c, rouge, face * borne((homme ? 0.32 : 0.26) * cloche(s - 0.034, 0.0145) * cloche(y - 1.0955, 0.0125) + (homme ? 0.32 : 0.16) * cloche(s, 0.0115) * cloche(y - 1.09, 0.0085) + 0.12 * cloche(y - 1.095, 0.024), 0, 0.6))
     if (homme) c = mel(c, froid, face * 0.3 * lisse(1.09, 1.072, y))
     // le hâle : le front, les pommettes et le nez ont pris le soleil
     c = mel(c, [peau[0] * 0.93, peau[1] * 0.83, peau[2] * 0.76], face * (v.femme ? 0.12 : 0.26) * (cloche(y - 1.16, 0.016) + cloche(s - 0.038, 0.014) * cloche(y - 1.1, 0.012)))
@@ -383,17 +387,17 @@ function tete(m: Maillage, v: Traits, peau: Teinte, poil: Teinte, { rase, barbe 
     // la joue creuse et la tempe
     c = teinter(c, 1 - (homme ? 0.1 : 0.04) * cloche(a - 0.95, 0.34) * cloche(y - 1.082, 0.013) - 0.08 * cloche(a - 1.05, 0.3) * cloche(y - 1.146, 0.014))
     if (face > 0) {
-      const g = borne(creux(x, y) * (homme ? 58 : 34), -0.34, 0.12)
+      const g = borne(creux(x, y) * (homme ? 56 : 27), -0.32, 0.12)
       c = teinter(c, 1 + face * g)
       // l'œil au fond de son orbite, la narine, l'ombre du nez et celle des lèvres
-      c = mel(c, teinter(rouge, 0.62), face * borne((loin ? 0.95 : 0.46 + 0.16 * v.age) * exp(-(((s - YEUX[0]) / (loin ? 0.009 : 0.0135)) ** 2) - ((y - YEUX[1] - 0.0022) / (loin ? 0.006 : 0.0085)) ** 2), 0, 1))
+      c = mel(c, teinter(rouge, loin ? 0.36 : 0.62), face * borne((loin ? 0.95 : (homme ? 0.42 : 0.26) + 0.16 * v.age) * exp(-(((s - YEUX[0]) / (loin ? 0.009 : 0.0135)) ** 2) - ((y - YEUX[1] - 0.0022) / (loin ? 0.006 : 0.0085)) ** 2), 0, 1))
       if (loin) c = mel(c, teinter(poil, 0.8), 0.6 * cloche(s - 0.021, 0.0125) * cloche(y - 1.132, 0.0045) + 0.45 * cloche(s - 0.0215, 0.005) * cloche(y - YEUX[1], 0.004))
-      c = teinter(c, 1 - 0.55 * cloche(s - 0.0056, 0.0032) * cloche(y - 1.0822, 0.0024) - 0.2 * cloche(s, 0.0125) * cloche(y - 1.0795, 0.0034) - 0.16 * cloche(s, 0.0165) * cloche(y - 1.0553, 0.004))
+      c = teinter(c, 1 - (homme ? 0.5 : 0.38) * cloche(s - 0.0056, 0.0032) * cloche(y - 1.0822, 0.0024) - (homme ? 0.14 : 0.08) * cloche(s, 0.0125) * cloche(y - 1.0795, 0.0034) - 0.16 * cloche(s, 0.0165) * cloche(y - 1.0553, 0.004))
       // les flancs du nez
       c = teinter(c, 1 - (homme ? 0.13 : 0.06) * cloche(s - 0.0098, 0.0036) * lisse(1.09, 1.097, y) * lisse(1.13, 1.12, y))
-      const b = 0.0165 + v.levres * 0.001 - (v.enfant ? 0.002 : 0)
+      const b = 0.0165 + v.levres * 0.001 - (v.enfant ? 0.003 : v.femme ? 0.0026 : 0)
       const l = y - v.sourire * 8 * s * s
-      c = mel(c, levre, borne(1.4 * cloche(s, b * 0.95) * (cloche(l - 1.0702 + s * 0.05, 0.0034) + cloche(l - 1.0626 - s * 0.04, 0.0036)), 0, 1))
+      c = mel(c, levre, borne(1.4 * cloche(s, b * 0.95) * (cloche(l - 1.0702 + s * 0.05, v.femme ? 0.0038 : 0.0034) + cloche(l - 1.0626 - s * 0.04, v.femme ? 0.0042 : 0.0036)), 0, 1))
       c = mel(c, [58, 26, 24], (loin ? 0.4 : 0.72) * cloche(s, b * 1.04) * cloche(l - 1.0667, loin ? 0.0045 : 0.0015))
     }
     // sous la mâchoire et derrière l'oreille, il fait plus sombre
@@ -414,7 +418,7 @@ function tete(m: Maillage, v: Traits, peau: Teinte, poil: Teinte, { rase, barbe 
     return k.peau(a, rangs((j - bas) / NV))
   }, chair({ boucle: true, uv: [0.35, 0.25], t: (_, __, p) => teint(p) }, (_, __, p) => 0.3 * cloche(p[0], 0.012) * cloche(p[1] - 1.09, 0.007) * lisse(0.03, 0.06, p[2]))))
   if (loin) return k
-  const R = 0.0112 * (1 + v.yeux * 0.06 + (v.femme ? 0.06 : 0) + (v.enfant ? 0.1 : 0))
+  const R = 0.0112 * (1 + v.yeux * 0.06 + (v.femme ? 0.09 : 0) + (v.enfant ? 0.1 : 0))
   for (const s of [-1, 1]) {
     const x0 = s * YEUX[0]
     const z0 = k.masque(x0, YEUX[1]) - 0.0046 - R
@@ -450,13 +454,13 @@ function tete(m: Maillage, v: Traits, peau: Teinte, poil: Teinte, { rase, barbe 
       enFil(m, FIL.CHAIR, () => vif(h > 0 ? 60 : 0, () => nappe(m, nb(6, 8, 12, 20), NW, (u, _, __, j) => {
         const w = j < 2 ? j * 0.1 : mix(0.1, 1, ((j - 1) / (NW - 1)) ** 0.85)
         const b = (u * 2 - 1) * 1.32
-        const e0 = h > 0 ? (homme ? 0.3 : 0.36) * cos(b * 1.12) - lourd - 0.03 * s * b : -(homme ? 0.31 : 0.33) * cos(b * 1.12)
+        const e0 = h > 0 ? (homme ? 0.3 : 0.385) * cos(b * 1.12) - lourd - 0.03 * s * b : -(homme ? 0.31 : 0.33) * cos(b * 1.12)
         const e = mix(e0, h * 1.35, w)
         const r = R + 0.001 + 0.0009 * sin(min(1, w * 1.4) * PI)
         return [x0 + r * sin(b) * cos(e), YEUX[1] + r * sin(e) - s * b * 0.0002, z0 + r * cos(b) * cos(e)]
       }, { mat: MAT.UNI, envers: h < 0, t: (_, w) => {
         const j = round(w * NW)
-        if (j === 0) return h > 0 ? mel(teinter(poil, 0.4), [40, 26, 20], 0.4) : mel(teinter(rouge, 0.62), poil, v.femme ? 0.45 : 0.22)
+        if (j === 0) return h > 0 ? mel(teinter(poil, 0.4), [40, 26, 20], 0.4) : mel(teinter(rouge, 0.62), poil, v.femme ? 0.55 : 0.22)
         return h > 0 ? teinter(mel(peau, rouge, 0.35), j === 1 ? 0.82 : 0.7) : teinter(mel(peau, rouge, 0.4), j === 1 ? 0.94 : 0.8 - 0.1 * v.age)
       } })))
     }
@@ -547,7 +551,7 @@ function coiffure(m: Maillage, k: Crane, c: Coupe2, poil: Teinte, v: Traits, sou
     return gonfler(p, e)
   }, poils({ boucle: true, uv: [c === 'boucles' ? 0.75 : 0.95, 0.25], t: (u, w) => teinter(poil, (0.72 + 0.62 * (creux.get(round(w * NV) * 1000 + round(u * NU)) ?? 0.5)) * (w < 0.06 ? 0.9 : 1)) }, (_, w) => lisse(-0.05, 0.13, w)))
   if (fin === 0) {
-    if (c === 'long') tube(m, [[0, 1.13, -0.07], [0, 1.04, -0.095], [0, 0.92, -0.105]], (u) => 0.05 - 0.02 * u, 7, 3, MAT.UNI, teinter(poil, 0.85), 0.5, [0, 1, 0], () => [255])
+    if (c === 'long') tube(m, [[0, 1.13, -0.07], [0, 1.04, -0.095], [0, 0.92, -0.105]], (u) => 0.05 - 0.02 * u, 7, 3, MAT.UNI, teinter(poil, 0.85), 0.5, [0, 1, 0])
     if (c === 'chignon') m.sphere(0, 1.128, -0.103, 0.03, MAT.UNI, poil, 6)
     return
   }
@@ -888,12 +892,12 @@ function poing(m: Maillage, s: number, K: number, peau: Teinte): void {
     [Y + 0.002, s * (X + 0.0165), Z, 0.0115, 0.0325 * k, 0.03 * k],
     [Y + 0.022, s * (X + 0.008), Z - 0.009, 0.0125, 0.028 * k, 0.026 * k],
     [Y + 0.046, s * (X - 0.0065), Z - 0.0265, 0.0145 * k, 0.0185 * k, 0.018 * k],
-  ], nb(5, 8, 12, 20), nb(3, 5, 7, 12), chair({ uv: [0.12, 0.1], t: (u, w) => teinter(mel(peau, [peau[0] * 0.93, peau[1] * 0.82, peau[2] * 0.76], 0.5), sin(u * TAU) * s > 0.2 ? 1 - 0.07 * sin(u * TAU * 4) * (1 - w) : 0.94) }))
+  ], nb(5, 8, 12, 20), nb(3, 5, 7, 12), chair({ uv: [0.12, 0.1], t: (u, w) => teinter(mel(peau, [peau[0] * 0.93, peau[1] * 0.82, peau[2] * 0.76], 0.5 * (1 - 0.5 * w * w)), sin(u * TAU) * s > 0.2 ? 1 - 0.07 * sin(u * TAU * 4) * (1 - w) : mix(0.94, 1, w * w)) }))
   // les doigts et le pouce se reconnaissent à leur matière : le shader les détend quand la main est vide
   const rouge: Teinte = [peau[0] * 0.98, peau[1] * 0.77, peau[2] * 0.72]
   const ongle: Teinte = [min(255, peau[0] * 1.08), peau[1] * 1.0, peau[2] * 1.02]
   // la jointure est rougie et plissée, l'ongle plus clair ; un doigt laisse un peu passer le soleil
-  const doigt = (p: V3[], r: number, marque = 8) => marquer(m, marque, () => tube(m, p, (u) => r * (1 - 0.22 * u + 0.07 * cos(u * 14)), nb(4, 5, 6, 10), nb(2, 4, 6, 14), MAT.UNI, (_, w) => (w > 0.8 ? ongle : teinter(mel(peau, rouge, 0.3 + 0.3 * cos(w * 14)), 0.95 - 0.07 * cos(w * 14))), 1, [0, 0, 1], () => [70]))
+  const doigt = (p: V3[], r: number, marque = 8) => marquer(m, marque, () => tube(m, p, (u) => r * (0.6 + 0.4 * min(1, u * 4) - 0.1 * u - 0.22 * u ** 6 + 0.05 * cos(u * 14)), nb(4, 5, 6, 10), nb(2, 4, 6, 14), MAT.UNI, (_, w) => (w > 0.8 ? ongle : teinter(mel(peau, rouge, 0.3 + 0.3 * cos(w * 14)), 0.95 - 0.07 * cos(w * 14))), 1, [0, 0, 1], () => [70]))
   if (fin === 0) return doigt([q(0.021, -0.014, 0.004), q(0.004, -0.032, 0.004), q(-0.014, -0.012, 0.004)], 0.012)
   const G = 0.0178
   for (let i = 0; i < 4; i++) {
@@ -1411,7 +1415,7 @@ function corps(h: Habit): Maillage {
   const ks = courbe(S)
   enFil(m, FIL.CHAIR, () => colonne(m, [bas, ...S.map((q) => q[0]).filter((y) => y > bas + 0.01)].map((y): Coupe => [y, ...(ks(y) as [number, number, number, number, number])]), nb(8, 20, 26, 44), nb(4, 11, mise === 'exomide' ? 22 : 15, 36), chair({
     boucle: true, uv: [0.5, 0.4],
-    t: (u, __, p) => teinter(teint(u * TAU, p[1]), 1 - 0.3 * lisse(1.0, 1.05, p[1]) * (p[2] > 0 ? 1 : 0.4)),
+    t: (u, __, p) => teinter(teint(u * TAU, p[1]), 1 - 0.3 * lisse(1.0, 1.05, p[1]) * mix(0.4, 1, lisse(-0.02, 0.03, p[2]))),
   }), mise === 'exomide' ? (a, y) => peauNue(a, y) + 0.013 * cloche(abs(sin(a)) - 0.86, 0.16) * cloche(y - 0.925, 0.038) - 0.007 * lisse(0, 0.02, COL_EXOMIDE(a) - y) : (a, y) => peauNue(a, y) - 0.012 * lisse(0.004, 0.02, COL_CHITON(a) - y)))
   const manche = mise === 'peplos' ? [1, 1] : mise === 'exomide' ? [0.93, 1] : mise === 'chiton' || (long && v.femme) ? [0.82, 0.82] : [0.87, 0.87]
   bras(m, c, peau, (s) => manche[s > 0 ? 1 : 0])

@@ -1,7 +1,7 @@
 import { SQUELETTE } from '../animation'
 import { C, MAT, Maillage, OS, PAS, type Teinte } from '../maillage'
 import { borne, cross, dot, lisse, mix, norm, sub, type V3 } from '../maths'
-import { avecFinesse, casque, courbe, nappe, personnage, tube, type Finesse, type Genre } from '../personnages'
+import { avecFinesse, casque, courbe, FIL, nappe, personnage, tube, type Finesse, type Genre } from '../personnages'
 
 /*
  * ═══════════════════════════════ LE STATUAIRE ═══════════════════════════════
@@ -433,7 +433,10 @@ function lire(mat: number, c: Uint8Array, k: number, os: number, p: V3, peau: nu
   if (os === OS.TETE && c[k + 16] > 110 && c[k + 17] < c[k + 16] * 0.2) return [GRAIN.CRIN, c[k + 16] / 220]
   const r = l / peau
   const oeil = os === OS.TETE && p[2] > 0.028 && abs(p[1] - 1.1185) < 0.02 && abs(abs(p[0]) - 0.0225) < 0.02
-  if (!oeil && r < 0.42 && (os === OS.TETE || os === OS.TRONC || p[1] > 0.8)) return [GRAIN.POIL, borne(l / poil, 0.5, 1.4)]
+  // le modèle dit lui-même ce qui est chair et ce qui est poil : une bouche sombre n'est pas une mèche
+  const fil = mat === MAT.UNI ? c[k + 30] : 0
+  if (fil === FIL.POIL_U || fil === FIL.POIL_V) return [GRAIN.POIL, borne(l / poil, 0.5, 1.4)]
+  if (fil !== FIL.CHAIR && !oeil && r < 0.42 && (os === OS.TETE || os === OS.TRONC || p[1] > 0.8)) return [GRAIN.POIL, borne(l / poil, 0.5, 1.4)]
   return [GRAIN.CHAIR, oeil ? mix(r, 1, 0.25) : r]
 }
 

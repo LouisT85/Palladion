@@ -117,7 +117,7 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
     }
     const boucle = (ms: number) => {
       image = requestAnimationFrame(boucle)
-      if (!sc || !b.clientWidth) return
+      if (!sc || !b.clientWidth || (sc.pret && sc.dosage.saute(ms))) return
       const avant = performance.now()
       const etaitPret = sc.pret
       try {

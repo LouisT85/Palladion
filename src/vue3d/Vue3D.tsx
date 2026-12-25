@@ -67,7 +67,7 @@ function Cadence({ scene }: { scene: RefObject<Scene3D | null> }) {
   useEffect(() => {
     const lire = () => {
       const s = scene.current
-      if (s) setDit(`${Math.round(1000 / s.dosage.duree)} images/s, ${s.m.taille[0]} × ${s.m.taille[1]}, finesse ${ECHELONS.length - s.dosage.echelon}/${ECHELONS.length}`)
+      if (s) setDit(`${Math.round(1000 / s.dosage.duree / s.dosage.pas)} images/s, ${s.m.taille[0]} × ${s.m.taille[1]}, finesse ${ECHELONS.length - s.dosage.echelon}/${ECHELONS.length}`)
     }
     lire()
     const id = setInterval(lire, 1000)
@@ -199,6 +199,7 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
       sc.voilee = sc.pret && telephone.current && voiles.length > 0 && !useGame.getState().battle
       passees = sc.voilee && passees < (voiles[0].firstElementChild?.classList.contains('modale-chassis') ? 9 : 1) ? passees + 1 : 0
       if (passees) return journal.image(ms, 0, sc, contexte(VUES[sc.regard.mode]))
+      if (sc.pret && sc.dosage.saute(ms)) return
       const avant = performance.now()
       const etaitPret = sc.pret
       try {
@@ -804,7 +805,8 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
           scene.current?.dosage.choisir(q)
         }}
       >
-        <option value="auto">Image : auto</option>
+        <option value="auto">Image : auto, 60 images/s</option>
+        <option value="belle">Image : belle, 30 images/s</option>
         <option value="maximale">Image : maximale</option>
         <option value="fine">Image : fine</option>
         <option value="sobre">Image : sobre</option>

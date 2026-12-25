@@ -53,6 +53,8 @@ const HOMME = 1.3
 const VIDE = 0.12
 /** à l'écran, un homme plus petit que le premier se compte dans sa troupe ; plus grand que le second, il a sa barre à lui */
 const PLI = [12, 15] as const
+/** un écran d'ordinateur a trois fois moins de points par pixel d'interface : on y déplie plus tard, et plus épais */
+const GROSSIER = { pli: 1.35, h: 0.9 }
 /** largeur d'une barre, en mètres, et ses bornes à l'écran */
 const LARGE = { homme: 0.62, chef: 0.95, char: 1.5, belier: 1.9, ouvrage: 3.2 }
 const [ETROITE, AMPLE] = [11, 27]
@@ -232,6 +234,8 @@ export class Barres {
   private nbPris = 0
   private image = 0
   private temps = 0
+  /** l'écran a-t-il de gros points ? On l'apprend au premier dessin */
+  private grossier = false
   private eclatA = -1
   private boite: Boite = [0, 0, 0, 0, 0, 0]
   private vp: M4 = new Float32Array(16)
@@ -353,6 +357,7 @@ export class Barres {
       g.prises = false
     }
     const vite = 1 - Math.exp(-dt * 7)
+    const pli = this.grossier ? GROSSIER.pli : 1
     let i = 0
     for (const v of source.vivants()) {
       i++
@@ -383,7 +388,7 @@ export class Barres {
       if (t.seul) t.depli = 1
       else {
         if (!t.troupe || (image + i) % 32 === 0) this.enroler(t, v.camp, v.type)
-        const but = t.troupe!.nb === 1 ? 1 : t.dist < 0.4 ? t.depli : lisse(PLI[0], PLI[1], HOMME * t.pm)
+        const but = t.troupe!.nb === 1 ? 1 : t.dist < 0.4 ? t.depli : lisse(PLI[0] * pli, PLI[1] * pli, HOMME * t.pm)
         t.depli = t.neuf ? but : t.depli + (but - t.depli) * vite
         if (Math.abs(but - t.depli) < 0.004) t.depli = but
       }
@@ -583,7 +588,7 @@ export class Barres {
 
   // ── les outils ──
   private epais(t: Jauge): number {
-    return borne(2.7 + 0.034 * t.pm, 3.3, 4.6) + (t.chef ? 1 : 0)
+    return borne(2.7 + 0.034 * t.pm, 3.3, 4.6) + (t.chef ? 1 : 0) + (this.grossier ? GROSSIER.h : 0)
   }
   private vers(a: number, b: number, k: number): number {
     const v = a + (b - a) * (1 - Math.exp(-this.dt * k))
@@ -702,6 +707,7 @@ export class Barres {
   /** un seul dessin, dans le tampon déjà branché ; `large` : sa largeur en vrais pixels */
   dessiner(p: { p: WebGLProgram; u: Record<string, WebGLUniformLocation> }, large: number): void {
     const { gl, n } = this
+    this.grossier = large < this.l * 1.5
     if (!gl || !n) return
     gl.useProgram(p.p)
     gl.activeTexture(gl.TEXTURE0)
@@ -799,7 +805,7 @@ void main(){
   vec2 c=vec2(mod(vV.x,${COLONNES}.),floor(vV.x/${COLONNES}.)), u=clamp(vP/vD*.5+.5,.01,.99);
   float s=texture(uSignes,(c+u)/vec2(${COLONNES}.,${LIGNES}.)).r;
   if(vC.a>3.5){ o=vec4(vC.rgb,s*vV.w); if(o.a<.004) discard; return; }
-  float dehors=pilule(vP,vD,vD.y), bord=max(1.,.85*uE.z);
+  float dehors=pilule(vP,vD,vD.y), bord=min(max(1.,.85*uE.z),max(0.,vD.y-.55*max(uE.z,1.)));
   if(vC.a>2.5){ o=vec4(${FOND},clamp(.5-dehors,0.,1.)*.74*vV.w); return; }
   vec2 d=vD-bord; float dedans=clamp(.5-pilule(vP,d,d.y),0.,1.), l=2.*d.x, x=vP.x+d.x;
   // la vie, puis la traîne claire de ce qu'on vient de perdre

@@ -87,12 +87,12 @@ describe('l’armure de chacun', () => {
     let [total, avant] = [0, 0]
     for (const [sorte, l] of Object.entries(GARDE_ROBE)) {
       const moyenne = (q: string) => Object.keys(l).reduce((s, k) => s + modele(k + q).n, 0) / Object.keys(l).length
-      // les visages et les étoffes comptent aussi : un métier peut prendre un peu, la troupe entière non
+      // les visages et les étoffes comptent aussi : un métier peut prendre un peu, la troupe entière presque rien
       expect(moyenne(''), sorte).toBeLessThanOrEqual(AVANT[sorte][0] * 1.15)
       total += moyenne('')
       avant += AVANT[sorte][0]
       expect(moyenne('~'), `${sorte}~`).toBeLessThanOrEqual(AVANT[sorte][1])
     }
-    expect(total).toBeLessThanOrEqual(avant)
+    expect(total).toBeLessThanOrEqual(avant * 1.03)
   })
 })

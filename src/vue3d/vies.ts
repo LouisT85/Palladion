@@ -53,12 +53,13 @@ export class Vies {
     c.du = 0
     return p
   }
-  avancer(dt: number): void {
+  /** `solder` : l'affaire est jouée, plus personne ne frappera ; ce qui est dû se paie sans attendre */
+  avancer(dt: number, solder = false): void {
     for (const c of this.l.values()) {
       c.touche += dt
       if (c.vue - c.vraie > 1e-4) {
         c.du += dt
-        if (c.du > PATIENCE) c.vue = Math.max(c.vraie, c.vue - GLISSE * dt)
+        if (solder || c.du > PATIENCE) c.vue = Math.max(c.vraie, c.vue - (solder ? 2 : 1) * GLISSE * dt)
       } else c.du = 0
       if (c.traine > c.vue && c.touche > TRAINE[0]) c.traine = Math.max(c.vue, c.traine - TRAINE[1] * dt)
     }

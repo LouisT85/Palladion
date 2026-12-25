@@ -290,7 +290,7 @@ export class SceneExpedition {
   private compterVies(exp: ExpeditionEnCours, dt: number): void {
     exp.battle.secteurs.forEach((q, i) => this.vies.dire(`pan:${i}`, q.max > 0 ? q.hp / q.max : 0))
     for (const o of exp.ouvrages ?? []) this.vies.dire(`bat:${o.id}`, o.max > 0 ? o.hp / o.max : 0)
-    this.vies.avancer(dt)
+    this.vies.avancer(dt, !!exp.result)
   }
   /** d'où l'on frappera un ouvrage : chacun y a déjà sa place, voir Bataille.but */
   private fronts(exp: ExpeditionEnCours, p: Piece): [number, number][] {

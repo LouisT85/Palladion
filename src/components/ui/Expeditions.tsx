@@ -47,6 +47,7 @@ import { useTelephone } from './feuille'
 import { Icone, Montant } from './Icones'
 import { Modale } from './Modale'
 import { Picto } from './Picto'
+import { CHUTE_MS, reliefPossible, reliefVoulu, useApres } from './relief'
 import { BatailleLayer } from '../map/BatailleLayer'
 import { SanteOuvrages } from '../map/SanteOuvrages'
 import { useCamera, type VueScene } from '../map/camera'
@@ -575,17 +576,6 @@ const lireBatailleExpedition = () => useGame.getState().expedition?.battle ?? nu
 
 const VueExpedition = lazy(() => charger(() => import('../../vue3d/expedition/VueExpedition')))
 
-/** le relief se joue si la machine le permet, et si le joueur n'a pas choisi la carte */
-const reliefPossible = () => typeof WebGL2RenderingContext !== 'undefined' && import.meta.env.MODE !== 'test'
-function reliefVoulu(): boolean {
-  if (!reliefPossible()) return false
-  try {
-    return localStorage.getItem('palladion-vue') !== 'carte'
-  } catch {
-    return true
-  }
-}
-
 const titreExpedition = (exp: ExpeditionEnCours) => {
   const { nom } = VILLAGES_PAR_ID[exp.villageId]
   return exp.intention === 'secours' ? `Délivrance de ${nom}` : `Assaut sur ${nom}`
@@ -595,6 +585,8 @@ export function ExpeditionScene() {
   const exp = useGame((s) => s.expedition)
   const [relief, setRelief] = useState(reliefVoulu)
   const tel = useTelephone()
+  // une place prise se regarde tomber avant de se compter ; un échec, lui, n'a rien à montrer
+  const compte = useApres(exp?.result, exp?.result?.victoire && exp.intention !== 'secours' ? CHUTE_MS : 0)
   if (!exp) return null
   if (!relief) return <CarteExpedition reprendre={reliefPossible() ? () => setRelief(true) : undefined} />
   return (
@@ -603,7 +595,7 @@ export function ExpeditionScene() {
       <Suspense fallback={<div className="v3d-attente">La colonne approche…</div>}>
         <VueExpedition quitter={() => setRelief(false)} />
       </Suspense>
-      {tel ? (
+      {exp.result && !compte ? null : tel ? (
         <CommandesTelephone exp={exp} />
       ) : (
         <div className="exp3d-commandes">

@@ -255,7 +255,9 @@ const D_EN_HAUT = 45
 /** la carte de la teinte du pré : ses points par côté, et en combien de bandes elle se repeint */
 const [PRAIRIE, BANDES] = [1024, 16]
 /** quand on regarde si la carte a fini son image, en ms : serré là où la réponse compte */
-const REVEILS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 19, 22, 26, 32, 45]
+const REVEILS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 19, 22, 26, 32, 38, 45, 60]
+/** combien de finesses gardent leurs toiles, celle du moment comprise : la sienne, celle du dessus et celle du dessous */
+const JEUX = 3
 /** une carte d'ombre qui couvre encore ce que l'on voit peut resservir tant d'images au plus : à chaque palier, de près, puis du ciel */
 const REPOS = [
   [[6, 7, 15], [3, 7, 15]],
@@ -355,6 +357,21 @@ interface Cible {
 }
 /** les bornes de ce que montrent les voisins, et la profondeur dans `tex` : voir FS_SONDER */
 type Sonde = Cible & { bas: WebGLTexture; haut: WebGLTexture }
+/** tout ce qui se peint à la taille de l'image calculée, et change donc avec la finesse */
+interface Jeu {
+  hdr: (Cible & { prof: WebGLTexture }) | null
+  corps: (Cible & { prof: WebGLTexture }) | null
+  apres: Cible | null
+  nuees: Cible | null
+  petite: Cible | null
+  ao: Cible[]
+  halo: Cible[]
+  ms: { fb: WebGLFramebuffer; c: WebGLRenderbuffer; d: WebGLRenderbuffer } | null
+  silhouettes: (Cible & { d: WebGLRenderbuffer }) | null
+  sondes: [Sonde, Sonde] | null
+  chemins: Cible | null
+}
+const RIEN: Readonly<Jeu> = { hdr: null, corps: null, apres: null, nuees: null, petite: null, ao: [], halo: [], ms: null, silhouettes: null, sondes: null, chemins: null }
 
 export class Moteur {
   readonly gl: WebGL2RenderingContext
@@ -507,7 +524,7 @@ export class Moteur {
   }
   set accumule(v: boolean) {
     // les cibles ne sont pas les mêmes : elles se referont au prochain `dimensionner`
-    if (v !== this.cumuler) this.H = -1
+    if (v !== this.cumuler) this.perimees = true
     this.cumuler = v
   }
   private cumuler = true
@@ -519,7 +536,16 @@ export class Moteur {
     return Math.sqrt(this.fin)
   }
   /** ce qu'on a gardé, à la taille de l'écran : deux toiles qui se relaient, d'où l'on regardait, si elles valent encore, et combien d'images s'y sont suivies */
-  private garde: { c: [Cible, Cible]; sondes: [Sonde, Sonde]; elan: Cible; vp: M4; bon: boolean; n: number; gigue: readonly [number, number] } | null = null
+  private garde: { c: [Cible, Cible]; vp: M4; bon: boolean; n: number; gigue: readonly [number, number] } | null = null
+  /** ce qu'on a sondé de l'image du moment et de la précédente, et le chemin de chaque homme : à la taille de l'image peinte */
+  private sondes: [Sonde, Sonde] | null = null
+  private chemins: Cible | null = null
+  /** la dernière image sondée, qui peut être d'une autre taille que celle du moment */
+  private sondee: Sonde | null = null
+  /** les toiles des dernières finesses, prêtes à resservir : voir `dimensionner` */
+  private jeux = new Map<string, Jeu>()
+  /** ces toiles-là ne conviennent plus : au prochain `dimensionner`, on les jette au lieu de les ranger */
+  private perimees = false
   /** d'où vient chaque homme, un rectangle par personne ; et de quoi les tracer */
   private mouvements = new Mouvements()
   private elans: { vao: WebGLVertexArrayObject; buf: WebGLBuffer } | null = null
@@ -694,7 +720,7 @@ export class Moteur {
     const p = PALIERS[q]
     this.oublierOmbres()
     // les matières déjà cuites restent : seules la définition des cibles et l'anisotropie changent
-    if (p.echantillons !== avant.echantillons) this.H = -1
+    if (p.echantillons !== avant.echantillons && !this.cumule) this.perimees = true
     if (this.matA) this.affiner()
   }
 
@@ -1552,35 +1578,42 @@ export class Moteur {
     return { fb, tex, w, h }
   }
 
-  private jeterCibles(): void {
+  /** les toiles du moment, telles qu'on les range */
+  private jeu(): Jeu {
+    const { hdr, corps, apres, nuees, petite, ao, halo, ms, silhouettes, sondes, chemins } = this
+    return { hdr, corps, apres, nuees, petite, ao, halo, ms, silhouettes, sondes, chemins }
+  }
+  private jeterJeu(j: Jeu): void {
     const gl = this.gl
-    if (this.ms) {
-      gl.deleteFramebuffer(this.ms.fb)
-      gl.deleteRenderbuffer(this.ms.c)
-      gl.deleteRenderbuffer(this.ms.d)
+    if (j.ms) {
+      gl.deleteFramebuffer(j.ms.fb)
+      gl.deleteRenderbuffer(j.ms.c)
+      gl.deleteRenderbuffer(j.ms.d)
     }
-    if (this.hdr) gl.deleteTexture(this.hdr.prof)
-    if (this.corps) gl.deleteTexture(this.corps.prof)
-    for (const c of [this.hdr, this.corps, this.apres, this.nuees, this.petite, ...this.ao, ...this.halo])
+    if (j.hdr) gl.deleteTexture(j.hdr.prof)
+    if (j.corps) gl.deleteTexture(j.corps.prof)
+    for (const c of [j.hdr, j.corps, j.apres, j.nuees, j.petite, j.chemins, ...j.ao, ...j.halo, ...(j.sondes ?? []).flatMap((s) => [s, { ...s, tex: s.bas }, { ...s, tex: s.haut }])])
       if (c) {
         gl.deleteTexture(c.tex)
         gl.deleteFramebuffer(c.fb)
       }
-    if (this.silhouettes) {
-      gl.deleteTexture(this.silhouettes.tex)
-      gl.deleteRenderbuffer(this.silhouettes.d)
-      gl.deleteFramebuffer(this.silhouettes.fb)
+    if (j.silhouettes) {
+      gl.deleteTexture(j.silhouettes.tex)
+      gl.deleteRenderbuffer(j.silhouettes.d)
+      gl.deleteFramebuffer(j.silhouettes.fb)
     }
-    for (const c of this.garde ? [...this.garde.c, this.garde.elan, ...this.garde.sondes.flatMap((s) => [s, { ...s, tex: s.bas }, { ...s, tex: s.haut }])] : []) {
-      gl.deleteTexture(c.tex)
-      gl.deleteFramebuffer(c.fb)
+    if (this.sondee && j.sondes?.includes(this.sondee)) this.sondee = null
+  }
+  /** toutes les toiles, celles qu'on a rangées et l'image gardée comprises */
+  private jeterCibles(): void {
+    for (const j of [this.jeu(), ...this.jeux.values()]) this.jeterJeu(j)
+    this.jeux.clear()
+    Object.assign(this, RIEN)
+    for (const c of this.garde?.c ?? []) {
+      this.gl.deleteTexture(c.tex)
+      this.gl.deleteFramebuffer(c.fb)
     }
     this.garde = null
-    this.silhouettes = null
-    this.ms = null
-    this.hdr = this.corps = this.apres = this.nuees = this.petite = null
-    this.ao = []
-    this.halo = []
   }
 
   /** ajoute à une cible une profondeur qu'on pourra relire */
@@ -1597,21 +1630,42 @@ export class Moteur {
     return { ...c, prof }
   }
 
-  /** `w` x `h` : pixels du canvas ; `k` : pixels calculés pour chacun d'eux, dans un sens ; `agrandit` : s'il en manque, on suit les arêtes */
+  /**
+   * `w` x `h` : pixels du canvas ; `k` : pixels calculés pour chacun d'eux, dans un sens ; `agrandit` : s'il en manque, on suit les arêtes.
+   *
+   * Au téléphone, la finesse suit ce que la puce peut tenir. Refaire les toiles à chaque fois arrêtait l'image d'un quart de
+   * seconde sur un Galaxy S25 Ultra : cent cinquante mégaoctets à rendre et à redemander, et le passé perdu avec. On garde donc
+   * celles des dernières finesses, et l'image accumulée, qui est à la taille de l'écran, ne se refait jamais pour cela.
+   */
   dimensionner(w: number, h: number, k = 1, agrandit = false): void {
+    if (agrandit !== this.agrandit) this.perimees = true
     this.agrandit = agrandit
     const lw = Math.max(2, Math.round(w))
     const lh = Math.max(2, Math.round(h))
+    if (this.canvas.width !== lw || this.canvas.height !== lh) this.perimees = true
     if (this.canvas.width !== lw) this.canvas.width = lw
     if (this.canvas.height !== lh) this.canvas.height = lh
     const gl = this.gl
     k = Math.min(k, this.rbMax / Math.max(w, h))
     w = Math.max(2, Math.round(w * k))
     h = Math.max(2, Math.round(h * k))
-    if (w === this.W && h === this.H) return
+    if (w === this.W && h === this.H && !this.perimees) return
+    if (this.perimees || !this.cumule) this.jeterCibles()
+    else if (this.hdr) this.jeux.set(`${this.W} ${this.H}`, this.jeu())
+    this.perimees = false
     this.W = w
     this.H = h
-    this.jeterCibles()
+    const cle = `${w} ${h}`
+    const pret = this.jeux.get(cle)
+    Object.assign(this, pret ?? RIEN)
+    this.jeux.delete(cle)
+    // la plus anciennement servie s'en va la première
+    for (const [k, j] of this.jeux)
+      if (this.jeux.size >= JEUX) {
+        this.jeterJeu(j)
+        this.jeux.delete(k)
+      }
+    if (pret) return
     const hdr = this.cible(w, h)
     this.hdr = this.creuser(hdr)
     const m = (v: number, k: number) => Math.max(1, v >> k)
@@ -3277,7 +3331,9 @@ export class Moteur {
     this.relier()
     if (CUMUL.some(([nom]) => !this.progs[nom])) return false
     const { width: w, height: h } = this.canvas
-    this.garde ??= { c: [this.cible(w, h), this.cible(w, h)], sondes: [this.creuset(), this.creuset()], elan: this.cible(this.W, this.H), vp: this.vp, bon: false, n: 0, gigue: [0, 0] }
+    this.garde ??= { c: [this.cible(w, h), this.cible(w, h)], vp: this.vp, bon: false, n: 0, gigue: [0, 0] }
+    this.sondes ??= [this.creuset(), this.creuset()]
+    this.chemins ??= this.cible(this.W, this.H)
     return true
   }
 
@@ -3333,7 +3389,7 @@ export class Moteur {
       this.elans = { vao, buf }
     }
     const p = this.progs.elan
-    this.plein(p, g.elan)
+    this.plein(p, this.chemins)
     gl.clear(gl.COLOR_BUFFER_BIT)
     this.lier(0, sonde.tex, p.u.uFond)
     gl.bindVertexArray(this.elans.vao)
@@ -3349,7 +3405,10 @@ export class Moteur {
     const g = this.garde!
     const [avant, apres] = g.n & 1 ? [g.c[1], g.c[0]] : g.c
     const pose = g.bon && droit.every((v, i) => Math.abs(v - g.vp[i]) < 1e-6 * (1 + Math.abs(v)))
-    const [sonde, dAvant] = g.n & 1 ? [g.sondes[1], g.sondes[0]] : g.sondes
+    const sonde = this.sondes![g.n & 1]
+    // la finesse vient de changer : l'image d'avant a été sondée à une autre taille, et vaut toujours
+    const dAvant = this.sondee && this.sondee !== sonde ? this.sondee : this.sondes![1 - (g.n & 1)]
+    if (dAvant !== this.sondee) g.bon = false
     let p = this.progs.sonder
     this.plein(p, sonde)
     this.lier(0, petite.tex, p.u.uA)
@@ -3365,7 +3424,7 @@ export class Moteur {
     this.lier(3, sonde.tex, p.u.uFond)
     this.lier(4, avant.tex, p.u.uAvant)
     this.lier(5, dAvant.tex, p.u.uFondAvant)
-    this.lier(6, g.elan.tex, p.u.uElan)
+    this.lier(6, this.chemins!.tex, p.u.uElan)
     gl.uniform2f(p.u.uPlans, PRES, LOIN)
     gl.uniformMatrix4fv(p.u.uPasse, false, produit(g.vp, inverse(droit)))
     gl.uniform4f(p.u.uGigue, x, y, ...g.gigue)
@@ -3379,6 +3438,7 @@ export class Moteur {
     g.vp = droit
     g.gigue = [x, y]
     g.bon = true
+    this.sondee = sonde
     g.n++
   }
 

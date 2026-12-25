@@ -63,6 +63,8 @@ export interface Assiette {
   gene: (x: number, z: number, e: number) => boolean
   /** d'où l'on va frapper : les plaies s'ouvrent devant ceux qui les font */
   fronts?: readonly (readonly [number, number])[]
+  /** au moins tant de plaies : un petit ouvrage que l'on assiège se défait de partout, et dès les premiers coups */
+  plaies?: number
   /** les pièces qui portent un toit rond : de l'égout au faîte ; un toit droit donne les siennes tout seul */
   chevrons?: readonly (readonly [V3, V3])[]
 }
@@ -285,7 +287,8 @@ export function* relever(id: string, decor: Decor, niveau: number, l: Assiette =
           if (k < 0) continue
           if (toit) couvert[k] = 1
           else if (plancher) couvert[k] ||= 2
-          else if (aire > 0.06) sol[k] = Math.max(sol[k], A[1] + (uy * i + vy * j) / s)
+          // une arase, un rondin : des gravats n'y tiennent pas
+          else if (aire > 0.06 && !(l.plaies && d / Math.max(Math.hypot(ux, uz), Math.hypot(vx, vz), Math.hypot(vx - ux, vz - uz)) < 0.3)) sol[k] = Math.max(sol[k], A[1] + (uy * i + vy * j) / s)
         }
     }
     if (MURS.includes(mat) || COUVERTS.includes(mat)) haut = Math.max(haut, ym - base)
@@ -297,13 +300,14 @@ export function* relever(id: string, decor: Decor, niveau: number, l: Assiette =
     if (grand || (aire > 0.03 && ym > base + 0.9 && mat !== MAT.ROCHE && mat !== MAT.FEUILLE && t % 5 === 0)) {
       const face = nn[0] * facade[0] + nn[2] * facade[2]
       const g: Point = { x: 0, y: 0, z: 0, n: nn, aire: aire * (toit ? 1 : face > 0.5 ? 2.2 : 1), toit, mat }
-      ;(grand ? cibles : menues).push(g)
-      // un point au hasard du triangle, mais toujours le même
-      let [u, v] = [de(t, 3), de(t, 4)]
-      if (u + v > 1) [u, v] = [1 - u, 1 - v]
-      g.x = A[0] + ux * u + vx * v
-      g.y = A[1] + uy * u + vy * v
-      g.z = A[2] + uz * u + vz * v
+      // un point au hasard du triangle, mais toujours le même ; un grand pan que l'on assiège en offre plusieurs
+      const de_ = l.fronts && grand ? borne(Math.round(aire / 1.6), 1, 9) : 1
+      g.aire /= de_
+      for (let e = 0; e < de_; e++) {
+        let [u, v] = [de(t, 3 + e * 7), de(t, 4 + e * 7)]
+        if (u + v > 1) [u, v] = [1 - u, 1 - v]
+        ;(grand ? cibles : menues).push({ ...g, x: A[0] + ux * u + vx * v, y: A[1] + uy * u + vy * v, z: A[2] + uz * u + vz * v })
+      }
     }
   }
   for (let c = 0; c < n; c++) {
@@ -327,8 +331,8 @@ export function* relever(id: string, decor: Decor, niveau: number, l: Assiette =
   const coups: Coup[] = []
   if (cibles.length < 6) cibles = cibles.concat(menues)
   const aire = couvert.reduce((a, b) => a + (b === 1 ? 1 : 0), 0) * G * G
-  const nb = cibles.length ? borne(Math.round(aire / 11), 3, 10) : 0
-  const ampleur = borne(Math.sqrt(aire) / 8, 0.8, 1.35)
+  const nb = cibles.length ? borne(Math.round(aire / 11), l.plaies ?? 3, 10) : 0
+  const ampleur = borne(Math.sqrt(aire) / 8, 0.8, 1.35) * (l.plaies ? 0.72 : 1)
   for (let i = 0; i < nb; i++) {
     const veut = i % 5 !== 1 && i % 5 !== 3
     const l0 = cibles.filter((q) => q.toit === veut)
@@ -340,10 +344,10 @@ export function* relever(id: string, decor: Decor, niveau: number, l: Assiette =
     for (let k = 0; k < (front ? 16 : 8); k++) {
       let u = R() * total
       const q = choix.find((q) => (u -= q.aire) <= 0) ?? choix[0]
-      const ecart = Math.min(6, ...coups.map((e) => Math.hypot(e.x - q.x, (e.y - q.y) * 0.5, e.z - q.z))) - (front ? Math.hypot(front[0] - q.x, front[1] - q.z) * 1.5 : 0)
+      const ecart = Math.min(6, ...coups.map((e) => Math.hypot(e.x - q.x, (e.y - q.y) * 0.5, e.z - q.z))) - (front ? Math.hypot(front[0] - q.x, front[1] - q.z) * 1.5 + (q.toit ? 0 : Math.abs(q.y - base - 1.9)) : 0)
       if (ecart > score) [score, mieux] = [ecart, q]
     }
-    coups.push({ x: mieux.x, y: mieux.y, z: mieux.z, t: 0.45 + (i / nb) * 1.35, g: ampleur * (0.85 + R() * 0.35), nx: mieux.toit ? 0 : mieux.n[0], nz: mieux.toit ? 0 : mieux.n[2], toit: mieux.toit, mat: mieux.mat })
+    coups.push({ x: mieux.x, y: mieux.y, z: mieux.z, t: (l.plaies ? 0.2 : 0.45) + (i / nb) * (l.plaies ? 1.6 : 1.35), g: ampleur * (0.85 + R() * 0.35), nx: mieux.toit ? 0 : mieux.n[0], nz: mieux.toit ? 0 : mieux.n[2], toit: mieux.toit, mat: mieux.mat })
     yield
   }
   return { id, lieu: l, base, decor, m, de: deQui, corps, coups, pans, sol, couvert, haut, graine, leger: niveau === 1, maconne: niveau >= 3, chutes: new Float32Array(m.n).fill(NaN) }
@@ -961,7 +965,8 @@ export function* abimer(r: Releve<string>, n: Palier): Generator<void, Abime> {
       return c >= 0 && lache[c] <= seuil ? -3 : chute(r, ...p) - seuil
     })
     if (Math.min(...vals) > 0.25) return
-    const tient = 0.45 + de(cle, i) * 0.8
+    // de ce que l'on assiège, la carcasse tient longtemps après le toit
+    const tient = 0.45 + de(cle, i) * 0.8 + (r.lieu.plaies ? 0.7 : 0)
     for (let k = 0; k < M; ) {
       if (vals[k] + tient < 0) {
         k++
@@ -1089,6 +1094,14 @@ const trajets = (t: Tache): [readonly [number, number], readonly [number, number
 /** là où l'on passe et où l'on travaille, rien ne traîne */
 const gene = (r: Releve<string>, x: number, z: number, e: number): boolean => r.lieu.gene(x, z, e)
 
+/** un bout de toile retombé en deux plis */
+function lambeau(m: Maillage, x: number, y: number, z: number, l: number, t: Teinte, cle: number): void {
+  const a = de(cle, 14) * 6.28
+  const p = (u: number, v: number, h: number): V3 => [x + (cos(a) * u - sin(a) * v) * l, y + h * l, z + (sin(a) * u + cos(a) * v) * l]
+  const h = 0.12 + de(cle, 15) * 0.3
+  m.quad(p(-1, 0.6, 0.02), p(0, 0.75, h), p(0.1, -0.6, h * 0.8), p(-0.8, -0.7, 0.02), MAT.TISSU, t)
+  m.quad(p(0, 0.75, h), p(0.9, 0.5, 0.02), p(1, -0.4, 0.02), p(0.1, -0.6, h * 0.8), MAT.TISSU, nuancer(t, 0.82))
+}
 /** un morceau de ce dont l'édifice est fait */
 function morceau(m: Maillage, x: number, y: number, z: number, taille: number, c: Pick<Coup, 'toit' | 'mat'>, cle: number, noir: number): void {
   const q = de(cle, 11)
@@ -1096,7 +1109,10 @@ function morceau(m: Maillage, x: number, y: number, z: number, taille: number, c
   if (c.toit && q < 0.62) {
     if (c.mat === MAT.TUILE) tesson(m, x, y, z, 0.16 + taille * 0.5, g(nuancer(C.toit, 0.7 + de(cle, 12) * 0.5)), cle)
     else eclat(m, x, y, z, 0.3 + taille, MAT.CHAUME, g(nuancer(C.chaume, 0.6 + de(cle, 12) * 0.4)), cle)
-  } else if (q > 0.88) eclat(m, x, y, z, 0.35 + taille * 1.5, MAT.BOIS, g(nuancer(C.bois, 0.6 + de(cle, 12) * 0.5)), cle)
+  } else if (q > 0.88 || c.mat === MAT.BOIS || (c.mat === MAT.TISSU && q > 0.5)) eclat(m, x, y, z, 0.35 + taille * 1.5, MAT.BOIS, g(nuancer(C.bois, 0.6 + de(cle, 12) * 0.5)), cle)
+  else if (c.mat === MAT.UNI) tesson(m, x, y, z, 0.12 + taille * 0.6, g(nuancer(C.argile, 0.7 + de(cle, 12) * 0.5)), cle)
+  // de la toile il reste des lambeaux
+  else if (c.mat === MAT.TISSU) lambeau(m, x, y, z, 0.2 + taille * 1.3, g(nuancer([152, 116, 78], 0.6 + de(cle, 12) * 0.45)), cle)
   else {
     const mur = c.toit || c.mat === MAT.ENDUIT ? MAT.MOELLON : c.mat
     caillou(m, x, y, z, taille, mur === MAT.MOELLON ? MAT.ENDUIT : mur, g(nuancer(mur === MAT.MOELLON ? [158, 138, 108] : mur === MAT.MARBRE ? P.marbre : C.pierreClaire, 0.7 + de(cle, 13) * 0.35)), cle)

@@ -31,7 +31,7 @@ export interface Commande {
   bois: Maillage
 }
 
-const emballer = (m: Maillage, range = false, mode?: Mode): Colis => {
+export const emballer = (m: Maillage, range = false, mode?: Mode): Colis => {
   aussitot(appreter(m))
   let d: Colis['d']
   if (range) {
@@ -43,7 +43,7 @@ const emballer = (m: Maillage, range = false, mode?: Mode): Colis => {
   }
   return { data: (m as unknown as { data: ArrayBuffer }).data.slice(0, m.n * PAS), n: m.n, boite: m.appret!.boite, idx: m.appret!.idx, bornes: m.bornes, d }
 }
-function* deballer({ data, n, boite, idx, bornes, d }: Colis): Generator<void, Maillage> {
+export function* deballer({ data, n, boite, idx, bornes, d }: Colis): Generator<void, Maillage> {
   const m = new Maillage()
   const l: number[] = []
   for (let i = 0; i < idx.length; i++) {

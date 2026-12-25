@@ -115,7 +115,8 @@ export class Marques {
       const [x, y, , k] = sc.projeter(q.p)
       if (k > 0 && Math.abs(x) < 0.96 && Math.abs(y) < 0.94) continue
       const sens = k > 0 ? 1 : -1
-      const a = Math.atan2(-y * sens * h, x * sens * w)
+      // de son poste, le bas de l'image est au chef et à ses hommes : les autres fronts se disent sur les côtés
+      const a = Math.atan2(-y * sens * h * (sc.regard.plan ? 0.3 : 1), x * sens * w)
       // derrière soi, on indique le côté le plus court, jamais le plafond
       const [cx, cy] = [(g + d) / 2, (haut + bas) / 2]
       const u = Math.min(Math.abs((d - g) / 2 / (Math.cos(a) || 1e-6)), Math.abs((bas - haut) / 2 / (Math.sin(a) || 1e-6)))

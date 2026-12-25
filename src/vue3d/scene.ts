@@ -501,7 +501,7 @@ export class Scene3D {
     const br = s.battle ? s.battle.secteurs.filter((q) => q.breche).map((q) => q.angle) : s.brechesMur
     if (change('ronde', `${n}/${s.tours}/${br.join()}/${JSON.stringify(s.defenses ?? {})}`)) {
       const r = this.regard
-      const guet = r.guet
+      const [guet, dest] = [r.guet, r.dest]
       r.ronde = n === 0 ? null : tracer(n, s.tours, br, s.defenses ?? {})
       this.relief.mur = r.ronde ? { h: r.ronde.h, guets: r.ronde.guets ?? [] } : null
       if (r.perche || r.volee || r.trajet) {
@@ -520,6 +520,8 @@ export class Scene3D {
           r.guet = g
           r.py = g.y
         }
+        // un pan tombé ailleurs ne l'arrête pas en chemin
+        if (dest && n) r.aller(dest, r.court)
       }
     }
     this.casse.accorder(s, this.decors, dt, now, this.travaux, this.bataille.occupee)

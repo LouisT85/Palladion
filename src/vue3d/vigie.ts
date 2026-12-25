@@ -9,12 +9,13 @@ import { R_MUR } from './terrain'
  * ═══════════════════════════ LE CHEF SUR LA MURAILLE ═══════════════════════════
  * L'alarme sonne : le chef est à son poste, au-dessus de la porte, et l'on voit
  * par-dessus son épaule ce qui vient. L'ennemi au loin d'abord ; puis le pied du
- * mur, quand il y pose ses échelles ; puis la brèche et la cour, s'il entre.
+ * mur, quand il y pose ses échelles ; puis la brèche et la cour, s'il entre ; et
+ * jusqu'au fond de la ville, s'il s'y répand.
  *
  * La vigie ne tient la vue que tant que le joueur n'y touche pas : le premier
  * geste la lui rend (voir Regard.detacher et Regard.rendre), un bouton la reprend.
  */
-export type Moment = 'loin' | 'mur' | 'cour'
+export type Moment = 'loin' | 'mur' | 'cour' | 'fond'
 
 const tour = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 /** un point devant un front : `u` pas à droite de qui regarde la plaine, `v` pas au-delà de l'axe du mur */
@@ -22,6 +23,9 @@ export const duFront = (a: number, u: number, v: number, y: number): V3 => {
   const [b, r] = [a + u / R_MUR, R_MUR + v]
   return [Math.cos(b) * r, y, Math.sin(b) * r]
 }
+/** le même point à l'équerre, de côté puis vers la plaine, et retour : au milieu de la ville, l'arc de cercle ne veut plus rien dire */
+const plat = (u: number, v: number): [number, number] => [Math.sin(u / R_MUR) * (R_MUR + v), Math.cos(u / R_MUR) * (R_MUR + v) - R_MUR]
+const rond = (l: number, d: number): [number, number] => [Math.atan2(l, R_MUR + d) * R_MUR, Math.hypot(l, R_MUR + d) - R_MUR]
 
 /** une place pour le chef et une pour l'œil, dans le repère du front */
 export interface Cadre {
@@ -29,11 +33,25 @@ export interface Cadre {
   guet?: Guet
   oeil: V3
   cible: V3
+  /** l'œil n'a pas de place fixe : toujours à tant de pas dans le dos du chef, à l'opposé de ce que l'on vise */
+  recul?: number
+}
+/** la place de l'œil dans ce cadre, selon ce que l'on vise */
+export function oeilDe(c: Cadre, p: V3): V3 {
+  if (!c.recul) return c.oeil
+  const [a, b] = [plat(...c.chef), plat(p[0], p[1])]
+  const k = c.recul / (Math.hypot(a[0] - b[0], a[1] - b[1]) || 1)
+  return [...rond(a[0] + (a[0] - b[0]) * k, a[1] + (a[1] - b[1]) * k), c.oeil[2]]
 }
 
 /** d'où l'on peut voir ce moment-là, le meilleur d'abord ; `cote` 1 : à droite de la porte */
 export function cadresDe(m: Moment, ronde: Ronde | null, a: number): Cadre[] {
   const l: Cadre[] = []
+  if (m === 'fond') {
+    // ils sont loin dans les rues : par-dessus l'épaule du chef, et plus haut si un toit les cache
+    for (const h of [3.3, 5.4, 8]) for (const s of [1, -1]) l.push({ chef: ronde ? [6.9 * s, ronde.r1 - R_MUR] : [5 * s, -7], oeil: [8 * s, 5, (ronde?.h ?? 1.2) + h], cible: [0, -22, 0.8], recul: ronde ? 4.4 : 6 })
+    return l
+  }
   if (!ronde) {
     // pas de mur : un peu en retrait de la ligne, l'œil assez haut pour voir par-dessus les casques
     for (const [e, h] of [[0, 4.8], [7, 5], [-7, 5], [0, 7.5], [13, 5.5], [-13, 5.5]]) for (const s of [1, -1]) l.push({ chef: [e + 1.6 * s, -9], oeil: [e + 3.4 * s, -15.6, h], cible: [0, 4, 0.8] })
@@ -75,14 +93,16 @@ export function lire(b: BattleState, i: number, ou: Ou): Lecture {
     proche = Math.min(proche, v)
   }
   // le gros de la troupe : les plus avancés pèsent, les traînards non
-  let [u, v, k] = [0, 0, 0]
-  for (const [x, y, z] of l) {
-    const w = z / (1 + Math.max(0, y - proche) / 5) ** 2
-    u += x * w
-    v += y * w
+  let [x, z, k] = [0, 0, 0]
+  for (const [u, v, p] of l) {
+    const w = p / (1 + Math.max(0, v - proche) / 5) ** 2
+    const q = plat(u, v)
+    x += q[0] * w
+    z += q[1] * w
     k += w
   }
-  return { n: l.length, dedans: l.filter((q) => q[1] < -1.8).length, proche, u: k ? u / k : 0, v: k ? v / k : 0 }
+  const [u, v] = k ? rond(x / k, z / k) : [0, 0]
+  return { n: l.length, dedans: l.filter((q) => q[1] < -1.8).length, proche, u, v }
 }
 
 /** où monter quand l'alarme sonne : sur le mur, ou plus haut encore */
@@ -135,6 +155,8 @@ export class Vigie {
   private examen = 0
   private gene = 0
   private halte = 0
+  private relances = 0
+  private ecart = 0
   private vide = 0
   private fini = -1
 
@@ -195,6 +217,7 @@ export class Vigie {
     this.cadre = this.choisir(this.moment, false)
     r.rendre(true)
     this.tient = this.route = true
+    this.halte = this.relances = 0
     r.aller(this.but(this.cadre), true, !r.perche)
   }
   /** le joueur a pris la main */
@@ -265,8 +288,8 @@ export class Vigie {
   private juger(b: BattleState, m: Moment): Moment {
     const { n, dedans, proche } = this.vu
     const q = b.secteurs[this.front]
-    if (dedans > 1 || (q.breche && n > 0 && proche < 6)) return 'cour'
-    if (m === 'cour') return this.vide > 3 ? 'mur' : 'cour'
+    if (dedans > 1 || (q.breche && n > 0 && proche < 6)) return this.vu.v < (m === 'fond' ? -9 : -13) ? 'fond' : 'cour'
+    if (m === 'cour' || m === 'fond') return this.vide > 3 ? 'mur' : 'cour'
     // plus la tour est haute, plus tôt son parapet cache ceux qui approchent : on descend avant de les perdre
     const seuil = 10 + Math.max(0, (this.r.guet?.y ?? 0) - 5) * 1.6
     return m === 'mur' || (n > 0 && proche < seuil) ? 'mur' : 'loin'
@@ -277,7 +300,10 @@ export class Vigie {
     const l = cadresDe(m, this.r.ronde, this.angle).filter((c) => tours || !c.guet)
     let [mieux, note] = [l[0], Infinity]
     l.forEach((c, i) => {
-      const g = this.gener(c, c.cible) + i * 0.035
+      const [x, , z] = duFront(this.angle, ...c.chef, 0)
+      const d = Math.hypot(x - this.r.px, z - this.r.pz)
+      // il est déjà d'un côté de la porte : passer de l'autre, par-dessus une brèche, demande une bonne raison
+      const g = this.gener(c, this.moment === 'fond' ? this.point : c.cible) + i * 0.035 + (this.r.perche && d > 6 && d < 16 ? 0.4 : 0)
       if (g < note) [mieux, note] = [c, g]
     })
     return mieux
@@ -285,7 +311,7 @@ export class Vigie {
   /** ce qui gêne la vue d'ici : l'œil dans la pierre, un mur devant l'action, ou devant le chef */
   gener(c: Cadre, cible: V3): number {
     const r = this.r
-    const o = duFront(this.angle, ...c.oeil)
+    const o = duFront(this.angle, ...oeilDe(c, cible))
     let g = 0
     for (const [x, y, z] of [[0, 0, 0], [0.4, 0, 0], [-0.4, 0, 0], [0, 0, 0.4], [0, 0, -0.4], [0, 0.35, 0], [0, -0.35, 0]]) if (r.arrete(o[0] + x, o[1] + y, o[2] + z)) g += 0.6
     const sonder = (p: V3, poids: number, loin: number) => {
@@ -310,15 +336,20 @@ export class Vigie {
       !n ? c.cible
       : this.moment === 'loin' ? [borne(u, -14, 14) * 0.8, borne(v, 9, 46), c.cible[2]]
       : this.moment === 'mur' ? [mix(c.cible[0], borne(u, -5, 5), 0.6), borne(v, 1, 9) * 0.6 + 1, 0.7]
-      : [borne(u, -16, 16), borne(v, -24, 7), 0.8]
+      : this.moment === 'cour' ? [borne(u, -16, 16), borne(v, -24, 7), 0.8]
+      : this.auFond(u, v)
     // un pas de côté de l'un d'eux ne fait pas tourner la tête
     if (!dt || Math.hypot(p[0] - this.point[0], p[1] - this.point[1]) > (this.moment === 'loin' ? 2.5 : 1.4)) this.point = p
+  }
+  private auFond(u: number, v: number): V3 {
+    const [l, d] = plat(u, v)
+    return [...rond(borne(l, -22, 22), borne(d, -33, 0)), 0.8]
   }
   /** par-dessus le parapet d'abord, de côté ensuite, et l'on ne descend qu'une fois sorti : jamais au travers de la tour */
   private oeil(): V3 {
     const [a, c, t] = [this.de, this.cadre!, this.t]
     // d'une tour à ciel ouvert, l'œil se hausse à mesure qu'ils avancent, pour les suivre par-dessus les créneaux
-    const b: V3 = c.guet?.toit === null ? [c.oeil[0], c.oeil[1], c.oeil[2] + 1.3 * lisse(32, 16, this.point[1])] : c.oeil
+    const b: V3 = c.guet?.toit === null ? [c.oeil[0], c.oeil[1], c.oeil[2] + 1.3 * lisse(32, 16, this.point[1])] : oeilDe(c, this.point)
     if (!a || t >= 1) return b
     const bas = b[2] < a[2]
     return [mix(a[0], b[0], lisse(0.12, 0.9, t)), mix(a[1], b[1], lisse(0, 0.62, t)), mix(a[2], b[2], bas ? lisse(0.3, 1, t) : lisse(0, 0.7, t))]
@@ -330,9 +361,9 @@ export class Vigie {
     const [dx, dy, dz] = [cible[0] - oeil[0], cible[1] - oeil[1], cible[2] - oeil[2]]
     const d = Math.hypot(dx, dz)
     // loin, le champ se resserre : on les compte ; tout près, il s'ouvre. Dans la cour, ce sont des hommes que l'on veut voir
-    const fov = this.moment === 'cour' ? mix(0.88, 0.66, lisse(9, 22, d)) : mix(0.95, 0.74, lisse(16, 38, d))
+    const fov = this.moment === 'fond' ? mix(0.8, 0.52, lisse(12, 30, d)) : this.moment === 'cour' ? mix(0.88, 0.66, lisse(9, 22, d)) : mix(0.95, 0.74, lisse(16, 38, d))
     // jamais si haut que le chef sorte par le bas : d'une tour il est juste sous l'œil, ailleurs un peu plus loin
-    const y = Math.min(dy, -d * (c.guet ? 0.2 : 0.3))
+    const y = Math.min(dy, -d * (c.guet ? 0.2 : c.recul ? 0.25 : 0.3))
     const plan: Plan = this.r.plan ?? { oeil, cible, fov, pas: 0.4 }
     plan.oeil = oeil
     plan.cible = [cible[0], oeil[1] + y, cible[2]]
@@ -354,15 +385,25 @@ export class Vigie {
       this.vide = q.breche || this.vu.dedans ? 0 : this.vide + this.examen
       const m = this.juger(b, this.moment)
       if (m !== this.moment) this.passer(m)
-      else if (!this.route) this.veiller(this.examen)
+      else if (!this.route) {
+        this.veiller(this.examen)
+        this.rallier(this.examen)
+      }
       this.examen = 0
     }
     if (this.route) {
       const [x, , z] = duFront(this.angle, ...this.cadre!.chef, 0)
       const loin = Math.hypot(r.px - x, r.pz - z) > 5
-      // arrêté en chemin, ce peut être le temps d'un fondu ; au-delà, c'est que le joueur l'a voulu
+      // arrêté en chemin, ce peut être le temps d'un fondu ; au-delà, une brèche a refait la ronde sous ses pas ou coupé
+      // sa route : il repart, et s'il n'y a plus de passage l'œil y va d'un trait. Le joueur, lui, l'arrête par `prise`.
       this.halte = r.enMarche || !loin ? 0 : this.halte + dt
-      if (this.halte > 0.8) return this.lacher()
+      if (this.halte > 0.8) {
+        this.halte = 0
+        if (!b) return this.lacher()
+        if (this.relances++ > 1) return this.prendre(b, ou, true, this.front)
+        this.cadre = this.choisir(this.moment, false)
+        return r.aller(this.but(this.cadre), true, true)
+      }
       if (loin || r.enMarche || r.repos < 1) return
       this.route = false
       this.viser(0)
@@ -381,12 +422,22 @@ export class Vigie {
   /** l'assaut change de visage : l'œil change de place, et le chef le rejoint par l'échelle et la ronde */
   private passer(m: Moment): void {
     this.moment = m
+    if (m === 'fond') this.point = this.auFond(this.vu.u, this.vu.v)
     const c = this.choisir(m)
     const [de, a] = [this.cadre!, c]
     this.glisser(c)
     this.gene = 0
     if (de.guet !== a.guet || Math.hypot(de.chef[0] - a.chef[0], de.chef[1] - a.chef[1]) > 2) this.r.aller(this.but(c), true, false)
     if (!this.route) this.viser(0)
+  }
+  /** écarté de sa place par un pan qui tombe, il y revient : la vue l'attend là */
+  private rallier(dt: number): void {
+    const [r, c] = [this.r, this.cadre!]
+    const [x, , z] = duFront(this.angle, ...c.chef, 0)
+    this.ecart = c.guet || r.enMarche || Math.hypot(r.px - x, r.pz - z) < 2.5 ? Math.min(0, this.ecart + dt) : this.ecart + dt
+    if (this.ecart < 0.7) return
+    this.ecart = -5
+    r.aller(this.but(c), true, false)
   }
   /** une maison qui s'élève, une branche : si la vue reste bouchée, on se déplace */
   private veiller(dt: number): void {

@@ -105,7 +105,7 @@ export const derriere = (c: V3, chef: V3, cap: number, [e, h]: [number, number])
   // le chef tient le bas de l'image, le combat le milieu ; loin derrière la colonne, on reste avec lui
   const d = Math.min(9, Math.max(6.5, Math.hypot(chef[0] - c[0], chef[2] - c[2]) + 3.4))
   const loin = Math.max(0, Math.hypot(chef[0] - c[0], chef[2] - c[2]) + 3.4 - d)
-  return [c[0] + Math.cos(cap + e) * d + Math.cos(cap) * loin, Math.max(chef[1], c[1]) + h, c[2] + Math.sin(cap + e) * d + Math.sin(cap) * loin]
+  return [c[0] + Math.cos(cap + e) * d + Math.cos(cap) * loin, Math.max(chef[1] + h, c[1] + h - 1.5), c[2] + Math.sin(cap + e) * d + Math.sin(cap) * loin]
 }
 
 export class Escorte {

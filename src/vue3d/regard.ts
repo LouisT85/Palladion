@@ -319,7 +319,7 @@ export class Regard {
   }
   /** il fait un pas : la caméra revient dans son dos, sans changer de cap */
   rendre(muet = false): void {
-    if (!this.plan) return
+    if (!this.plan) return void (muet || this.prise?.())
     if (this.derniere) {
       this.vers(this.derniere)
       this.psite = Math.max(this.psite, -0.42)
@@ -657,6 +657,8 @@ export class Regard {
     }
     // déjà en train de monter ou de descendre : on finit d'abord
     if (this.trajet) return void this.etapes.push(() => this.aller(d, court, voyage))
+    // sa tour n'est plus là : rien à descendre, et l'on tournerait en rond à le vouloir
+    if (this.guet && !this.ronde?.guets?.some((g) => Math.abs(tour(g.a - this.guet!.a)) < 0.01)) this.guet = null
     if (this.guet) return void this.etapes.push(() => this.gravir({ genre: 'descente', tour: true }), () => this.aller(d, court, voyage))
     if (this.volee) {
       const v = this.volee

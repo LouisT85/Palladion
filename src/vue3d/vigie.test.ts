@@ -28,6 +28,14 @@ function cite(n: number, tours = 0) {
   r.prise = () => v.lacher()
   return { r, v }
 }
+/** la porte s'effondre : la ronde est retaillée, et le chef reposé sur ce qui tient, comme le fait la scène */
+function rompre(r: Regard, b: BattleState, n: number) {
+  b.secteurs[0].breche = true
+  if (!n) return
+  r.ronde = tracer(n, 0, [0])
+  const a = replier(r.ronde, Math.atan2(r.pz, r.px))
+  r.placer(Math.cos(a) * R_MUR, Math.sin(a) * R_MUR, r.corps, true)
+}
 /** l'alarme, puis le poste, comme le fait la vue */
 function monter(n: number, a = assaut(), depuis: 'survol' | 'pied' = 'survol') {
   const { r, v } = cite(n)
@@ -106,6 +114,29 @@ describe('le chef à son poste', () => {
     expect(n * DT).toBeGreaterThan(0.9)
     expect(n * DT).toBeLessThan(2.6)
   })
+
+  for (const n of [0, 1, 2, 3, 4])
+    it(`niveau ${n} : s’ils vont au fond de la ville, on les suit par-dessus l’épaule du chef`, () => {
+      const { r, v, b, ou, mettre, jouer } = monter(n)
+      rompre(r, b, n)
+      mettre(0, -4)
+      jouer(6)
+      expect(v.moment).toBe('cour')
+      const ici = [r.px, r.pz]
+      for (const p of [-19, -30]) {
+        mettre(0, p)
+        const c = jouer(7)
+        expect(v.moment).toBe('fond')
+        expect(r.arrete(...c.oeil)).toBe(false)
+        const l = lire(b, 0, ou)
+        expect(angleVers(c, duFront(0, l.u, l.v, 0.8)), `à ${p}`).toBeLessThan(0.25)
+        // on les voit de plus près que de l'œil nu, et le chef reste au premier plan
+        expect(c.fov).toBeLessThan(0.75)
+        expect(angleVers(c, [r.px, r.py + 1.5, r.pz])).toBeLessThan(0.45)
+      }
+      // sur le mur, il n'a pas changé de côté pour autant
+      if (n) expect(Math.hypot(r.px - ici[0], r.pz - ici[1])).toBeLessThan(3)
+    })
 
   it('le mur relevé et la cour vide, on se remet à regarder dehors', () => {
     const { v, b, mettre, jouer } = monter(3)
@@ -217,6 +248,37 @@ describe('un autre front', () => {
     expect(v.tient).toBe(true)
     expect(r.plan).not.toBeNull()
     expect(Math.abs(deg(Math.atan2(r.pz, r.px) - 1.5))).toBeLessThan(0.3)
+  })
+  it('une brèche qui refait la ronde sous ses pas ne l’arrête pas en route, ni la fois d’après', () => {
+    const a = assaut([0, 1.5, -1.5])
+    const { r, v, jouer } = monter(3, a)
+    for (const i of [0, 1, 2]) a.mettre(i, 2)
+    jouer(8)
+    v.courir(a.b, a.ou, 1)
+    jouer(2)
+    // la scène repose le chef là où il est : son chemin est perdu
+    r.placer(r.px, r.pz, r.corps, true)
+    expect(r.enMarche).toBe(false)
+    jouer(12)
+    expect(v.tient).toBe(true)
+    expect(r.plan).not.toBeNull()
+    expect(Math.abs(deg(Math.atan2(r.pz, r.px) - 1.5))).toBeLessThan(0.3)
+    // toute route coupée, et personne pour fermer les yeux : l'œil y va d'un trait
+    r.aller = () => r.arreter()
+    v.courir(a.b, a.ou, 2)
+    jouer(7)
+    expect(v.tient).toBe(true)
+    expect(v.front).toBe(2)
+    expect(Math.abs(deg(Math.atan2(r.pz, r.px) + 1.5))).toBeLessThan(0.3)
+  })
+  it('sa tour a disparu : il ne cherche pas sans fin à en descendre', () => {
+    const { r, jouer } = monter(3)
+    jouer(3)
+    expect(r.guet).not.toBeNull()
+    r.ronde = tracer(3, 0, [0])
+    r.aller({ x: Math.cos(0.6) * R_MUR, z: Math.sin(0.6) * R_MUR, ronde: true })
+    r.camera(DT, 2.1)
+    expect(r.guet).toBeNull()
   })
   it('à l’alarme, on va où cela presse, et à la porte si rien ne départage', () => {
     const a = assaut([0, 1.5, -1.5])

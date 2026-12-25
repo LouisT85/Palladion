@@ -247,7 +247,7 @@ function Relief({ quitter, enPause, relance }: Props & { relance: Relance }) {
     if (el) {
       const pied = sc.regard.mode === 'pied' && !sc.regard.enVol
       // de son poste il regarde : rien ne s'interpose entre lui et le front
-      const c: Cible | null = parole.current || sc.regard.plan ? null : pied ? sc.proche : null
+      const c: Cible | null = parole.current || sc.regard.plan || sc.vigie.route ? null : pied ? sc.proche : null
       const g = c?.genre === 'habitant' ? sc.gens.get(c.id) : c?.genre === 'soldat' ? sc.soldats.get(c.id)?.p : undefined
       const [x, y, , w] = g ? sc.projeter([g[0], g[1] + 1.5, g[2]]) : [0, -0.42, 0, 1]
       const vite = rapide.current

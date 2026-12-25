@@ -669,7 +669,8 @@ export class Moteur {
       this.cuit = true
       this.four = this.cuire()
     }
-    const four = this.enfourner()
+    // tant que l'épreuve attend sa réponse, rien d'autre ne part à la carte : la lire obligerait le pilote à finir d'abord tout le reste
+    const four = !this.releveur?.fini && this.enfourner()
     return this.eprouverOmbres() && four && lies && this.cuit
   }
 
@@ -889,7 +890,8 @@ export class Moteur {
     if (this.verdict) return true
     const gl = this.gl
     if (gl.isContextLost() || ['e-poser', 'e-relever', 'garder', 'remettre'].some((n) => !this.progs[n])) return false
-    this.dresserOmbres(PALIERS[this.qualite].ombre)
+    // à la taille des téléphones : à ce moment le palier n'est qu'un pressentiment, et le double prendrait quatre-vingts mégaoctets pour rien
+    this.dresserOmbres(PALIERS[0].ombre)
     gl.enable(gl.DEPTH_TEST)
     gl.depthFunc(gl.LEQUAL)
     gl.depthMask(true)
@@ -2554,7 +2556,7 @@ export class Moteur {
     this.dessous = { v, gardes, foules }
     if (traits.length) this.tracer(traits, v, a, t, 'ombreGens')
   }
-  /** les carreaux que notent `lignes`, avec le programme branché ; ils remplacent ce qu'il y avait */
+  /** les carreaux que notent `lignes`, avec le programme branché */
   private poserCarreaux(p: Prog): void {
     const gl = this.gl
     gl.uniform1iv(p.u.uLignes, this.lignes)

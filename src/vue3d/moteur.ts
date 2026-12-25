@@ -16,7 +16,7 @@ import type { Plein } from './pleins'
 import { enEntiers } from './precision'
 import * as G from './gazon'
 import * as S from './shaders'
-import { cycle, decaler, FS_ACCUMULER, FS_MONTRER, gigue, VIF } from './accumuler'
+import { cycle, decaler, FS_ACCUMULER, FS_MONTRER, FS_SONDER, gigue, VIF } from './accumuler'
 import { DENSE, FS_AGRANDIR, PIQUE } from './agrandir'
 import * as D from './shaders-divins'
 
@@ -334,6 +334,8 @@ interface Cible {
   w: number
   h: number
 }
+/** les bornes de ce que montrent les voisins, et la profondeur dans `tex` : voir FS_SONDER */
+type Sonde = Cible & { bas: WebGLTexture; haut: WebGLTexture }
 
 export class Moteur {
   readonly gl: WebGL2RenderingContext
@@ -433,8 +435,6 @@ export class Moteur {
   private hasard: WebGLTexture
   private ms: { fb: WebGLFramebuffer; c: WebGLRenderbuffer; d: WebGLRenderbuffer } | null = null
   private hdr: (Cible & { prof: WebGLTexture }) | null = null
-  /** quand l'image s'accumule, la profondeur d'avant sert encore : deux qui se relaient, sous la même couleur */
-  private hdrs: (Cible & { prof: WebGLTexture })[] = []
   private ao: Cible[] = []
   private halo: Cible[] = []
   /** les nuages, à demi-définition */
@@ -495,7 +495,7 @@ export class Moteur {
     return Math.sqrt(this.fin)
   }
   /** ce qu'on a gardé, à la taille de l'écran : deux toiles qui se relaient, d'où l'on regardait, si elles valent encore, et combien d'images s'y sont suivies */
-  private garde: { c: [Cible, Cible]; vp: M4; bon: boolean; n: number; gigue: readonly [number, number] } | null = null
+  private garde: { c: [Cible, Cible]; sondes: [Sonde, Sonde]; vp: M4; bon: boolean; n: number; gigue: readonly [number, number] } | null = null
   /** ce que l'on suit des yeux et le rayon à dégager devant lui : voir `Regard.sujet` */
   sujet: [number, number, number, number] = [0, 0, 0, 0]
   /** plus près de l'œil que cela, un passant s'efface ; par les yeux du chef, on tolère les visages */
@@ -1376,12 +1376,6 @@ export class Moteur {
       gl.deleteRenderbuffer(this.ms.d)
     }
     if (this.hdr) gl.deleteTexture(this.hdr.prof)
-    for (const c of this.hdrs)
-      if (c !== this.hdr) {
-        gl.deleteTexture(c.prof)
-        gl.deleteFramebuffer(c.fb)
-      }
-    this.hdrs = []
     if (this.corps) gl.deleteTexture(this.corps.prof)
     for (const c of [this.hdr, this.corps, this.apres, this.nuees, this.petite, ...this.ao, ...this.halo])
       if (c) {
@@ -1393,7 +1387,7 @@ export class Moteur {
       gl.deleteRenderbuffer(this.silhouettes.d)
       gl.deleteFramebuffer(this.silhouettes.fb)
     }
-    for (const c of this.garde?.c ?? []) {
+    for (const c of this.garde ? [...this.garde.c, ...this.garde.sondes.flatMap((s) => [s, { ...s, tex: s.bas }, { ...s, tex: s.haut }])] : []) {
       gl.deleteTexture(c.tex)
       gl.deleteFramebuffer(c.fb)
     }
@@ -1440,13 +1434,7 @@ export class Moteur {
     this.ao = [0, 1].map(() => this.cible(m(w, 1), m(h, 1), gl.RG16F))
     this.halo = [2, 2, 4, 4, 2, 2, 2, 2].map((k) => this.cible(m(w, k), m(h, k)))
     this.nuees = this.cible(m(w, 1), m(h, 1))
-    if (this.cumule) {
-      const fb = gl.createFramebuffer()!
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, hdr.tex, 0)
-      this.hdrs = [this.hdr, this.creuser({ ...hdr, fb })]
-      return
-    }
+    if (this.cumule) return
     const n = Math.min(PALIERS[this.qualite].echantillons, this.echantillonsMax)
     const c = gl.createRenderbuffer()!
     gl.bindRenderbuffer(gl.RENDERBUFFER, c)
@@ -3024,16 +3012,27 @@ export class Moteur {
     this.sonder(instant)
   }
 
+  /** ce qu'on sonde de chaque image avant de la joindre aux autres : trois toiles pour un seul passage */
+  private sonde(): Sonde {
+    const gl = this.gl
+    const [bas, haut, fond] = [this.cible(this.W, this.H, gl.RGB10_A2), this.cible(this.W, this.H, gl.RGB10_A2), this.cible(this.W, this.H)]
+    gl.bindFramebuffer(gl.FRAMEBUFFER, bas.fb)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, haut.tex, 0)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT2, gl.TEXTURE_2D, fond.tex, 0)
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2])
+    for (const c of [haut, fond]) gl.deleteFramebuffer(c.fb)
+    return { ...fond, fb: bas.fb, bas: bas.tex, haut: haut.tex }
+  }
+
   /** de quoi garder l'image d'avant ; faux tant que les programmes ne sont pas arrivés */
   private accumuler(): boolean {
-    if (!this.progs.accumuler || !this.progs.montrer) {
-      for (const [nom, fs] of [['accumuler', FS_ACCUMULER], ['montrer', FS_MONTRER]]) if (!this.progs[nom] && !this.enCours.some((e) => e.nom === nom)) this.lancer(nom, S.VS_PLEIN, fs)
+    if (!this.progs.sonder || !this.progs.accumuler || !this.progs.montrer) {
+      for (const [nom, fs] of [['sonder', FS_SONDER], ['accumuler', FS_ACCUMULER], ['montrer', FS_MONTRER]]) if (!this.progs[nom] && !this.enCours.some((e) => e.nom === nom)) this.lancer(nom, S.VS_PLEIN, fs)
       this.relier()
-      if (!this.progs.accumuler || !this.progs.montrer) return false
+      if (!this.progs.sonder || !this.progs.accumuler || !this.progs.montrer) return false
     }
     const { width: w, height: h } = this.canvas
-    this.garde ??= { c: [this.cible(w, h), this.cible(w, h)], vp: this.vp, bon: false, n: 0, gigue: [0, 0] }
-    this.hdr = this.hdrs[this.garde.n & 1]
+    this.garde ??= { c: [this.cible(w, h), this.cible(w, h)], sondes: [this.sonde(), this.sonde()], vp: this.vp, bon: false, n: 0, gigue: [0, 0] }
     return true
   }
 
@@ -3043,12 +3042,21 @@ export class Moteur {
     const g = this.garde!
     const [avant, apres] = g.n & 1 ? [g.c[1], g.c[0]] : g.c
     const pose = g.bon && droit.every((v, i) => Math.abs(v - g.vp[i]) < 1e-6 * (1 + Math.abs(v)))
-    let p = this.progs.accumuler
-    this.plein(p, apres)
+    const [sonde, dAvant] = g.n & 1 ? [g.sondes[1], g.sondes[0]] : g.sondes
+    let p = this.progs.sonder
+    this.plein(p, sonde)
     this.lier(0, petite.tex, p.u.uA)
     this.lier(1, this.hdr!.prof, p.u.uProf)
-    this.lier(2, avant.tex, p.u.uAvant)
-    this.lier(3, this.hdrs[1 - (g.n & 1)].prof, p.u.uProfAvant)
+    gl.uniform2f(p.u.uPlans, PRES, LOIN)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    p = this.progs.accumuler
+    this.plein(p, apres)
+    this.lier(0, petite.tex, p.u.uA)
+    this.lier(1, sonde.bas, p.u.uBas)
+    this.lier(2, sonde.haut, p.u.uHaut)
+    this.lier(3, sonde.tex, p.u.uFond)
+    this.lier(4, avant.tex, p.u.uAvant)
+    this.lier(5, dAvant.tex, p.u.uFondAvant)
     gl.uniform2f(p.u.uPlans, PRES, LOIN)
     gl.uniformMatrix4fv(p.u.uPasse, false, produit(g.vp, inverse(droit)))
     gl.uniform4f(p.u.uGigue, x, y, ...g.gigue)

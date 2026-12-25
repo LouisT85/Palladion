@@ -44,46 +44,50 @@ export function decaler(proj: M4, x: number, y: number, w: number, h: number): M
 /** au-delà de tant d'images, le passé ne pèse pas davantage : immobile, puis en marche */
 const [POSE, MARCHE] = [24, 7]
 
+/**
+ * Ce que montrent les neuf voisins de chaque point calculé : leurs bornes, le plus proche et le plus lointain, et ce
+ * qui bouge. Une fois par point calculé, et non par point de l'écran, qui en a cinq fois plus : la passe suivante n'a
+ * plus qu'une lecture à faire où il lui en fallait dix-huit.
+ */
+export const FS_SONDER = /* glsl */ `#version 300 es
+precision highp float; layout(location=0) out vec4 oBas; layout(location=1) out vec4 oHaut; layout(location=2) out vec4 oFond;
+uniform sampler2D uA, uProf; uniform vec2 uPlans;
+float loin(float z){ return uPlans.x*uPlans.y/(uPlans.y-z*(uPlans.y-uPlans.x)); }
+void main(){ ivec2 c=ivec2(gl_FragCoord.xy), fin=textureSize(uA,0)-1; vec4 m=texelFetch(uA,c,0); vec3 bas=m.rgb, haut=bas; float z=texelFetch(uProf,c,0).r, pres=z, fond=z, vif=m.a;
+  for(int i=0;i<9;i++){ if(i==4) continue; ivec2 e=ivec2(i%3-1,i/3-1), q=clamp(c+e,ivec2(0),fin); vec4 s=texelFetch(uA,q,0); bas=min(bas,s.rgb); haut=max(haut,s.rgb);
+    float d=texelFetch(uProf,q,0).r; pres=min(pres,d); fond=max(fond,d); if(e.x*e.y==0) vif=min(vif,s.a); }
+  oBas=vec4(bas,1.); oHaut=vec4(haut,1.); oFond=vec4(loin(pres),loin(fond),loin(z),vif); }`
+
 export const FS_ACCUMULER = /* glsl */ `#version 300 es
 precision highp float; in vec2 vQ; out vec4 o;
-uniform sampler2D uA, uProf, uAvant, uProfAvant; // l'image du moment, sa profondeur ; ce qu'on a gardé, et la profondeur d'alors
+uniform sampler2D uA, uBas, uHaut, uFond, uAvant, uFondAvant; // l'image du moment et ce qu'on en a sondé ; ce qu'on a gardé, et la profondeur d'alors
 uniform mat4 uPasse; // de l'écran d'aujourd'hui à celui d'avant
 uniform vec4 uGigue; uniform vec2 uPlans; uniform vec2 uPose; // 1 si le regard n'a pas bougé ; 1 si l'on a un passé
-float loin(float z){ return uPlans.x*uPlans.y/(uPlans.y-z*(uPlans.y-uPlans.x)); }
-vec3 teindre(vec3 c){ return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25))); }
-vec3 rendre(vec3 c){ float t=c.x-c.z; return vec3(t+c.y,c.x+c.z,t-c.y); }
 // cinq lectures filtrées au lieu de seize : la courbe de Catmull-Rom sans ses coins, qui ne pèsent presque rien
 vec4 relire(vec2 q){ vec2 n=vec2(textureSize(uAvant,0)), p=q*n, c=floor(p-.5)+.5, f=p-c, f2=f*f, f3=f2*f;
   vec2 w0=f2-.5*(f3+f), w1=1.5*f3-2.5*f2+1., w3=.5*(f3-f2), w2=1.-w0-w1-w3, w12=w1+w2, m=(c+w2/w12)/n, a=(c-1.)/n, b=(c+2.)/n;
   vec4 s=textureLod(uAvant,m,0.)*(w12.x*w12.y)+textureLod(uAvant,vec2(a.x,m.y),0.)*(w0.x*w12.y)+textureLod(uAvant,vec2(b.x,m.y),0.)*(w3.x*w12.y)+textureLod(uAvant,vec2(m.x,a.y),0.)*(w12.x*w0.y)+textureLod(uAvant,vec2(m.x,b.y),0.)*(w12.x*w3.y);
   s/=w12.x*w12.y+w0.x*w12.y+w3.x*w12.y+w12.x*w0.y+w12.x*w3.y; return max(s,vec4(0.)); }
+/** où était, une image plus tôt, ce que l'on voit là à telle distance ; et à quelle distance */
+vec3 jadis(float d){ float z=(uPlans.y-uPlans.x*uPlans.y/d)/(uPlans.y-uPlans.x); vec4 w=uPasse*vec4(vQ*2.-1.,z*2.-1.,1.); return vec3(w.xy/w.w*.5+.5,w.w); }
 void main(){
-  ivec2 fin=textureSize(uA,0)-1; vec2 n=vec2(fin+1), p=vQ*n+uGigue.xy; ivec2 c=ivec2(floor(p)); vec2 g=vec2(textureSize(uAvant,0))/n;
-  // les neuf voisins : ce qu'ils montrent, leur étendue, le plus proche de l'œil
-  vec3 m1=vec3(0.), m2=m1, net=m1, mou=m1, bas=vec3(9.), haut=vec3(-9.); float wn=0., wm=0., pic=0., z=1., vif=1.; ivec2 zc=c;
-  for(int i=0;i<9;i++){ ivec2 q=clamp(c+ivec2(i%3-1,i/3-1),ivec2(0),fin); vec4 s=texelFetch(uA,q,0); float d=texelFetch(uProf,q,0).r; vec3 t=teindre(s.rgb);
-    vec2 e=vec2(q)+.5-p; float r=dot(e,e), k=exp(-2.3*r), f=exp(-mix(1.6,2.5,uPose.x)*dot(e*g,e*g));
-    m1+=t; m2+=t*t; bas=min(bas,t); haut=max(haut,t); net+=t*f; wn+=f; mou+=t*k; wm+=k; pic=max(pic,f); if(d<z){ z=d; zc=q; } if(r<1.2) vif=min(vif,s.a); }
-  m1/=9.; m2=sqrt(max(m2/9.-m1*m1,0.));
+  vec2 n=vec2(textureSize(uA,0)), p=vQ*n+uGigue.xy; ivec2 fin=ivec2(n)-1, c=clamp(ivec2(floor(p)),ivec2(0),fin); vec2 ecran=vec2(textureSize(uAvant,0)), e=(vec2(c)+.5-p)*ecran/n;
+  // l'échantillon le plus proche et ce qu'il vaut ici ; à défaut, l'image du moment, adoucie
+  vec3 net=texelFetch(uA,c,0).rgb, mou=textureLod(uA,p/n,0.).rgb, bas=texelFetch(uBas,c,0).rgb, haut=texelFetch(uHaut,c,0).rgb; vec4 fond=texelFetch(uFond,c,0); float vif=fond.w, pic=exp(-mix(1.6,2.5,uPose.x)*dot(e,e));
   // d'où vient ce point ? ce qui suit le chef est resté au même endroit de l'écran
-  vec2 q=vQ; bool chef=vif<.1; if(!chef&&uPose.x<.5){ vec4 w=uPasse*vec4(vQ*2.-1.,z*2.-1.,1.); q=w.xy/w.w*.5+.5; }
-  bool la=uPose.y>.5&&all(greaterThan(q,vec2(0.)))&&all(lessThan(q,vec2(1.)));
-  vec4 h=!la?vec4(0.):uPose.x>.5?texelFetch(uAvant,ivec2(gl_FragCoord.xy),0):relire(q);
-  float foi=h.a*64.; vec3 passe=teindre(h.rgb);
-  // un mur que le pilier cachait à l'image d'avant n'a pas de passé : ce qu'on trouverait là, c'est le pilier
-  if(la&&uPose.x<.5&&!chef){ vec4 w=uPasse*vec4(vQ*2.-1.,texelFetch(uProf,clamp(c,ivec2(0),fin),0).r*2.-1.,1.); w.xyz=w.xyz/w.w*.5+.5; vec2 a=w.xy*n+uGigue.zw-.5; float d=0.;
-    for(int i=0;i<4;i++) d=max(d,texelFetch(uProfAvant,clamp(ivec2(floor(a))+ivec2(i&1,i>>1),ivec2(0),fin),0).r);
-    if(loin(d)<loin(w.z)*.96-.02) foi=0.;
+  bool chef=vif<.1, pose=uPose.x>.5, la=uPose.y>.5; vec2 q=vQ; float foi=64.;
+  if(!pose&&!chef){ q=jadis(fond.x).xy; vec3 w=jadis(fond.z); la=la&&all(greaterThan(q,vec2(0.)))&&all(lessThan(q,vec2(1.)));
+    // un mur que le pilier cachait à l'image d'avant n'a pas de passé : ce qu'on trouverait là, c'est le pilier
+    if(texelFetch(uFondAvant,clamp(ivec2(floor(w.xy*n+uGigue.zw)),ivec2(0),fin),0).y<w.z*.96-.02) foi=0.;
     // au ras d'un pilier, le mur prend le mouvement du pilier : c'est bon pour le bord, mais ce qu'il en garde ne vaut rien
-    foi=min(foi,mix(12.,1.,smoothstep(.1,.8,length((q-w.xy)*vec2(textureSize(uAvant,0)))))); }
-  // le passé reste dans ce que montrent les voisins ; immobile, on leur laisse plus de jeu : une tuile fine n'est pas dans toutes les images
-  vec3 marge=(haut-bas)*(uPose.x>.5&&vif>.9?.6:0.), b0=bas-marge, b1=haut+marge;
-  vec3 tenu=clamp(passe,b0,b1); float ecart=length(tenu-passe)/(length(m2)+.02); foi*=1.-smoothstep(.1,1.5,ecart)*mix(1.,.7,uPose.x); foi=min(foi,mix(3.,${MARCHE.toFixed(1)},vif)+uPose.x*vif*${(POSE - MARCHE).toFixed(1)});
-  // sans passé, on se contente d'une image adoucie ; avec, seul compte l'échantillon tombé juste ici
-  pic=max(pic,.2*(1.-uPose.x)); // en marche, nul point n'attend trop longtemps le sien
-  vec3 ici=mix(mou/wm,net/max(wn,1e-4),smoothstep(1.,4.,foi)*smoothstep(0.,.05,wn)); float poids=mix(1.,pic,smoothstep(1.,4.,foi));
-  vec3 r=(tenu*foi+ici*poids)/max(foi+poids,1e-4);
-  o=vec4(max(rendre(r),0.),min(foi+poids,63.)/64.); }`
+    foi=min(foi,mix(12.,1.,smoothstep(.1,.8,length((q-w.xy)*ecran)))); }
+  vec4 h=!la?vec4(0.):pose?texelFetch(uAvant,ivec2(gl_FragCoord.xy),0):relire(q); foi=min(foi,h.a*64.);
+  // le passé reste dans ce que montrent les voisins ; immobile, on lui laisse plus de jeu : une tuile fine n'est pas dans toutes les images
+  vec3 jeu=haut-bas, marge=jeu*(pose&&vif>.9?.6:0.), tenu=clamp(h.rgb,bas-marge,haut+marge); float ecart=length(tenu-h.rgb)/(length(jeu)*.35+.02);
+  foi*=1.-smoothstep(.1,1.5,ecart)*mix(1.,.7,uPose.x); foi=min(foi,mix(4.,${MARCHE.toFixed(1)},vif)+uPose.x*vif*${(POSE - MARCHE).toFixed(1)});
+  // sans passé, on se contente d'une image adoucie ; avec, seul compte l'échantillon tombé juste ici. En marche, nul point n'attend trop longtemps le sien
+  float su=smoothstep(1.,4.,foi); pic=max(pic,.2*(1.-uPose.x)); vec3 ici=mix(mou,net,su*smoothstep(0.,.3,pic)); float poids=mix(1.,pic,su);
+  o=vec4((tenu*foi+ici*poids)/max(foi+poids,1e-4),min(foi+poids,63.)/64.); }`
 
 /** ce qu'on a gardé, à l'écran : un rien de piqué, borné par ses voisins, et le grain */
 export const FS_MONTRER = /* glsl */ `#version 300 es

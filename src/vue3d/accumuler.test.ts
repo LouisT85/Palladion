@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cycle, decaler, FS_ACCUMULER, FS_MONTRER, gigue, VIF } from './accumuler'
+import { cycle, decaler, FS_ACCUMULER, FS_MONTRER, FS_SONDER, gigue, VIF } from './accumuler'
 import { perspective, produit, projeter, regarder, type V3 } from './maths'
 import moteur from './moteur.ts?raw'
 import { enEntiers } from './precision'
@@ -39,7 +39,7 @@ describe('l’image qui s’accumule', () => {
     expect(new Set(Object.values(VIF)).size).toBe(4)
   })
   it('ne lit que par `texelFetch` et `textureLod` : une lecture implicite dans une branche rend n’importe quoi', () => {
-    for (const f of [FS_ACCUMULER, FS_MONTRER]) {
+    for (const f of [FS_ACCUMULER, FS_MONTRER, FS_SONDER]) {
       expect(f).not.toMatch(/\btexture\(|\bdFd[xy]\b|\bfwidth\b|\btextureGather\b/)
       expect(enEntiers(f)).not.toBe(f)
     }

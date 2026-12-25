@@ -80,10 +80,14 @@ describe('l’armure de chacun', () => {
   })
 
   it('ne pèse pas plus lourd au loin qu’avant, et à peine plus de près', () => {
-    for (const [k] of MODELES) {
-      const loin = k.endsWith('~') && Object.values(GARDE_ROBE).some((l) => k.slice(0, -1) in l)
-      if (loin) expect(modele(k).n, k).toBeLessThan(2500)
-      else if (Object.values(GARDE_ROBE).some((l) => k in l)) expect(modele(k).n, k).toBeLessThan(11000)
+    // les sommets du modèle unique que chaque métier avait auparavant : de près, puis de loin
+    const AVANT: Record<string, [number, number]> = {
+      soldat: [7711, 2309], veteran: [8809, 2802], archer: [7022, 2274], frondeur: [6586, 1547], peltaste: [7156, 2141], acheen: [10664, 5006], mercenaire: [9356, 2865], pillard: [7118, 2224],
+    }
+    for (const [sorte, l] of Object.entries(GARDE_ROBE)) {
+      const moyenne = (q: string) => Object.keys(l).reduce((s, k) => s + modele(k + q).n, 0) / Object.keys(l).length
+      expect(moyenne(''), sorte).toBeLessThanOrEqual(AVANT[sorte][0] * 1.1)
+      expect(moyenne('~'), `${sorte}~`).toBeLessThanOrEqual(AVANT[sorte][1])
     }
   })
 })

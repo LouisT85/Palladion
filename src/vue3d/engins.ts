@@ -34,6 +34,15 @@ function cuirasse(al: Partial<Allure>): Maillage {
     f[i * 8 + 2] *= k
     if (y > 0.93) f[i * 8 + 1] -= 0.012
   }
+  // au loin, les lambrequins ne sont plus qu'une jupe d'un seul tenant : sans eux, l'homme changeait de couleur en s'éloignant
+  if (!G.nb(0, 1, 1, 1)) {
+    m.os = OS.ETOFFE
+    G.nappe(m, 14, 2, (u, w) => {
+      const a = u * Math.PI * 2
+      return [Math.sin(a) * (0.151 + 0.021 * w), 0.676 - 0.13 * w, Math.cos(a) * (0.118 + 0.019 * w)]
+    }, { mat: MAT.UNI, boucle: true, t: (u, w) => assombrir([128, 82, 50], (Math.round(u * 14) % 2 ? 0.8 : 1.12) * (w > 0.9 ? 1.25 : 1)) })
+    m.os = 0
+  }
   return m
 }
 /** un guerrier cuirassé, dont on change le bronze pour une autre matière et le cuir des lambrequins pour une autre peau */
@@ -205,11 +214,11 @@ function archer2(): Maillage {
 }
 function fronde(m: Maillage): void {
   baudrier(m)
-  m.sphere(-0.15, 0.68, 0.02, 0.06, MAT.UNI, CUIR, 9, 0.07)
+  m.sphere(-0.15, 0.68, 0.02, 0.06, MAT.UNI, CUIR, G.nb(5, 9, 9, 9), 0.07)
   m.os = OS_G.FRONDE
   const [x, y, z] = MD
   for (const s of [-1, 1]) m.poutre([x, y, z], [x + s * 0.012, y - 0.34, z], 0.005, MAT.UNI, C.creme, 4)
-  m.sphere(x, y - 0.36, z, 0.03, MAT.UNI, C.pierreSombre, 7)
+  m.sphere(x, y - 0.36, z, 0.03, MAT.UNI, C.pierreSombre, G.nb(4, 7, 7, 7))
   m.os = 0
 }
 function frondeur(): Maillage {

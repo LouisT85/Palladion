@@ -435,7 +435,7 @@ export function baudrier(m: Maillage, t: Teinte = CUIR, e = 0): void {
   G.tube(m, Array.from({ length: 13 }, (_, i): V3 => {
     const a = (i / 12) * TAU
     return [Math.sin(a) * (0.132 + e) - 0.004, 0.83 + Math.sin(a) * 0.125, Math.cos(a) * (0.104 + e) - 0.002]
-  }), () => 0.011, 4, G.nb(12, 20, 22, 36), MAT.UNI, t, 0.45, [0, 0, 1])
+  }), () => 0.011, G.nb(3, 4, 4, 4), G.nb(10, 20, 22, 36), MAT.UNI, t, 0.45, [0, 0, 1])
   m.os = 0
 }
 /** l'épée au côté, dans son fourreau ; `vide` quand elle est au poing */

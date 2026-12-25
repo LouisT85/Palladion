@@ -20,9 +20,12 @@ import {
 import { hasard } from './defi'
 import { EXPEDITION_TIMEOUT_MS } from './expeditions'
 import { statsCombatHeros } from './heros'
+import { RAYON_METRES, auCentre, etape, marcher, metres, trajet, type Point } from './mesures'
+import { JET, emprise, nbPlaces, placeAutour, placeLibre, type Emprise } from './places'
 import type {
   BattleGeo,
   BattleState,
+  Coup,
   DefensesInterieures,
   EnemyId,
   EtatChampion,
@@ -184,14 +187,38 @@ export function geoPoint(geo: BattleGeo, angle: number): { x: number; y: number 
   return { x: geo.cx + geo.rx * Math.cos(angle), y: geo.cy + geo.ry * Math.sin(angle) }
 }
 
-/** position de siège du i-ème assaillant, en arc autour d'un secteur donné */
-function posteSiege(geo: BattleGeo, i: number, angleSecteur = 0): { x: number; y: number } {
-  const angle = angleSecteur + ((i % 7) - 3) * 0.1
-  const off = 16 + 15 * Math.floor(i / 7)
-  return {
-    x: geo.cx + (geo.rx + off) * Math.cos(angle),
-    y: geo.cy + (geo.ry + off) * Math.sin(angle),
-  }
+/** un point au large du mur, à `m` mètres, sous cet angle */
+function auLarge(geo: BattleGeo, angle: number, m: number): { x: number; y: number } {
+  const k = 1 + m / RAYON_METRES
+  return { x: geo.cx + geo.rx * k * Math.cos(angle), y: geo.cy + geo.ry * k * Math.sin(angle) }
+}
+
+/*
+ * On se rangeait par sept, et les rangs suivants cognaient le mur à trois, six, neuf
+ * mètres de lui : personne ne les voyait le toucher. Ils sont maintenant douze au pied du
+ * pan, du milieu vers les ailes ; ceux du second rang attendent qu'une place se libère, et
+ * ne frappent pas. On garde de quoi brandir une hache entre deux hommes : serrés comme à
+ * la parade, ils s'engouffraient tous à la fois dans la brèche, et la place tombait trop vite.
+ */
+const FRONT = 12
+/** l'écart entre deux hommes le long du mur, en radians : deux mètres trente */
+const COUDE = 0.07
+/** sans mur à serrer de près, on arrive en ordre lâche */
+const LACHES = 0.1
+/** où l'on se tient au pied du mur, et de combien le rang suivant attend derrière (m) */
+const AU_PIED = 1.7
+const RANG = 2.4
+
+/** position de siège du i-ème assaillant, autour d'un secteur donné : 0 et 1 au milieu, puis vers les ailes */
+function posteSiege(geo: BattleGeo, i: number, angleSecteur = 0, coude = COUDE): { x: number; y: number } {
+  const k = i % FRONT
+  const angle = angleSecteur + (k % 2 ? -1 : 1) * (Math.floor(k / 2) + 0.5) * coude
+  return auLarge(geo, angle, AU_PIED + RANG * Math.floor(i / FRONT))
+}
+/** un tireur se tient au large : il voit le créneau, et l'on ne cogne pas un mur avec un arc */
+function posteTireur(geo: BattleGeo, i: number, angleSecteur = 0): { x: number; y: number } {
+  const angle = angleSecteur + (i % 2 ? -1 : 1) * (Math.floor(i / 2) + 0.5) * 0.045
+  return auLarge(geo, angle, 13 + (i % 3) * 0.8)
 }
 
 /**
@@ -312,6 +339,55 @@ export const PORTEE_FRONDE = 0.66
 export const CADENCE_ARC = 2600
 export const CADENCE_MELEE = 2100
 export const CADENCE_MUR = 1700
+/** du haut du bastion, une pierre par assaillant toutes les secondes et demie */
+const CADENCE_BASTION = 1500
+
+/*
+ * ── CE QUI SE VOIT D'UN COMBAT ──
+ *
+ * Des règles qu'on lit à l'œil nu, et pas une de plus. Chaque chiffre a été réglé au
+ * banc (huit places contre huit colonnes, cinq garnisons contre des menaces de 10 à 80,
+ * des centaines de graines) pour que l'issue ne bouge pas : voir `equilibre.test.ts`.
+ */
+/** ce qu'un mourant a perdu de sa force */
+const FAIBLESSE = 0.24
+/** ce qu'encaisse un hoplite dont le voisin joint son bouclier au sien */
+const SERRES = 0.9
+/** d'aussi près (m), un tireur rompt ; et en deçà de `TROP_PRES`, il ne peut plus bander l'arc */
+const RUPTURE = 3.7
+const TROP_PRES = 3.2
+/** l'allure de qui recule face à l'ennemi, et ce que vaut son couteau au regard de son arc */
+const RECULE = 0.73
+const COUTEAU = 0.6
+/** ce qu'il cède de terrain en tout (m) : à bout de souffle il fait face, sinon la poursuite ne finit jamais */
+const SOUFFLE = 13
+/**
+ * Ce que vaut, du rempart, un trait tiré vers l'INTÉRIEUR : la plaine est nue, la ville est
+ * pleine de toits. Les assaillants entrés courent maintenant comme des hommes, et mettent
+ * dix secondes à gagner un créneau au lieu de trois : sans cela, neuf archers valaient un mur.
+ */
+const TOITS = 0.25
+/** à quelle distance d'un assaillant monté le chercher un tireur quitte son créneau (m) */
+const DESCENTE = 8
+/** ce qu'il lui reste d'adresse une fois en bas, dans la bousculade : c'était six dixièmes, quand on le rejoignait deux fois plus vite */
+const DESCENDU = 0.4
+/** ce qui passe d'un trait lancé de la plaine sur un homme au créneau */
+const CRENEAU = 0.12
+/**
+ * Ce que vaut l'arc d'un assaillant, qui tire à découvert et souvent dans la mêlée des
+ * siens. C'est peu, et voulu : l'archer d'une colonne se battait autrefois au corps à
+ * corps et y mourait vite ; debout à vingt mètres avec toute sa force, il gagnait seul des
+ * places qui résistaient à la même colonne.
+ */
+const DECOUVERT = 0.16
+/** le peltaste court à l'ennemi en lançant : combien de javelots, de quelle distance (m), et ce que vaut chacun */
+const JAVELOTS = 2
+const LANCER = 9
+const JAVELINE = 0.8
+/** les équipes de démolition ; ce que vaut un trait enflammé, et un bélier, contre un toit */
+const EQUIPE = 4
+const FEU = 0.7
+const BELIER_TOIT = 2
 /** vitesse d'une flèche (px/s) - assez lente pour suivre sa course des yeux */
 const VITESSE_FLECHE = 250
 
@@ -506,6 +582,11 @@ export function creerBataille(opts: OptionsBataille): BattleState {
 
   // Assaillants - répartis entre les fronts, en colonne de marche par secteur
   const parSecteur = fronts.map(() => 0)
+  const coude = wallLevel > 0 ? COUDE : LACHES
+  // un bélier prend le milieu de son pan : les hommes se rangent de part et d'autre
+  const milieu = attaquants.some((w) => w.enemy === 'belier' && w.count > 0) ? 2 : 0
+  const auPied = fronts.map((_, k) => (k > 0 ? 0 : milieu + (opts.champion ? 1 : 0)))
+  const auArc = fronts.map(() => 0)
   let i = 0
   for (const w of attaquants) {
     const st = statsDe(w.enemy)
@@ -514,10 +595,14 @@ export function creerBataille(opts: OptionsBataille): BattleState {
       const sIdx = w.enemy === 'belier' ? 0 : i % fronts.length
       const f = fronts[sIdx]
       const rang = parSecteur[sIdx]++
+      const tireur = estTireur(w.enemy)
+      const place = w.enemy === 'belier' ? undefined : tireur ? auArc[sIdx]++ : auPied[sIdx]++
       const slot =
-        w.enemy === 'belier'
+        place === undefined
           ? { x: geo.cx + (geo.rx + 20) * Math.cos(f.angle), y: geo.cy + (geo.ry + 20) * Math.sin(f.angle) }
-          : posteSiege(geo, rang, f.angle)
+          : tireur
+            ? posteTireur(geo, place, f.angle)
+            : posteSiege(geo, place, f.angle, coude)
       // la colonne se forme derrière le point d'apparition du secteur
       const recul = 12 + Math.floor(rang / 3) * 30
       const dirX = Math.cos(f.angle)
@@ -536,6 +621,7 @@ export function creerBataille(opts: OptionsBataille): BattleState {
         speed: st.speed,
         etat: 'marche',
         secteur: sIdx,
+        place,
         nextHit: 0,
         seed: hasard(),
       })
@@ -595,6 +681,9 @@ export function creerBataille(opts: OptionsBataille): BattleState {
     const p = enDefense
       ? posteHeros(geo, i, listeHeros.length)
       : { x: geo.spawn.x - 30 - i * 22, y: geo.spawn.y + (i - (listeHeros.length - 1) / 2) * 34 }
+    // au pied du mur, il a sa place dans le rang comme un autre
+    const place = enDefense ? undefined : auPied[0]++
+    const but = place === undefined ? p : posteSiege(geo, place, fronts[0].angle, coude)
     fighters.push({
       id: uid('hero'),
       camp: campJoueur,
@@ -606,8 +695,9 @@ export function creerBataille(opts: OptionsBataille): BattleState {
       atk: st.atk,
       x: p.x - (enDefense ? 14 : 0),
       y: p.y,
-      tx: enDefense ? p.x : geo.porte.x,
-      ty: enDefense ? p.y : geo.porte.y,
+      tx: but.x,
+      ty: but.y,
+      place,
       speed: 46,
       etat: enDefense ? 'melee' : 'marche',
       secteur: enDefense ? undefined : 0,
@@ -676,8 +766,9 @@ export function creerBataille(opts: OptionsBataille): BattleState {
       atk: merc.atk * opts.champion.frappe,
       x: f0.spawn.x,
       y: f0.spawn.y,
-      tx: posteSiege(geo, 0, f0.angle).x,
-      ty: posteSiege(geo, 0, f0.angle).y,
+      tx: posteSiege(geo, milieu, f0.angle, coude).x,
+      ty: posteSiege(geo, milieu, f0.angle, coude).y,
+      place: milieu,
       speed: 34,
       etat: 'marche',
       secteur: 0,
@@ -733,6 +824,8 @@ export function creerBataille(opts: OptionsBataille): BattleState {
     redouteDef,
     secteurs,
     effects: [],
+    coups: [],
+    nCoups: 0,
     phase: 'approche',
     breche: wallLevel === 0 || !!opts.sansSiege,
     startedAt: now,
@@ -835,17 +928,6 @@ function dist(a: { x: number; y: number }, b: { x: number; y: number }): number 
   return Math.sqrt(dx * dx + dy * dy)
 }
 
-function versCible(f: Fighter, dt: number): boolean {
-  const ex = f.tx - f.x
-  const ey = f.ty - f.y
-  const d = Math.sqrt(ex * ex + ey * ey)
-  if (d < 5) return true
-  const pas = Math.min(d, f.speed * dt)
-  f.x += ((f.tx - f.x) / d) * pas
-  f.y += ((f.ty - f.y) / d) * pas
-  return d - pas < 5
-}
-
 function vivants(b: BattleState, camp: 'attaque' | 'defense'): Fighter[] {
   return b.fighters.filter((f) => f.camp === camp && f.etat !== 'mort' && f.etat !== 'fuite')
 }
@@ -891,17 +973,17 @@ function lesPlusProches(cibles: Fighter[], p: { x: number; y: number }, combien:
  */
 const TENACITE = 2
 
+/** distance à laquelle on croise le fer, en mètres : au-delà, on avance ; en deçà, on frappe */
+const CONTACT = 1.85
+/** une fois aux prises, on ne se lâche pas pour un demi-pas de recul */
+const LACHE = 0.6
 /**
- * Choisit un adversaire et s'y tient.
- *
- * Un combattant garde la cible qu'il s'est donnée tant qu'elle reste valide et
- * qu'aucune autre n'est franchement plus accessible. C'est ce qui donne des
- * engagements lisibles : sans cela, on voyait les colonnes courir vers un
- * ennemi, le dépasser, faire demi-tour, et repartir — un ballet absurde qui
- * venait uniquement de ce que « le plus proche » changeait d'un tick à l'autre.
+ * Arrivé à longueur d'arme, il reste à lever le bras. Une demi-seconde qui se voit, et
+ * qui laisse à la vue le temps d'amener l'homme là où le moteur le tient déjà.
  */
-/** distance à laquelle on croise le fer : au-delà, on avance ; en deçà, on frappe */
-const CONTACT = 15
+export const ARMEMENT = 600
+/** passé trois sur un seul homme, on se gêne : les autres cherchent ailleurs */
+const AU_PLUS = 3
 
 /**
  * Vise le point de contact avec un adversaire, et non ses pieds.
@@ -911,10 +993,10 @@ const CONTACT = 15
  * revenait — le va-et-vient que l'on voyait dans les expéditions. On s'arrête
  * désormais à longueur de lance.
  */
-function approcher(f: Fighter, cible: Fighter): void {
+function approcher(geo: BattleGeo, f: Fighter, cible: Fighter): void {
   const dx = cible.x - f.x
   const dy = cible.y - f.y
-  const d = Math.sqrt(dx * dx + dy * dy)
+  const d = metres(geo, f, cible)
   if (d <= CONTACT) {
     f.tx = f.x
     f.ty = f.y
@@ -933,22 +1015,90 @@ function approcher(f: Fighter, cible: Fighter): void {
   f.ty = f.y + dy * k
 }
 
-function choisirCible(f: Fighter, candidats: Fighter[]): Fighter | null {
-  if (candidats.length === 0) {
-    f.cibleId = undefined
-    return null
+/**
+ * Choisit un adversaire et s'y tient.
+ *
+ * Un combattant garde la cible qu'il s'est donnée tant qu'elle reste valide et
+ * qu'aucune autre n'est franchement plus accessible. C'est ce qui donne des
+ * engagements lisibles : sans cela, on voyait les colonnes courir vers un
+ * ennemi, le dépasser, faire demi-tour, et repartir — un ballet absurde qui
+ * venait uniquement de ce que « le plus proche » changeait d'un tick à l'autre.
+ *
+ * `presses` compte combien d'hommes s'en prennent déjà à chacun : à quatre sur le même,
+ * on ne se bat plus, on se bouscule. Quand tous sont pris, `faute` dit s'il faut se
+ * presser quand même (rien d'autre à faire) ou rendre `null` (il y a un toit à abattre).
+ */
+function choisirCible(geo: BattleGeo, f: Fighter, candidats: Fighter[], presses: Map<string, number>, faute = true): Fighter | null {
+  let mieux: Fighter | null = null
+  let serre: Fighter | null = null
+  let tenue: Fighter | null = null
+  let [dm, ds, dt] = [Infinity, Infinity, Infinity]
+  for (const c of candidats) {
+    const d = metres(geo, f, c) * attrait(c)
+    if (c.id === f.cibleId) [tenue, dt] = [c, d]
+    else if ((presses.get(c.id) ?? 0) >= AU_PLUS) {
+      if (d < ds) [serre, ds] = [c, d]
+      continue
+    }
+    if (d < dm) [mieux, dm] = [c, d]
   }
-  const tenue = f.cibleId ? candidats.find((c) => c.id === f.cibleId) : undefined
-  const proche = plusProche(f, candidats)
-  if (tenue && proche && dist(f, tenue) <= dist(f, proche) * TENACITE) return tenue
-  f.cibleId = proche?.id
-  return proche
+  const elu = tenue && dt <= dm * TENACITE ? tenue : (mieux ?? (faute ? serre : null))
+  if (elu?.id !== f.cibleId) {
+    if (f.cibleId) presses.set(f.cibleId, (presses.get(f.cibleId) ?? 1) - 1)
+    f.cibleId = elu?.id
+    if (elu) presses.set(elu.id, (presses.get(elu.id) ?? 0) + 1)
+  }
+  return elu
+}
+
+/**
+ * Ce qui fait courir vers l'un plutôt que vers l'autre, à distance égale. Qui s'acharne
+ * sur un bâtiment tourne le dos : c'est lui qu'on va chercher, et les renforts accourent là
+ * où l'on démolit. Une machine qui cogne le mur, on sort la crever ; entrée dans la place,
+ * elle ne tue personne, et ne presse pas plus qu'un homme.
+ */
+function attrait(c: Fighter): number {
+  if (c.type === 'belier') return c.etat === 'siege' ? 0.6 : 1
+  return c.vise ? 0.6 : 1
+}
+
+/** les coups que l'on garde pour la vue : elle les relit à chaque image, le moteur n'en ajoute que quatre fois par seconde */
+export const MAX_COUPS = 96
+
+/**
+ * Note un coup qui a porté. Les plus vieux partent par paquets de trente-deux : décaler
+ * la liste à chaque coup obligerait immer à en recopier les quatre-vingt-seize cases.
+ */
+function noter(b: BattleState, now: number, de: string, sur: string, dmg: number, sorte: Coup['sorte'], tue = false): void {
+  const l = (b.coups ??= [])
+  if (l.length >= MAX_COUPS) l.splice(0, 32)
+  const c: Coup = { n: (b.nCoups = (b.nCoups ?? 0) + 1), at: now, de, sur, dmg, sorte }
+  if (tue) c.tue = true
+  l.push(c)
+}
+
+/** ce que chacun a en main */
+function armeDe(f: Fighter): Coup['sorte'] {
+  if (f.heros) return 'lame'
+  switch (f.type) {
+    case 'belier':
+      return 'belier'
+    case 'lancier':
+    case 'hoplite':
+    case 'peltaste':
+      return 'pointe'
+    default:
+      return 'lame'
+  }
 }
 
 /** applique des dégâts, marque la mort (dépouille) et fait jaillir un impact */
-function frapper(b: BattleState, cible: Fighter, dmg: number, now: number): void {
+function frapper(b: BattleState, cible: Fighter, dmg: number, now: number, de: string, sorte: Coup['sorte']): void {
+  // tombé dans le même battement sous un autre fer : le coup part dans le vide
+  if (cible.etat === 'mort') return
   cible.hp -= dmg
-  if (cible.hp <= 0 && cible.etat !== 'mort') {
+  noter(b, now, de, cible.id, dmg, sorte, cible.hp <= 0)
+  if (cible.hp <= 0) {
     cible.etat = 'mort'
     cible.mortAt = now
     // nuage de poussière : le combattant mord la poussière, littéralement
@@ -967,7 +1117,7 @@ function frapper(b: BattleState, cible: Fighter, dmg: number, now: number): void
  * (position, structure restante), la bataille y porte les coups, le store en
  * tire les conséquences — ruines, pillage, défaite si le cœur tombe.
  */
-export interface CibleBatiment {
+export interface CibleBatiment extends Emprise {
   /*
    * Un identifiant LIBRE, et non un `BuildingId`. La mécanique sert désormais
    * les deux sens de la guerre : en défense ce sont les édifices du village
@@ -979,6 +1129,8 @@ export interface CibleBatiment {
   x: number
   y: number
   hp: number
+  /** demi-largeur de l'emprise, en mètres : on se range autour, et l'on ne frappe qu'à ce mur-là */
+  r?: number
   /** le cœur - agora chez soi, donjon chez l'autre : sa chute décide de tout */
   coeur?: boolean
 }
@@ -1076,12 +1228,15 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
    * La poterne dérobée : on ne sort pas par la grande porte, on tombe dans le dos
    * de l'assaillant occupé à cogner. La charge y gagne le tiers de sa force.
    */
-  const bonusSortie = ouvrages?.poterne && ligne.sortie ? 1.3 : 1
+  const bonusSortie = ouvrages?.poterne && ligne.sortie && b.campJoueur === 'defense' ? 1.3 : 1
+  /** un blessé frappe moins fort : jusqu'à un quart de moins, à son dernier souffle */
+  const vigueur = (f: Fighter): number => (f.maxHp > 0 ? 1 - FAIBLESSE * (1 - Math.max(0, f.hp) / f.maxHp) : 1)
   const multDegats = (attaquant: Fighter): number =>
     (attaquant.camp === enrage ? forceAtk : 1) *
     (attaquant.camp === b.campJoueur ? bonusHeros : 1) *
     (enLigne(attaquant) ? ligne.degats : 1) *
     (attaquant.camp === 'defense' ? bonusSortie : 1) *
+    vigueur(attaquant) *
     champAtk(attaquant)
   /**
    * Les galeries casematées de Tirynthe : un homme posté sur le rempart s'abrite
@@ -1095,9 +1250,17 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
     (cible.camp === b.campJoueur ? reducHeros : 1) *
     (enLigne(cible) ? ligne.recus : 1) *
     abriGaleries(cible) *
+    coudeACoude(cible) *
     champReduc(cible)
-  /** pas de déplacement de cet homme, posture comprise */
-  const pas = (f: Fighter): number => dt * (enLigne(f) ? ligne.vitesse : 1)
+  /**
+   * La ligne : le bouclier couvre à demi l'homme de gauche. Deux lances épaule contre
+   * épaule encaissent moins que deux lances éparses ; une ligne trouée fond plus vite.
+   */
+  const auRang = (f: Fighter): boolean => (f.type === 'hoplite' || f.type === 'lancier') && !f.heros && f.etat !== 'mort' && f.etat !== 'fuite'
+  const coudeACoude = (f: Fighter): number =>
+    auRang(f) && b.fighters.some((o) => o.id !== f.id && o.camp === f.camp && auRang(o) && metres(geo, o, f) < 2.2) ? SERRES : 1
+  /** ce que la posture ajoute ou retire à l'allure de cet homme */
+  const elan = (f: Fighter): number => (enLigne(f) ? ligne.vitesse : 1)
   /**
    * Le secteur que le joueur a assigné à cet homme, s'il en a assigné un.
    *
@@ -1175,6 +1338,7 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
               if (!cible || s.hp < cible.hp) cible = s
             }
             if (cible) {
+              noter(b, now, champ.fighterId, `pan:${b.secteurs.indexOf(cible)}`, cible.hp * e.part, 'belier')
               cible.hp = Math.max(0, cible.hp * (1 - e.part))
               b.effects.push({ id: uid('fx'), type: 'poussiere', x: cible.x, y: cible.y - 10, until: now + 1400 })
             }
@@ -1200,6 +1364,7 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
                 speed: st.speed,
                 etat: 'marche',
                 secteur: 0,
+                place: 40 + k,
                 nextHit: 0,
                 seed: hasard(),
               })
@@ -1297,20 +1462,259 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
     }
   }
 
+  /*
+   * ── CE QU'ON FRAPPE, ET D'OÙ ──
+   *
+   * Une seule règle pour tous : on ne blesse que ce que l'on touche. L'homme marche
+   * jusqu'à sa place, lève le bras, et alors seulement le coup part ; le trait blesse
+   * quand il arrive. Chaque coup porté est noté (`b.coups`), et la vue montre celui-là.
+   */
+  const ouvertures: Point[] = ctx.wallLevel > 0 ? b.secteurs.filter((s) => s.breche) : []
+  // qui défend sort par sa porte, même close
+  const issues: Point[] = ctx.wallLevel > 0 ? [geoPoint(geo, 0), ...ouvertures] : []
+  const aller = (f: Fighter, x: number, y: number, mult = 1): boolean => {
+    const p = etape(geo, f, { x, y }, f.camp === 'defense' ? issues : ouvertures)
+    marcher(geo, f, p.x, p.y, dt, mult)
+    return metres(geo, f, { x, y }) < 0.5
+  }
+  /** ceux de la place qui ont les pieds par terre : on ne croise pas le fer avec un homme juché sur le rempart */
+  const auSol = defVivants.filter((f) => f.etat !== 'siege')
+  /** combien s'en prennent déjà à chacun, et quelles places sont prises autour de chaque toit */
+  const presses = new Map<string, number>()
+  const places = new Map<string, Set<number>>()
+  const occuper = (id: string, k: number): void => {
+    const s = places.get(id)
+    if (s) s.add(k)
+    else places.set(id, new Set([k]))
+  }
+  for (const f of b.fighters) {
+    if (f.etat === 'mort' || f.etat === 'fuite' || estTireur(f.type)) continue
+    if (f.cibleId) presses.set(f.cibleId, (presses.get(f.cibleId) ?? 0) + 1)
+    if (f.vise && f.place !== undefined) occuper(f.vise.id, f.place)
+  }
+  const oublier = (f: Fighter): void => {
+    if (f.cibleId === undefined) return
+    if (!estTireur(f.type)) presses.set(f.cibleId, (presses.get(f.cibleId) ?? 1) - 1)
+    f.cibleId = undefined
+  }
+  const quitterToit = (f: Fighter): void => {
+    if (!f.vise) return
+    places.get(f.vise.id)?.delete(f.place ?? -1)
+    f.vise = undefined
+    f.enPlace = undefined
+  }
+
+  const tirDe = (f: Fighter): EffetTir => (f.camp === b.campJoueur ? tir : EFFETS_TIR.tendu)
+  const decocher = (f: Fighter, sur: { id: string; x: number; y: number }, dmg: number, sorte: Coup['sorte']): void => {
+    f.nextHit = now + CADENCE_ARC
+    b.projectiles.push({
+      id: uid('p'),
+      x0: f.x,
+      y0: f.y - 9,
+      x1: sur.x,
+      y1: sur.y - 6,
+      start: now,
+      dur: Math.max(260, (dist(f, sur) / VITESSE_FLECHE) * 1000),
+      targetId: sur.id,
+      dmg,
+      de: f.id,
+      sorte,
+    })
+  }
+  /** marche au contact, puis frappe ; `part` : ce que vaut un couteau d'archer au regard de son arc */
+  const croiser = (f: Fighter, cible: Fighter, part = 1): void => {
+    const d = metres(geo, f, cible)
+    if (d > (f.enPlace === undefined ? CONTACT : CONTACT + LACHE)) {
+      f.enPlace = undefined
+      if (f.type === 'peltaste' && (f.lances ?? 0) < JAVELOTS && now >= f.nextHit && d > TROP_PRES && d < LANCER && cible.etat !== 'siege') {
+        decocher(f, cible, f.atk * JAVELINE * multDegats(f) * ciel.tir, 'trait')
+        f.lances = (f.lances ?? 0) + 1
+        f.nextHit = now + CADENCE_MELEE / 2
+      }
+      approcher(geo, f, cible)
+      aller(f, f.tx, f.ty, elan(f))
+      return
+    }
+    if (f.enPlace === undefined) {
+      f.enPlace = now
+      f.tx = f.x
+      f.ty = f.y
+    }
+    if (now < f.nextHit || now < f.enPlace + ARMEMENT) return
+    f.nextHit = now + CADENCE_MELEE
+    frapper(b, cible, f.atk * part * multDegats(f) * multRecus(cible), now, f.id, armeDe(f))
+  }
+  /** ce que vaut le trait de cet homme : corde détendue par la pluie, ou flèche qui retombe de haut */
+  const trait = (f: Fighter): number => f.atk * (f.camp === 'attaque' ? DECOUVERT : 1) * multDegats(f) * ciel.tir * tirDe(f).degats
+  const balle = (f: Fighter): Coup['sorte'] => (f.type === 'frondeur' ? 'pierre' : 'trait')
+  /**
+   * Un tireur à découvert ne se laisse pas approcher : il rompt, et retire de plus loin.
+   * Acculé, il sort son couteau. Rend vrai tant que cela l'occupe.
+   */
+  const rompre = (f: Fighter, ennemis: Fighter[]): boolean => {
+    let v: Fighter | null = null
+    let e = RUPTURE
+    for (const a of ennemis) {
+      if (a.type === 'belier' || a.etat === 'mort' || a.etat === 'fuite') continue
+      const d = metres(geo, f, a)
+      if (d < e) [v, e] = [a, d]
+    }
+    if (!v) return false
+    const l = Math.max(0.2, e)
+    const p = { x: f.x + ((f.x - v.x) / l) * 3, y: f.y + ((f.y - v.y) / l) * 3 }
+    // il a le mur, ou rien, dans le dos ; et l'on ne se dégage pas de qui vous tient déjà
+    const libre = e > CONTACT * 0.6 && (f.recul ?? 0) < SOUFFLE && (ctx.wallLevel <= 0 || Math.abs(auCentre(geo, p) - RAYON_METRES) > 2)
+    if (libre) {
+      const de = { x: f.x, y: f.y }
+      marcher(geo, f, p.x, p.y, dt, RECULE)
+      f.recul = (f.recul ?? 0) + metres(geo, de, f)
+      f.tx = f.x
+      f.ty = f.y
+    }
+    if (e > CONTACT) {
+      f.enPlace = undefined
+      return libre && e < TROP_PRES
+    }
+    croiser(f, v, COUTEAU)
+    return true
+  }
+
+  /** la structure d'un pan cède, et le mur s'ouvre s'il n'en reste rien */
+  const entamer = (i: number, dmg: number, de: string, sorte: Coup['sorte']): void => {
+    const s = b.secteurs[i]
+    if (!s || s.breche || s.hp <= 0) return
+    // un héros adossé au pan encaisse sa part des coups de bélier
+    const n = dmg * (now < (s.abriJusqua ?? 0) ? 1 - (s.abriPart ?? 0) : 1)
+    s.hp -= n
+    noter(b, now, de, `pan:${i}`, n, sorte, s.hp <= 0)
+    if (s.hp > 0) return
+    s.hp = 0
+    s.breche = true
+    brecheOuverte = true
+    // `breche` global : vrai dès qu'UN secteur cède (les archers descendent)
+    b.breche = true
+    b.effects.push({ id: uid('fx'), type: 'breche', x: s.x, y: s.y, until: now + 4000 })
+  }
+  const abimer = (c: CibleBatiment, dmg: number, de: string, sorte: Coup['sorte'], x: number, y: number): void => {
+    if (c.hp <= 0) return
+    c.hp = Math.max(0, c.hp - dmg)
+    noter(b, now, de, `bat:${c.id}`, dmg, sorte, c.hp <= 0)
+    if (b.effects.length < 40) b.effects.push({ id: uid('fx'), type: 'poussiere', x, y: y - 8, until: now + 700 })
+  }
+
+  /*
+   * ── À QUEL TOIT S'EN PRENDRE ──
+   *
+   * Le cœur est visé en dernier, et seulement quand plus personne ne le défend au sol :
+   * on pille ce qui est à portée avant de s'attaquer au Palladion, ce qui laisse au joueur
+   * le temps d'une contre-attaque plutôt qu'une défaite immédiate.
+   *
+   * On n'attend plus, en revanche, que toute la garnison soit couchée : ceux qui n'ont pas
+   * d'adversaire à leur mesure (trois sur un, c'est assez) mettent la main aux maisons
+   * pendant que les autres se battent. Et l'on s'y prend par équipes : passé quatre, le
+   * toit d'à côté vaut mieux que la file d'attente.
+   */
+  const cibles = ctx.cibles ?? []
+  const offerts = (): CibleBatiment[] => {
+    const l = cibles.filter((c) => c.hp > 0 && !c.coeur)
+    return l.length > 0 || auSol.some((f) => f.etat !== 'mort' && f.etat !== 'fuite') ? l : cibles.filter((c) => c.hp > 0)
+  }
+  const toitDe = (f: Fighter): CibleBatiment | undefined => (f.vise ? cibles.find((c) => c.hp > 0 && f.vise!.id === `bat:${c.id}`) : undefined)
+  const choisirToit = (f: Fighter, serres: boolean): CibleBatiment | undefined => {
+    let mieux: CibleBatiment | undefined
+    let court = Infinity
+    for (const c of offerts()) {
+      const n = places.get(`bat:${c.id}`)?.size ?? 0
+      if (serres && n >= nbPlaces(emprise(c))) continue
+      const d = trajet(geo, f, c, ouvertures) - emprise(c) + (serres ? Math.max(0, n - EQUIPE + 1) * 5 : 0)
+      if (d < court) [mieux, court] = [c, d]
+    }
+    return mieux
+  }
+  /** gagne sa place autour d'un toit, puis cogne ; faux s'il n'y a rien à abattre */
+  const demolir = (f: Fighter): boolean => {
+    let c = toitDe(f)
+    if (!c) {
+      quitterToit(f)
+      c = choisirToit(f, true)
+      const k = c ? placeLibre(geo, f, c, places.get(`bat:${c.id}`), cibles) : -1
+      if (!c || k < 0) return false
+      oublier(f)
+      const p = placeAutour(geo, c, k)
+      f.vise = { id: `bat:${c.id}`, x: c.x, y: c.y }
+      f.place = k
+      f.tx = p.x
+      f.ty = p.y
+      f.enPlace = undefined
+      occuper(f.vise.id, k)
+    }
+    if (f.enPlace === undefined) {
+      if (!aller(f, f.tx, f.ty, elan(f))) return true
+      f.enPlace = now
+    }
+    if (now < f.nextHit || now < f.enPlace + ARMEMENT) return true
+    f.nextHit = now + CADENCE_MELEE
+    const u = emprise(c) / Math.max(emprise(c), metres(geo, f, c))
+    abimer(c, DPS_BATIMENT * (CADENCE_MELEE / 1000) * multDegats(f) * (f.type === 'belier' ? BELIER_TOIT : 1), f.id, armeDe(f), c.x + (f.x - c.x) * u, c.y + (f.y - c.y) * u)
+    return true
+  }
+  /** l'archer, lui, ne cogne pas : il met le feu au toit, de loin */
+  const incendier = (f: Fighter): boolean => {
+    let c = toitDe(f)
+    if (!c) {
+      quitterToit(f)
+      c = choisirToit(f, false)
+      if (!c) return false
+      oublier(f)
+      f.vise = { id: `bat:${c.id}`, x: c.x, y: c.y }
+    }
+    if (metres(geo, f, c) > emprise(c) + JET) {
+      f.enPlace = undefined
+      f.tx = c.x
+      f.ty = c.y
+      aller(f, c.x, c.y)
+      return true
+    }
+    if (f.enPlace === undefined) {
+      f.enPlace = now
+      f.tx = f.x
+      f.ty = f.y
+    }
+    if (now >= f.nextHit && now >= f.enPlace + ARMEMENT) decocher(f, { id: `bat:${c.id}`, x: c.x, y: c.y }, DPS_BATIMENT * (CADENCE_ARC / 1000) * FEU * multDegats(f) * ciel.tir, 'torche')
+    return true
+  }
+  /** une place au pied du pan, que nul ne tient ni ne rejoint ; -1 s'il faut attendre encore */
+  const rangLibre = (f: Fighter): number => {
+    const pris = new Set<number>()
+    for (const o of atkVivants) {
+      if (o.id === f.id || o.etat === 'mort' || (o.secteur ?? 0) !== (f.secteur ?? 0) || (o.etat !== 'siege' && o.etat !== 'marche')) continue
+      if (o.type === 'belier') pris.add(0).add(1)
+      else if (!estTireur(o.type) && o.place !== undefined) pris.add(o.place)
+    }
+    for (let k = 0; k < FRONT; k++) if (!pris.has(k)) return k
+    return -1
+  }
+
   for (const f of b.fighters) {
     if (f.etat === 'mort') continue
 
     if (f.etat === 'fuite') {
-      if (versCible(f, dt)) f.etat = 'mort' // sorti de la carte (hp > 0 = survivant en retraite)
+      if (aller(f, f.tx, f.ty)) f.etat = 'mort' // sorti de la carte (hp > 0 = survivant en retraite)
       continue
     }
 
     if (f.camp === 'attaque') {
       const sect = secteurDe(f)
       const tient = murTient(sect)
+      const tireur = estTireur(f.type)
       if (f.etat === 'marche') {
-        if (versCible(f, pas(f))) f.etat = tient ? 'siege' : 'melee'
-        if (!tient && f.etat === 'siege') f.etat = 'melee'
+        if (aller(f, f.tx, f.ty, elan(f))) {
+          f.etat = tient ? 'siege' : 'melee'
+          f.enPlace = f.etat === 'siege' ? now : undefined
+        } else if (!tient && f.type !== 'belier' && auSol.some((d) => d.etat !== 'mort' && metres(geo, d, f) < 6)) {
+          // la garnison est sortie à sa rencontre : il ne continue pas son chemin sous les coups
+          f.etat = 'melee'
+        }
         // le mur de ce secteur est tombé : entrer par la brèche
         if (f.etat === 'melee' && sect) {
           const e = entreeSecteur(geo, sect.angle)
@@ -1322,98 +1726,139 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
       if (f.etat === 'siege') {
         if (!tient) {
           f.etat = 'melee'
-        } else if (now >= f.nextHit && sect) {
+          f.enPlace = undefined
+          continue
+        }
+        if (!sect) continue
+        const iSect = Math.min(f.secteur ?? 0, b.secteurs.length - 1)
+        if (tireur) {
+          // il ne cogne pas : il tire sur qui se montre au créneau, ou met le feu aux bois de la porte
+          if (rompre(f, auSol) || now < f.nextHit) continue
+          const portee = PORTEE_ARC_SOL * ciel.portee * (f.type === 'frondeur' ? PORTEE_FRONDE : 1) * tirDe(f).portee
+          const vus = defVivants.filter((d) => d.etat !== 'mort' && (d.etat === 'siege' || !estDedans(geo, d)) && dist(f, d) <= portee)
+          const cible = tirDe(f).masse ? plusMasse(vus) : plusProche(f, vus)
+          f.cibleId = cible?.id
+          if (cible) decocher(f, cible, trait(f), balle(f))
+          else decocher(f, { id: `pan:${iSect}`, x: sect.x, y: sect.y }, (statsDe(f.type).wallDps * multDegats(f) * CADENCE_ARC) / CADENCE_MUR, f.type === 'frondeur' ? 'pierre' : 'torche')
+          continue
+        }
+        // la garnison fait une sortie : on ne lui tourne pas le dos pour gratter une pierre
+        const sorti = f.type === 'belier' ? null : plusProche(f, auSol.filter((d) => d.etat !== 'mort' && metres(geo, d, f) <= CONTACT))
+        if (sorti) {
+          if (now < f.nextHit) continue
+          f.nextHit = now + CADENCE_MELEE
+          frapper(b, sorti, f.atk * multDegats(f) * multRecus(sorti), now, f.id, armeDe(f))
+          continue
+        }
+        const loin = (): boolean => auCentre(geo, f) - RAYON_METRES > (f.type === 'belier' ? 4.4 : AU_PIED + 1.3)
+        if (loin()) {
+          // trop loin pour toucher la pierre : il avance, ou attend qu'une place se libère
+          if (aller(f, f.tx, f.ty, elan(f)) && f.type !== 'belier') {
+            const k = rangLibre(f)
+            if (k >= 0) {
+              const p = posteSiege(geo, k, sect.angle)
+              f.place = k
+              f.tx = p.x
+              f.ty = p.y
+            }
+          }
+          if (!loin()) f.enPlace = now
+          continue
+        }
+        if (now >= f.nextHit && now >= (f.enPlace ?? 0) + ARMEMENT) {
           f.nextHit = now + CADENCE_MUR
-          // un héros adossé au pan encaisse sa part des coups de bélier
-          const abri = now < (sect.abriJusqua ?? 0) ? 1 - (sect.abriPart ?? 0) : 1
-          sect.hp -= statsDe(f.type).wallDps * multDegats(f) * abri
+          entamer(iSect, statsDe(f.type).wallDps * multDegats(f), f.id, armeDe(f))
           if (hasard() < 0.22 && b.effects.length < 40) {
             b.effects.push({ id: uid('fx'), type: 'poussiere', x: f.x - 5, y: f.y - 7, until: now + 650 })
           }
-          if (sect.hp <= 0 && !sect.breche) {
-            sect.hp = 0
-            sect.breche = true
-            brecheOuverte = true
-            // `breche` global : vrai dès qu'UN secteur cède (les archers descendent)
-            b.breche = true
-            b.effects.push({ id: uid('fx'), type: 'breche', x: sect.x, y: sect.y, until: now + 4000 })
-          }
         }
         continue
       }
-      // mêlée : franchir la brèche de son secteur puis chercher un défenseur
-      const cible = choisirCible(f, defVivants)
-      if (!cible && ctx.cibles && ctx.cibles.length > 0) {
-        /*
-         * Plus personne pour les arrêter : ils s'en prennent aux bâtiments.
-         * Le cœur est visé en dernier — les assaillants pillent ce qui est à
-         * portée avant de s'attaquer au Palladion, ce qui laisse au joueur le
-         * temps d'une contre-attaque plutôt qu'une défaite immédiate.
-         */
-        const libres = ctx.cibles.filter((c) => c.hp > 0 && (!c.coeur || ctx.cibles!.every((o) => o.coeur || o.hp <= 0)))
-        const bat = libres.length > 0 ? libres : ctx.cibles.filter((c) => c.hp > 0)
-        let proche = bat[0]
-        let bd = Infinity
-        for (const c of bat) {
-          const ux = c.x - f.x
-          const uy = c.y - f.y
-          const d = Math.sqrt(ux * ux + uy * uy)
-          if (d < bd) {
-            bd = d
-            proche = c
-          }
+      // ── dans la place
+      if (f.type === 'belier') {
+        // une machine ne court pas après les hommes : elle va donner du front contre les murs
+        if (!demolir(f)) {
+          f.tx = geo.place.x
+          f.ty = geo.place.y
+          aller(f, f.tx, f.ty)
         }
-        if (proche) {
-          f.tx = proche.x
-          f.ty = proche.y
-          if (bd > 26) {
-            versCible(f, pas(f))
-          } else if (now >= f.nextHit) {
-            f.nextHit = now + CADENCE_MELEE
-            proche.hp = Math.max(0, proche.hp - DPS_BATIMENT * (CADENCE_MELEE / 1000) * multDegats(f))
-            if (b.effects.length < 40) {
-              b.effects.push({ id: uid('fx'), type: 'poussiere', x: proche.x, y: proche.y - 8, until: now + 700 })
-            }
-          }
+        continue
+      }
+      if (tireur) {
+        if (rompre(f, auSol)) {
+          quitterToit(f)
           continue
         }
-      }
-      if (!cible) {
-        // plus de défenseurs : cap sur la place (pillage)
-        f.tx = geo.place.x
-        f.ty = geo.place.y
-        versCible(f, pas(f))
+        const portee = PORTEE_ARC_SOL * ciel.portee * (f.type === 'frondeur' ? PORTEE_FRONDE : 1) * tirDe(f).portee
+        const debout = defVivants.filter((d) => d.etat !== 'mort')
+        const vus = debout.filter((d) => dist(f, d) <= portee)
+        const cible = tirDe(f).masse ? plusMasse(vus) : plusProche(f, vus)
+        if (cible) {
+          quitterToit(f)
+          f.cibleId = cible.id
+          f.tx = f.x
+          f.ty = f.y
+          if (now >= f.nextHit) decocher(f, cible, trait(f), balle(f))
+          continue
+        }
+        f.cibleId = undefined
+        const loin = plusProche(f, debout)
+        if (!loin && incendier(f)) continue
+        const but = loin ?? geo.place
+        f.tx = but.x
+        f.ty = but.y
+        aller(f, f.tx, f.ty)
         continue
       }
-      approcher(f, cible)
-      if (dist(f, cible) > CONTACT + 1) {
-        versCible(f, pas(f))
-      } else if (now >= f.nextHit) {
-        f.nextHit = now + CADENCE_MELEE
-        frapper(b, cible, f.atk * multDegats(f) * multRecus(cible), now)
+      /*
+       * Au pied d'un toit, il ne se retourne que pour qui l'approche. Sinon tout défenseur
+       * est bon à prendre, ceux des créneaux compris : ils tirent dans le dos, on monte les
+       * chercher, et ils descendent. Les laisser là-haut avait doublé la valeur d'une
+       * garnison d'archers, que plus personne n'inquiétait.
+       */
+      const aupres = toitDe(f) ? auSol.filter((d) => d.etat !== 'mort' && metres(geo, d, f) < 5) : defVivants
+      const cible = choisirCible(geo, f, aupres, presses, !cibles.some((c) => c.hp > 0 && !c.coeur))
+      if (cible) {
+        quitterToit(f)
+        croiser(f, cible)
+        continue
       }
+      if (demolir(f)) continue
+      const reste = choisirCible(geo, f, defVivants, presses)
+      if (reste) {
+        croiser(f, reste)
+        continue
+      }
+      // plus de défenseurs : cap sur la place (pillage)
+      f.enPlace = undefined
+      f.tx = geo.place.x
+      f.ty = geo.place.y
+      aller(f, f.tx, f.ty, elan(f))
       continue
     }
 
     // ── Défenseurs ──
     // tout ce qui tire depuis le rempart : archers et frondeurs. La fronde porte
     // moins loin, ce qui est la contrepartie de son prix - aucun bronze
-    if (f.type === 'archer' || f.type === 'frondeur') {
+    if (estTireur(f.type)) {
       const surMur = f.etat === 'siege'
       const portePlusCourt = f.type === 'frondeur' ? PORTEE_FRONDE : 1
-      // un tireur ne quitte le rempart que si SON pan de mur est tombé
-      if (surMur && secteurProche(b, f).breche) {
+      // un tireur ne quitte le rempart que si SON pan de mur est tombé, ou si l'on est au pied à l'attendre
+      if (surMur && (secteurProche(b, f).breche || atkVivants.some((a) => a.cibleId === f.id && a.etat === 'melee' && !estTireur(a.type) && metres(geo, a, f) < DESCENTE))) {
         f.etat = 'melee'
         f.tx = geo.ralliement.x + (hasard() - 0.5) * 40
         f.ty = geo.ralliement.y + (hasard() - 0.5) * 40
-        f.atk *= 0.6
+        f.atk *= DESCENDU
       }
-      if (f.etat === 'melee') versCible(f, dt)
+      if (f.etat === 'melee') {
+        if (rompre(f, atkVivants)) continue
+        aller(f, f.tx, f.ty)
+      }
       if (now >= f.nextHit) {
         // par la brume ou sous la pluie, on ne voit ni ne porte aussi loin ;
         // en cloche, on tire par-dessus tout et l'on porte moitié plus loin
-        const portee = (surMur ? PORTEE_ARC_MUR : PORTEE_ARC_SOL) * ciel.portee * portePlusCourt * tir.portee
-        let cibles = atkVivants.filter((a) => dist(f, a) <= portee)
+        const portee = (surMur ? PORTEE_ARC_MUR : PORTEE_ARC_SOL) * ciel.portee * portePlusCourt * tirDe(f).portee
+        let vus = atkVivants.filter((a) => dist(f, a) <= portee)
         /*
          * Un tireur affecté à un pan ne gaspille pas ses flèches sur l'autre bout
          * de la plaine : il couvre SON secteur, et ne regarde ailleurs que s'il
@@ -1422,28 +1867,12 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
         const monSecteur = secteurAssigne(f)
         if (monSecteur) {
           const i = b.secteurs.indexOf(monSecteur)
-          const sien = cibles.filter((a) => (a.secteur ?? 0) === i)
-          if (sien.length > 0) cibles = sien
+          const sien = vus.filter((a) => (a.secteur ?? 0) === i)
+          if (sien.length > 0) vus = sien
         }
         // tir en cloche : on n'ajuste plus un homme, on arrose le plus gros tas
-        const cible = tir.masse ? plusMasse(cibles) : plusProche(f, cibles)
-        if (cible) {
-          f.nextHit = now + CADENCE_ARC
-          const d = dist(f, cible)
-          b.projectiles.push({
-            id: uid('p'),
-            x0: f.x,
-            y0: f.y - 9,
-            x1: cible.x,
-            y1: cible.y - 6,
-            start: now,
-            dur: Math.max(260, (d / VITESSE_FLECHE) * 1000),
-            targetId: cible.id,
-            // corde détendue par la pluie, ou flèche qui retombe de haut : elle
-            // arrive dans les deux cas, mais mollement
-            dmg: f.atk * multDegats(f) * ciel.tir * tir.degats,
-          })
-        }
+        const cible = tirDe(f).masse ? plusMasse(vus) : plusProche(f, vus)
+        if (cible) decocher(f, cible, trait(f) * (surMur && estDedans(geo, cible) ? TOITS : 1), balle(f))
       }
       continue
     }
@@ -1451,6 +1880,7 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
     // mêlée (lanciers, hoplites, peltastes) : ils courent au secteur enfoncé.
     // Tant que tout tient, ils patientent au ralliement ; dès qu'un pan cède,
     // ils s'y portent - c'est au joueur de compter sur eux pour boucher un trou.
+    const posture = f.camp === b.campJoueur ? ligne : EFFETS_LIGNE.tenir
     const dedans = atkVivants.filter((a) => a.etat === 'melee' && estDedans(geo, a))
     /*
      * « Charger » change la donne : la ligne ne reste plus à l'abri à attendre
@@ -1458,7 +1888,7 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
      * cognent. C'est le seul moyen de sauver un pan qui va tomber - et le plus
      * cher, car dehors, il n'y a plus de mur pour couvrir personne.
      */
-    const gibier = dedans.length > 0 ? dedans : ligne.sortie ? atkVivants : b.secteurs.some((s) => !s.breche) ? [] : atkVivants
+    const gibier = dedans.length > 0 ? dedans : posture.sortie ? atkVivants : b.secteurs.some((s) => !s.breche) ? [] : atkVivants
     /*
      * Un secteur assigné, c'est une garnison : ces hommes-là tiennent CE pan et
      * ne courent pas ailleurs, même si l'on s'égorge à l'autre bout de l'enceinte.
@@ -1468,24 +1898,27 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
     const secteur = secteurAssigne(f)
     const iSecteur = secteur ? b.secteurs.indexOf(secteur) : -1
     const menace = iSecteur >= 0 ? gibier.filter((a) => (a.secteur ?? 0) === iSecteur) : gibier
-    // où cet homme se tient quand il n'a personne à frapper
+    /*
+     * Où cet homme se tient quand il n'a personne à frapper : derrière la brèche. L'y
+     * poster dès que le pan menace a été essayé : la réserve y arrivait rangée, mais se
+     * faisait prendre une par une au débouché, et l'assaillant y gagnait trop.
+     */
     const trou = b.secteurs.find((s) => s.breche)
     const ancre = secteur
       ? entreeSecteur(geo, secteur.angle)
       : trou
         ? entreeSecteur(geo, trou.angle)
         : geo.ralliement
-    // mur de boucliers : on ne rompt pas la ligne pour courir après un homme
-    const aPortee = ligne.laisse > 0 ? menace.filter((a) => dist(a, ancre) <= ligne.laisse) : menace
+    // mur de boucliers : on ne rompt pas la ligne pour courir après un homme. Une machine
+    // restée sans escorte ne reviendra pas s'y briser : elle raserait la ville sous leurs yeux
+    const tenus = posture.laisse > 0 && menace.some((a) => a.type !== 'belier')
+    const aPortee = tenus ? menace.filter((a) => dist(a, ancre) <= posture.laisse) : menace
     /*
-     * Le peltaste, lui, choisit sa proie : il va d'abord aux TIREURS. C'est toute
-     * sa raison d'être - un javelot rattrape un archer, une lance de milice ne
-     * rattrape rien. Sans ce tri, il n'était qu'un lancier un peu plus cher.
-     */
-    /*
-     * Le peltaste va aux TIREURS. Le char, lui, va aux tireurs ET aux machines :
-     * un attelage qui fond sur un bélier avant qu'il ait cogné trois fois vaut
-     * mieux que dix lanciers qui l'atteignent quand le mur est déjà percé.
+     * Le peltaste va d'abord aux TIREURS : c'est toute sa raison d'être - un
+     * javelot rattrape un archer, une lance de milice ne rattrape rien. Le char,
+     * lui, va aux tireurs ET aux machines : un attelage qui fond sur un bélier
+     * avant qu'il ait cogné trois fois vaut mieux que dix lanciers qui l'atteignent
+     * quand le mur est déjà percé.
      */
     const proies =
       f.type === 'char'
@@ -1493,21 +1926,15 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
         : f.type === 'peltaste'
           ? aPortee.filter((a) => estTireur(a.type))
           : []
-    const tireurs = proies
-    const cible = choisirCible(f, tireurs.length > 0 ? tireurs : aPortee)
+    const cible = choisirCible(geo, f, proies.length > 0 ? proies : aPortee, presses)
     if (!cible) {
+      f.enPlace = undefined
       f.tx = ancre.x
       f.ty = ancre.y + (f.seed - 0.5) * 60
-      versCible(f, pas(f))
+      aller(f, f.tx, f.ty, elan(f))
       continue
     }
-    approcher(f, cible)
-    if (dist(f, cible) > CONTACT + 1) {
-      versCible(f, pas(f))
-    } else if (now >= f.nextHit) {
-      f.nextHit = now + CADENCE_MELEE
-      frapper(b, cible, f.atk * multDegats(f) * multRecus(cible), now)
-    }
+    croiser(f, cible)
   }
 
   /*
@@ -1516,6 +1943,10 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
    * le pan de la porte y laisse du sang, sans qu'on ait rien à ordonner — mais
    * seulement tant que ce pan tient, car un bastion sur une brèche ne surplombe
    * plus rien.
+   *
+   * On en jette des PIERRES, une par homme toutes les secondes et demie, chacun son
+   * tour. Ce fut un filet de six points par seconde, un quart à chaque battement : rien
+   * à voir, et de quoi noyer la liste des coups.
    */
   if (ouvrages?.bastion && b.secteurs.length > 0) {
     const porte = b.secteurs[0]
@@ -1523,7 +1954,8 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
       for (const f of atkVivants) {
         if (f.etat !== 'siege') continue
         if (Math.min(f.secteur ?? 0, b.secteurs.length - 1) !== 0) continue
-        frapper(b, f, 6 * dt, now)
+        const rang = (t: number): number => Math.floor((t - b.startedAt) / CADENCE_BASTION + f.seed)
+        if (rang(now) > rang(now - ctx.dt * 1000)) frapper(b, f, 6 * (CADENCE_BASTION / 1000) * ciel.vitesse, now, 'bastion', 'pierre')
       }
     }
   }
@@ -1531,7 +1963,7 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
   // ── Tours d'archers : chacune tire tant que SON pan de mur tient ──
   if (ctx.wallLevel > 0) {
     const enragees = enrage === 'defense' ? forceAtk : 1
-    for (const t of b.toursDef) {
+    for (const [i, t] of b.toursDef.entries()) {
       if (now < t.nextHit) continue
       if (secteurProche(b, t).breche) continue
       // la grâce de Poséidon allonge le tir : la plaine se couvre de flèches
@@ -1551,6 +1983,8 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
         dur: Math.max(260, (d / VITESSE_FLECHE) * 1000),
         targetId: cible.id,
         dmg: TOUR_DMG * enragees * ciel.tir,
+        de: `tour:${i}`,
+        sorte: 'trait',
       })
     }
   }
@@ -1573,7 +2007,7 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
     const dedans = atkVivants.filter(
       (a) => a.etat !== 'mort' && ((a.x - geo.cx) / geo.rx) ** 2 + ((a.y - geo.cy) / geo.ry) ** 2 <= 1,
     )
-    for (const poste of b.redouteDef) {
+    for (const [i, poste] of b.redouteDef.entries()) {
       if (now < poste.nextHit) continue
       const aPortee = dedans.filter((a) => dist(poste, a) <= REDOUTE_PORTEE * ciel.portee)
       const cible = plusProche(poste, aPortee)
@@ -1590,6 +2024,8 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
         dur: Math.max(160, (d / REDOUTE_VITESSE) * 1000),
         targetId: cible.id,
         dmg: poste.dmg * enragees * ciel.tir,
+        de: `redoute:${i}`,
+        sorte: 'trait',
       })
     }
   }
@@ -1598,9 +2034,18 @@ export function tickBataille(b: BattleState, ctx: TickBatailleCtx): TickBataille
   const restants = []
   for (const p of b.projectiles) {
     if (now - p.start >= p.dur) {
-      const cible = b.fighters.find((f) => f.id === p.targetId)
-      if (cible && cible.etat !== 'mort') {
-        frapper(b, cible, p.dmg * multRecus(cible), now)
+      const [de, sorte] = [p.de ?? '', p.sorte ?? 'trait']
+      if (p.targetId.startsWith('pan:')) entamer(+p.targetId.slice(4), p.dmg, de, sorte)
+      else if (p.targetId.startsWith('bat:')) {
+        const c = cibles.find((o) => o.hp > 0 && p.targetId === `bat:${o.id}`)
+        if (c) abimer(c, p.dmg, de, sorte, c.x, c.y)
+      } else {
+        const cible = b.fighters.find((f) => f.id === p.targetId)
+        if (cible && cible.etat !== 'mort') {
+          // de la plaine, on ne voit d'un homme au créneau que le casque
+          const abri = cible.camp === 'defense' && cible.etat === 'siege' ? CRENEAU : 1
+          frapper(b, cible, p.dmg * abri * multRecus(cible), now, de, sorte)
+        }
       }
     } else {
       restants.push(p)
@@ -1701,7 +2146,9 @@ export function foudreDeZeus(b: BattleState, now: number, force = 1, palier = 2)
   const epicentre = trou ?? b.geo.porte
   const cibles = lesPlusProches(vivants(b, campEnnemi), epicentre, 6)
   for (const c of cibles) {
-    c.hp -= (120 * force) / Math.max(1, cibles.length)
+    const dmg = (120 * force) / Math.max(1, cibles.length)
+    c.hp -= dmg
+    noter(b, now, 'dieu:zeus', c.id, dmg, 'divin', c.hp <= 0)
     if (c.hp <= 0 && c.etat !== 'mort') {
       c.etat = 'mort'
       c.mortAt = now
@@ -1729,6 +2176,11 @@ export function marqueDivine(b: BattleState, now: number, dieu: GodId, palier: n
 
 // ── Capacités de héros résolues sur le champ de bataille ─────────────────────
 
+/** l'homme qui porte ce nom sur le terrain, ou le nom seul s'il n'y est pas descendu */
+function porteurDe(b: BattleState, heros: string): string {
+  return b.fighters.find((f) => f.heros === heros && f.camp === b.campJoueur && f.etat !== 'mort')?.id ?? `heros:${heros}`
+}
+
 /**
  * Fureur du Pélide : un seul homme fauche une ligne entière. Les dégâts sont
  * répartis sur les ennemis massés autour du pan le plus chaud.
@@ -1738,8 +2190,11 @@ export function fureurHeros(b: BattleState, now: number, degats: number, heros: 
   const s = secteurChaud(b)
   const epicentre = s ?? b.geo.porte
   const cibles = lesPlusProches(vivants(b, campEnnemi), epicentre, 8)
+  const de = porteurDe(b, heros)
   for (const c of cibles) {
-    c.hp -= degats / Math.max(1, cibles.length)
+    const dmg = degats / Math.max(1, cibles.length)
+    c.hp -= dmg
+    noter(b, now, de, c.id, dmg, 'lame', c.hp <= 0)
     if (c.hp <= 0 && c.etat !== 'mort') {
       c.etat = 'mort'
       c.mortAt = now
@@ -1757,6 +2212,7 @@ export function abattreChef(b: BattleState, now: number, heros: string): string 
   if (pool.length === 0) return null
   let cible = pool[0]
   for (const f of pool) if (f.maxHp > cible.maxHp) cible = f
+  noter(b, now, porteurDe(b, heros), cible.id, cible.hp, 'lame', true)
   cible.hp = 0
   cible.etat = 'mort'
   cible.mortAt = now
@@ -1820,11 +2276,11 @@ export function sonnerRetraite(b: BattleState): void {
 /** au-delà, on rend la main sans verdict : douze minutes de jeu, largement de quoi finir */
 export const MAX_BATTEMENTS = 3000
 /**
- * Au bout de trois minutes de bataille, la colonne rompt le contact.
+ * Passé ce délai, la colonne rompt le contact.
  *
  * On REPREND la constante des expéditions plutôt que d'en recopier le nombre :
  * c'est le même délai que celui que le store applique à une colonne partie au
- * loin, et deux 180 000 écrits à deux endroits finissent par se séparer le jour
+ * loin, et deux nombres écrits à deux endroits finissent par se séparer le jour
  * où l'un des deux est réglé. Le jour venu, un raid rejoué sonnerait la retraite
  * à un autre battement que le raid joué, et la vérification refuserait un
  * rapport honnête. `expeditions.ts` ne dépend que de `data`, `heros` et `types` :

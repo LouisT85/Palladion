@@ -42,8 +42,12 @@ export const RAID_COOLDOWN_MS = 8 * 60_000
 export const BUTIN_REPETE = 0.4
 /** effectif maximal d'une expédition */
 export const MAX_TROUPES = 20
-/** durée maximale d'un assaut avant retraite forcée */
-export const EXPEDITION_TIMEOUT_MS = 180_000
+/**
+ * Durée maximale d'un assaut avant retraite forcée. Trois minutes, tant que les hommes
+ * couraient deux fois plus vite que leur image ; les raids durent un cinquième de plus
+ * depuis qu'ils vont à leur pas, et la borne a suivi : on ne rappelle pas une colonne qui gagne.
+ */
+export const EXPEDITION_TIMEOUT_MS = 220_000
 /** un village pillé renforce sa garnison : +25 % par pillage encaissé, plafonné */
 export const RENFORT_PAR_PILLAGE = 0.25
 export const RENFORT_MAX = 1.75

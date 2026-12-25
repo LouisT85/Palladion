@@ -40,6 +40,7 @@ import { exercer, rangsDExercice } from './exercice'
 import { dansLeCadre, monter, PAS_DE_RONDE, type Logis } from './releve'
 import { Allees, Battant, PIECES_SEUIL, porteCaserne, portesMaisons, taillerSeuil, type Porte } from './seuils'
 import { File12 } from './file'
+import { identite, quiPorte, signer, troupe } from './individus'
 import { greve } from './greve'
 import { Moteur, type Ambiance, type Camera, type Particule } from './moteur'
 import type { Cible } from './paroles'
@@ -86,6 +87,9 @@ interface Passant {
 }
 
 const TUNIQUES = ['#c2ad86', '#97503c', '#5a7488', '#b08f4a', '#6f7a54', '#cfc4aa', '#7a5a68', '#8f6a4a'].map((c) => hex(c).map((v) => v / 255))
+/** la garde des tours, et celle du chemin de ronde : chacun la même mine à chaque image */
+const VIGIES = troupe(BLEU, 16, 0.11)
+const RONDIERS = troupe(BLEU, 48, 0.31)
 // la rue de la forge s'arrête avant l'atelier, celle du temple au pied des marches : les badauds n'en bouchent pas l'entrée
 const VILLE = T.ROUTES.slice(1, 6).map((r, i) => (i === 2 ? [...r.slice(0, -1), [11.4, -10] as [number, number]] : i === 3 ? [[-3.3, -3.15] as [number, number], ...r.slice(1, -1)] : i === 4 ? [...r.slice(0, -1), [0.2, 19.2] as [number, number]] : r)).concat([T.ROUTES[0].slice(3)])
 
@@ -551,7 +555,8 @@ export class Scene3D {
       const g = G.genreDe(v.nom, age >= AGE_ANCIEN ? 'ancien' : age >= AGE_ADULTE ? 'adulte' : 'enfant', h)
       // on ne manie pas la pioche en manteau de cérémonie
       const modele = v.poste && g === 'citoyen' ? 'civil2' : v.poste && g === 'drape' ? 'femme' : g
-      this.traits.set(v.id, { modele, k: age >= AGE_ADULTE ? 0.95 + (h % 7) * 0.017 : 0.54 + (age / AGE_ADULTE) * 0.36 })
+      const teinte = this.tunique(v.id)
+      this.traits.set(v.id, { modele, teinte, outil: signer([1, 1, 1], quiPorte(teinte)), k: age >= AGE_ADULTE ? 0.95 + (h % 7) * 0.017 : 0.54 + (age / AGE_ADULTE) * 0.36 })
       if (v.poste) {
         const i = (rang[v.poste] = (rang[v.poste] ?? -1) + 1)
         const d = this.casse.deserte(v.poste) ? undefined : this.decors[v.poste]
@@ -601,7 +606,7 @@ export class Scene3D {
     return arpenter(b, n, () => (b === 'remparts' ? new Maillage() : this.cles[b]?.startsWith(`${n}/`) ? this.decors[b]!.m : (this.casse.futur(b, n) ?? batir(b, n, saison)).m))
   }
   /** ce que l'âge et le hasard donnent d'allure à chacun */
-  private traits = new Map<string, { modele: G.Genre; k: number }>()
+  private traits = new Map<string, { modele: G.Genre; k: number; teinte: number[]; outil: number[] }>()
   private graine(id: string): number {
     let h = 7
     for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0
@@ -610,7 +615,7 @@ export class Scene3D {
   /** `corps` est le geste, `chute` l'engagement et le regard (voir `enPaix`) ; `pas` compte les radians de foulée déjà faits */
   private habitant(id: string, x: number, y: number, z: number, lacet: number, pas: number, marche = 0, corps = 0, chute = 0): void {
     const t = this.traits.get(id)
-    this.files[t?.modele ?? 'civil'].mettre(x, y, z, lacet, this.tunique(id), t?.k ?? 1, (pas - this.t * cadence(marche)) % TAU, marche, corps, chute)
+    this.files[t?.modele ?? 'civil'].mettre(x, y, z, lacet, t?.teinte ?? this.tunique(id), t?.k ?? 1, (pas - this.t * cadence(marche)) % TAU, marche, corps, chute)
   }
   /** les pieds de ceux qui vont librement : la foulée se compte sur le sol vraiment parcouru, rien ne glisse */
   private pieds = new Map<string, { x: number; z: number; v: number; pas: number }>()
@@ -648,9 +653,10 @@ export class Scene3D {
     const i = Math.floor(this.R() * route.length)
     return { id, route, i, sens: 1, x: x ?? route[i][0] + (this.R() - 0.5) * 1.8, z: z ?? route[i][1] + (this.R() - 0.5) * 1.8, dec: (this.R() - 0.5) * 2.2, v: 0.9 + this.R() * 0.7, lacet: 0, pause: this.R() * 3, ex: 0, ez: 0 }
   }
-  /** la même tunique toute sa vie, au poste comme dans la rue */
+  /** la même tunique, la même carrure et le même teint toute sa vie, au poste comme dans la rue ; l'âge blanchit par le modèle */
   private tunique(id: string): number[] {
-    return TUNIQUES[this.graine(id) % TUNIQUES.length]
+    const h = this.graine(id)
+    return signer(TUNIQUES[h % TUNIQUES.length], identite((h % 9973) / 9973, true))
   }
 
   /** ce avec quoi l'on peut agir d'ici, le plus proche des gens d'abord */
@@ -888,7 +894,7 @@ export class Scene3D {
         const marche = repos ? 0 : e.marche
         const corps = parle ? PARLER : nuit ? 0 : e.corps
         this.habitant(id, x, y, z, l, e.foulee, marche, corps, chute)
-        if (e.outil && !repos) this.files[`o-${e.outil}`].mettre(x, y, z, l, [1, 1, 1], this.traits.get(id)?.k ?? 1, (e.foulee - t * cadence(marche)) % TAU, marche, corps, chute)
+        if (e.outil && !repos) this.files[`o-${e.outil}`].mettre(x, y, z, l, this.traits.get(id)?.outil ?? [1, 1, 1], this.traits.get(id)?.k ?? 1, (e.foulee - t * cadence(marche)) % TAU, marche, corps, chute)
       }
       // la garnison : archers et sentinelles sur le rempart, le reste à l'exercice
       const n = s.buildings.remparts.level
@@ -911,7 +917,7 @@ export class Scene3D {
         const y = g.y - 1.4 * Math.max(0, 1 - Math.max(0, releve - 1 - i * 1.3) / 1.6)
         if (y < g.y - 1.35) continue
         this.soldats.set(id, { p: [x, y, z], unite: 'archer' })
-        F[selonDistance('archer', this.cam?.oeil ?? null, x, y, z)].mettre(x, y, z, this.parle === id ? Math.atan2(r.px - x, r.pz - z) : Math.PI / 2 - g.a + Math.sin(t * 0.25 + i * 2) * 0.7, BLEU, 1, i * 1.7)
+        F[selonDistance('archer', this.cam?.oeil ?? null, x, y, z)].mettre(x, y, z, this.parle === id ? Math.atan2(r.px - x, r.pz - z) : Math.PI / 2 - g.a + Math.sin(t * 0.25 + i * 2) * 0.7, VIGIES[i % VIGIES.length], 1, i * 1.7)
       }
       for (let i = 0; i < surMur - enTour; i++) {
         let a = 0.22 + ((i + 0.5) / (surMur - enTour)) * 5.84
@@ -929,7 +935,7 @@ export class Scene3D {
         const marche = m.marche ? foulee(PAS_DE_RONDE) : 0
         const phase = m.marche ? (m.chemin / (PAR_RADIAN * marche) - t * cadence(marche)) % TAU : i
         this.soldats.set(`g${i}`, { p: [Math.cos(a) * r, RONDE[n], Math.sin(a) * r], unite: lance ? 'lancier' : 'archer' })
-        F[selonDistance(lance ? 'soldat' : 'archer', this.cam?.oeil ?? null, Math.cos(a) * r, RONDE[n], Math.sin(a) * r)].mettre(Math.cos(a) * r, RONDE[n], Math.sin(a) * r, this.parle === `g${i}` ? Math.atan2(this.regard.px - Math.cos(a) * r, this.regard.pz - Math.sin(a) * r) : m.lacet, BLEU, 1, phase, marche)
+        F[selonDistance(lance ? 'soldat' : 'archer', this.cam?.oeil ?? null, Math.cos(a) * r, RONDE[n], Math.sin(a) * r)].mettre(Math.cos(a) * r, RONDE[n], Math.sin(a) * r, this.parle === `g${i}` ? Math.atan2(this.regard.px - Math.cos(a) * r, this.regard.pz - Math.sin(a) * r) : m.lacet, RONDIERS[i % RONDIERS.length], 1, phase, marche)
       }
       this.bataille.reconnaitre(n, s.tours)
       if (!suite) this.bataille.veiller(dt)

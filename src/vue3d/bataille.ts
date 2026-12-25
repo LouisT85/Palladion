@@ -14,6 +14,7 @@ import { CAISSE, COMBAT, DEPOUILLES, ECHELLE, selonDistance } from './engins'
 import type { Defense } from './defense'
 import { File12 } from './file'
 import { Front } from './front'
+import { anonyme, identite, signer } from './individus'
 import { hex } from './maillage'
 import { borne, lisse, mix, type V3 } from './maths'
 import * as T from './terrain'
@@ -736,7 +737,7 @@ export class Bataille {
     const [lx, lz] = [x - this.L.cx, z - this.L.cz]
     const lacet = att ? Math.atan2(-lx, -lz) : Math.atan2(lx, lz)
     return {
-      f, vu: 0, modele, teinte: t, taille: f.heros ? 1.3 : (f.type === 'mercenaire' ? 1.14 : 1.05) + (((f.seed * 13.7) % 1) - 0.5) * 0.08,
+      f, vu: 0, modele, teinte: f.heros ? t : signer(t, identite(f.seed)), taille: f.heros ? 1.3 : (f.type === 'mercenaire' ? 1.14 : 1.05) + (((f.seed * 13.7) % 1) - 0.5) * 0.08,
       rayon: f.type === 'belier' ? 0 : f.type === 'char' ? 0.8 : f.heros ? 0.55 : 0.41,
       ax: x, az: z, bx: x, bz: z, u: 1, fx: f.x, fy: f.y, mx: x, mz: z, gx: x, gz: z, ex: 0, ez: 0, serreX: 0, serreZ: 0, wx: x, wz: z, direct: true, allure: 2, va: false,
       x, y: 0, z, vx: 0, vz: 0, px: x, pz: z, sol: 0, solX: 1e9, solZ: 0, vy: 0,
@@ -2512,7 +2513,7 @@ export class Bataille {
   /** les flèches qu'il porte, dessinées avec ses propres gestes ; au loin, elles ne se verraient pas */
   private herisser(l: Suivi, oeil: V3 | null, x: number, y: number, z: number, t: readonly number[], k: number, phase: number, marche: number, g: number, chute: number): void {
     if (oeil && (oeil[0] - x) ** 2 + (oeil[1] - y) ** 2 + (oeil[2] - z) ** 2 > 30 * 30) return
-    // le même rouge que lui, sans quoi il n'aurait pas la même graine, ni la même pose
+    // la même teinte que lui, qui il est compris : sans quoi il n'aurait pas la même graine, ni la même pose, ni la même carrure
     const q = this.hampe
     q[0] = (t[0] % 4) + 16 * l.fiches
     q[1] = t[1]
@@ -2615,7 +2616,7 @@ export class Bataille {
       const u = mort ? borne((l.mort - i * 0.09) / 0.55, 0, 1) : 0
       const ph = (l.foulee + i * 1.9 - t * 7.5 * (0.4 + l.marche)) % TAU
       const [px, pz] = [l.x + c * x + s * z, l.z - s * x + c * z]
-      F.civil.mettre(px, porte ? this.L.hauteur(px, pz, n) : y, pz, l.lacet, l.f.camp === this.nous ? (i % 3 ? BLEU : OLIVE) : i % 3 ? BRUN : ROUGE, (0.98 + (i % 3) * 0.03) * k, u > 0 ? 0 : ph, u > 0 ? 0 : l.marche, u > 0 ? 0 : COMBAT.POUSSER, u > 0 ? (i % 4) * 2 + u * u : 0)
+      F.civil.mettre(px, porte ? this.L.hauteur(px, pz, n) : y, pz, l.lacet, signer(l.f.camp === this.nous ? (i % 3 ? BLEU : OLIVE) : i % 3 ? BRUN : ROUGE, anonyme(i, l.f.seed)), (0.98 + (i % 3) * 0.03) * k, u > 0 ? 0 : ph, u > 0 ? 0 : l.marche, u > 0 ? 0 : COMBAT.POUSSER, u > 0 ? (i % 4) * 2 + u * u : 0)
     }
   }
 

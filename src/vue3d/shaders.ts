@@ -1,5 +1,6 @@
 import { COTE } from './carreaux'
 import { DEPLACEMENT_LU } from './animation'
+import { PARURE } from './individus'
 import { CASES } from './lueurs'
 import { ENTREES_FINES } from './flux'
 import { ETENDUE, GLSL_COUCHES } from './matieres'
@@ -253,17 +254,18 @@ float ras(float y){ for(int i=0;i<4;i++){ vec4 q=uPans[i]; if(q.y<=0.) break; //
   return y; }
 `
 
-const vsScene = (placer: string) => /* glsl */ `#version 300 es
+const vsScene = (placer: string, parure = '') => /* glsl */ `#version 300 es
 precision highp float;
 uniform mat4 uVP; uniform vec3 uOeil;
 uniform vec3 uFondu;               // l'arbre change de modèle entre ces deux distances de l'œil ; 1 : il s'en va, -1 : il vient, 0 : il n'en a qu'un
 ${placer}
 ${APPUI}
+${parure}
 out vec3 vP; out vec3 vN; out vec4 vC; out vec2 vUv; out vec3 vTeinte; flat out int vMat; flat out int vFil; flat out int vBeni; out float vPh; flat out float vFondu; out vec2 vRive; flat out int vLot;
 void main(){ deballer(); { uvec2 e=uvec2(oNor>>24,oNor>>26)&3u; vRive=mix(vec2(e)-1.,vec2(.5),equal(e,uvec2(0u))); vLot=int(oNor>>28); } // voir RIVE
   float loin=clamp((length(uOeil-iPos.xyz)-uFondu.x)/max(uFondu.y-uFondu.x,.01),0.,1.); vFondu=uFondu.z==0.?0.:uFondu.z>0.?loin:1.-loin;
   vec3 P,N; placer(P,N); P.y=ras(P.y);
-  vP=P; vN=N; vC=aCol; vUv=aUv; vMat=int(aMat.x+.5); vFil=int(aMat.z+.5); vBeni=int(iCol.r*.25); vTeinte=vec3(mod(iCol.r,4.),iCol.gb); vPh=iAnim.x;
+  vP=P; vN=N; vC=aCol; vUv=aUv; vMat=int(aMat.x+.5); vFil=int(aMat.z+.5); vBeni=int(iCol.r*.25); vTeinte=vec3(mod(iCol.rg,4.),iCol.b); vPh=iAnim.x;${parure && '\n  { vec4 c=vC; vec3 t=vTeinte; parer(c,t); vC=c; vTeinte=t; }'}
   gl_Position=enLair()?vec4(0.,0.,9.,1.):uVP*vec4(P,1.);
 }`
 
@@ -279,7 +281,7 @@ export const VS_SCENE = vsScene(PLACER_FIXE)
 export const VS_OMBRE = vsOmbre(PLACER_FIXE)
 /** la même ombre, tirée d'un flux quatre fois plus léger : voir flux.ts */
 export const VS_OMBRE_FINE = vsOmbre(ENTREES_FINES + POSER_FIXE)
-export const VS_GENS = vsScene(DEPLACEMENT_LU)
+export const VS_GENS = vsScene(DEPLACEMENT_LU, PARURE)
 export const VS_OMBRE_GENS = vsOmbre(DEPLACEMENT_LU)
 
 /**

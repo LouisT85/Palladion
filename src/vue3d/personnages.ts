@@ -1,5 +1,6 @@
 import { type Allure } from '../game/allure'
 import { SQUELETTE } from './animation'
+import { reconnaitre } from './individus'
 import { C, hex, MAT, Maillage, OS, PAS, type Teinte } from './maillage'
 import { borne, cross, lisse, mix, norm, sub, type V3 } from './maths'
 
@@ -42,6 +43,7 @@ export function lisser(m: Maillage): void {
   for (let i = 0; i < m.n; i++) {
     const o = i * PAS
     const k = b[o + 19]
+    if (b[o + 28] === MAT.UNI) b[o + 19] = 0
     if (b[o + 28] !== MAT.TEINTE || !k) continue
     if (k < TRAME.PROPRE) b[o + 17] = b[o + 18] = b[o + 16]
     else b[o + 28] = MAT.TISSU
@@ -1182,8 +1184,11 @@ function corps(h: Habit): Maillage {
   // la tête, et ce qui s'y pose
   const de = m.n
   const k = tete(m, v, peau, poil, h.coiffure === 'rase' || (casqueMis && h.coiffure !== 'long'))
+  const crin = m.n
   chevelure(m, k, h.coiffure, poil, v, casqueMis)
   pilosite(m, k, h.barbe, poil, v.age)
+  reconnaitre(m, de, crin)
+  reconnaitre(m, crin, m.n, poil)
   const gros = casqueMis || h.coiffure === 'rase' ? 0.0015 : h.coiffure === 'boucles' ? 0.0175 : h.coiffure === 'long' ? 0.013 : h.coiffure === 'chignon' ? 0.01 : 0.0125
   if (h.parure === 'laurier') laurier(m, k, gros)
   if (h.parure === 'bandeau') bandeau(m, k, gros, v.enfant || v.femme ? (h.second ?? C.rouge) : C.or, v.femme || v.enfant ? MAT.UNI : MAT.BRONZE)
@@ -1207,6 +1212,7 @@ function corps(h: Habit): Maillage {
   }
 
   // la peau : ce que l'étoffe couvre n'est pas taillé
+  const nue = m.n
   m.os = OS.TRONC
   const bas = mise === 'exomide' ? 0.72 : 0.925
   const S = buste(c)
@@ -1219,6 +1225,7 @@ function corps(h: Habit): Maillage {
   const manche = mise === 'peplos' ? [1, 1] : mise === 'exomide' ? [0.93, 1] : mise === 'chiton' || (long && v.femme) ? [0.82, 0.82] : [0.87, 0.87]
   bras(m, c, peau, (s) => manche[s > 0 ? 1 : 0])
   jambes(m, c, peau, long ? 0.24 : 0.47, mise === 'armure' ? { mat: MAT.BRONZE, t: C.bronze } : null)
+  reconnaitre(m, nue, m.n)
 
   if (v.femme && fin > 0) {
     // un collier de perles de pâte de verre, et un jonc à chaque poignet

@@ -1,6 +1,7 @@
 import type { UnitId } from '../game/types'
 import { COMBAT, selonDistance } from './engins'
 import type { File12 } from './file'
+import { anonyme, signer } from './individus'
 import { borne, type V3 } from './maths'
 import type { Homme } from './releve'
 import type { Allees } from './seuils'
@@ -11,6 +12,8 @@ import type { Allees } from './seuils'
  * autres croisent la lance deux à deux, l'un portant le coup que l'autre pare.
  */
 const X0 = 19.4
+/** ce qui distingue ceux de la caserne de la garde des remparts, voir `anonyme` */
+const CASERNE = 0.53
 const RANGS = [5.1, 6.9, 3.3, 1.7]
 const COLONNES = 4
 const PAS = 2.5
@@ -77,7 +80,7 @@ export function exercer(n: number, heure: number, nuit: boolean, o: Terrain): vo
     const ecoute = o.parle === id
     o.soldats.set(id, { p: [x, 0, z], unite: 'hoplite' })
     const h = o.hommes?.[i]
-    o.files[selonDistance(h?.modele ?? (i === 0 || i % 3 === 2 ? 'veteran' : 'soldat'), o.oeil, x, 0, z)].mettre(x, 0, z, ecoute ? Math.atan2(o.chef.px - x, o.chef.pz - z) : lacet, h?.teinte ?? o.teinte, h?.taille ?? k, phase, ecoute ? 0 : marche, ecoute ? 0 : geste)
+    o.files[selonDistance(h?.modele ?? (i === 0 || i % 3 === 2 ? 'veteran' : 'soldat'), o.oeil, x, 0, z)].mettre(x, 0, z, ecoute ? Math.atan2(o.chef.px - x, o.chef.pz - z) : lacet, h?.teinte ?? signer(o.teinte, anonyme(i, CASERNE)), h?.taille ?? k, phase, ecoute ? 0 : marche, ecoute ? 0 : geste)
   }
   let i = 0
   if (chef) {
@@ -110,5 +113,5 @@ export function exercer(n: number, heure: number, nuit: boolean, o: Terrain): vo
       poser(i++, x + s * FACE, z, seul ? Math.PI : s ? -Math.PI / 2 : Math.PI / 2, g)
     }
   }
-  for (const q of o.allees?.sortants(heure) ?? []) o.files[selonDistance('soldat', o.oeil, q.x, 0, q.z)].mettre(q.x, 0, q.z, q.lacet, o.teinte, 1, q.phase, q.marche, 0)
+  for (const q of o.allees?.sortants(heure) ?? []) o.files[selonDistance('soldat', o.oeil, q.x, 0, q.z)].mettre(q.x, 0, q.z, q.lacet, signer(o.teinte, anonyme(q.i ?? 0, CASERNE)), 1, q.phase, q.marche, 0)
 }

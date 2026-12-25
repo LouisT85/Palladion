@@ -93,6 +93,8 @@ export class Battant {
 
 type Place = [number, number, number]
 interface Marche {
+  /** le rang de celui qui s'en va */
+  i?: number
   /** départ, points à suivre et longueur */
   t0: number
   r: number[]
@@ -105,6 +107,7 @@ export interface Pas {
   lacet: number
   marche: number
   phase: number
+  i?: number
 }
 /** au pas, dans la cour */
 const PAS = 1.5
@@ -151,7 +154,7 @@ export class Allees {
     for (let i = places.length; i < avant.length; i++) {
       // celui qui n'était pas encore sorti ne ressort pas
       if (this.ou(i, t)?.marche === 0) continue
-      this.partants.push(tracer([...ici[i], ...route(...ici[i], porte.x, porte.z), ...dedans], 0, t))
+      this.partants.push({ ...tracer([...ici[i], ...route(...ici[i], porte.x, porte.z), ...dedans], 0, t), i })
     }
     this.marches = suite
   }
@@ -166,7 +169,7 @@ export class Allees {
     return m ? m.t0 + m.long / PAS + 0.35 : -1e9
   }
   sortants(t: number): Pas[] {
-    return this.partants.map((m) => suivre(m, t))
+    return this.partants.map((m) => ({ ...suivre(m, t), i: m.i }))
   }
   /** quelqu'un est-il sur ce seuil, ou sur le point d'y être ? */
   passe(t: number, porte: Porte): boolean {

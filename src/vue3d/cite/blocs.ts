@@ -67,12 +67,14 @@ export function* concasser(m: Maillage): Generator<void, void> {
   const idx: number[] = []
   const pile: number[] = []
   for (let t = 0; t < m.idx.length; t += 3) {
+    if (t % 4500 === 0) yield
     pile.push(m.idx[t], m.idx[t + 1], m.idx[t + 2])
     while (pile.length) {
       const [k, j, i] = [pile.pop()!, pile.pop()!, pile.pop()!]
       const [ij, jk, ki] = [long(i, j), long(j, k), long(k, i)]
       const max = Math.max(ij, jk, ki)
-      if (max <= ARETE) idx.push(i, j, k)
+      // écrit ainsi, une cote qui ne serait pas un nombre s'arrête là au lieu de se couper sans fin
+      if (!(max > ARETE)) idx.push(i, j, k)
       else if (max === ij) {
         const d = milieu(i, j)
         pile.push(i, d, k, d, j, k)
@@ -84,7 +86,6 @@ export function* concasser(m: Maillage): Generator<void, void> {
         pile.push(k, d, j, d, i, j)
       }
     }
-    if (t % 9000 === 0) yield
   }
   // à chaque triangle son bloc ; un sommet que deux blocs se partagent se dédouble
   const pris = new Uint8Array(n)
@@ -113,7 +114,7 @@ export function* concasser(m: Maillage): Generator<void, void> {
         idx[k] = j
       }
     }
-    if (t % 9000 === 0) yield
+    if (t % 4500 === 0) yield
   }
   const o = m.tampon()
   for (let i = 0; i < m.n; i++) o[i * PAS + 29] = pris[i]

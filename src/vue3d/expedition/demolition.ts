@@ -320,7 +320,11 @@ export class Demolition {
   private *foyers(): Generator<[Suivi, readonly Foyer[], number]> {
     for (const q of this.suivis.values()) {
       if (q.torches.length) yield [q, couver(q.torches), 1]
-      if (q.etat && q.feu > 0.04 && (q.chute < CRAQUE || q.leve > 0.7)) yield [q, q.etat.foyers, q.feu]
+      if (!q.etat || q.feu <= 0.04) continue
+      const u = q.chute - CRAQUE
+      // elles tombent avec ce qui brûle, et la poussière les étouffe ; la ruine sortie de terre a les siennes
+      if (u <= 0 || (q.montre === RUINE && q.leve > 0.7)) yield [q, q.etat.foyers, q.feu]
+      else if (q.montre !== RUINE) yield [q, q.etat.foyers.map(([x, y, z, h]): Quad => [x, y - 4.9 * u * u, z, h * (1 - u / VOILE)]), q.feu]
     }
   }
   /** les flammes, une par foyer */
@@ -334,7 +338,8 @@ export class Demolition {
       lumieres.push(...d.feux)
       fumees.push(...d.fumees)
     }
-    for (const [, l, feu] of this.foyers()) for (const [x, y, z, h] of l) lumieres.push([x, y + h * 0.5, z, (1.4 + h * 1.5) * feu])
+    // une lueur pour deux flammes : toutes, elles blanchiraient la paroi, et le compte des feux est tenu
+    for (const [, l, feu] of this.foyers()) for (let i = 0; i < l.length; i += 2) lumieres.push([l[i][0], l[i][1] + l[i][3] * 0.5, l[i][2], (1.4 + l[i][3] * 1.5) * feu])
     // les trois plus grands feux se voient de toute la plaine ; les autres fument à leur mesure
     const grands = [...this.suivis.values()].filter((q) => q.feu > 0.45 && q.montre >= 2).sort((a, b) => b.feu * b.p.r - a.feu * a.p.r).slice(0, 3)
     for (const q of this.suivis.values()) {

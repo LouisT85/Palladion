@@ -194,16 +194,21 @@ function gagner(e: Abime, p: Piece, n: Palier): Etat['foyers'] {
   const l = e.foyers.slice(0, n === 2 ? 1 : 3)
   const o = e.m.tampon()
   const f = new Float32Array(o.buffer, o.byteOffset, e.m.n * (PAS / 4))
-  const c: V3[] = []
-  for (let i = 0; i < e.m.n; i += 2) {
+  const paille: V3[] = []
+  const bois: V3[] = []
+  // par la liste des triangles : un sommet qui ne sert plus à aucun flamberait dans le vide
+  for (let t = 0; t < e.m.idx.length; t += 4) {
+    const i = e.m.idx[t]
     const k = i * PAS
     const mat = o[k + 28]
     if (mat !== MAT.CHAUME && mat !== MAT.TISSU && mat !== MAT.BOIS) continue
     const [x, y, z] = [f[i * 8], f[i * 8 + 1], f[i * 8 + 2]]
     // de la suie, au-dessus de la tête, au bord d'une plaie
     if (y < Math.max(1, p.h * 0.3) || o[k + 16] + o[k + 17] + o[k + 18] > 200) continue
-    if (e.impacts.some((q) => Math.hypot(q[0] - x, q[1] - y, q[2] - z) < q[3] * 1.25 + 0.2)) c.push([x, y, z])
+    if (e.impacts.some((q) => Math.hypot(q[0] - x, q[1] - y, q[2] - z) < q[3] * 1.25 + 0.2)) (mat === MAT.BOIS ? bois : paille).push([x, y, z])
   }
+  // une perche nue ne flambe pas à sa pointe tant qu'il reste de la toile ou du chaume
+  const c = paille.length ? paille : bois
   for (let i = 0; i < (n === 2 ? 2 : 4); i++) {
     let [mieux, d]: [V3 | null, number] = [null, 0.8]
     for (const q of c) {

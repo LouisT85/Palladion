@@ -31,24 +31,17 @@ export function fouler(l: Uint8Array, vp: M4, b: Boite): void {
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) l[y * COTE + x] = 1
 }
 
-/** les carreaux notés, sauf ceux de `sauf`, en aussi peu de rectangles que l'on sait faire vite : x, y, puis x et y d'après la fin */
-export function assembler(l: Uint8Array, sauf?: Uint8Array): [number, number, number, number][] {
-  const r: [number, number, number, number][] = []
-  // ceux qui touchent la ligne d'avant : la même travée un cran plus bas les allonge
-  let ouverts: [number, number, number, number][] = []
+/** les carreaux notés, sauf ceux de `sauf`, un bit chacun et un entier par rangée, comme les lit VS_CARREAUX ; combien il y en a */
+export function aligner(l: Uint8Array, vers: Int32Array, sauf?: Uint8Array): number {
+  let n = 0
   for (let y = 0; y < COTE; y++) {
-    const suite: typeof ouverts = []
-    for (let x = 0; x < COTE; x++) {
-      const pris = (k: number) => k < COTE && l[y * COTE + k] && !sauf?.[y * COTE + k]
-      if (!pris(x)) continue
-      const x0 = x
-      while (pris(x + 1)) x++
-      const q = ouverts.find((o) => o[0] === x0 && o[2] === x + 1)
-      if (q) q[3] = y + 1
-      else r.push([x0, y, x + 1, y + 1])
-      suite.push(q ?? r[r.length - 1])
-    }
-    ouverts = suite
+    let r = 0
+    for (let x = 0; x < COTE; x++)
+      if (l[y * COTE + x] && !sauf?.[y * COTE + x]) {
+        r |= 1 << x
+        n++
+      }
+    vers[y] = r
   }
-  return r
+  return n
 }

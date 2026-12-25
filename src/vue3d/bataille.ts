@@ -16,6 +16,7 @@ import { hex } from './maillage'
 import { borne, lisse, mix, type V3 } from './maths'
 import * as T from './terrain'
 import type { Divin } from './divin'
+import { Vies, type Vivant } from './vies'
 import { PAS_DE_RONDE, tourProche, type Homme, type Logis } from './releve'
 import { cadence, foulee } from './travail'
 
@@ -383,6 +384,44 @@ export class Bataille {
     return l ? [l.x, l.y, l.z] : null
   }
 
+  // ═══ JAUGES, VERSION MINIMALE : à remplacer par celle de l'agent « gestes » ═══
+  /** ici chaque blessure se montre dès que le moteur la compte */
+  readonly vies = new Vies()
+  private vivant: Vivant = { id: '', camp: 'attaque', type: '', x: 0, y: 0, z: 0, haut: 0, mort: false };
+  *vivants(): Iterable<Vivant> {
+    const v = this.vivant
+    for (const l of this.suivis.values()) {
+      if (l.parti) continue
+      v.id = l.f.id
+      v.camp = l.f.camp
+      v.type = l.f.type
+      v.heros = l.f.heros
+      v.x = l.x
+      v.y = l.y
+      v.z = l.z
+      v.haut = l.modele === 'belier' ? 2.1 : l.modele === 'char' ? 1.75 : 1.3 * l.taille
+      v.mort = l.mort >= 0
+      yield v
+    }
+  }
+  private compterVies(dt: number): void {
+    for (const l of this.suivis.values()) {
+      this.vies.dire(l.f.id, l.f.maxHp > 0 ? l.f.hp / l.f.maxHp : 0)
+      if (this.vies.doit(l.f.id) > 0) this.vies.porter(l.f.id)
+    }
+    this.vies.avancer(dt)
+  }
+  // ═══ fin de la version minimale ═══
+
+  /** le même homme, tel que le moteur le compte ; et celui à qui on le voit se mesurer : pour les jauges et l'étiquette */
+  qui(id: string): Fighter | undefined {
+    return this.suivis.get(id)?.f
+  }
+  contre(id: string): Fighter | undefined {
+    const l = this.suivis.get(id)
+    return l?.rival?.f ?? (l?.f.cibleId ? this.suivis.get(l.f.cibleId)?.f : undefined)
+  }
+
   /** ce héros est-il encore des nôtres sur le champ de bataille ? La place ne le montre pas deux fois. */
   tient(id: HeroId): boolean {
     if (!this.derniere) return false
@@ -529,6 +568,7 @@ export class Bataille {
     this.tirer(b, n, dt, now)
     this.effets(b, n, dt)
     for (const [id, l] of this.suivis) if (l.vu !== this.image_) this.suivis.delete(id)
+    this.compterVies(dt) // jauges, version minimale
   }
 
   /** en temps de paix, on relève la place par petits morceaux : l'alarme ne doit pas saccader */

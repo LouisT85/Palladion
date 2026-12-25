@@ -2,16 +2,24 @@ import { useEffect, useRef, useState } from 'react'
 import { VILLAGES_PAR_ID } from '../../game/expeditions'
 import { useGame } from '../../game/store'
 import { Picto } from '../../components/ui/Picto'
-import { hauteurPiece } from './decor'
 import { useRetour, useTelephone } from '../../components/ui/feuille'
 import { Doigts, regardRetenu, retenirRegard } from '../doigts'
 import { Tactile } from '../Tactile'
+import { Designe, type Nomme } from '../designe'
 import { contexte, journal } from '../fluidite'
 import { Attente } from '../Attente'
 import { crier } from './crier'
 import { attendre } from '../ouverture'
 import { SceneExpedition } from './scene'
 import '../vue3d.css'
+
+/** le mur ou l'ouvrage dont on a touché la jauge */
+function ouvrageTouche(id: string): Nomme | null {
+  const exp = useGame.getState().expedition
+  if (id === 'pan:0') return exp ? { nom: 'Le mur', max: exp.battle.secteurs[0]?.max ?? 0 } : null
+  const o = exp?.ouvrages?.find((q) => id === `bat:${q.id}`)
+  return o ? { nom: o.nom, max: o.max } : null
+}
 
 const AIDES = {
   pied: 'ZQSD ou clic : avancer · Maj : sprinter · E : parler · molette : reculer',
@@ -26,7 +34,8 @@ const AIDES_DOIGT = {
 /** l'assaut d'une place étrangère en relief ; titre, ordres et résultat se posent par-dessus */
 export default function VueExpedition({ quitter }: { quitter: () => void }) {
   const boite = useRef<HTMLDivElement>(null)
-  const jauges = useRef<Record<string, HTMLDivElement | null>>({})
+  /** l'étiquette de celui que l'on touche */
+  const designe = useRef<Designe | null>(null)
   const appel = useRef<HTMLButtonElement>(null)
   const scene = useRef<SceneExpedition | null>(null)
   const sortie = useRef(quitter)
@@ -41,12 +50,9 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
   const [dit, setDit] = useState<{ nom: string; texte: string } | null>(null)
   const parole = useRef(dit)
   parole.current = dit
-  const id = useGame((s) => s.expedition?.villageId)
-  const v = id ? VILLAGES_PAR_ID[id] : null
   const fini = useGame((s) => !!s.expedition?.result)
   const tel = useTelephone()
   const auDoigt = window.matchMedia?.('(pointer: coarse)').matches ?? false
-  const ouvrages = useGame((s) => s.expedition?.ouvrages)
 
   const clore = () => {
     if (scene.current) scene.current.parle = null
@@ -114,6 +120,7 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
         if (!sc.pret) return attendre(attente.current, sc.ouverture)
         setPret(true)
         nommer(sc, b)
+        designe.current?.image(sc, sc.viesHommes, useGame.getState().expedition?.battle ?? null, ouvrageTouche)
         if (!etaitPret) journal.evenement(`expédition prête en ${Math.round(performance.now() - debut)} ms`)
         journal.image(ms, performance.now() - avant, sc, contexte(sc.regard.mode === 'pied' ? 'expédition, chef' : 'expédition, ciel'))
       } catch (e) {
@@ -131,6 +138,8 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
         try {
           sc = scene.current = new SceneExpedition(c, exp)
           sc.escorte.lache = () => setSuit(false)
+          // sous la ligne du haut, au téléphone, et sous le titre à l'ordinateur
+          sc.barres.marge = tel ? 46 : 54
           sc.regard.prise = () => sc?.escorte.lacher(sc.regard)
           if (import.meta.env.DEV) (window as unknown as { __expedition?: SceneExpedition | null }).__expedition = sc
           image = requestAnimationFrame(boucle)
@@ -140,10 +149,12 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
       })
     })
     const debrancher = brancher(c)
+    designe.current = new Designe(b)
     return () => {
       cancelAnimationFrame(image)
       journal.suspendre()
       debrancher()
+      designe.current?.detruire()
       c.removeEventListener('webglcontextlost', perdu)
       sc?.detruire()
       sc?.m.gl.getExtension('WEBGL_lose_context')?.loseContext()
@@ -153,7 +164,7 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
     }
   }, [])
 
-  /** jauges du mur et des ouvrages, et invite à parler : posées sans passer par React */
+  /** l'invite à parler, posée sans passer par React */
   function nommer(sc: SceneExpedition, b: HTMLDivElement) {
     const exp = useGame.getState().expedition
     if (!exp) return
@@ -163,35 +174,17 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
       const bas = b.getBoundingClientRect().bottom
       b.style.setProperty('--bas', `${o && o.bottom > bas - 40 ? Math.round(bas - o.top + 12) : 12}px`)
     }
-    const poses: [number, number, number][] = []
-    const poser = (el: HTMLElement | null | undefined, p: [number, number, number] | null, texte = '', part = 1) => {
-      if (!el) return
-      const [x, y, , w] = p ? sc.projeter(p) : [0, 0, 0, -1]
-      if (w <= 0 || Math.abs(x) > 1 || y > 0.86 || y < -1) return void (el.style.display = 'none')
-      if (el.lastChild!.textContent !== texte) el.lastChild!.textContent = texte
-      el.style.display = ''
-      el.style.setProperty('--part', `${part * 100}%`)
-      el.classList.toggle('faible', part < 0.35)
-      const px = (x * 0.5 + 0.5) * b.clientWidth
-      // sous la barre du haut, et jamais l'une sur l'autre
-      let py = Math.max(tel ? 86 : 0, (0.5 - y * 0.5) * b.clientHeight)
-      const large = 12 + texte.length * 7.4
-      for (const q of poses) if (Math.abs(q[0] - px) < (q[2] + large) / 2 && Math.abs(q[1] - py) < 34) py = q[1] + 34
-      poses.push([px, py, large])
-      el.style.transform = `translate(-50%,-100%) translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`
-    }
-    const { mur, id } = VILLAGES_PAR_ID[exp.villageId]
-    const q = exp.battle.secteurs[0]
-    const tient = mur > 0 && exp.intention !== 'secours' && !exp.battle.breche && !exp.result && q
-    poser(jauges.current.mur, tient ? [33, 9, 0] : null, tient ? `Mur ${Math.max(0, Math.round(q.hp))} / ${Math.round(q.max)}` : '', tient ? Math.max(0, q.hp / q.max) : 0)
-    const entre = !exp.result && (exp.battle.breche || mur === 0 || exp.wallHp <= 0)
-    for (const o of exp.ouvrages ?? []) {
-      const p = sc.bourg.pieces.find((p) => p.id === o.id)
-      const vu = entre && p && o.hp > 0 && (o.hp < o.max || o.coeur)
-      poser(jauges.current[`${id}-${o.id}`], vu ? [p.x, hauteurPiece(p), p.z] : null, `${o.coeur ? '★ ' : ''}${o.nom} ${Math.round(o.hp)} / ${Math.round(o.max)}`, Math.max(0, o.hp / o.max))
-    }
+    // la vie des hommes, du mur et des ouvrages est dans l'image : voir barres.ts. Ici, seulement ce qui se touche
+    const el = appel.current
     const c = parole.current ? null : sc.proche
-    poser(appel.current, c && sc.tete(c.id), c ? 'Parler' : '')
+    const p = c && sc.tete(c.id)
+    if (!el) return
+    const [x, y, , w] = p ? sc.projeter(p) : [0, 0, 0, -1]
+    if (!p || w <= 0 || Math.abs(x) > 1 || y > 0.86 || y < -1) return void (el.style.display = 'none')
+    if (el.lastChild!.textContent !== 'Parler') el.lastChild!.textContent = 'Parler'
+    el.style.display = ''
+    const py = Math.max(tel ? 86 : 0, (0.5 - y * 0.5) * b.clientHeight)
+    el.style.transform = `translate(-50%,-100%) translate(${((x * 0.5 + 0.5) * b.clientWidth).toFixed(1)}px,${py.toFixed(1)}px)`
   }
 
   /** souris, doigts et clavier ; la cité, en pause derrière, n'entend rien de ce qu'on lui prend */
@@ -204,7 +197,12 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
     }
     viser.current = (e) => {
       const sc = scene.current
-      if (sc?.regard.mode !== 'pied') return
+      if (!sc) return
+      // un combattant, le mur ou un ouvrage sous le doigt : on dit ce que c'est. Le pouce qui marche ne désigne personne
+      const o = c.getBoundingClientRect()
+      if (e.target === c && !parole.current && designe.current?.toucher(sc, e.clientX - o.left, e.clientY - o.top)) return
+      designe.current?.fermer()
+      if (sc.regard.mode !== 'pied') return
       if (parole.current) return clore()
       const r = c.getBoundingClientRect()
       sc.escorte.lacher(sc.regard)
@@ -253,14 +251,6 @@ export default function VueExpedition({ quitter }: { quitter: () => void }) {
 
   return (
     <div className="v3d exp3d-vue" ref={boite}>
-      <div ref={(el) => { jauges.current.mur = el }} className="v3d-pan" style={{ display: 'none' }}>
-        <span> </span>
-      </div>
-      {v && ouvrages?.map((o) => (
-        <div key={o.id} ref={(el) => { jauges.current[`${v.id}-${o.id}`] = el }} className="v3d-pan" style={{ display: 'none' }}>
-          <span> </span>
-        </div>
-      ))}
       <button ref={appel} className="v3d-appel" style={{ display: 'none' }} onClick={parler}>
         <kbd>E</kbd>
         <span> </span>

@@ -1,3 +1,4 @@
+import { COTE } from './carreaux'
 import { DEPLACEMENT } from './animation'
 import { CASES } from './lueurs'
 import { ENTREES_FINES } from './flux'
@@ -279,6 +280,26 @@ void main(){ vec2 g=fwidth(vUv); if(vP.y>uMod.y||vMat==10||(uMod.w<0.&&vP.y<-uMo
 /** l'ombre de ce qui est plein : la carte n'a rien à calculer, elle va deux fois plus vite */
 export const FS_RIEN = /* glsl */ `#version 300 es
 precision mediump float; void main(){}`
+
+/**
+ * Des carreaux d'une carte d'ombre, ceux que notent seize entiers : voir carreaux.ts. On les met de côté et on les remet en les
+ * PEIGNANT, jamais par blitFramebuffer : vers une couche, le pilote des Adreno se trompe de couche (voir epreuve.ts).
+ */
+export const VS_CARREAUX = /* glsl */ `#version 300 es
+precision highp float; uniform int uLignes[${COTE}]; uniform float uZ;
+void main(){ int k=gl_VertexID/6, c=gl_VertexID%6, x=k%${COTE}, y=k/${COTE};
+  vec2 p=vec2(c==1||c==2||c==4?1.:0.,c==2||c==4||c==5?1.:0.);
+  gl_Position=((uLignes[y]>>x)&1)==1?vec4((vec2(float(x),float(y))+p)*${(2 / COTE).toFixed(4)}-1.,uZ*2.-1.,1.):vec4(0.,0.,9.,1.); }`
+/** remet dans une carte ce que la réserve en gardait */
+export const FS_REMETTRE = /* glsl */ `#version 300 es
+precision highp float; uniform highp sampler2D uReserve; void main(){ gl_FragDepth=texelFetch(uReserve,ivec2(gl_FragCoord.xy),0).r; }`
+/** met de côté, dans la réserve, un morceau de cette carte */
+export const FS_GARDER = /* glsl */ `#version 300 es
+precision highp float; uniform highp sampler2DArray uCartes; uniform int uCouche; void main(){ gl_FragDepth=texelFetch(uCartes,ivec3(ivec2(gl_FragCoord.xy),uCouche),0).r; }`
+/** pour l'épreuve : le milieu de chaque carreau, une carte à côté de l'autre */
+export const FS_RELEVER = /* glsl */ `#version 300 es
+precision highp float; uniform highp sampler2DArray uCartes; uniform int uPas; out vec4 o;
+void main(){ ivec2 p=ivec2(gl_FragCoord.xy); o=vec4(texelFetch(uCartes,ivec3((p%${COTE})*uPas+uPas/2,p.x/${COTE}),0).r); }`
 
 /**
  * La profondeur des murs, posée avant leur peinture : le pinceau coûte cher, on ne

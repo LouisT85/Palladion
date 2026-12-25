@@ -26,7 +26,7 @@ const ACOUP = 50
 
 /** ce qu'on lit d'une scène 3D, la cité comme l'expédition */
 export interface Source {
-  m: { gpu: number | null; retour?: number | null; qualite: number; puce: string; traine: { phase: number } | null }
+  m: { gpu: number | null; retour?: number | null; qualite: number; puce: string; traine: { phase: number } | null; verdict?: { ombres: string; recopie: string } | null }
   dosage: { echelle: number; etalon?: unknown; pas?: number }
   regard: { mode: string; px: number; pz: number; allure: number }
 }
@@ -189,6 +189,8 @@ export class Fluidite {
   image(ms: number, cpu: number, src: Source, c: Contexte): void {
     const s = this.ouvrir()
     s.machine.carte = src.m.puce
+    // ce que l'épreuve du lancement a dit des cartes d'ombre : voir epreuve.ts
+    if (src.m.verdict) Object.assign(s.machine, src.m.verdict)
     s.etalon = src.dosage.etalon
     this.changements(c, src)
     this.vu = performance.now()

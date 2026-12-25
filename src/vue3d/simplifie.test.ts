@@ -121,14 +121,14 @@ describe('le modèle de loin au plus juste', () => {
     for (const e of [0.005, 0.011]) {
       const l = simplifier(m.tampon(), m.n, m.idx, e)!
       const o = tous(m, l.sommets)
-      const ecart = (i: number, j: number) => [16, 17, 18].reduce((s, c) => s + Math.abs(o[i * PAS + c] - o[j * PAS + c]), 0)
+      // l'ombre d'un pli change la clarté, jamais la teinte : l'or a du vert, le rouge n'en a pas
+      const or = (i: number) => o[i * PAS + 17] > 0.5 * o[i * PAS + 16]
       const f = reel(o)
       const long = (i: number, j: number) => Math.hypot(f[i * 8] - f[j * 8], f[i * 8 + 1] - f[j * 8 + 1], f[i * 8 + 2] - f[j * 8 + 2])
       let melees = 0
       for (let t = 0; t < l.idx.length; t += 3) for (let k = 0; k < 3; k++) {
         const [i, j] = [l.idx[t + k], l.idx[t + ((k + 1) % 3)]]
-        // l'ombre d'un pli peut changer la teinte ; de l'or au rouge, il y a bien plus
-        if (long(i, j) > 0.004 && ecart(i, j) > 120) melees++
+        if (long(i, j) > 0.004 && or(i) !== or(j)) melees++
       }
       expect(melees, `à ${e} m`).toBe(0)
     }

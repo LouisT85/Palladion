@@ -33,11 +33,12 @@ export const nb = (loin: number, melee: number, pres: number, portrait: number):
 /**
  * Ce que l'alpha d'un sommet en MAT.TEINTE dit au bloc vMat==15 de FS_SCENE ; à 0, une teinte unie.
  * BORDE et UNIE : l'étoffe prend la teinte de l'instance ; son rouge est la clarté du pli, son vert la
- * distance à l'ourlet (sur 0,2), son bleu ce que la ceinture fronce. PROPRE : l'étoffe garde ses
+ * distance à l'ourlet (sur 0,5), son bleu ce que la ceinture fronce. PROPRE : l'étoffe garde ses
  * couleurs, et la distance à l'ourlet (sur 0,3) s'ajoute au code. VASE : u compte les figures de la
- * frise, v monte du pied à la lèvre. POIL, PLUME et LAINE multiplient leur couleur par la teinte.
+ * frise, v monte du pied à la lèvre. CUIR et LIN (le lin encollé des corselets) gardent leur couleur.
+ * POIL, PLUME et LAINE multiplient la leur par la teinte.
  */
-export const TRAME = { BORDE: 1, UNIE: 2, PROPRE: 100, SEULE: 199, VASE: 200, ROUGE: 202, FRUSTE: 205, POIL: 220, HIRSUTE: 240, PLUME: 247, LAINE: 253 } as const
+export const TRAME = { BORDE: 1, UNIE: 2, PROPRE: 100, SEULE: 199, VASE: 200, ROUGE: 202, FRUSTE: 205, CUIR: 217, LIN: 218, POIL: 220, HIRSUTE: 240, PLUME: 247, LAINE: 253 } as const
 /** de la chair ou du poil, à lire le fil d'un sommet : voir FIL */
 const estDuCorps = (fil: number): boolean => fil === FIL.CHAIR || fil === FIL.POIL_U || fil === FIL.POIL_V
 /** rend au tissu son ancien codage : la lumière des dieux lit autre chose dans l'alpha */
@@ -49,7 +50,7 @@ export function lisser(m: Maillage): void {
     if (b[o + 28] === MAT.UNI && estDuCorps(b[o + 30])) b[o + 19] = b[o + 30] = 0
     if (b[o + 28] !== MAT.TEINTE || !k) continue
     if (k < TRAME.PROPRE) b[o + 17] = b[o + 18] = b[o + 16]
-    else b[o + 28] = MAT.TISSU
+    else b[o + 28] = k === TRAME.CUIR ? MAT.UNI : MAT.TISSU
     b[o + 19] = 0
   }
 }
@@ -1046,10 +1047,48 @@ interface Drap {
   propre?: boolean
 }
 const TEINT: Drap = { mat: MAT.TEINTE, t: [205, 205, 205] }
+/** le cuir, que le shader cire et use : voir TRAME */
+const tanne = { mat: MAT.TEINTE, trame: () => [TRAME.CUIR] }
 const drap = (t: Teinte): Drap => ({ mat: MAT.TEINTE, t, propre: true })
-/** ce que l'étoffe dit au tisserand du shader : sa distance à l'ourlet, et si elle est froncée */
+/**
+ * Ce que l'étoffe dit au tisserand du shader : sa distance à l'ourlet, et si elle est froncée. La distance se compte loin au-delà
+ * du galon : le modèle de loin n'a plus qu'un triangle de l'ourlet à la taille, et si elle plafonnait en route, la frise s'y étirait.
+ */
 const tisse = (d: Drap, ourlet: number, serre = 0, borde = true): number[] =>
-  d.mat !== MAT.TEINTE ? [0] : d.propre ? [borde ? TRAME.PROPRE + round(borne(ourlet / 0.303, 0, 0.99) * 99) : TRAME.SEULE] : [borde ? TRAME.BORDE : TRAME.UNIE, ourlet / 0.2, serre]
+  d.mat !== MAT.TEINTE ? [0] : d.propre ? [borde ? TRAME.PROPRE + round(borne(ourlet / 0.303, 0, 0.99) * 99) : TRAME.SEULE] : [borde ? TRAME.BORDE : TRAME.UNIE, ourlet / 0.5, serre]
+/**
+ * Une étoffe froncée : n godets inégaux, que l'on suit de l'ourlet (w = 0) à ce qui les serre (w = 1). Les colonnes du
+ * maillage se rangent sur les creux et les crêtes : un pli de quatre sommets reste un pli, au lieu de se perdre entre deux.
+ */
+interface Fronce {
+  nu: number
+  /** où passe la colonne u, de 0 à 1 autour du corps */
+  ou: (u: number, w: number) => number
+  /** -1 au fond du creux, 1 sur la plus haute crête */
+  pli: (u: number, w: number) => number
+}
+function fronce(n: number, parPli: number, g: number, boucle = true): Fronce {
+  const h = (k: number, s: number) => hasard((k % n) * 3.7 + g * 7 + s * 13)
+  // le pli se déplace un peu en montant : deux creux ne sont jamais parallèles
+  const creux = (k: number, w: number) => k + (boucle || (k > 0 && k < n) ? 0.5 * (mix(h(k, 1), h(k, 2), w) - 0.5) : 0)
+  const rang = (u: number) => {
+    const k = floor(u * n + 1e-6)
+    return [k, max(0, u * n - k)]
+  }
+  return {
+    nu: n * parPli,
+    ou: (u, w) => {
+      const [k, s] = rang(u)
+      return mix(creux(k, w), creux(k + 1, w), s) / n
+    },
+    pli: (u, w) => {
+      const [k, s] = rang(u)
+      const fond = -0.45 - 0.55 * h(s < 0.5 ? k : k + 1, 3)
+      // un godet se couche d'un côté ou de l'autre
+      return mix(fond, 0.4 + 0.6 * mix(h(k, 4), h(k, 5), w), sin(PI * s ** (0.75 + 0.6 * h(k, 6))) ** 0.7)
+    },
+  }
+}
 interface Patron {
   /** hauteur de l'ourlet */
   bas: number
@@ -1071,13 +1110,14 @@ const COL_CHITON = (a: number) => 0.945 + 0.034 * lisse(0.1, 0.95, abs(sin(a))) 
 /** l'épaule droite nue : la tunique passe sous le bras et s'agrafe à gauche */
 const COL_EXOMIDE = (a: number) => mix(0.98, 0.848, lisse(-0.62, 0.75, sin(a)))
 
-/** la tunique : jupe plissée, étoffe qui blouse sur la ceinture, drapé de la poitrine */
+/** l'étoffe que la ceinture serre : elle remonte, bouffe, retombe un peu sur le lien, puis se tend vers les épaules */
+const BOURRELET = courbe([[0, 0, 0], [0.09, 0.003, 0.021], [0.18, 0.017, 0.031], [0.27, 0.052, 0.025], [0.36, 0.1, 0.011]])
+/** la tunique : jupe plissée, étoffe qui blouse sur la ceinture, encolure qui poche sur la poitrine */
 function tunique(m: Maillage, c: Chair, d: Drap, p: Patron): void {
   m.os = OS.ETOFFE
   const { bas, hem, col, aise = 0, galon = 0, bouffe = 1 } = p
-  // de loin, des plis moins nombreux et plus creux : trop fins, ils se perdent entre deux sommets
-  const f = plis(fin < 2 ? round(p.n * 0.7) : p.n, p.graine ?? 1)
-  const g = plis(fin < 2 ? round(p.n * 0.95) : p.n + 5, (p.graine ?? 1) + 3)
+  // une étoffe longue est plus fine, ses plis plus serrés
+  const F = p.n > 16 ? fronce(nb(6, 16, 17, 17), nb(3, 3, 5, 9), p.graine ?? 1) : fronce(nb(6, 12, 14, 15), nb(3, 4, 6, 10), p.graine ?? 1)
   const b = courbe(buste(c))
   const T = 0.7 // la ceinture
   const h = b(0.62)
@@ -1085,69 +1125,76 @@ function tunique(m: Maillage, c: Chair, d: Drap, p: Patron): void {
   const jupe = courbe([[bas, ...hem], [mix(bas, 0.62, 0.55), mix(hem[0], h[2] + e, 0.5), mix(hem[1], h[3] + e, 0.5), mix(hem[2], h[4] + e, 0.5)], [0.625, h[2] + e, h[3] + e, h[4] + e], [0.665, b(0.665)[2] + 0.014, b(0.665)[3] + 0.013, b(0.665)[4] + 0.014], [T, b(T)[2] + 0.006, b(T)[3] + 0.006, b(T)[4] + 0.007]])
   const relief = galbeBuste(c, 0.6)
   const NV = nb(8, 18, 30, 52)
-  const J = round(NV * 0.52)
-  nappe(m, nb(18, 48, 84, 150), NV + 1, (u, _, __, j0) => {
-    const a = u * TAU
+  // les plis de la jupe tombent droit : peu de rangs lui suffisent, le buste a besoin des autres
+  const J = nb(3, 7, 12, 21)
+  // l'encolure poche : trois plis en écharpe d'une épaule à l'autre. De loin, il n'y a pas assez de rangs pour eux
+  const poche = (a: number, w: number) => {
+    const s = (w - 0.4) / 0.6
+    return fin && s > 0 ? max(0, cos(a)) ** 1.2 * sin(TAU * (2.2 * s + 0.05)) * lisse(0, 0.25, s) * lisse(1.02, 0.86, s) : 0
+  }
+  // la couture passe dans le dos : le fin dessin du shader y saute d'un bord à l'autre
+  nappe(m, F.nu, NV + 1, (u, _, __, j0) => {
     const j = max(0, j0 - 1)
     // le premier rang rentre sous l'ourlet : l'étoffe a une épaisseur
     const dedans = j0 === 0 ? 1 : 0
     if (j <= J) {
       const w = j / J
+      const a = F.ou(u, w) * TAU + PI
       const y = mix(bas, T, w)
-      const r = p.pli * (fin < 2 ? 1.3 : 1.12) * ((1 - w) ** 0.8 * 0.85 + 0.15) * mix(f(a), g(a), lisse(0.45, 0.95, w))
       const [k0, k1, k2] = jupe(y)
-      return autour([0, 0, k0, k1, k2], y + dedans * 0.004 + 0.007 * (1 - w) * f(a) * lisse(0.25, 0, w), a, r - dedans * 0.008)
+      const pl = F.pli(u, w)
+      return autour([0, 0, k0, k1, k2], y + dedans * 0.004 - 0.007 * lisse(0.25, 0, w) * pl, a, p.pli * 1.3 * (0.8 * (1 - w) ** 0.7 + 0.2) * pl - dedans * 0.008)
     }
     const w = (j - J) / (NV - J)
-    const y = mix(T + 0.002, col(a), w)
-    const k = b(y)
-    const haut = lisse(0.9, 0.97, y)
-    // l'étoffe tirée par la ceinture retombe en bourrelet, puis se tend vers les épaules
-    const blouse = bouffe * 0.021 * sin(PI * min(1, ((y - T) / 0.115) ** 0.55)) * (y < T + 0.115 ? 1 : 0)
-    const drape = cos(a) > 0 ? 0.0046 * sin((y + abs(sin(a)) * 0.13) * 84 + 2.2 * sin(a)) * lisse(0.78, 0.86, y) * lisse(0.98, 0.93, y) * cos(a) : 0
-    const r = 0.0065 + aise * 0.5 + blouse + drape + relief(a, y) + (0.0075 * (1 - haut) + 0.002) * g(a) - (w > 0.985 ? 0.005 : 0)
-    return autour(k, y, a, r)
+    const a = F.ou(u, 1) * TAU + PI
+    const pl = F.pli(u, 1)
+    const [dy, dr] = BOURRELET(min(w, 0.36))
+    const s = borne((w - 0.36) / 0.64, 0, 1)
+    const y = mix(T + mix((min(w, 0.36) / 0.36) * 0.1, dy, bouffe), col(a), s) - bouffe * 0.006 * pl * cloche(w - 0.12, 0.1) - 0.018 * max(0, cos(a)) ** 2 * sin(PI * s)
+    const r = 0.0065 + aise * 0.5 + bouffe * (dr + 0.0085 * poche(a, w) - 0.0025) + relief(a, y) + (0.0085 * (1 - lisse(0.3, 0.85, w)) + 0.0025) * pl - (w > 0.985 ? 0.005 : 0)
+    return autour(b(y), y, a, r)
   }, {
     mat: d.mat, boucle: true, uv: [10 / 9, 0.85],
     trame: (_, w0, q) => tisse(d, w0 * (NV + 1) < 0.5 ? 0.004 : max(0, q[1] - bas), exp(-(((q[1] - T) / 0.05) ** 2)), galon > 0),
-    t: (u, w0) => {
-      const a = u * TAU
-      const j = round(w0 * (NV + 1)) - 1
-      if (j < 0) return teinter(d.t, 0.45)
-      const w = j / J
-      const o = w < 1 ? mix(f(a), g(a), lisse(0.45, 0.95, w)) : g(a) * 0.7
-      const taille = 1 - 0.3 * exp(-abs(j - J) * 0.9)
-      return teinter(d.t, (0.84 + 0.27 * o) * taille)
+    t: (u, w0, q) => {
+      // le rang rentré garde la clarté du suivant, et le shader l'assombrit : teint en noir, il coulait sur toute la jupe du modèle de loin
+      const j = max(0, round(w0 * (NV + 1)) - 1)
+      if (j <= J) return teinter(d.t, (0.75 + 0.36 * F.pli(u, j / J) * (1 - (0.35 * j) / J)) * (1 - 0.34 * exp((j - J) * 1.2)))
+      const w = (j - J) / (NV - J)
+      const a = F.ou(u, 1) * TAU + PI
+      // l'ombre du bourrelet sur son dessous, celle du bras sur le flanc
+      const ombre = (1 - 0.4 * bouffe * lisse(0.14, 0.05, w)) * (1 - 0.3 * lisse(0.75, 1, abs(sin(a))) * lisse(0.79, 0.86, q[1]) * lisse(0.98, 0.92, q[1]))
+      return teinter(d.t, (0.82 + 0.32 * F.pli(u, 1) * (1 - lisse(0.3, 0.85, w) * 0.8) + 0.2 * bouffe * poche(a, w)) * ombre)
     },
   })
 }
 function manches(m: Maillage, c: Chair, d: Drap, bas: number, ample: number, cotes: number[] = [-1, 1], borde = true): void {
   const K = 0.55 + 0.45 * c.K
   const e = c.femme ? -0.005 : 0
-  const f = plis(9, 4)
+  const F = fronce(nb(2, 4, 4, 6), nb(4, 4, 7, 8), 4)
   for (const s of cotes) {
     m.os = s > 0 ? OS.HUMERUS_D : OS.HUMERUS_G
     const x = courbe([[0.7, 0.178, 0.0025], [0.732, 0.172, -0.01], [0.81, 0.158, -0.009], [0.89, 0.142, -0.009], [0.93, 0.133, -0.008], [0.985, 0.11, -0.009]])
     const r = courbe([[bas, 0.043 + ample], [mix(bas, 0.93, 0.5), 0.0465 + ample * 0.45], [0.93, 0.0475], [0.958, 0.042], [0.976, 0.027], [0.986, 0.004]])
     const NV = nb(4, 8, 12, 22)
-    nappe(m, nb(8, 16, 28, 48), NV + 1, (u, _, __, j0) => {
-      const a = u * TAU
+    nappe(m, F.nu, NV + 1, (u, _, __, j0) => {
       const w = max(0, j0 - 1) / NV
+      const a = F.ou(u, w) * TAU
       const y = mix(bas, 0.986, w)
       const [cx, cz] = x(y)
-      const q = r(y)[0] * K + (0.0065 + ample * 0.25) * (1 - w) * f(a) - (j0 === 0 ? 0.007 : 0)
+      const q = r(y)[0] * K + (0.0085 + ample * 0.3) * (1 - w) ** 0.8 * F.pli(u, w) - (j0 === 0 ? 0.007 : 0)
       return [s * (cx + e) + sin(a) * q, y + (1 - w) * 0.01 * sin(a) * s + (j0 ? 0 : 0.004), cz + cos(a) * q]
-    }, { mat: d.mat, boucle: true, uv: [4 / 9, 0.25], t: (u, w) => teinter(d.t, w < 0.01 ? 0.45 : 0.87 + 0.23 * f(u * TAU) * (1 - w)), trame: (_, w) => tisse(d, w * (0.986 - bas), 0.5 * lisse(0.7, 1, w), borde) })
+    }, { mat: d.mat, boucle: true, uv: [4 / 9, 0.25], t: (u, w) => teinter(d.t, (0.8 + 0.34 * F.pli(u, w) * (1 - w)) * (1 - 0.25 * lisse(0.4, 1, -s * sin(u * TAU)))), trame: (_, w) => tisse(d, w * (0.986 - bas), 0.5 * lisse(0.7, 1, w), borde) })
   }
 }
-function ceinture(m: Maillage, c: Chair, t: Teinte, mat: number, pans = true): void {
+function ceinture(m: Maillage, c: Chair, t: Teinte, pans = true): void {
   m.os = OS.ETOFFE
   const [, , a0, av, ar] = courbe(buste(c))(0.7)
-  nappe(m, nb(12, 24, 40, 64), 4, (u, w) => autour([0, 0, a0, av, ar], 0.6885 + 0.023 * w, u * TAU, 0.0115 + 0.0042 * sin(w * PI) ** 0.5), { mat, boucle: true, uv: [0.7, 0.03], t: (_, w) => teinter(t, abs(w - 0.5) > 0.3 ? 0.75 : 1) })
+  nappe(m, nb(12, 24, 40, 64), 4, (u, w) => autour([0, 0, a0, av, ar], 0.6885 + 0.023 * w, u * TAU, 0.0115 + 0.0042 * sin(w * PI) ** 0.5), { ...tanne, boucle: true, uv: [0.7, 0.03], t: (_, w) => teinter(t, abs(w - 0.5) > 0.3 ? 0.7 : 1.05) })
   if (!pans || fin === 0) return
   const z = av + 0.02
-  m.sphere(-0.012, 0.7, z - 0.002, 0.0105, mat, t, nb(4, 6, 8, 12), 0.009)
-  for (const s of [-1, 1]) tube(m, [[-0.012, 0.7, z], [-0.012 + s * 0.008, 0.665, z + 0.012], [-0.012 + s * 0.011, 0.61, z + 0.021 + s * 0.002], [-0.012 + s * 0.017, 0.56 + s * 0.012, z + 0.027]], (u) => 0.0062 + 0.002 * u, nb(4, 4, 6, 8), nb(3, 4, 7, 14), mat, teinter(t, 0.92), 0.3, [1, 0, 0])
+  m.sphere(-0.012, 0.7, z - 0.002, 0.0105, MAT.UNI, t, nb(4, 6, 8, 12), 0.009)
+  for (const s of [-1, 1]) tube(m, [[-0.012, 0.7, z], [-0.012 + s * 0.008, 0.665, z + 0.012], [-0.012 + s * 0.011, 0.61, z + 0.021 + s * 0.002], [-0.012 + s * 0.017, 0.56 + s * 0.012, z + 0.027]], (u) => 0.0062 + 0.002 * u, nb(4, 4, 6, 8), nb(3, 4, 7, 14), tanne.mat, teinter(t, 0.92), 0.3, [1, 0, 0], tanne.trame, [0.02, 0.14])
 }
 function fibule(m: Maillage, x: number, y: number, z: number, r = 0.0125): void {
   m.dans(x, y, z, Math.atan2(x, z + 0.05) * 0.8, () => {
@@ -1181,15 +1228,14 @@ function himation(m: Maillage, c: Chair, d: Drap, bas: number, hem: [number, num
     const w = max(0, j0 - 1) / NV
     const y = mix(bas, col(a), w)
     const [k0, k1, k2] = jupe(y)
-    const r = (0.0145 * (1 - w) + 0.0085 * lisse(0, 0.3, w) * lisse(1.02, 0.9, w)) * onde(a, y) + relief(a, y) - (j0 === 0 ? 0.008 : 0) + 0.006 * cloche(w - 0.965, 0.03)
+    const r = (0.0175 * (1 - w) + 0.0115 * lisse(0, 0.3, w) * lisse(1.02, 0.9, w)) * onde(a, y) + relief(a, y) - (j0 === 0 ? 0.008 : 0) + 0.006 * cloche(w - 0.965, 0.03)
     return autour([0, 0, k0, k1, k2], y + (j0 ? 0 : 0.005) + 0.012 * (1 - w) ** 3 * sin(a + 0.6), a, r)
   }, {
     mat: d.mat, boucle: true, uv: [11 / 9, 0.95],
     trame: (_, w0, q) => tisse(d, w0 < 0.001 ? 0.004 : max(0, q[1] - bas)),
     t: (u, w0, p) => {
       const w = max(0, w0 * (NV + 1) - 1) / NV
-      if (w0 < 0.001) return teinter(d.t, 0.45)
-      const o = 0.84 + 0.27 * onde(u * TAU, p[1])
+      const o = 0.76 + 0.35 * onde(u * TAU, p[1])
       if (w > 0.02 && w < 0.06 && fin > 0 && galon) return teinter(galon, o)
       return teinter(d.t, o)
     },
@@ -1209,7 +1255,7 @@ function himation(m: Maillage, c: Chair, d: Drap, bas: number, hem: [number, num
       const [k0, k1, k2] = jupe(max(0.45, y))
       const x = -0.085 + q * mix(0.03, 0.052, w)
       const e = sqrt(max(0.05, 1 - (x / k0) ** 2)) * (dos < 0 ? k2 : k1)
-      return [x, y, dos * (e + 0.009 + 0.019 * lisse(0.1, 0.7, w) + 0.0095 * sin(q * 7.5 + 0.4) * lisse(0, 0.3, w))]
+      return [x, y, dos * (e + 0.0145 + 0.019 * lisse(0.1, 0.7, w) + 0.0095 * sin(q * 7.5 + 0.4) * lisse(0, 0.3, w))]
     }, { mat: d.mat, envers: dos > 0, uv: [0.2, 0.5], trame: (_, w) => tisse(d, (1 - w) * (0.985 - y1)), t: (u, w) => (galon && w > 0.94 && w < 0.985 ? galon : teinter(d.t, 0.84 + 0.25 * sin((u * 2 - 1) * 7.5 + 0.4))) })
   pan(-1, 0.42)
   manches(m, c, d, 0.755, 0.022, [-1], false)
@@ -1231,13 +1277,15 @@ export function chlamyde(m: Maillage, o: Cape, K = 1): void {
   const hauteur = courbe([[0, 0.994], [0.07, 0.984], [0.14, 0.966], [0.22, 0.918], [0.4, mix(0.9, bas, 0.24)], [0.7, mix(0.9, bas, 0.62)], [1, bas]])
   // des godets inégaux qui rayonnent des agrafes : les uns partent de l'épaule, d'autres ne naissent qu'aux reins ;
   // entre les deux, dans le haut du dos, l'étoffe pend en guirlandes
+  const godets = nb(5, 7, 8, 9)
+  const F = fronce(godets, nb(2, 4, 6, 10), 40, false)
   const pli = (u: number, w: number) => {
-    const t = u * 7.4 + 0.75 * sin(u * 3.7 + 1) + 0.4 * sin(u * 8.3 + 4) + w * (0.35 + 0.5 * u)
-    const n = floor(t / PI)
-    const g = abs(sin(t)) ** 0.72 * (0.62 + 0.62 * hasard(n + 40)) * lisse(0.5 * hasard(n + 7) - 0.12, 0.5 * hasard(n + 7) + 0.3, w)
-    return 1.62 * g - 0.8 + 0.2 * sin(t * 2.6 + w * 2) * lisse(0.3, 0.9, w)
+    const n = 0.5 * hasard(floor(u * godets + 1e-6) + 47) - 0.12
+    return F.pli(u, w) * lisse(n, n + 0.4, w)
   }
-  const guirlande = (u: number, w: number) => sin((w + 0.16 * (1 - u * u)) * 44) * cloche(w - 0.24 + 0.05 * u * u, 0.13) * (1 - u * u)
+  const guirlande = (q: number, w: number) => sin((w + 0.16 * (1 - q * q)) * 40) * cloche(w - 0.26 + 0.05 * q * q, 0.13) * (1 - q * q)
+  // sur une cuirasse, les omoplates de bronze ne percent pas l'étoffe
+  const large = 0.17 * max(0, K - 1)
   const propre = mat !== MAT.TEINTE
   const teinte = propre ? o.t : mel(o.t, [205, 205, 205], 0.6)
   const NV = nb(7, 16, 28, 50)
@@ -1245,25 +1293,25 @@ export function chlamyde(m: Maillage, o: Cape, K = 1): void {
   // reconnaît une couture qu'il doit garder (voir simplifie.ts) ; à un cheveu près, il mêlait l'or au rouge en longues flammes
   const rangs = o.galon && fin > 0 ? [...Array.from({ length: NV - 1 }, (_, j) => (0.93 * j) / (NV - 2)), 0.9302, 0.96, 0.9898, 0.99, 1] : Array.from({ length: NV + 1 }, (_, j) => j / NV)
   const L = 0.994 - bas + 0.03
-  nappe(m, nb(10, 28, 50, 92), rangs.length - 1, (u, _, __, j) => {
+  nappe(m, F.nu, rangs.length - 1, (u, _, __, j) => {
     const w = rangs[j] === 0.9302 ? 0.93 : rangs[j] === 0.9898 ? 0.99 : rangs[j]
-    const q = u * 2 - 1
+    const q = F.ou(u, 1 - w) * 2 - 1
     const [a, d, ouv] = r(w)
     const t = q * ouv
-    const e = (0.003 + 0.031 * lisse(0.1, 0.9, w)) * pli(q, w) + 0.0062 * guirlande(q, w)
+    const e = (0.003 + 0.034 * lisse(0.05, 0.8, w)) * pli(u, w) + 0.009 * guirlande(q, w) + large * lisse(0.02, 0.12, w)
     const devant = lisse(1.4, 1.95, abs(t))
     const [s, c] = [sin(t), -cos(t)]
     // l'ourlet ondule : il remonte sous les crêtes et bâille un peu
-    const y = hauteur(w)[0] - devant * 0.03 * lisse(0, 0.2, w) + 0.017 * w ** 5 * pli(q, w) + 0.006 * w ** 8 * sin(q * 23 + 2)
+    const y = hauteur(w)[0] - devant * 0.03 * lisse(0, 0.2, w) - 0.017 * w ** 5 * pli(u, w) + 0.008 * w ** 8 * sin(q * 9 + 2)
     return [s * (a * (0.93 + 0.07 * K) + e), y, c * ((c < 0 ? d * (0.8 + 0.2 * K) : 0.085) + e) - 0.014 * (1 - w)]
   }, {
     mat: MAT.TEINTE, envers: true, uv: [0.9, 1],
     trame: (_, v) => tisse({ mat: MAT.TEINTE, t: teinte, propre }, (1 - rangs[round(v * (rangs.length - 1))]) * L, 0, !!o.galon),
     t: (u, v) => {
-      const q = u * 2 - 1
       const w = rangs[round(v * (rangs.length - 1))]
-      if (o.galon && w > 0.9301 && w < 0.9899) return teinter(o.galon, 0.86 + 0.16 * pli(q, w))
-      return teinter(teinte, (0.86 + 0.27 * pli(q, w) * lisse(0.03, 0.4, w) + 0.13 * guirlande(q, w)) * (o.galon && w >= 0.99 ? 0.7 : 1) * (abs(q) > 0.985 ? 0.72 : 1))
+      const q = F.ou(u, 1 - w) * 2 - 1
+      if (o.galon && w > 0.9301 && w < 0.9899) return teinter(o.galon, 0.86 + 0.16 * pli(u, w))
+      return teinter(teinte, (0.77 + 0.36 * pli(u, w) * lisse(0.03, 0.4, w) + 0.2 * guirlande(q, w)) * (o.galon && w >= 0.99 ? 0.7 : 1) * (abs(q) > 0.985 ? 0.72 : 1))
     },
   })
   // le rabat noué sur la gorge, d'une agrafe à l'autre
@@ -1272,56 +1320,74 @@ export function chlamyde(m: Maillage, o: Cape, K = 1): void {
   for (const s of [-1, 1]) fibule(m, s * 0.097 * K, 0.957, 0.058 * K)
   m.os = os
 }
+/** les rangs d'une lanière : de près elle a son galbe ; à la mêlée il lui reste la couture et la frange */
+const LANIERE = (): number[] => [[0, 1], [0, 0.82, 1], [0, 0.35, 0.8, 0.86, 1], [0, 0.2, 0.45, 0.7, 0.82, 0.86, 1]][fin]
+/** une lanière de lambrequin : bombée, sombre sur ses bords, une couture puis une frange usée au bout */
+const laniere = (m: Maillage, d: Drap, ton: number, f: (q: number, w: number) => V3): void => {
+  const r = LANIERE()
+  nappe(m, 2, r.length - 1, (u, _, __, j) => f(u * 2 - 1, r[j]), { mat: d.mat, trame: tanne.trame, uv: [0.05, 0.12], t: (u, v) => {
+    const w = r[round(v * (r.length - 1))]
+    return teinter(d.t, ton * (u === 0.5 ? 0.98 : 0.66) * (w > 0.9 ? 1.35 : w > 0.75 && w < 0.85 ? 0.66 : 1))
+  } })
+}
 /** la cuirasse musclée, ses épaulières et ses lambrequins ; à poser sur une tunique courte */
 export function cuirasse(m: Maillage, o: { mat?: number; t?: Teinte; cuir?: Drap; K?: number } = {}): void {
-  const { mat = MAT.BRONZE, t = C.bronze, cuir = { mat: MAT.UNI, t: [128, 82, 50] as Teinte }, K = 1 } = o
+  const { mat = MAT.BRONZE, t = C.bronze, cuir = { mat: tanne.mat, t: [128, 82, 50] as Teinte }, K = 1 } = o
   const os = m.os
   const c: Chair = { femme: false, K, age: 0.3 }
   const b = courbe(buste(c))
-  const g = galbeBuste(c, 1.9)
+  const nu = galbeBuste(c, 1.9)
+  // le bronzier force le trait : le bas des pectoraux tranche, l'arc des côtes se creuse
+  const g = (a: number, y: number) => {
+    const s = abs(sin(a)) * 0.12
+    return nu(a, y) + (cos(a) > 0 ? 0.0045 * lisse(0.852, 0.872, y) * lisse(0.93, 0.9, y) * cloche(s - 0.05, 0.05) - 0.004 * cloche(y - 0.815 + 0.7 * s, 0.013) * lisse(0.01, 0.03, s) : 0)
+  }
   const col = (a: number) => 0.93 + 0.034 * lisse(0.25, 0.9, abs(sin(a))) - (abs(sin(a)) > 0.9 ? 0.035 * lisse(0.9, 1, abs(sin(a))) : 0) + (cos(a) < 0 ? 0.02 * abs(cos(a)) : 0)
   m.os = OS.TRONC
   nappe(m, nb(12, 26, 46, 84), nb(6, 13, 24, 42), (u, w) => {
-    const a = u * TAU
+    const a = u * TAU + PI
     const bas = 0.672 - 0.016 * max(0, cos(a)) ** 3
     const y = mix(bas, col(a), w)
     const k = b(max(0.69, y))
     const lis = w < 0.045 || w > 0.965 ? 0.0045 : 0
     return autour(k, y, a, 0.0235 + g(a, y) * lisse(0, 0.1, w) + lis + 0.012 * lisse(0.12, 0, w))
-  }, { mat, boucle: true, t: (_, w) => teinter(t, w < 0.045 || w > 0.965 ? 1.22 : 1) })
+  }, { mat, boucle: true, t: (u, w, p) => {
+    if (w < 0.045 || w > 0.965) return teinter(t, 1.16)
+    // le chiffon polit les reliefs, le vert-de-gris et la crasse gardent les creux ; le bras fait son ombre
+    const a = u * TAU + PI
+    return teinter(t, (0.78 + 20 * g(a, p[1])) * (1 - 0.35 * lisse(0.8, 1, abs(sin(a))) * lisse(0.8, 0.88, p[1])))
+  } })
   for (const s of [-1, 1]) {
     // les épaulières, bouclées sur la poitrine
     nappe(m, 4, nb(4, 7, 12, 20), (u, w) => {
       const y = courbe([[0, 0.908], [0.35, 0.955], [0.55, 0.982], [0.75, 0.97], [1, 0.925]])(w)[0]
-      const z = courbe([[0, 0.098 * K], [0.35, 0.064], [0.55, 0], [0.75, -0.062], [1, -0.09 * K]])(w)[0]
+      const z = courbe([[0, 0.108 * K], [0.35, 0.073], [0.55, 0], [0.75, -0.07], [1, -0.1 * K]])(w)[0]
       const q = u * 2 - 1
-      return [s * (0.078 + q * 0.021), y + 0.0035 * (1 - q * q), z]
-    }, { mat: cuir.mat, envers: s > 0, t: (u, w) => (u < 0.2 || u > 0.8 || w < 0.07 ? teinter(C.or, 0.85) : cuir.t) })
-    if (fin > 0) m.sphere(s * 0.078, 0.913, 0.1 * K, 0.007, MAT.BRONZE, C.or, nb(4, 5, 7, 12))
+      return [s * (0.078 + q * 0.021), y + 0.005 * (1 - q * q), z]
+    }, { mat: cuir.mat, trame: tanne.trame, uv: [0.05, 0.3], envers: s > 0, t: (u, w) => teinter(cuir.t, u < 0.2 || u > 0.8 || w < 0.07 ? 0.62 : u === 0.5 ? 1.2 : 1) })
+    if (fin > 0) m.sphere(s * 0.078, 0.913, 0.11 * K, 0.007, MAT.BRONZE, C.or, nb(4, 5, 7, 12))
   }
-  // deux rangs de lambrequins de cuir, frangés
+  // deux rangs de lambrequins ; celui du dessous ne se taille qu'à partir de l'ombre de l'autre
   m.os = OS.ETOFFE
   const n = nb(0, 14, 20, 26)
-  for (const [r, y0, y1, e] of [[0, 0.672, 0.535, 0.028], [1, 0.682, 0.585, 0.036]] as const)
+  const taille = b(0.69)
+  for (const [r, y0, y1, e] of [[0, 0.625, 0.532, 0.022], [1, 0.676, 0.584, 0.024]] as const)
     for (let i = 0; i < n; i++) {
+      // chacune pend à sa façon : plus ou moins longue, de travers, soulevée par sa voisine
+      const [h, l] = [hasard(i * 3 + r) - 0.5, hasard(i * 7 + r + 5) - 0.5]
       const a = ((i + r * 0.5) / n) * TAU
-      const k0 = b(0.69)
-      nappe(m, 2, nb(1, 2, 4, 6), (u, w) => {
-        const p = autour(k0, mix(y0, y1, w), a + (u * 2 - 1) * ((PI / n) * 0.84), e + 0.028 * w + 0.002 * (1 - (u * 2 - 1) ** 2))
-        return p
-      }, { mat: cuir.mat, boucle: false, t: (_, w) => (w > 0.88 ? teinter(C.or, 0.9) : teinter(cuir.t, r ? 1 : 0.8)) })
+      laniere(m, cuir, r ? 1 : 0.84, (q, w) => autour(taille, mix(y0, y1 + l * 0.016, w), a + 0.07 * h * w + q * (PI / n) * (r ? 1.02 : 0.96), e + (i % 2) * 0.003 + (0.034 + 0.008 * h) * (r ? w : 0.42 + 0.58 * w) - 0.006 * q * q))
     }
   // et deux aux épaules
   for (const s of [-1, 1]) {
     m.os = s > 0 ? OS.HUMERUS_D : OS.HUMERUS_G
     for (let i = 0; i < nb(0, 5, 8, 11); i++) {
       const a = s * mix(-0.35, PI + 0.35, i / (nb(1, 5, 8, 11) - 1))
-      nappe(m, 2, 3, (u, w) => {
-        const y = mix(0.955, 0.858, w)
-        const q = a + (u * 2 - 1) * 0.2
-        const d = mix(0.043, 0.0605, lisse(0, 0.5, w)) * (0.6 + 0.4 * K)
-        return [s * mix(0.128, 0.149, w) + sin(q) * d, y, -0.008 + cos(q) * d]
-      }, { mat: cuir.mat, t: (_, w) => (w > 0.8 ? teinter(C.or, 0.9) : cuir.t) })
+      laniere(m, cuir, 1, (q, w) => {
+        const v = a + q * nb(0.2, 0.34, 0.23, 0.17)
+        const d = (mix(0.047, 0.067, lisse(0, 0.5, w)) - 0.003 * q * q) * (0.6 + 0.4 * K)
+        return [s * mix(0.128, 0.149, w) + sin(v) * d, mix(0.955, 0.856 + 0.012 * hasard(i + 3), w), -0.008 + cos(v) * d]
+      })
     }
   }
   m.os = os
@@ -1469,24 +1535,24 @@ function corps(h: Habit): Maillage {
   const grand: Patron = { bas: 0.045, hem: [0.158 * petit, 0.137 * petit, 0.156 * petit], n: 17, pli: 0.0125, col: COL_CHITON, graine: 5, galon: 0.05 }
   if (mise === 'tunique' || mise === 'exomide') {
     tunique(m, c, TEINT, court)
-    ceinture(m, c, cuir, MAT.UNI)
+    ceinture(m, c, cuir)
     if (mise === 'tunique') manches(m, c, TEINT, 0.832, 0.008)
     else manches(m, c, TEINT, 0.905, 0.003, [-1], false)
     fibule(m, -0.082, mise === 'exomide' ? 0.968 : 0.973, 0.036, 0.008)
   } else if (mise === 'armure') {
-    tunique(m, c, TEINT, { ...court, aise: -0.005, bouffe: 0 })
+    tunique(m, c, TEINT, { ...court, aise: -0.005, bouffe: 0, pli: 0.0115 })
     manches(m, c, TEINT, 0.838, 0.004)
     cuirasse(m, { K: h.K })
     ceinture2(m, c)
   } else if (mise === 'chiton') {
     tunique(m, c, TEINT, grand)
-    ceinture(m, c, h.second ?? cuir, MAT.UNI)
+    ceinture(m, c, h.second ?? cuir)
     manches(m, c, TEINT, 0.775, 0.02)
     for (const s of [-1, 1]) fibule(m, s * 0.084, 0.972, 0.036, 0.007)
   } else if (mise === 'peplos') {
-    tunique(m, c, TEINT, { ...grand, n: 14, pli: 0.0145 })
+    tunique(m, c, TEINT, { ...grand, n: 14, pli: 0.0145, bouffe: 0.2 })
     rabat(m, c, TEINT)
-    ceinture(m, c, h.second ?? cuir, MAT.UNI, false)
+    ceinture(m, c, h.second ?? cuir, false)
     for (const s of [-1, 1]) fibule(m, s * 0.082, 0.974, 0.04, 0.0095)
   } else {
     const dessous = drap(h.second ?? C.creme)
@@ -1494,7 +1560,7 @@ function corps(h: Habit): Maillage {
     manches(m, c, dessous, v.femme ? 0.775 : 0.825, v.femme ? 0.018 : 0.008, [1])
     himation(m, c, TEINT, v.femme ? 0.13 : 0.19, [0.176, 0.155, 0.172], null)
   }
-  if (h.cape) chlamyde(m, { t: h.cape, galon: C.or }, 0.4 + 0.6 * h.K)
+  if (h.cape) chlamyde(m, { t: h.cape, galon: C.or }, (mise === 'armure' ? 0.5 : 0.4) + 0.6 * h.K)
   m.os = 0
   return m
 }
@@ -1546,25 +1612,25 @@ function coiffer(m: Maillage, k: Crane, c: NonNullable<Habit['coiffe']>, t: Tein
 function rabat(m: Maillage, c: Chair, d: Drap): void {
   m.os = OS.ETOFFE
   const b = courbe(buste(c))
-  const f = plis(fin < 2 ? 11 : 15, 8)
+  const F = fronce(nb(6, 11, 13, 14), nb(3, 4, 6, 10), 8)
   const relief = galbeBuste(c, 0.6)
   const NV = nb(5, 10, 18, 32)
-  nappe(m, nb(18, 44, 78, 140), NV + 1, (u, _, __, j0) => {
-    const a = u * TAU
+  nappe(m, F.nu, NV + 1, (u, _, __, j0) => {
     const w = max(0, j0 - 1) / NV
-    const y = mix(0.705 + 0.014 * f(a), COL_CHITON(a) + 0.002, w)
-    const e = 0.0175 + 0.02 * (1 - w) + relief(a, y) + (0.0115 * (1 - w) + 0.003) * f(a) - (j0 ? 0 : 0.007) - 0.006 * lisse(0.85, 1, w)
+    const a = F.ou(u, w) * TAU
+    const y = mix(0.705 - 0.014 * F.pli(u, w), COL_CHITON(a) + 0.002, w)
+    const e = 0.0175 + 0.022 * (1 - w) + relief(a, y) + (0.015 * (1 - w) + 0.003) * F.pli(u, w) - (j0 ? 0 : 0.007) - 0.006 * lisse(0.85, 1, w)
     return autour(b(y), y, a, e)
-  }, { mat: d.mat, boucle: true, uv: [10 / 9, 0.35], trame: (_, w) => tisse(d, w * 0.27), t: (u, w) => (w < 0.001 ? teinter(d.t, 0.45) : teinter(d.t, 0.84 + 0.27 * f(u * TAU) * (1 - w * 0.5))) })
+  }, { mat: d.mat, boucle: true, uv: [10 / 9, 0.35], trame: (_, w) => tisse(d, w * 0.27), t: (u, w) => teinter(d.t, 0.78 + 0.34 * F.pli(u, w) * (1 - w * 0.6)) })
 }
 /** le ceinturon de la cuirasse : l'étoffe nouée du chef de guerre */
 function ceinture2(m: Maillage, c: Chair): void {
   m.os = OS.TRONC
   const k = courbe(buste(c))(0.73)
-  nappe(m, nb(12, 24, 40, 64), 4, (u, w) => autour(k, 0.722 + 0.026 * w, u * TAU, 0.0275 + 0.005 * sin(w * PI) ** 0.5 + 0.0012 * sin(w * 14)), { mat: MAT.TISSU, boucle: true, uv: [0.7, 0.03], t: (_, w) => teinter(C.rouge, 0.8 + 0.25 * sin(w * 14)) })
+  nappe(m, nb(12, 24, 40, 64), 4, (u, w) => autour(k, 0.722 + 0.026 * w, u * TAU, 0.0275 + 0.005 * sin(w * PI) ** 0.5 + 0.0012 * sin(w * 14)), { mat: MAT.TEINTE, boucle: true, uv: [0.7, 0.03], trame: () => [TRAME.UNIE, 1, 0], t: (_, w) => teinter(TEINT.t, 0.72 + 0.25 * sin(w * 14)) })
   if (fin === 0) return
   const z = k[3] + 0.034
-  for (const s of [-1, 1]) tube(m, [[0, 0.735, z], [s * 0.022, 0.752, z + 0.004], [s * 0.034, 0.738, z], [s * 0.02, 0.722, z + 0.004], [0, 0.735, z]], () => 0.0055, 5, nb(4, 6, 10, 18), MAT.TISSU, C.rouge, 0.6)
+  for (const s of [-1, 1]) tube(m, [[0, 0.735, z], [s * 0.022, 0.752, z + 0.004], [s * 0.034, 0.738, z], [s * 0.02, 0.722, z + 0.004], [0, 0.735, z]], () => 0.0055, 5, nb(4, 6, 10, 18), MAT.TEINTE, TEINT.t, 0.6, [0, 1, 0], () => [TRAME.UNIE, 1, 0], [0.02, 0.15])
 }
 
 /**

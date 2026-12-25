@@ -36,18 +36,23 @@ function cuirasse(al: Partial<Allure>): Maillage {
   }
   return m
 }
-/** un guerrier cuirassé, dont on change le bronze pour une autre matière et le cuir des lambrequins pour une autre peau */
-function arme(al: Partial<Allure>, mat: number, t: Teinte, franges: Teinte): Maillage {
+/** un guerrier cuirassé, dont on change le bronze pour une autre matière (voir TRAME) et le cuir des lambrequins pour une autre peau */
+function arme(al: Partial<Allure>, trame: typeof G.TRAME.CUIR | typeof G.TRAME.LIN, t: Teinte, franges: Teinte): Maillage {
   const m = cuirasse(al)
   const b = m.tampon()
   const f = new Float32Array(b.buffer)
   for (let i = 0; i < m.n; i++) {
     const o = i * PAS
     const os = b[o + 29]
-    // les jambières restent de bronze
-    const [de, vers]: [Teinte, Teinte] | [null, null] = b[o + 28] === MAT.BRONZE && os === OS.TRONC ? [C.bronze, t] : b[o + 28] === MAT.UNI && os === OS.ETOFFE ? [[128, 82, 50], franges] : [null, null]
+    // les jambières restent de bronze, et les boutons
+    const [de, vers]: [Teinte, Teinte] | [null, null] = b[o + 28] === MAT.BRONZE && os === OS.TRONC && b[o + 17] < 165 ? [C.bronze, t] : b[o + 19] === G.TRAME.CUIR ? [[128, 82, 50], franges] : [null, null]
     if (!de) continue
-    if (os === OS.TRONC) b[o + 28] = mat
+    if (b[o + 28] === MAT.BRONZE) {
+      b[o + 28] = MAT.TEINTE
+      f[i * 8 + 5] *= 15
+      f[i * 8 + 6] *= 5
+    }
+    if (os === OS.TRONC) b[o + 19] = trame
     // la sueur et la poussière montent du bas
     const k = (b[o + 16] / de[0]) * (0.8 + 0.25 * lisse(0.66, 0.92, f[i * 8 + 1]) - 0.1 * Math.abs(Math.sin(f[i * 8] * 61 + f[i * 8 + 1] * 37)))
     for (let q = 0; q < 3; q++) b[o + 16 + q] = Math.min(255, vers[q] * k)
@@ -65,7 +70,7 @@ function marquer(m: Maillage, v: number, f: () => void): void {
 
 /** corselet de lin encollé, à lambrequins : le fantassin troyen reste clair */
 function lin(): Maillage {
-  return arme({}, MAT.TISSU, hex('#a4957a'), hex('#978663'))
+  return arme({}, G.TRAME.LIN, hex('#c2b391'), hex('#bcab84'))
 }
 /** demi-hauteur de l'arc : la même dans `armer`, qui tire la corde */
 const ARC = 0.43
@@ -179,7 +184,7 @@ function veteran(): Maillage {
 }
 /** l'hoplite au casque relevé, en spolas de cuir */
 function veteran2(): Maillage {
-  const m = arme({ barbe: 'courte', coiffure: 'court', poil: '#2c1e16', peau: '#b98357' }, MAT.UNI, hex('#54341f'), hex('#a88a60'))
+  const m = arme({ barbe: 'courte', coiffure: 'court', poil: '#2c1e16', peau: '#b98357' }, G.TRAME.CUIR, hex('#54341f'), hex('#a88a60'))
   A.relever(m, () => {
     G.casque(m, { crin: null, corinthien: true })
     A.cimier(m, ['bas', 'travers'])
@@ -198,7 +203,7 @@ function archer(): Maillage {
 }
 /** l'archer crétois : le pétase, et un corselet de peau */
 function archer2(): Maillage {
-  const m = sansJambieres(arme({ barbe: 'courte', coiffure: 'court', poil: '#1e1712', peau: '#a06c44' }, MAT.UNI, hex('#5d4029'), hex('#8a6a46')))
+  const m = sansJambieres(arme({ barbe: 'courte', coiffure: 'court', poil: '#1e1712', peau: '#a06c44' }, G.TRAME.CUIR, hex('#5d4029'), hex('#8a6a46')))
   A.petase(m, hex('#86683f'))
   arc(m, 0.022)
   return m
@@ -235,7 +240,7 @@ function frondeur2(): Maillage {
 }
 /** le guerrier au casque de défenses, derrière son bouclier en huit */
 function acheen(): Maillage {
-  const m = arme({ barbe: 'longue', poil: '#241812', peau: '#a87548' }, MAT.UNI, hex('#46301f'), hex('#5a3a26'))
+  const m = arme({ barbe: 'longue', poil: '#241812', peau: '#a87548' }, G.TRAME.CUIR, hex('#46301f'), hex('#5a3a26'))
   A.casqueAcheen(m)
   A.huit(m, 1, MAT.TEINTE, B)
   lance(m, 1.7)
@@ -271,7 +276,7 @@ function mercenaire(): Maillage {
 }
 /** celui qui a fait toutes les guerres : cuir noir clouté, barbe au vent, pas de manteau */
 function mercenaire2(): Maillage {
-  const m = arme({ carrure: 'forte', barbe: 'longue', poil: '#1b1512', peau: '#9a6a44' }, MAT.UNI, hex('#33261d'), hex('#7a2a1e'))
+  const m = arme({ carrure: 'forte', barbe: 'longue', poil: '#1b1512', peau: '#9a6a44' }, G.TRAME.CUIR, hex('#33261d'), hex('#7a2a1e'))
   G.casque(m, { t: hex('#8a6a3c'), crin: null, ferme: false })
   A.cimier(m, ['bas', 'travers'])
   // les clous de bronze du corselet

@@ -1,5 +1,5 @@
 import { COTE } from './carreaux'
-import { DEPLACEMENT } from './animation'
+import { DEPLACEMENT_LU } from './animation'
 import { CASES } from './lueurs'
 import { ENTREES_FINES } from './flux'
 import { ETENDUE, GLSL_COUCHES } from './matieres'
@@ -279,8 +279,8 @@ export const VS_SCENE = vsScene(PLACER_FIXE)
 export const VS_OMBRE = vsOmbre(PLACER_FIXE)
 /** la même ombre, tirée d'un flux quatre fois plus léger : voir flux.ts */
 export const VS_OMBRE_FINE = vsOmbre(ENTREES_FINES + POSER_FIXE)
-export const VS_GENS = vsScene(DEPLACEMENT)
-export const VS_OMBRE_GENS = vsOmbre(DEPLACEMENT)
+export const VS_GENS = vsScene(DEPLACEMENT_LU)
+export const VS_OMBRE_GENS = vsOmbre(DEPLACEMENT_LU)
 
 /**
  * La case d'herbier d'un panneau de feuillage : u et v portent la feuille (-1..1),

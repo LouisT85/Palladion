@@ -21,6 +21,8 @@ import * as S from './shaders'
 import { cycle, decaler, FS_ACCUMULER, FS_MONTRER, FS_SONDER, gigue, VIF } from './accumuler'
 import { FS_ELAN, Mouvements, PAR_HOMME, VS_ELAN, type Troupe } from './mouvement'
 import { DENSE, FS_AGRANDIR, PIQUE } from './agrandir'
+import { FS_POSTURES, VS_POSTURES } from './animation'
+import { Postures } from './postures'
 import * as D from './shaders-divins'
 
 /*
@@ -164,6 +166,8 @@ interface Groupe {
   pave?: boolean
   /** le premier exemplaire que lisent ses attributs : on ne les rebranche que s'il change */
   de?: number
+  /** la ligne où se lit la posture du premier d'entre eux : voir postures.ts */
+  rang: number
   /** ils ne bougent pas : des arbres, des pierres */
   fixe?: boolean
   /** pour ceux qui bougent : la place de chacun, dans l'ordre où la carte les lit, et jusqu'où va le plus grand */
@@ -223,6 +227,8 @@ const LOIN = 1400
 const CARRE = 18
 /** ceux qui marchent : de plus petits carrés, pour que chacun ait le modèle de sa distance */
 const CARRE_GENS = 6
+/** ce qu'il faut pour que l'image s'accumule : voir accumuler.ts */
+const CUMUL: readonly [nom: string, vs: string, fs: string][] = [['sonder', S.VS_PLEIN, FS_SONDER], ['elan', VS_ELAN, FS_ELAN], ['accumuler', S.VS_PLEIN, FS_ACCUMULER], ['montrer', S.VS_PLEIN, FS_MONTRER], ['averse', S.VS_METEO, S.FS_METEO_NET]]
 /** la part de l'écran que tiennent, au plus, les rectangles des gens peints à sa finesse : eux-mêmes n'en couvrent qu'un cinquième */
 const NETS = 0.4
 /** et jamais plus près de l'œil que cela, en mètres : si gros, ils se lisent sans */
@@ -373,6 +379,8 @@ export class Moteur {
   }
   private eaux = new Map<string, { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; ibo: WebGLBuffer; n: number }>()
   private vide: WebGLVertexArrayObject
+  /** la posture de chacun, écrite une fois par image */
+  private postures: Postures
   private partVao: WebGLVertexArrayObject
   private partBuf: WebGLBuffer
   private eclairVao: WebGLVertexArrayObject
@@ -543,6 +551,7 @@ export class Moteur {
     this.puce = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
     this.devancer = !/adreno|mali|immortalis|powervr|videocore|tegra|apple|swiftshader|llvmpipe|basic render/i.test(this.puce)
     this.vide = gl.createVertexArray()!
+    this.postures = new Postures(gl, !!gl.getExtension('EXT_color_buffer_float'))
     this.partVao = gl.createVertexArray()!
     this.partBuf = gl.createBuffer()!
     gl.bindVertexArray(this.partVao)
@@ -597,6 +606,7 @@ export class Moteur {
     gl.getExtension('KHR_parallel_shader_compile')
     const P = (nom: string, vs: string, fs: string) => this.lancer(nom, vs, fs)
     // les plus longs d'abord : c'est eux que l'on attend
+    P('postures', VS_POSTURES, FS_POSTURES)
     P('scene', S.VS_SCENE, S.FS_SCENE)
     P('solide', S.VS_SCENE, S.FS_SOLIDE)
     P('arbre', S.VS_SCENE, S.FS_ARBRE)
@@ -649,7 +659,11 @@ export class Moteur {
     P('barres', VS_BARRES, FS_BARRES)
     P('final', S.VS_PLEIN, S.FS_FINAL)
     P('finalCerne', S.VS_PLEIN, S.FS_FINAL_CERNE)
-    if (typeof devicePixelRatio === 'number' && devicePixelRatio > DENSE) P('agrandir', S.VS_PLEIN, FS_AGRANDIR)
+    if (typeof devicePixelRatio === 'number' && devicePixelRatio > DENSE) {
+      P('agrandir', S.VS_PLEIN, FS_AGRANDIR)
+      // ils se compilent en un dixième de seconde ; demandés après coup, ils en coûtaient une au lever du rideau
+      for (const q of CUMUL) P(...q)
+    }
   }
 
   /** premier palier, d'après le nom de la puce : la mesure corrigera */
@@ -1413,7 +1427,7 @@ export class Moteur {
     gl.bindVertexArray(o.vao)
     this.exemplaires(inst)
     gl.bindVertexArray(null)
-    const g: Groupe = { ...o, arbre: 'arbre' in o && o.arbre === true, pave: 'pave' in o && o.pave === true, genre: genre ?? o.genre, inst, nb: ancien?.nb ?? 0, ombre, bande, carres: ancien?.carres ?? [], ou: ancien?.ou, fixe: ancien?.fixe, places: ancien?.places, menu: Math.max(...[0, 1, 2].map((c) => o.boite[c + 3] - o.boite[c])) < 5,
+    const g: Groupe = { ...o, arbre: 'arbre' in o && o.arbre === true, pave: 'pave' in o && o.pave === true, genre: genre ?? o.genre, inst, nb: ancien?.nb ?? 0, rang: 0, ombre, bande, carres: ancien?.carres ?? [], ou: ancien?.ou, fixe: ancien?.fixe, places: ancien?.places, menu: Math.max(...[0, 1, 2].map((c) => o.boite[c + 3] - o.boite[c])) < 5,
       // l'ombre d'un pavé ou d'une herbe haute ne se lit qu'aux pieds du chef : ailleurs, elle coûtait autant que celle des maisons
       traits: { haute: /^haute~?$/.test(cle), touffe: cle.startsWith('touffe'), menue: /^(haute|pave|dalles|galets)/.test(cle), de: cle.endsWith('~') ? cle.slice(0, -1) : null } }
     this.groupes.set(cle, g)
@@ -1646,6 +1660,7 @@ export class Moteur {
     if (u.uFuse) gl.uniform2f(u.uFuse, this.fuse, 1)
     f1('uFin', u.uTable ? this.finDuSol : this.fin)
     this.lierTraine(p)
+    if (u.uPostures) this.postures.lier(u)
     f1('uEclair', this.flash)
     // les mêmes nuages qu'au-dessus : voir FS_CIEL
     f3('uNues', [t * 0.006, mix(0.56, 0.2, a.couvert), this.qualite > 1 ? 0.6 * (1 - a.nuit) * (1 - a.couvert) : 0])
@@ -2008,6 +2023,7 @@ export class Moteur {
         continue
       }
       gl.uniform4f(p.u.uMod, o.montee, o.coupe, a.vent, o.chute)
+      if (p.u.uRang) gl.uniform1i(p.u.uRang, 0)
       if (o.chute > 0) this.pietiner(p.u.uSocle, o.boite)
       if (p.u.uSurvol) gl.uniform1f(p.u.uSurvol, o.survol)
       if (p.u.uGraine) gl.uniform1f(p.u.uGraine, (cle.charCodeAt(0) * 7 + cle.length * 13) % 11)
@@ -2070,6 +2086,7 @@ export class Moteur {
           for (let i = 0; i < 3; i++) gl.vertexAttribPointer(5 + i, 4, gl.FLOAT, false, 48, i * 16 + de * 48)
           g.de = de
         }
+        if (p.u.uRang) gl.uniform1i(p.u.uRang, g.rang + de)
         const r = modele ? modele.rangs : g.d.base
         const debut = r[part & 1][0][0]
         const fin = r[part && 1][r[1].length - 1][1]
@@ -2671,6 +2688,7 @@ export class Moteur {
     gl.useProgram(p.p)
     gl.uniform1f(p.u.uT, t)
     this.lierTraine(p)
+    if (p.u.uPostures) this.postures.lier(p.u)
     this.lierMatieres(p)
     gl.uniformMatrix4fv(p.u.uVP, false, v.vp)
     if (p.u.uPans) this.panser(p)
@@ -2747,6 +2765,7 @@ export class Moteur {
           if (flux) flux.de[k] = de
           else q.de = de
         }
+        if (p.u.uRang) gl.uniform1i(p.u.uRang, 'nb' in q ? q.rang + de : 0)
         for (let i = 0; i < s.length; i += 2)
           if (nb) gl.drawElementsInstanced(gl.TRIANGLES, s[i + 1] - s[i], type, s[i] * mot, nb)
           else gl.drawElements(gl.TRIANGLES, s[i + 1] - s[i], type, s[i] * mot)
@@ -2878,6 +2897,7 @@ export class Moteur {
 
     // ── 1. L'ombre, en trois tranches de plus en plus larges
     this.dresserOmbres(q.ombre)
+    this.postures.ecrire(this.progs.postures, (this.foules.get('gens') ?? []).map(([, g]) => g), t)
     gl.enable(gl.DEPTH_TEST)
     gl.depthFunc(gl.LEQUAL)
     gl.depthMask(true)
@@ -3226,14 +3246,12 @@ export class Moteur {
 
   /** de quoi garder l'image d'avant ; faux tant que les programmes ne sont pas arrivés */
   private accumuler(): boolean {
-    const manque = () => !this.progs.sonder || !this.progs.elan || !this.progs.accumuler || !this.progs.montrer || !this.progs.averse
-    if (manque()) {
-      for (const [nom, vs, fs] of [['sonder', S.VS_PLEIN, FS_SONDER], ['elan', VS_ELAN, FS_ELAN], ['accumuler', S.VS_PLEIN, FS_ACCUMULER], ['montrer', S.VS_PLEIN, FS_MONTRER], ['averse', S.VS_METEO, S.FS_METEO_NET], ['gensNet', S.VS_GENS, S.FS_GENS_NET]]) if (!this.progs[nom] && !this.enCours.some((e) => e.nom === nom)) this.lancer(nom, vs, fs)
-      this.relier()
-      if (manque()) return false
-    }
-    // les gens nets n'arrivent pas toujours avec les autres : on n'attend pas après eux
+    const absent = (nom: string) => !this.progs[nom] && !this.enCours.some((e) => e.nom === nom)
+    for (const q of CUMUL) if (absent(q[0])) this.lancer(...q)
+    // le plus long, et le seul dont on puisse se passer un moment : il part après les autres, et l'on n'attend pas après lui
+    if (absent('gensNet')) this.lancer('gensNet', S.VS_GENS, S.FS_GENS_NET)
     this.relier()
+    if (CUMUL.some(([nom]) => !this.progs[nom])) return false
     const { width: w, height: h } = this.canvas
     this.garde ??= { c: [this.cible(w, h), this.cible(w, h)], sondes: [this.creuset(), this.creuset()], elan: this.cible(this.W, this.H), vp: this.vp, bon: false, n: 0, gigue: [0, 0] }
     return true
@@ -3355,6 +3373,7 @@ export class Moteur {
     for (const p of [...Object.values(this.progs), ...this.enCours]) this.gl.deleteProgram(p.p)
     for (const g of this.groupes.values()) this.gl.deleteBuffer(g.inst)
     for (const f of [...this.ombreFbs, this.reserve?.fb ?? null]) this.gl.deleteFramebuffer(f)
+    this.postures.detruire()
     this.gl.deleteSampler(this.brute)
     for (const c of [this.toits, this.voute, ...this.rebond]) this.gl.deleteFramebuffer(c.fb)
     for (const t of [this.ombreTex, this.reserve?.tex ?? null, this.matA, this.matN, this.guide, this.toits.tex, this.voute.tex, ...this.rebond.map((c) => c.tex)]) this.gl.deleteTexture(t)

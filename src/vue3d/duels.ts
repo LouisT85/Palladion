@@ -66,10 +66,12 @@ export const AGONIE = 2.8
 /** ce que chaque arme sait faire, sa durée, et son allonge d'un homme à l'autre */
 const LANCE = { gestes: [COMBAT.ESTOC, COMBAT.HAUT, COMBAT.HAUT, COMBAT.ESTOC, COMBAT.BAS], duree: 0.98, portee: 1.6 }
 const JAVELOT = { gestes: [COMBAT.HAUT, COMBAT.ESTOC], duree: 0.9, portee: 1.3 }
+/** l'archer acculé : une dague, à bras court */
+const DAGUE = { gestes: [COMBAT.BAS, COMBAT.ESTOC], duree: 0.86, portee: 1.05 }
 const EPEE = { gestes: [COMBAT.TAILLE, COMBAT.REVERS, COMBAT.TAILLE], duree: 0.92, portee: 1.25 }
 const HACHE = { gestes: [COMBAT.HACHE, COMBAT.HACHE, COMBAT.TAILLE], duree: 1.06, portee: 1.3 }
 const CHAR = { gestes: [COMBAT.HAUT], duree: 0.9, portee: 2.3 }
-export const armeDe = (modele: string) => (modele === 'mercenaire' ? EPEE : modele === 'pillard' ? HACHE : modele === 'char' ? CHAR : modele === 'peltaste' ? JAVELOT : LANCE)
+export const armeDe = (modele: string) => (modele === 'mercenaire' ? EPEE : modele === 'pillard' ? HACHE : modele === 'char' ? CHAR : modele === 'peltaste' ? JAVELOT : modele === 'archer' || modele === 'frondeur' ? DAGUE : LANCE)
 export const allonge = (a: Duelliste, b: Duelliste): number => (armeDe(a.modele).portee + armeDe(b.modele).portee) / 2 + (a.f.heros && b.f.heros ? 0.15 : 0)
 
 /** ce que le choc fait voir et entendre */
@@ -150,7 +152,7 @@ export class Affrontement {
     if (this.phase === 'approche') {
       if (!this.joints) return
       this.phase = 'jauge'
-      this.reste = 1.1
+      this.reste = 0.85
     }
     if (this.phase === 'jauge') {
       this.angle += dt * 0.42 * (this.passes % 2 ? -1 : 1)
@@ -178,8 +180,6 @@ export class Duels {
     private tomber: (l: Duelliste, dx: number, dz: number, par?: Duelliste) => void,
     /** le fer touche : on inscrit la blessure. Rend la part de vie qu'elle coûte. */
     private blesser: (a: Duelliste, b: Duelliste, o: Ordre<Duelliste> | null) => number = () => 0,
-    /** le javelot quitte la main */
-    private jeter: (a: Duelliste, b: Duelliste, o: Ordre<Duelliste> | null) => void = () => {},
   ) {}
 
   private porter(a: Duelliste, b: Duelliste, issue?: Duelliste['issue'], depart = 0): void {
@@ -229,7 +229,7 @@ export class Duels {
     }
     if (a.coup >= 0) {
       // le bras était déjà levé contre lui : c'est ce coup-là
-      if (a.sur === b && !a.ordre && a.coup < IMPACT - 0.07 && a.sorte !== COMBAT.JET) {
+      if (a.sur === b && !a.ordre && a.coup < IMPACT - 0.07) {
         a.ordre = o
         a.ordres.shift()
         a.issue = o.tue ? 'tue' : 'touche'
@@ -240,10 +240,8 @@ export class Duels {
     if (a.haut > 0.05 || a.occupe || (a.reacU >= 0 && a.reacU < 0.55)) return true
     const [dx, dz] = [b.x - a.x, b.z - a.z]
     const d = Math.hypot(dx, dz)
-    const jet = a.modele === 'peltaste' && d > 2 && d < 8
-    if ((!jet && d > allonge(a, b) + 0.5) || Math.abs(ecart(Math.atan2(dx, dz), a.lacet)) > (jet ? 0.25 : 0.45) || Math.hypot(a.vx, a.vz) > (jet ? 1.5 : 3.4)) return true
-    this.porter(a, b, o.tue ? 'tue' : 'touche', jet ? 0 : 0.1)
-    if (jet) a.sorte = COMBAT.JET
+    if (d > allonge(a, b) + 0.5 || Math.abs(ecart(Math.atan2(dx, dz), a.lacet)) > 0.45 || Math.hypot(a.vx, a.vz) > 3.4) return true
+    this.porter(a, b, o.tue ? 'tue' : 'touche', 0.1)
     a.ordre = o
     a.ordres.shift()
     if (b.sursis >= 0) b.sursis = Math.max(b.sursis, a.duree)
@@ -352,8 +350,7 @@ export class Duels {
     const dx = b.x - a.x
     const dz = b.z - a.z
     const d = Math.hypot(dx, dz) || 1
-    const jet = a.sorte === COMBAT.JET
-    const joint = (jet || d < allonge(a, b) + 0.75) && b.mort < 0
+    const joint = d < allonge(a, b) + 0.75 && b.mort < 0
     const ferme = b.f.type === 'belier' || b.haut > 0.05
     if (joint && !ferme && a.issue !== 'touche' && a.issue !== 'tue' && avant < IMPACT && reste < 0.2 && b.reacU < 0 && (b.sursis < 0 || this.champions?.a_(b))) {
       // qui se défend lâche son propre geste, sauf s'il est déjà au bout
@@ -372,12 +369,7 @@ export class Duels {
       const o = a.ordre
       a.ordre = null
       if (o && b.orphelin && b.attendus <= 1 && a.issue === 'touche') a.issue = 'tue'
-      if (jet) {
-        this.jeter(a, b, o)
-        // le trait parti, il rompt de deux pas
-        a.vx -= ux * 2.6
-        a.vz -= uz * 2.6
-      } else if (o && !joint) {
+      if (o && !joint) {
         // l'autre a reculé : le fer n'a rien trouvé, le coup reste dû
         if (b.mort < 0) a.ordres.unshift(o)
       } else if (a.issue === 'tue') {

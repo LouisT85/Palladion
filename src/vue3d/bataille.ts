@@ -1,5 +1,5 @@
 import { alea } from '../components/map/alea'
-import { postesArchers } from '../game/combat'
+import { ARMEMENT, postesArchers } from '../game/combat'
 import { structureMax } from '../game/data'
 import { HEROS } from '../game/heros'
 import type { useGame } from '../game/store'
@@ -292,6 +292,10 @@ interface Pas {
 interface Trait {
   /** le modèle qui vole, s'il n'est pas une flèche */
   piece?: string
+  /** un trait enflammé */
+  feu?: boolean
+  /** qui l'a lancé */
+  de?: string
   vu: number
   age: number
   dur: number
@@ -410,7 +414,6 @@ export class Bataille {
       (l, dx, dz, par) => this.abattre(l as Suivi, dx, dz, par?.f.type === 'char'),
       // le duel des chefs montre d'un coup tout ce qui est dû ; ailleurs, chaque fer sa blessure
       (_, b, o) => this.vies.porter(b.f.id, o && !o.tue ? o.part : 1),
-      (a, b, o) => this.lancer(a as Suivi, [b.x, b.y + 0.8, b.z], 'lanceT', o, b.f.id),
     )
   }
   /** tous ceux qu'on voit, debout ou à terre. L'objet rendu est réutilisé d'une image à l'autre : le lire, ne pas le garder. */
@@ -430,6 +433,15 @@ export class Bataille {
   ou(id: string): V3 | null {
     const l = this.suivis.get(id)
     return l ? [l.x, l.y, l.z] : null
+  }
+
+  /** le même homme, tel que le moteur le compte ; et celui à qui on le voit se mesurer : pour les jauges et l'étiquette */
+  qui(id: string): Fighter | undefined {
+    return this.suivis.get(id)?.f
+  }
+  contre(id: string): Fighter | undefined {
+    const l = this.suivis.get(id)
+    return l?.rival?.f ?? (l?.f.cibleId ? this.suivis.get(l.f.cibleId)?.f : undefined)
   }
 
   /** ce héros est-il encore des nôtres sur le champ de bataille ? La place ne le montre pas deux fois. */
@@ -803,7 +815,7 @@ export class Bataille {
       this.vies.dire(f.id, f.hp / Math.max(1, f.maxHp))
       l.mal = f.type === 'belier' || f.type === 'char' ? 0 : souffrance(this.vies.vue(f.id))
       // l'instant où le moteur le fera frapper, si c'est bien un homme qu'il vise
-      l.heure = f.cibleId && f.etat === 'melee' ? (f.nextHit - now) / 1000 : 1e9
+      l.heure = f.cibleId && f.etat === 'melee' && f.enPlace !== undefined ? (Math.max(f.nextHit, f.enPlace + ARMEMENT) - now) / 1000 : 1e9
       // qui court trop longtemps après son coup y renonce : la jauge glissera seule
       if (l.ordres.length) {
         for (const o of l.ordres) o.age += dt
@@ -826,7 +838,7 @@ export class Bataille {
       for (const l of this.suivis.values()) {
         if (l.mort >= 0) continue
         if (l.ordre) compter(l.ordre, 0)
-        for (const o of l.ordres) if (o.v) compter(o, l.modele === 'peltaste' ? 0 : Math.hypot(l.x - o.v.x, l.z - o.v.z))
+        for (const o of l.ordres) if (o.v) compter(o, Math.hypot(l.x - o.v.x, l.z - o.v.z))
       }
       for (const q of this.traits.values()) if (!q.fini) compter(q.ordre, 0)
     }
@@ -1068,7 +1080,7 @@ export class Bataille {
     const recul = this.peur[f.camp] * (0.35 + f.seed * 0.5)
     // un coup lui est compté : il va le porter
     const o = l.ordres[0] ?? l.ordre
-    if (o?.v && o.v.mort < 0 && !l.perche && !l.descente && f.etat === 'melee' && f.type !== 'archer' && f.type !== 'frondeur') return this.aborder(l, o.v)
+    if (o?.v && o.v.mort < 0 && !l.perche && !l.descente && l.echelle === null && (f.etat === 'melee' || f.etat === 'siege')) return this.aborder(l, o.v)
     if (l.front !== null) {
       const p = this.ligne(b, +l.front).place(f.id, f.camp, l.x, l.z, !!f.heros, f.type === 'archer' || f.type === 'frondeur')
       if (p) {
@@ -1124,14 +1136,16 @@ export class Bataille {
         return [v.x + Math.sin(k) * e, v.z + Math.cos(k) * e]
       }
     }
-    if (f.camp === 'attaque' && f.etat === 'melee' && !f.cibleId && (l.ordres[0]?.ou || Math.hypot(f.tx - f.x, f.ty - f.y) < 40)) {
-      // le moteur vise le cœur de l'édifice : on l'entoure, chacun devant son mur
-      const [x, z] = this.chantier(l)
-      const a = f.seed * TAU * 7
-      // qui jette une torche garde ses distances
-      const w = l.ordres[0]?.sorte === 'torche' ? 2.2 : 0.15
-      for (let r = 1.5; r < 13; r += 0.4)
-        if (this.chemins!.libre(x + Math.cos(a) * r, z + Math.sin(a) * r)) return w > 1 && !this.chemins!.libre(x + Math.cos(a) * (r + w), z + Math.sin(a) * (r + w)) ? [x + Math.cos(a) * (r + 0.15), z + Math.sin(a) * (r + 0.15)] : [x + Math.cos(a) * (r + w), z + Math.sin(a) * (r + w)]
+    const toit = f.camp === 'attaque' && f.etat === 'melee' && !f.cibleId && f.type !== 'archer' && f.type !== 'frondeur' ? this.chantier(l) : undefined
+    if (toit) {
+      // le moteur lui a donné SA place, à un bras d'une emprise ronde : on la colle au vrai mur, sur le même rayon ; s'il doit encore un coup au toit d'avant, il l'achève
+      const [x, z] = toit
+      const [px, pz] = f.vise && !(l.ordres[0]?.ou && l.ordres[0].sur !== f.vise.id) ? this.L.versMonde(f.tx, f.ty) : [l.x, l.z]
+      const d = Math.hypot(px - x, pz - z) || 1
+      const [ux, uz] = [(px - x) / d, (pz - z) / d]
+      const w = l.ordres[0]?.sorte === 'torche' ? 1.5 : 0.15 // qui jette une torche prend un peu de champ
+      for (let r = d * 0.5; r < d + 4; r += 0.2)
+        if (this.chemins!.libre(x + ux * r, z + uz * r)) return this.chemins!.libre(x + ux * (r + w), z + uz * (r + w)) ? [x + ux * (r + w), z + uz * (r + w)] : [x + ux * (r + 0.15), z + uz * (r + 0.15)]
     }
     if (f.camp === 'defense' && f.etat === 'melee' && !f.heros) {
       // le moteur envoie toute la réserve au même point : à l'œil, elle s'y déploie
@@ -1142,14 +1156,14 @@ export class Bataille {
     return [l.mx, l.mz]
   }
   /** l'ouvrage qu'il abat : celui où il doit encore un coup, sinon celui que le moteur lui montre */
-  private chantier(l: Suivi): readonly [number, number] {
-    return l.ordres[0]?.ou ?? this.L.versMonde(l.f.tx, l.f.ty)
+  private chantier(l: Suivi): readonly [number, number] | undefined {
+    return l.ordres[0]?.ou ?? (l.f.vise ? this.L.versMonde(l.f.vise.x, l.f.vise.y) : undefined)
   }
-  /** à portée de celui qu'il doit frapper ; un peltaste s'arrête à un jet de javelot, et ne se laisse pas serrer */
+  /** à portée de celui qu'il doit frapper */
   private aborder(l: Suivi, v: Duelliste): [number, number] {
     const [dx, dz] = [l.x - v.x, l.z - v.z]
     const d = Math.hypot(dx, dz) || 1
-    const e = l.modele === 'peltaste' ? borne(d, 3.2, 5.4) : Math.min(d, allonge(l, v) + 0.05)
+    const e = Math.min(d, allonge(l, v) + 0.05)
     return [v.x + (dx / d) * e, v.z + (dz / d) * e]
   }
   /** à longueur d'arme de l'autre, en tournant un peu, sans trop s'éloigner de (cx, cz) */
@@ -1918,17 +1932,28 @@ export class Bataille {
   private compter(b: BattleState, c: Coup, n: number): void {
     const v = this.suivis.get(c.sur) ?? null
     const de = this.suivis.get(c.de)
-    const o: Ordre<Duelliste> = { n: c.n, sur: c.sur, part: c.dmg / Math.max(1, v ? v.f.maxHp : this.pleine(b, c.sur)), sorte: c.sorte, tue: !!c.tue, age: 0, v }
-    if (de && !v && c.sur.startsWith('bat:')) o.ou = this.L.versMonde(de.f.tx, de.f.ty)
+    const o: Ordre<Duelliste> = { n: c.n, sur: c.sur, part: c.dmg / Math.max(1, v ? v.f.maxHp : this.pleine(b, c.sur)), dmg: c.dmg, sorte: c.sorte, tue: !!c.tue, age: 0, v }
     if (v && v.mort >= 0) return
-    if (v && (c.sorte === 'trait' || c.sorte === 'pierre'))
+    const vole = c.sorte === 'trait' || c.sorte === 'pierre' || c.sorte === 'torche'
+    if (vole)
       for (const q of this.traits.values())
-        if (q.cible === c.sur && !q.ordre && !q.fini) {
+        if (q.cible === c.sur && !q.ordre && !q.fini && q.de === c.de) {
           q.ordre = o
           return
         }
-    const tire = de?.f.type === 'archer' || de?.f.type === 'frondeur'
-    if (de && de.mort < 0 && !(tire && (de.perche || de.occupe))) return void de.ordres.push(o)
+    if (de && de.mort < 0 && !vole) {
+      if (c.sur.startsWith('bat:') && de.f.vise) {
+        o.ou = this.L.versMonde(de.f.vise.x, de.f.vise.y)
+        // une fois sur quatre, il jette une torche au lieu de cogner : le toit prend feu sous nos yeux
+        if (c.n % 4 === 0 && de.f.type !== 'belier') o.sorte = 'torche'
+      }
+      return void de.ordres.push(o)
+    }
+    if (v && c.de === 'bastion') {
+      // du haut de la porte, on lâche des pierres sur ceux d'en bas
+      const [x, z] = this.polaire(this.angleDe(v.x, v.z), this.face(this.angleDe(v.x, v.z)) - 0.2)
+      return void this.traits.set(`p${c.n}`, { vu: 0, age: 0, dur: 0.55, p0: [x, this.L.ronde(n) + 1.1, z], p1: [v.x, v.y + 0.9, v.z], fleche: 0.12, k: 0.3, piece: 'gravat', cible: c.sur, ordre: o })
+    }
     if (!v) {
       // un dieu, une machine : la pierre reçoit le coup là où elle est
       const i = c.sur.startsWith('pan:') ? b.secteurs[+c.sur.slice(4)] : undefined
@@ -1958,6 +1983,11 @@ export class Bataille {
     const c = ecart(Math.atan2(-dx, -dz), l.lacet)
     const cote = Math.abs(c) > 2.2 ? 3 : Math.abs(c) < 0.6 ? 0 : c > 0 ? 1 : 2
     const machine = l.f.type === 'belier' || l.f.type === 'char'
+    if (o.dmg < 1 && !o.tue) {
+      // au créneau, la pierre a tout pris
+      this.vies.porter(l.f.id, o.part)
+      return this.o.gerbe(l.x - dx * 0.5, l.y + 0.75, l.z - dz * 0.5, 2, PLATRE, 1, 0.1, 0.5)
+    }
     // de face, le bouclier en prend la moitié ; couvert, presque toutes
     const pare = !machine && !l.nu && cote !== 3 && !!DEPOUILLES[l.modele]?.[1] && this.R() < (l.abri > 0.5 ? 0.92 : cote === 2 ? 0.2 : 0.55)
     if (plante && !machine) l.fiches = planter(l.fiches, cote, pare, this.R())
@@ -2074,9 +2104,9 @@ export class Bataille {
       const loin = v ? Math.hypot(v.x - l.x, v.z - l.z) : 1e9
       const assiege = att && f.etat === 'siege'
       const premier = assiege && !v && r < this.face(this.angleDe(l.x, l.z)) + 1.35
-      const pille = att && f.etat === 'melee' && !f.cibleId && l.v < 0.8 && this.fin === 0 && (l.ordres[0]?.ou || Math.hypot(f.tx - f.x, f.ty - f.y) < 27) && (!this.carnet.actif || Math.hypot(l.gx - l.x, l.gz - l.z) < 1.7)
-      const contact = f.type === 'belier' ? assiege || pille : premier || loin < 2.35 || pille
       const arc = !tireur && (f.type === 'archer' || f.type === 'frondeur')
+      const pille = att && !arc && f.etat === 'melee' && !f.cibleId && l.v < 0.8 && this.fin === 0 && (l.ordres[0]?.ou !== undefined || (f.vise !== undefined && f.enPlace !== undefined)) && (f.type === 'belier' || Math.hypot(l.gx - l.x, l.gz - l.z) < 1.7)
+      const contact = f.type === 'belier' ? assiege || pille : premier || loin < 2.35 || pille
       const c = arc && f.cibleId ? this.suivis.get(f.cibleId) : undefined
       const proie = c && c.mort < 0 ? c : undefined
       if (parle === f.id && chef) l.but = Math.atan2(chef.px - l.x, chef.pz - l.z)
@@ -2087,9 +2117,11 @@ export class Bataille {
       else if (assiege) l.but = Math.atan2(this.L.cx - l.x, this.L.cz - l.z)
       else if (l.v > (l.front !== null && l.rang > 0 ? 1.5 : 0.7)) l.but = cap
       else if (tireur && l.mire !== null && !l.descente) l.but = l.mire
+      else if (arc && l.ordres[0]?.v) l.but = Math.atan2(l.ordres[0].v.x - l.x, l.ordres[0].v.z - l.z)
+      else if (arc && l.mire !== null && l.coup >= 0) l.but = l.mire
       else if (proie) l.but = Math.atan2(proie.x - l.x, proie.z - l.z)
       else if (pille) {
-        const [x, z] = this.chantier(l)
+        const [x, z] = this.chantier(l)!
         if (Math.hypot(x - l.x, z - l.z) > 0.3) l.but = Math.atan2(x - l.x, z - l.z)
       } else if (l.perche) l.but = Math.atan2(l.x - this.L.cx, l.z - this.L.cz)
       else if (duel && !duel.a_(l) && Math.hypot(l.x - duel.x, l.z - duel.z) < CERCLE + 2) l.but = Math.atan2(duel.x - l.x, duel.z - l.z) // on regarde
@@ -2115,10 +2147,10 @@ export class Bataille {
       l.tourne = mix(l.tourne, borne(e * 9, -VOLTE, VOLTE), 1 - Math.exp(-dt * 20))
       l.lacet += Math.abs(l.tourne * dt) > Math.abs(e) && l.tourne * e > 0 ? e : l.tourne * dt
       // ── le coup que le moteur commande : au mur, à l'arc, sur un édifice. Les duels ont leur propre horloge.
-      if (tireur || arc || f.type === 'belier' || premier || pille) this.commander(l, b, n, dt, now, ennemis, contact, tireur, arc, assiege, proie, pille)
+      if (tireur || arc || f.type === 'belier' || premier || pille) this.commander(l, b, n, dt, now, ennemis, contact, tireur || arc, assiege, pille)
       else if (l.coup >= 0 && !l.sur) {
-        // le mur n'est plus là : le bras armé retombe
-        l.coup += (dt / l.duree) * (l.coup < 0.45 ? -1.5 : 1)
+        // le mur n'est plus là : le bras armé retombe ; un javelot, lui, part toujours
+        l.coup += (dt / l.duree) * (l.coup < 0.45 && l.sorte !== COMBAT.JET ? -1.5 : 1)
         if (l.coup >= 1 || l.coup < 0) l.coup = -1
       }
       // blessé sans qu'un duel l'explique : une flèche, une pierre
@@ -2160,58 +2192,54 @@ export class Bataille {
     }
   }
   /** le coup armé un peu avant l'heure du moteur, pour toucher quand il touche */
-  private commander(l: Suivi, b: BattleState, n: number, dt: number, now: number, ennemis: number, contact: boolean, tireur: boolean, arc: boolean, assiege: boolean, proie: Suivi | undefined, pille: boolean): void {
+  private commander(l: Suivi, b: BattleState, n: number, dt: number, now: number, ennemis: number, contact: boolean, tire: boolean, assiege: boolean, pille: boolean): void {
     const f = l.f
+    // il en est au couteau : il lâche la corde, son duel le tient
+    if (tire && l.ordres[0]?.v && !l.sur) l.coup = -1
+    if (l.sur || (tire && l.ordres[0]?.v)) return
     const { actif } = this.carnet
-    const tire = tireur || arc
-    // le coup que le moteur lui a compté, contre le mur, l'ouvrage, ou de loin
-    const du = l.ordres.find((o) => tire || !o.v)
-    // un arc porte de loin : il n'a pas à courir au contact pour rendre le trait qu'il doit
-    if (arc && du?.v) contact ||= Math.hypot(du.v.x - l.x, du.v.z - l.z) < 18
+    // le coup que le moteur lui a compté contre le mur ou l'ouvrage
+    const du = l.ordres.find((o) => !o.v)
     const torche = du?.sorte === 'torche' || (l.coup >= 0 && l.sorte === COMBAT.JET)
     const duree = (l.duree = f.type === 'belier' ? 1.15 : tire ? 1.5 : 1)
     const impact = tire ? 0.72 : IMPACT
     const tenue = tire ? impact - 0.02 : ARME
     const partir = (u: number) => {
       l.coup = u
-      l.retenu = actif && !tireur ? 0 : -1
+      l.retenu = actif && !tire ? 0 : -1
       l.sorte = gesteContre(l.modele, du?.sorte, f.seed)
     }
     if (f.nextHit !== l.nh) {
       l.nh = f.nextHit
       l.arme = false
-      if (tireur) {
-        l.tir = salve(now)
-        l.coup = l.occupe && !l.perche ? -1 : l.coup >= 0 ? Math.min(l.coup, tenue) : 0.5
-      } else if (l.coup < 0 && contact && !actif) partir(0)
+      if (!tire && l.coup < 0 && contact && !actif) partir(0)
     }
-    if (!l.arme && f.nextHit > 0 && now > f.nextHit - (duree * (actif && !tireur ? tenue : impact) - 0.12) * 1000 && l.haut < 0.05 && (l.perche || !l.occupe) && (tireur ? ennemis > 0 && b.phase !== 'fini' : contact)) {
+    // le premier coup attend aussi qu'il soit en place depuis un moment
+    const heure = Math.max(f.nextHit, f.enPlace === undefined ? 0 : f.enPlace + ARMEMENT)
+    const pret = tire ? ennemis > 0 && b.phase !== 'fini' && this.fin === 0 && l.v < 1 && (l.perche || f.camp === 'defense' || !!f.cibleId || !!f.vise || assiege) : contact
+    if (!l.arme && heure > 0 && now > heure - (duree * (actif && !tire ? tenue : impact) - 0.12) * 1000 && l.haut < 0.05 && (l.perche || !l.occupe) && pret) {
       l.arme = true
       if (l.coup < 0) partir(0)
     }
     // arrivé après l'heure : il porte alors le coup qu'il doit
-    if (l.coup < 0 && du && contact && l.haut < 0.05 && !l.occupe) partir(0)
+    if (!tire && l.coup < 0 && du && contact && l.haut < 0.05 && !l.occupe) partir(0)
     if (l.coup < 0) return
     const avant = l.coup
     l.coup += dt / duree
     // corde tendue, l'archer attend que sa cible soit à portée, puis renonce ; et la volée part d'un seul coup
-    if (tireur && avant < impact && l.coup >= tenue) l.coup = l.tir > 0 && now >= l.tir ? impact : l.tir > 0 || now < f.nextHit + 900 ? tenue : 0.87
-    if (tireur && l.coup >= impact) l.tir = 0
+    if (tire && avant < impact && l.coup >= tenue) l.coup = l.tir > 0 && now >= l.tir ? impact : l.tir > 0 || now < f.nextHit + 900 ? tenue : 0.87
+    if (tire && l.coup >= impact) l.tir = 0
     // bras levé, on attend que le coup soit compté ; s'il ne l'est pas, ce n'était qu'un essai
     if (l.retenu >= 0 && l.coup >= tenue) {
       if (du) l.retenu = -1
       else {
         l.retenu += dt
-        if (l.retenu < (tire ? 1.1 : 0.6)) l.coup = tenue
+        if (l.retenu < 0.6) l.coup = tenue
         else l.retenu = -1
       }
     }
-    if (avant < impact && l.coup >= impact && !tireur) {
-      if (arc) {
-        if (du) l.ordres.splice(l.ordres.indexOf(du), 1)
-        if (du?.v) this.lancer(l, [du.v.x, du.v.y + 0.8, du.v.z], undefined, du, du.v.f.id)
-        else if (!actif || !proie) this.lacher(l, proie, n)
-      } else if (torche) this.embraser(l, n, pille)
+    if (avant < impact && l.coup >= impact && !tire) {
+      if (torche) this.embraser(l, n, pille)
       else {
         if (assiege) this.cogner(l, n)
         this.payer(l, n, assiege, pille)
@@ -2252,7 +2280,7 @@ export class Bataille {
     const o = i < 0 ? null : l.ordres.splice(i, 1)[0]
     let p: V3
     if (pille) {
-      const [x, z] = o?.ou ?? this.chantier(l)
+      const [x, z] = o?.ou ?? this.chantier(l) ?? [l.x, l.z]
       const d = Math.hypot(x - l.x, z - l.z) || 1
       const u = Math.min(1, 3.1 / d)
       p = [l.x + (x - l.x) * u, l.y + 1.5 + this.R() * 0.9, l.z + (z - l.z) * u]
@@ -2307,19 +2335,6 @@ export class Bataille {
       F[q.k]?.mettre(q.x, q.y - lisse(1e3, 1e3 + ENFOUI, q.age) * 0.3, q.z, q.lacet, q.t, q.taille, 0, q.pente)
     }
     this.tombes = this.tombes.filter((q) => q.age < 1e3 + ENFOUI)
-  }
-
-  /** un tireur en rase campagne : le moteur le compte dans la mêlée, l'œil veut voir partir son trait */
-  private lacher(l: Suivi, cible: Suivi | undefined, n: number): void {
-    const p0: V3 = [l.x, l.y + 0.9, l.z]
-    let p1: V3 = [l.x + Math.sin(l.lacet) * 3, l.y + 0.7, l.z + Math.cos(l.lacet) * 3]
-    if (cible) p1 = [cible.x, cible.y + 0.5, cible.z]
-    else if (l.f.etat === 'siege' && n > 0) {
-      const [x, z] = this.polaire(this.angleDe(l.x, l.z) + (this.R() - 0.5) * 0.06, this.L.rayon - 1.5 - this.R() * 4)
-      p1 = [x, this.L.ronde(n) + 0.2, z]
-    }
-    const d = Math.hypot(p1[0] - p0[0], p1[2] - p0[2])
-    this.traits.set(`v${l.f.id}/${this.image_}`, { vu: 0, age: 0, dur: 0.25 + d * 0.035, p0, p1, fleche: Math.min(3, 0.25 + d * 0.2), k: 1.25 })
   }
 
   /** le coup porte sur le mur : poussière, éclats de bois ou de pierre */
@@ -2645,17 +2660,23 @@ export class Bataille {
     const d = Math.hypot(dx, dz) || 1
     const o = q.ordre
     const v = q.cible ? this.suivis.get(q.cible) : undefined
-    if (q.piece === 'torcheV') {
-      this.o.gerbe(...q.p1, 14, FLAMME, -1, 0.2, 1.5)
+    if (q.piece === 'torcheV' || q.feu) {
+      this.o.gerbe(...q.p1, q.feu ? 8 : 14, FLAMME, -1, 0.2, 1.5)
       this.o.gerbe(...q.p1, 5, [0.16, 0.14, 0.13], 1, 0.45, 0.9)
-      if (o) this.rendre([o], q.p1)
-      return
+      if (o && !v) this.rendre([o], q.p1)
+      if (!v) return q.feu ? this.ficher(q) : undefined
     }
     if (o && v) {
       if (v.mort < 0) this.atteindre(v, o, dx / d, dz / d, !q.piece)
       return
     }
-    if (o) this.rendre([o], q.p1)
+    if (q.cible?.includes(':')) {
+      // dans la pierre ou le bois : des éclats, et la hampe y reste
+      this.o.gerbe(...q.p1, 3, PLATRE, 1, 0.14, 0.7)
+      if (o) this.rendre([o], q.p1)
+      return q.piece ? undefined : this.ficher(q)
+    }
+    if (q.piece === 'gravat') return this.o.gerbe(q.p1[0], q.p1[1] - 0.6, q.p1[2], 4, TERRE, 1, 0.16, 0.8)
     if (q.piece === 'lanceT') return void this.tombes.push({ k: 'lanceT', x: q.p1[0], y: q.p1[1], z: q.p1[2], vx: (dx / d) * 2, vy: 0, vz: (dz / d) * 2, lacet: Math.atan2(dx, dz), pente: -0.3, but: 0.015, t: NEUTRE, taille: q.k, age: 0, sol: this.L.hauteur(q.p1[0], q.p1[2], this.derniere?.n ?? 0) })
     if (q.cible) {
       // passée à côté : elle finit sa course dans la terre, un pas plus loin
@@ -2674,15 +2695,25 @@ export class Bataille {
     let p0: V3 | null = engin?.p ?? null
     let k = engin?.k ?? 1.25
     let t0 = p.start
-    if (!p0) for (const l of this.suivis.values())
-      if (l.creneau >= 0 && Math.abs(l.f.x - p.x0) < 0.5 && Math.abs(l.f.y - 9 - p.y0) < 0.5 && l.mort < 0) {
-        p0 = [l.x, l.y + 0.9, l.z]
-        const [x, z] = this.L.versMonde(p.x1, p.y1 + 6)
-        l.mire = Math.atan2(x - l.x, z - l.z)
+    let piece = engin?.piece
+    // le moteur nomme qui tire, du créneau comme de la plaine
+    const l = p.de ? this.suivis.get(p.de) : undefined
+    if (!p0 && l) {
+      const jet = l.modele === 'peltaste'
+      p0 = [l.x + Math.sin(l.lacet) * 0.3, l.y + (jet ? 1.2 : 1.02) * l.taille, l.z + Math.cos(l.lacet) * 0.3]
+      const [x, z] = this.L.versMonde(p.x1, p.y1 + 6)
+      l.mire = Math.atan2(x - l.x, z - l.z)
+      if (jet) {
+        // le bras part en arrière, et le javelot un quart de seconde plus tard
+        ;[piece, k, t0] = ['lanceT', 0.78, p.start + 260]
+        if (l.mort < 0 && !l.ordre) [l.coup, l.sorte, l.duree, l.sur, l.retenu] = [0.24, COMBAT.JET, 0.9, null, -1]
+      } else {
         // les archers lâchent au même battement : une volée, pas des traits égrenés
         l.tir = t0 = salve(p.start)
-        break
+        if (l.mort < 0 && !l.sur) l.coup = l.coup >= 0 ? Math.min(l.coup, 0.7) : 0.5
+        if (p.sorte === 'pierre') [piece, k] = ['gravat', 0.1]
       }
+    }
     if (!p0) {
       const tour = b.toursDef.some((e) => Math.abs(e.x - p.x0) < 0.5 && Math.abs(e.y - 12 - p.y0) < 0.5)
       const [x, z] = this.L.versMonde(p.x0, p.y0 + (tour ? 44 : 8))
@@ -2693,14 +2724,21 @@ export class Bataille {
     const [x, z] = c ? [c.x, c.z] : this.L.versMonde(p.x1, p.y1 + 6)
     const a = this.R() * TAU
     const e = 0.22 + this.R() * 0.45
-    const x1 = x + Math.cos(a) * e
-    const z1 = z + Math.sin(a) * e
-    const y1 = this.L.hauteur(x1, z1, n)
-    const l = Math.hypot(x1 - p0[0], z1 - p0[2])
+    let [x1, z1] = [x + Math.cos(a) * e, z + Math.sin(a) * e]
+    let y1 = this.L.hauteur(x1, z1, n)
+    if (p.targetId.startsWith('pan:')) [x1, y1, z1] = this.surLeMur((b.secteurs[+p.targetId.slice(4)]?.angle ?? 0) + (this.R() - 0.5) * 0.1, this.L.ronde(n) * (0.3 + this.R() * 0.5), n)
+    else if (p.targetId.startsWith('bat:')) {
+      // sur le toit, du côté d'où il tire
+      const d = Math.hypot(p0[0] - x, p0[2] - z) || 1
+      let q = Math.min(d, 6)
+      while (q > 0.6 && this.chemins?.libre(x + ((p0[0] - x) / d) * q, z + ((p0[2] - z) / d) * q)) q -= 0.3
+      ;[x1, y1, z1] = [x + ((p0[0] - x) / d) * q * 0.8 + Math.cos(a) * e, y1 + 1.7 + this.R() * 0.8, z + ((p0[2] - z) / d) * q * 0.8 + Math.sin(a) * e]
+    }
+    const long = Math.hypot(x1 - p0[0], z1 - p0[2])
     // le moteur compte le coup un battement après l'arrivée : le trait vole d'autant plus longtemps, et touche quand on sait qui il blesse
-    const actif = this.carnet.actif && !!c
+    const actif = this.carnet.actif && (!!c || p.targetId.includes(':'))
     const dur = actif ? Math.max(0.2, (p.start + p.dur + 270 - t0) / 1000) : p.dur / 1000
-    return { cible: actif ? p.targetId : undefined, vu: 0, age: (now - (actif ? t0 : Math.min(now, p.start))) / 1000, dur, p0, p1: [x1, y1, z1], fleche: engin?.piece === 'd-trait' ? l * 0.012 : !engin && b.ordres?.tir === 'cloche' ? Math.min(8.5, l * 0.24) : Math.min(4.5, l * 0.11), k, piece: engin?.piece }
+    return { cible: actif ? p.targetId : undefined, vu: 0, age: (now - (actif ? t0 : Math.min(now, p.start))) / 1000, dur, p0, p1: [x1, y1, z1], fleche: engin?.piece === 'd-trait' ? long * 0.012 : piece === 'lanceT' ? 0.05 + long * 0.03 : !engin && b.ordres?.tir === 'cloche' && (!l || l.f.camp === this.nous) ? Math.min(8.5, long * 0.24) : Math.min(4.5, long * 0.11), k, piece, de: p.de, feu: p.sorte === 'torche' }
   }
   private poserFleche(F: File12, q: Trait, u: number): void {
     const { p0, p1 } = q
@@ -2714,6 +2752,8 @@ export class Bataille {
       if (this.R() < 0.7) this.o.gerbe(x, y, z, 1, FLAMME, -1, 0.17, 0.4)
       return
     }
+    if (q.piece === 'gravat') return F.mettre(x, y, z, u * 9, [0.8, 0.75, 0.64], q.k, 0, 0, 0, 0.5)
+    if (q.feu && this.R() < 0.6) this.o.gerbe(x, y, z, 1, FLAMME, -1, 0.13, 0.35)
     // la traînée naît avec la flèche, s'allonge avec sa course, et meurt où elle touche
     const loin = this.epaissir(this.o.oeil?.() ?? null, x, y, z)
     F.mettre(x, y, z, Math.atan2(dx, dz), NEUTRE, q.k, q.piece ? 0 : Math.min(2.4, d * 0.22) * lisse(0, 0.25, u) * lisse(1, 0.8, u), Math.atan2(pente, d), q.piece ? 0 : loin)
@@ -2743,6 +2783,8 @@ export class Bataille {
       // un ouvrage abattu au cœur du bourg porte le même nom qu'une brèche : le mur, lui, n'a rien
       else if (e.type === 'breche') this.rayonDe(x, z) > this.L.rayon * 0.9 && this.crouler(this.angleDe(x, z), n)
       else if (e.type === 'impact' || e.type === 'poussiere') {
+        // les coups nommés ont leur propre poussière, là où le fer porte et quand il porte
+        if (this.carnet.actif) continue
         // le moteur parle d'un point de la carte : on montre l'homme qui s'y trouve, là où on le voit. Les duels ont leurs propres éclats.
         const l = this.auPoint(e.x, e.y + (e.type === 'impact' ? 8 : 3))
         if (l && (l.mort >= 0 || l.sursis >= 0 || l.rival)) continue

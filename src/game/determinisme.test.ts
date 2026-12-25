@@ -115,8 +115,11 @@ function assautSurLeVillage(reglages: Partial<OptionsBataille> = {}): BattleStat
  * voit, et ses chiffres sont MESURÉS, pas devinés - deux tests en dépendent, et
  * une garnison mal choisie les rend menteurs tous les deux :
  *
- *  · sur les huit graines de « fait basculer l'issue », le village tient six
- *    fois et tombe deux fois. Une garnison de 3 lanciers et 2 archers derrière
+ *  · sur les huit graines de « fait basculer l'issue », le village tient cinq
+ *    fois et tombe trois fois (63 % sur quatre-vingts graines). La vague a été
+ *    redosée de dix pillards et six guerriers à neuf et sept le jour où les hommes
+ *    ont dû marcher jusqu'à ce qu'ils frappent : l'ancienne ne passait plus qu'une
+ *    fois sur quinze, et les huit graines disaient « tenu ». Une garnison de 3 lanciers et 2 archers derrière
  *    un mur de niveau 1 - ce qu'on avait d'abord posé - tombait sous les HUIT :
  *    le test passait parce que le nombre de battements variait, sans jamais
  *    éprouver ce qu'il annonçait ;
@@ -129,8 +132,8 @@ function assautSurLeVillage(reglages: Partial<OptionsBataille> = {}): BattleStat
 function assautSerre(): BattleState {
   return assautSurLeVillage({
     attaquants: [
-      { enemy: 'pillard', count: 10 },
-      { enemy: 'guerrier', count: 6 },
+      { enemy: 'pillard', count: 9 },
+      { enemy: 'guerrier', count: 7 },
     ],
     defenseurs: ARMEE({ lancier: 4, archer: 4 }),
     wallLevel: 2,

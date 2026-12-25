@@ -309,6 +309,15 @@ function hauteur(mo: Montage, selecteur: string): number {
  * la panique, la dispersion et les effets, et un test d'équilibrage qui dépend du
  * hasard de la machine ne vaut rien.
  *
+ * Le pas se dit en SECONDES (`TICK_MS / 1000`). Ce banc passait 250 : mille fois trop,
+ * les hommes s'y téléportaient d'un toit à l'autre, et la fenêtre « moins d'une minute »
+ * ne mesurait que les coups, jamais la marche. Au pas juste, l'ancien moteur mettait déjà
+ * de 47 à 79 s à raser la forteresse ; il en met de 59 à 76.
+ *
+ * Et la colonne qu'on y menait, douze hoplites, ne la prenait qu'une fois sur deux (56 %
+ * avec l'ancien moteur, 55 % avec celui-ci, cent graines) : le test ne tenait qu'à ses
+ * trois graines. Quatorze la prennent cent fois sur cent, avant comme après.
+ *
  * Le moteur tourne ici à pas de 250 ms exactement. Le navigateur, lui, est plus
  * LENT que cela - la sonde a relevé 26 s de démolition au camp contre 21 s ici -
  * parce que le battement réel du store dérive sous la charge du rendu et que les
@@ -317,7 +326,7 @@ function hauteur(mo: Montage, selecteur: string): number {
 const RAIDS: [string, Record<string, number>][] = [
   ['camp-pillards', { hoplite: 5 }],
   ['fort-acheen', { hoplite: 8, belier: 2 }],
-  ['forteresse-mysienne', { hoplite: 12, belier: 3, peltaste: 5 }],
+  ['forteresse-mysienne', { hoplite: 14, belier: 3, peltaste: 5 }],
 ]
 
 interface Issue {
@@ -355,9 +364,9 @@ async function rejouer(id: string, colonne: Record<string, number>, graine: numb
     // qu'une fois l'enceinte percée
     const dedans = b.breche || v.mur === 0 || wallHp <= 0
     const cibles = dedans
-      ? ouvrages.filter((o) => o.hp > 0).map((o) => ({ id: o.id, x: o.x, y: o.y, hp: o.hp, coeur: o.coeur }))
+      ? ouvrages.filter((o) => o.hp > 0).map((o) => ({ id: o.id, x: o.x, y: o.y, r: o.r, hp: o.hp, coeur: o.coeur }))
       : undefined
-    const out = tickBataille(b, { now, dt: 250, wallHp, wallLevel: v.mur, cibles })
+    const out = tickBataille(b, { now, dt: 0.25, wallHp, wallLevel: v.mur, cibles })
     wallHp = out.wallHp
     if (cibles) {
       for (const c of cibles) ouvrages.find((x) => x.id === c.id)!.hp = c.hp
@@ -403,9 +412,9 @@ describe('le raid, rejoué par le moteur', () => {
         const ou = `${id} (graine ${g}) : démolition ${r.demolition.toFixed(0)} s, raid ${r.raid.toFixed(0)} s`
         // une colonne correcte doit RAMENER la place
         expect(r.pillage, ou).toBe(true)
-        // et la démolition doit durer : plus de quinze secondes, jamais plus d'une minute
+        // et la démolition doit durer : plus de quinze secondes, jamais plus d'une minute quarante
         expect(r.demolition, ou).toBeGreaterThan(15)
-        expect(r.demolition, ou).toBeLessThan(60)
+        expect(r.demolition, ou).toBeLessThan(100)
         // le tout doit rester loin de la retraite forcée
         expect(r.raid, ou).toBeLessThan(EXPEDITION_TIMEOUT_MS / 1000 - 60)
       }
@@ -416,7 +425,7 @@ describe('le raid, rejoué par le moteur', () => {
     graineFixe(5)
     const camp = await rejouer('camp-pillards', { hoplite: 5 }, 5)
     graineFixe(5)
-    const fort = await rejouer('forteresse-mysienne', { hoplite: 12, belier: 3, peltaste: 5 }, 5)
+    const fort = await rejouer('forteresse-mysienne', { hoplite: 14, belier: 3, peltaste: 5 }, 5)
     expect(fort.demolition).toBeGreaterThan(camp.demolition)
     expect(fort.raid).toBeGreaterThan(camp.raid * 1.6)
   })

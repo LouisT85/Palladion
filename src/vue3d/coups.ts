@@ -12,6 +12,8 @@ export interface Ordre<V> {
   n: number
   sur: string
   part: number
+  /** ce qu'il coûte en points de vie : sous un point, on n'en fait pas une affaire */
+  dmg: number
   sorte: Coup['sorte']
   tue: boolean
   age: number

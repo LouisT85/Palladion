@@ -17,49 +17,17 @@ import { R_MUR } from './terrain'
 interface Vu { f: Fighter; x: number; z: number; mort: number; coup: number; sorte: number; modele: string; ordres: { n: number }[]; ordre: { n: number } | null }
 interface Montre { n: number; de: string | null; sur: string; d: number; t: number }
 
-/** tant que le moteur ne nomme pas ses coups, on les déduit de ce qu'il a changé pendant un battement */
-function battre(b: BattleState, now: number, n: number, cibles?: CibleBatiment[]): void {
-  const deja = b.nCoups ?? 0
-  const avant = new Map(b.fighters.map((f) => [f.id, { hp: f.hp, nh: f.nextHit, etat: f.etat }]))
-  const traits = new Map(b.projectiles.map((p) => [p.id, p]))
-  const pans = b.secteurs.map((q) => q.hp)
-  const murs = cibles?.map((c) => c.hp)
-  tickBataille(b, { now, dt: 0.25, wallHp: 0, wallLevel: n, cibles })
-  if ((b.nCoups ?? 0) > deja) return
-  let k = deja
-  const l: Coup[] = []
-  const dire = (de: string, sur: string, dmg: number, sorte: Coup['sorte'], tue: boolean) => l.push({ n: k++, at: now, de, sur, dmg, sorte, tue })
-  const partis = [...traits.values()].filter((p) => !b.projectiles.includes(p))
-  for (const v of b.fighters) {
-    const a = avant.get(v.id)
-    if (!a || v.hp >= a.hp) continue
-    const mains = b.fighters.filter((f) => f.cibleId === v.id && f.camp !== v.camp && avant.get(f.id)?.nh !== f.nextHit && f.type !== 'belier')
-    const fleches = partis.filter((p) => p.targetId === v.id)
-    const nb = mains.length + fleches.length
-    mains.forEach((f, i) => dire(f.id, v.id, (a.hp - v.hp) / nb, f.type === 'archer' || f.type === 'frondeur' ? 'trait' : 'pointe', v.etat === 'mort' && i === nb - 1))
-    fleches.forEach((_, i) => dire('tour:0', v.id, (a.hp - v.hp) / nb, 'trait', v.etat === 'mort' && mains.length + i === nb - 1))
-  }
-  const cogneurs = b.fighters.filter((f) => f.camp === 'attaque' && f.hp > 0 && avant.get(f.id)?.nh !== f.nextHit && !(f.cibleId && f.etat === 'melee'))
-  b.secteurs.forEach((q, i) => {
-    const m = cogneurs.filter((f) => avant.get(f.id)?.etat === 'siege' && (f.secteur ?? 0) === i)
-    if (q.hp < pans[i]) for (const f of m) dire(f.id, `pan:${i}`, (pans[i] - q.hp) / m.length, f.type === 'belier' ? 'belier' : 'lame', false)
-  })
-  cibles?.forEach((c, i) => {
-    const m = cogneurs.filter((f) => f.etat === 'melee' && f.tx === c.x && f.ty === c.y)
-    if (c.hp < murs![i]) m.forEach((f, j) => dire(f.id, `bat:${c.id}`, (murs![i] - c.hp) / m.length, j % 3 ? 'lame' : 'torche', false))
-  })
-  b.coups = l
-  b.nCoups = k
-}
+/** un battement du moteur ; ses coups sont nommés, il n'y a rien à deviner */
+const battre = (b: BattleState, now: number, n: number, cibles?: CibleBatiment[]): void => void tickBataille(b, { now, dt: 0.25, wallHp: 0, wallLevel: n, cibles })
 
 const mesure = !!(globalThis as { process?: { env: Record<string, string> } }).process?.env.MESURE
 const SITE: Lieu = { cx: 0, cz: 0, rayon: R_MUR, versMonde: versSite, hauteur: (x, z, n) => hauteurSite('plaine', x, z, n >= 3), gue: -0.85, plan: (n, t) => tracer(n, t, []), ronde: (n) => RONDE[n], porte: 0 }
 
 function jouer(b: BattleState, n: number, L: Lieu, secondes = 60, cibles?: CibleBatiment[]) {
   const files = Object.fromEntries(FILES.map((k) => [k, new File12()]))
-  const impacts: { sur: string; x: number; z: number; t: number; pres: number }[] = []
+  const impacts: { sur: string; x: number; z: number; t: number; pres: number; cede: boolean }[] = []
   let t = 0
-  const o: Outillage = { files, foudroyer: () => {}, gerbe: () => {}, temps: () => t, chef: () => null, parle: () => null, oeil: () => [0, 30, 0], impact: (sur, x, _, z) => void impacts.push({ sur, x, z, t, pres: Math.min(...[...bat.vivants()].filter((v) => v.camp === 'attaque' && !v.mort).map((v) => Math.hypot(v.x - x, v.z - z))) }) }
+  const o: Outillage = { files, foudroyer: () => {}, gerbe: () => {}, temps: () => t, chef: () => null, parle: () => null, oeil: () => [0, 30, 0], impact: (sur, x, _, z) => void impacts.push({ sur, x, z, t, cede: sur.startsWith('pan:') && b.secteurs[+sur.slice(4)].breche, pres: Math.min(...[...bat.vivants()].filter((v) => v.camp === 'attaque' && !v.mort).map((v) => Math.hypot(v.x - x, v.z - z))) }) }
   const bat = new Bataille(o, L)
   const interne = bat as unknown as { suivis: Map<string, Vu>; duels: { blesser: (a: Vu, b: Vu, o: { n: number } | null) => number }; atteindre: (l: Vu, o: { n: number }, ...q: unknown[]) => void }
   const montres: Montre[] = []
@@ -148,15 +116,15 @@ describe('les coups du moteur, à l’écran', () => {
       if (m.de) expect(m.d).toBeLessThan(2.75)
     }
     // la plupart se voient ; les autres visaient un homme qui vient de tomber ; ce qui reste se paie en glissant
-    expect(vus.length / dits).toBeGreaterThan(0.7)
-    expect((vus.length + q.soldes) / dits).toBeGreaterThan(0.85)
+    expect(vus.length / dits).toBeGreaterThan(0.8)
+    expect((vus.length + q.soldes) / dits).toBeGreaterThan(0.87)
     // jamais de vie perdue avant le fer
     expect(q.pire).toBe(0)
   }, 60_000)
 
   it('un ouvrage ne perd rien avant qu’un homme soit dessus', () => {
     const b = creerBataille({ attaquants: [{ enemy: 'hoplite', count: 8 }, { enemy: 'pillard', count: 8 }, { enemy: 'mercenaire', count: 4 }], defenseurs: { lancier: 2 } as never, wallLevel: 0, wallHpTotal: 0, now: 0, geo: GEO_EXPEDITION, campJoueur: 'attaque' })
-    const cibles: CibleBatiment[] = [{ id: 'tente-chef', x: GEO_EXPEDITION.place.x - 60, y: GEO_EXPEDITION.place.y + 30, hp: 500 }, { id: 'donjon', x: GEO_EXPEDITION.place.x, y: GEO_EXPEDITION.place.y, hp: 900, coeur: true }]
+    const cibles: CibleBatiment[] = [{ id: 'tente-chef', x: GEO_EXPEDITION.place.x - 60, y: GEO_EXPEDITION.place.y + 30, hp: 500, r: 2.4 }, { id: 'donjon', x: GEO_EXPEDITION.place.x, y: GEO_EXPEDITION.place.y, hp: 900, coeur: true, r: 3 }]
     const q = jouer(b, 0, SITE, 45, cibles)
     const dits = [...q.dits.values()].filter((c) => c.sur.startsWith('bat:'))
     const [x, z] = versSite(cibles[0].x, cibles[0].y)
@@ -164,9 +132,9 @@ describe('les coups du moteur, à l’écran', () => {
     if (mesure) console.log('ouvrages : dits', dits.length, 'portés', q.impacts.length, 'du cœur', Math.max(...d).toFixed(2), 'de l’homme', Math.max(...q.impacts.map((i) => i.pres)).toFixed(2))
     expect(dits.length).toBeGreaterThan(20)
     expect(q.impacts.length).toBeLessThanOrEqual(dits.length)
-    expect(q.impacts.length / dits.length).toBeGreaterThan(0.85)
+    expect(q.impacts.length / dits.length).toBeGreaterThan(0.95)
     // le fer porte devant l'homme, et sur l'ouvrage
-    for (const i of q.impacts) expect(i.pres).toBeLessThan(3.6)
+    for (const i of q.impacts) expect(i.pres).toBeLessThan(3)
     expect(Math.max(...d)).toBeLessThan(5)
     for (const sur of ['bat:tente-chef', 'bat:donjon']) expect(q.impacts.filter((i) => i.sur === sur).length).toBeLessThanOrEqual(dits.filter((c) => c.sur === sur).length)
   }, 60_000)
@@ -178,7 +146,8 @@ describe('les coups du moteur, à l’écran', () => {
     if (mesure) console.log('pans : dits', dits.length, 'portés', pans.length, 'de l’homme', Math.max(...pans.map((i) => i.pres)).toFixed(2))
     expect(dits.length).toBeGreaterThan(5)
     expect(pans.length / dits.length).toBeGreaterThan(0.6)
-    for (const i of pans) expect(i.pres).toBeLessThan(3.2)
+    // à l'instant où il cède, tout ce qui lui restait dû part d'un coup ; avant, il faut un homme devant
+    for (const i of pans) if (!i.cede) expect(i.pres).toBeLessThan(3.2)
   }, 60_000)
 })
 

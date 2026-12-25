@@ -2,7 +2,7 @@ import { useEffect, useRef, type RefObject } from 'react'
 import { PHASES } from '../game/combat'
 import { useGame } from '../game/store'
 import { Picto } from '../components/ui/Picto'
-import { FrontDirect } from './FrontDirect'
+import { FrontDirect, panVu } from './FrontDirect'
 import type { Mode } from './regard'
 import type { Scene3D } from './scene'
 import { etatPan, vuesDe, type Vue } from './suivi'
@@ -61,9 +61,9 @@ export function SuiviBataille({ scene, mode, filme, regarder, rejoindre, suivre,
       <div className="vues" ref={rang} role="group" aria-label={pied ? 'Rejoindre un front ou regarder l’assaut' : 'Points de vue'}>
         {fronts.map((v, i) => {
           const q = b.secteurs[i]
-          const e = etatPan(q)
+          const e = etatPan(panVu(q, i, scene.current?.vies))
           return (
-            <button key={v.id} className={`front a${e.alerte}`} style={{ ['--part' as string]: `${e.part * 100}%` }} aria-pressed={!pied && filme.id === v.id} aria-label={`${pied ? 'Rejoindre' : 'Regarder'} : ${q.nom}, ${e.mot}`} onClick={() => (pied ? rejoindre(i) : regarder(v))}>
+            <button key={v.id} className={`front a${e.alerte}`} aria-pressed={!pied && filme.id === v.id} aria-label={`${pied ? 'Rejoindre' : 'Regarder'} : ${q.nom}, ${e.mot}`} onClick={() => (pied ? rejoindre(i) : regarder(v))}>
               {pied && 'Aller : '}
               {v.nom} <small>{e.mot}</small>
             </button>

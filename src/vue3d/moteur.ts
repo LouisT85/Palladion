@@ -6,13 +6,15 @@ import { add, borne, cross, dot, dUnTrait, inverse, mix, mix3, mul, norm, ortho,
 import { decouper, frole, maniere, ranger, recoller, type Boite, type Decoupe, type Rangs } from './morceaux'
 import { COUCHES, ETENDUE, FS_CUISSON, FS_GUIDE, FS_PENTE, herbier, RAMEAUX, type Couche } from './matieres'
 import { AISANCE, couvre, marge, type Cascade } from './cascade'
-import { assembler, COTE, fouler } from './carreaux'
+import { aligner, COTE, fouler } from './carreaux'
 import { aisance, champ, porter, type Champ } from './champ'
 import { fondre, partager } from './flux'
 import { choisir, couper, doser, type Etat } from './tour'
 import { Masque, Sondeur } from './masque'
+import { eprouver, type Banc, type Ombres, type Verdict } from './epreuve'
 import * as Peau from './peau'
 import type { Plein } from './pleins'
+import { FS_BARRES, VS_BARRES, type Barres } from './barres'
 import { enEntiers } from './precision'
 import * as G from './gazon'
 import * as S from './shaders'
@@ -251,6 +253,8 @@ const TOLERANCE = 0.25
 /** de combien on élargit le regard pour choisir ce qui entre dans une carte : en radians, et en mètres vers l'arrière pour chacune */
 const JEU = 0.24
 const RECUL = [2, 4, 8]
+/** les cartes qui se relaient : trois en service, et celle que l'on peint */
+const CARTES = 4
 /** entre quelles cotes une ombre peut se poser, et jusqu'à quelle distance on la cherche */
 const COTES = [-12, 40, 450] as const
 
@@ -363,12 +367,15 @@ export class Moteur {
   private partBuf: WebGLBuffer
   private eclairVao: WebGLVertexArrayObject
   private eclairBuf: WebGLBuffer
-  /** les cartes d'ombre : une couche chacune, une pour la part immobile de la proche, une de rechange où l'on peint la suivante */
+  /** les cartes d'ombre : une couche chacune, et une de rechange où l'on peint la suivante */
   private ombreFbs: WebGLFramebuffer[] = []
   private ombreTex: WebGLTexture | null = null
   private ombreCote = 0
+  /** pour lire une carte telle quelle, sans la comparer à rien */
+  private brute: WebGLSampler | null = null
   /** où l'on met de côté ce que cache l'ombre des gens dans la carte proche ; et pour quelle carte, ce qu'on y a gardé, ce qui est à rendre : voir carreaux.ts */
-  private ombreFixe = 0
+  private reserve: { tex: WebGLTexture; fb: WebGLFramebuffer } | null = null
+  private lignes = new Int32Array(COTE)
   private dessous: { v: Cascade; gardes: Uint8Array; foules: Uint8Array } | null = null
   private ombreLibre = 0
   private cascades: Cascade[] = []
@@ -484,6 +491,9 @@ export class Moteur {
   flash = 0
   /** ce que les murs cachent à l'œil : voir masque.ts */
   readonly masque = new Masque()
+  /** les jauges de vie, posées en dernier sur l'écran lui-même : voir barres.ts */
+  barres: Barres | null = null
+  private derriere = (b: Boite): boolean => this.masque.cache(b)
   readonly sondeur = new Sondeur()
   vp: M4 = new Float32Array(16)
   inv: M4 = new Float32Array(16)
@@ -579,6 +589,10 @@ export class Moteur {
     P('ombreSolideFine', S.VS_OMBRE_FINE, S.FS_RIEN)
     if (this.devancer) P('fond', S.VS_OMBRE, S.FS_FOND)
     P('ombreGens', S.VS_OMBRE_GENS, S.FS_OMBRE)
+    P('remettre', S.VS_CARREAUX, S.FS_REMETTRE)
+    P('garder', S.VS_CARREAUX, S.FS_GARDER)
+    P('e-poser', S.VS_CARREAUX, S.FS_RIEN)
+    P('e-relever', S.VS_PLEIN, S.FS_RELEVER)
     P('nuages', S.VS_PLEIN, S.FS_NUAGES)
     P('ciel', S.VS_PLEIN, S.FS_CIEL)
     P('eau', S.VS_EAU, S.FS_EAU)
@@ -598,6 +612,7 @@ export class Moteur {
     P('champ', S.VS_PLEIN, S.FS_CHAMP)
     P('rais', S.VS_PLEIN, S.FS_RAIS)
     P('repere', S.VS_OMBRE, S.FS_REPERE)
+    P('barres', VS_BARRES, FS_BARRES)
     P('final', S.VS_PLEIN, S.FS_FINAL)
     P('finalCerne', S.VS_PLEIN, S.FS_FINAL_CERNE)
     if (typeof devicePixelRatio === 'number' && devicePixelRatio > DENSE) P('agrandir', S.VS_PLEIN, FS_AGRANDIR)
@@ -659,7 +674,9 @@ export class Moteur {
       this.cuit = true
       this.four = this.cuire()
     }
-    return this.enfourner() && lies && this.cuit
+    // tant que l'épreuve attend sa réponse, rien d'autre ne part à la carte : la lire obligerait le pilote à finir d'abord tout le reste
+    const four = !this.releveur?.fini && this.enfourner()
+    return this.eprouverOmbres() && four && lies && this.cuit
   }
 
   /** fait avancer la cuisson d'une matière ; vrai quand le four est vide */
@@ -820,28 +837,41 @@ export class Moteur {
    * Les cartes d'ombre, une par couche d'une même texture de profondeur. Côte à côte sur une seule image, il fallait en effacer
    * une tranche : la puce Intel y passait 1,3 ms par carte (4,5 à 2048 points de côté), contre un vingtième pour une couche
    * entière ; et une puce de téléphone relisait ce que l'on ne touchait pas.
+   * Une couche se peint et se lit ; on n'y recopie jamais rien (voir epreuve.ts). La réserve est donc une texture à part.
    */
   private dresserOmbres(cote: number): void {
     const gl = this.gl
     if (cote === this.ombreCote) return
     this.ombreCote = cote
     if (this.ombreTex) gl.deleteTexture(this.ombreTex)
+    if (this.reserve) gl.deleteTexture(this.reserve.tex)
+    if (!this.brute) {
+      this.brute = gl.createSampler()!
+      for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.samplerParameteri(this.brute, f, gl.NEAREST)
+    }
     this.ombreTex = gl.createTexture()!
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.ombreTex)
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.DEPTH_COMPONENT24, cote, cote, 5)
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.DEPTH_COMPONENT24, cote, cote, CARTES)
     for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, f, gl.LINEAR)
     for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, w, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE)
-    this.ombreFbs = [0, 1, 2, 3, 4].map((k) => {
-      const fb = this.ombreFbs[k] ?? gl.createFramebuffer()!
+    gl.depthMask(true)
+    // une carte que rien n'a encore peinte ne fait d'ombre à personne
+    const brancher = (fb: WebGLFramebuffer, attacher: () => void) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
-      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, this.ombreTex, 0, k)
+      attacher()
       gl.drawBuffers([gl.NONE])
-      // une carte que rien n'a encore peinte ne fait d'ombre à personne
       gl.clear(gl.DEPTH_BUFFER_BIT)
       return fb
-    })
+    }
+    this.ombreFbs = Array.from({ length: CARTES }, (_, k) => brancher(this.ombreFbs[k] ?? gl.createFramebuffer()!, () => gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, this.ombreTex, 0, k)))
+    const tex = gl.createTexture()!
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, cote, cote)
+    for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.NEAREST)
+    for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, w, gl.CLAMP_TO_EDGE)
+    this.reserve = { tex, fb: brancher(this.reserve?.fb ?? gl.createFramebuffer()!, () => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0)) }
     this.oublierOmbres()
   }
   /** toutes les cartes sont à refaire, et chacune retrouve sa couche */
@@ -850,8 +880,110 @@ export class Moteur {
     this.visees = []
     this.elan = null
     this.ouvrage = this.dessous = null
-    this.ombreFixe = 3
-    this.ombreLibre = 4
+    this.ombreLibre = CARTES - 1
+  }
+
+  /** ce que l'épreuve a dit des cartes d'ombre de cette puce : voir epreuve.ts ; `null` tant qu'elle court */
+  verdict: Verdict | null = null
+  get ombres(): Ombres {
+    return this.verdict?.ombres ?? 'saines'
+  }
+  private epreuve: Generator<void, Verdict> | null = null
+  private releveur: (Cible & { pbo: WebGLBuffer; fini: WebGLSync | null }) | null = null
+  /** un geste de l'épreuve ; vrai quand elle est passée. Elle court pendant que les gros programmes compilent, et ne fait attendre personne */
+  private eprouverOmbres(): boolean {
+    if (this.verdict) return true
+    const gl = this.gl
+    if (gl.isContextLost() || ['e-poser', 'e-relever', 'garder', 'remettre'].some((n) => !this.progs[n])) return false
+    // à la taille des téléphones : à ce moment le palier n'est qu'un pressentiment, et le double prendrait quatre-vingts mégaoctets pour rien
+    this.dresserOmbres(PALIERS[0].ombre)
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthFunc(gl.LEQUAL)
+    gl.depthMask(true)
+    gl.disable(gl.BLEND)
+    gl.disable(gl.CULL_FACE)
+    this.epreuve ??= eprouver(this.banc())
+    const { value, done } = this.epreuve.next()
+    if (!done) return false
+    this.verdict = value
+    this.epreuve = null
+    this.oublierOmbres()
+    const { tex, fb, pbo } = this.releveur!
+    gl.deleteTexture(tex)
+    gl.deleteFramebuffer(fb)
+    gl.deleteBuffer(pbo)
+    this.releveur = null
+    for (const n of ['e-poser', 'e-relever']) {
+      gl.deleteProgram(this.progs[n].p)
+      delete this.progs[n]
+    }
+    return true
+  }
+  /** les gestes de l'épreuve sont ceux de la partie, sur les mêmes textures */
+  private banc(): Banc {
+    const gl = this.gl
+    const brancher = (k: number) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.ombreFbs[k])
+      gl.viewport(0, 0, this.ombreCote, this.ombreCote)
+    }
+    return {
+      cartes: CARTES,
+      effacer: (k) => {
+        brancher(k)
+        gl.clear(gl.DEPTH_BUFFER_BIT)
+      },
+      peindre: (k, l, z) => {
+        brancher(k)
+        const p = this.progs['e-poser']
+        gl.useProgram(p.p)
+        gl.uniform1f(p.u.uZ, z)
+        aligner(l, this.lignes)
+        this.poserCarreaux(p)
+      },
+      garder: (k, l) => this.garder(k, l),
+      remettre: (k, l) => {
+        brancher(k)
+        this.remettre(l)
+      },
+      recopier: (k, c) => {
+        const t = this.ombreCote / COTE
+        const [x, y] = [(c % COTE) * t, Math.floor(c / COTE) * t]
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.reserve!.fb)
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.ombreFbs[k])
+        gl.blitFramebuffer(x, y, x + t, y + t, x, y, x + t, y + t, gl.DEPTH_BUFFER_BIT, gl.NEAREST)
+      },
+      relever: () => {
+        const r = (this.releveur ??= { ...this.cible(CARTES * COTE, COTE, gl.RGBA8), pbo: gl.createBuffer()!, fini: null })
+        const p = this.progs['e-relever']
+        gl.disable(gl.DEPTH_TEST)
+        this.plein(p, r)
+        this.lireCouche(p, 0)
+        gl.uniform1i(p.u.uPas, this.ombreCote / COTE)
+        gl.drawArrays(gl.TRIANGLES, 0, 3)
+        gl.bindSampler(0, null)
+        // la réponse se range chez la carte : on ne l'attend pas, elle viendra dans une image ou deux
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, r.pbo)
+        gl.bufferData(gl.PIXEL_PACK_BUFFER, r.w * r.h * 4, gl.STREAM_READ)
+        gl.readPixels(0, 0, r.w, r.h, gl.RGBA, gl.UNSIGNED_BYTE, 0)
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
+        r.fini = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+        gl.flush()
+      },
+      lire: () => {
+        const r = this.releveur!
+        if (r.fini && gl.getSyncParameter(r.fini, gl.SYNC_STATUS) !== gl.SIGNALED) return null
+        gl.deleteSync(r.fini)
+        r.fini = null
+        const lu = new Uint8Array(r.w * r.h * 4)
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, r.pbo)
+        gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, lu)
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
+        return Float32Array.from({ length: CARTES * COTE * COTE }, (_, i) => {
+          const [k, y, x] = [Math.floor(i / COTE / COTE), Math.floor(i / COTE) % COTE, i % COTE]
+          return lu[(y * r.w + k * COTE + x) * 4] / 255
+        })
+      },
+    }
   }
 
   /** le plan du sol, dessiné au canvas 2D : chemins, dallages, usure, labours */
@@ -2285,11 +2417,14 @@ export class Moteur {
     // pendant la mesure, les images s'enchaînent sans attendre l'écran : ce n'est pas une cadence
     const lent = this.hate || !this.sondable ? 1 : borne(16.7 / this.rythme, 1, 1.5)
     const repos = REPOS[this.qualite][enHaut ? 1 : 0].slice(0, nb).map((n) => (n > 2 ? Math.round(n * lent) : n))
+    // une puce qui perd ce qu'on lui confie : chaque carte se peint d'un trait, et la proche, avec ses gens, une image sur deux
+    const prudent = this.ombres === 'prudentes'
+    if (prudent && !enHaut) repos[0] = Math.min(2, repos[0])
     // la carte proche, à pied : les gens y bougent à chaque image, les murs non
-    const reserve = !enHaut && repos[0] > 1
+    const reserve = !prudent && !enHaut && repos[0] > 1
     const cle = `${this.qualite}/${enHaut}/${repos}/${this.poids.map((p) => Math.round(Math.log2(p + 1) * 3))}`
     if (this.durees.cle !== cle) this.durees = { cle, l: doser(this.poids.slice(0, nb), repos, enHaut ? 1.04 : undefined) }
-    const durees = this.durees.l
+    const durees = prudent ? repos.map(() => 1) : this.durees.l
     const vu = champ(cam.oeil, avant, (t * this.W) / this.H, t)
 
     const vues = Array.from({ length: nb }, (_, i) => {
@@ -2297,7 +2432,7 @@ export class Moteur {
       const f = bornes[i + 1]
       const c = Math.min(f, ((n + f) * (1 + k * k)) / 2)
       const r = Math.ceil(Math.max(Math.hypot(f - c, f * k), Math.hypot(c - n, n * k)) * 1.03)
-      return { c, r, m: projeter(lum, add(cam.oeil, mul(avant, c))), fixe: !i && reserve, large: i > 0 || enHaut || reserve }
+      return { c, r, m: projeter(lum, add(cam.oeil, mul(avant, c))), fixe: !i && reserve, large: i > 0 || enHaut || repos[0] > 1 }
     })
     // où va le regard, d'une image à l'autre
     let { elan } = this
@@ -2414,30 +2549,58 @@ export class Moteur {
           fouler(foules, v.vp, [p[k] - e, p[k + 1] - e, p[k + 2] - e, p[k] + e, p[k + 1] + e, p[k + 2] + e])
         }
     }
-    // une carte toute neuve n'a encore personne à effacer
-    if (this.dessous?.v !== v) this.dessous = { v, gardes: new Uint8Array(COTE * COTE), foules }
-    else this.recopier(this.ombreFixe, v.couche, assembler(this.dessous.foules))
-    this.dessous.foules = foules
-    // ce qu'on a mis de côté le reste tant que la carte sert : ses murs ne bougent pas
-    const { gardes } = this.dessous
-    this.recopier(v.couche, this.ombreFixe, assembler(foules, gardes))
+    const d = this.dessous?.v === v ? this.dessous : null
+    // d'abord, mettre de côté ce que personne n'a encore foulé ; cela le reste tant que la carte sert : ses murs ne bougent pas
+    const gardes = d?.gardes ?? new Uint8Array(COTE * COTE)
+    this.garder(v.couche, foules, gardes)
     foules.forEach((f, i) => f && (gardes[i] = 1))
-    if (!traits.length) return
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.ombreFbs[v.couche])
     gl.viewport(0, 0, this.ombreCote, this.ombreCote)
-    this.tracer(traits, v, a, t, 'ombreGens')
+    // une carte toute neuve n'a encore personne à effacer
+    if (d) this.remettre(d.foules)
+    this.dessous = { v, gardes, foules }
+    if (traits.length) this.tracer(traits, v, a, t, 'ombreGens')
   }
-  /** des carreaux d'une couche des ombres vers une autre */
-  private recopier(de: number, vers: number, l: [number, number, number, number][]): void {
-    if (!l.length) return
+  /** les carreaux que notent `lignes`, avec le programme branché */
+  private poserCarreaux(p: Prog): void {
     const gl = this.gl
-    const c = this.ombreCote / COTE
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.ombreFbs[de])
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.ombreFbs[vers])
-    for (const r of l) {
-      const [x0, y0, x1, y1] = r.map((x) => x * c)
-      gl.blitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, gl.DEPTH_BUFFER_BIT, gl.NEAREST)
-    }
+    gl.uniform1iv(p.u.uLignes, this.lignes)
+    gl.bindVertexArray(this.vide)
+    gl.drawArrays(gl.TRIANGLES, 0, COTE * COTE * 6)
+  }
+  /** donne à lire une couche des ombres, profondeurs nues, sur l'unité 0 ; à qui l'appelle d'en ôter le lecteur ensuite */
+  private lireCouche(p: Prog, k: number): void {
+    const gl = this.gl
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.ombreTex)
+    gl.bindSampler(0, this.brute)
+    gl.uniform1i(p.u.uCartes, 0)
+    if (p.u.uCouche) gl.uniform1i(p.u.uCouche, k)
+  }
+  /** met de côté, dans la réserve, ces carreaux d'une carte, sauf ceux de `sauf` */
+  private garder(couche: number, l: Uint8Array, sauf?: Uint8Array): void {
+    if (!aligner(l, this.lignes, sauf)) return
+    const gl = this.gl
+    const p = this.progs.garder
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.reserve!.fb)
+    gl.viewport(0, 0, this.ombreCote, this.ombreCote)
+    gl.useProgram(p.p)
+    this.lireCouche(p, couche)
+    gl.depthFunc(gl.ALWAYS)
+    this.poserCarreaux(p)
+    gl.depthFunc(gl.LEQUAL)
+    gl.bindSampler(0, null)
+  }
+  /** remet ces carreaux dans la carte déjà branchée */
+  private remettre(l: Uint8Array): void {
+    if (!aligner(l, this.lignes)) return
+    const gl = this.gl
+    const p = this.progs.remettre
+    gl.useProgram(p.p)
+    this.lier(0, this.reserve!.tex, p.u.uReserve)
+    gl.depthFunc(gl.ALWAYS)
+    this.poserCarreaux(p)
+    gl.depthFunc(gl.LEQUAL)
   }
   /** les gens, dans la carte déjà branchée */
   private peupler(i: number, v: Cascade, a: Ambiance, t: number, vu: Champ): void {
@@ -2959,6 +3122,8 @@ export class Moteur {
       gl.uniform1f(p.u.uT, t)
       trois()
     }
+    // ── 7. Les jauges de vie, dans l'écran déjà branché et à sa définition
+    if (this.barres?.composer(this.vp, cam.fov, this.derriere)) this.barres.dessiner(this.progs.barres, this.canvas.width)
     gl.bindVertexArray(null)
     this.sonder(instant)
   }
@@ -2971,14 +3136,16 @@ export class Moteur {
     this.sondeur.fermer()
     this.aTailler = []
     this.jeterCibles()
+    this.barres?.detruire()
     for (const o of this.objets.values()) this.jeter(o)
     for (const g of this.groupes.values()) this.jeter(g)
     for (const e of this.eaux.values()) this.jeter(e)
     for (const p of [...Object.values(this.progs), ...this.enCours]) this.gl.deleteProgram(p.p)
     for (const g of this.groupes.values()) this.gl.deleteBuffer(g.inst)
-    for (const f of this.ombreFbs) this.gl.deleteFramebuffer(f)
+    for (const f of [...this.ombreFbs, this.reserve?.fb ?? null]) this.gl.deleteFramebuffer(f)
+    this.gl.deleteSampler(this.brute)
     for (const c of [this.toits, this.voute, ...this.rebond]) this.gl.deleteFramebuffer(c.fb)
-    for (const t of [this.ombreTex, this.matA, this.matN, this.guide, this.toits.tex, this.voute.tex, ...this.rebond.map((c) => c.tex)]) this.gl.deleteTexture(t)
+    for (const t of [this.ombreTex, this.reserve?.tex ?? null, this.matA, this.matN, this.guide, this.toits.tex, this.voute.tex, ...this.rebond.map((c) => c.tex)]) this.gl.deleteTexture(t)
     this.chrono?.file.forEach((q) => this.gl.deleteQuery(q))
     const { peau } = this
     if (peau) {

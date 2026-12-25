@@ -40,6 +40,13 @@ export interface OuvrageDef {
   coeur?: boolean
   /** demi-largeur du dessin, pour poser la jauge au-dessus du toit */
   haut: number
+  /**
+   * Demi-largeur de l'emprise, en mètres de terrain (voir `mesures.ts`) : à quelle
+   * distance du centre on bute sur le mur, en moyenne sur le tour. RELEVÉE sur les
+   * maillages de `vue3d/expedition/decor.ts`, trente-deux rayons par bâtisse, et tenue
+   * à portée de leur `r` par `emprises.test.ts`.
+   */
+  r: number
 }
 
 type Decor = VillageCible['decor']
@@ -142,8 +149,11 @@ type Decor = VillageCible['decor']
  *
  * Avant, les trois places tombaient dans la même dizaine de secondes et la plus
  * grande allait le plus vite. Après, l'ordre est celui du bon sens, et tout tient
- * sous les 180 s de `EXPEDITION_TIMEOUT_MS` : la marge la plus mince est la
- * forteresse abordée SANS héros, 102 s au moteur rejoué à trois graines.
+ * sous la borne de `EXPEDITION_TIMEOUT_MS` : la marge la plus mince est la
+ * forteresse abordée SANS héros, 129 s au moteur rejoué à trois graines.
+ *
+ * (Ces durées de démolition datent d'avant la marche : on se rend maintenant à pied d'un
+ * toit à l'autre, et il faut compter 35 s au camp, 90 s à la forteresse.)
  *
  * Deux prix assumés :
  *  · huit lanciers et deux archers lâchés sur un camp de pillards le rasent en
@@ -188,59 +198,59 @@ export function structureTotale(v: VillageCible): number {
 
 const OUVRAGES: Record<Decor, OuvrageDef[]> = {
   camp: [
-    { id: 'tente-chef', nom: 'Tente du chef', x: -30, y: 16, part: 0.4, coeur: true, haut: 34 },
-    { id: 'tente-o', nom: 'Tente de peaux', x: -92, y: 4, part: 0.16, haut: 30 },
-    { id: 'tente-e', nom: 'Tente de peaux', x: 38, y: 2, part: 0.14, haut: 27 },
-    { id: 'tente-ne', nom: 'Tente de peaux', x: 96, y: 18, part: 0.16, haut: 31 },
-    { id: 'butin', nom: 'Tas de butin', x: 4, y: 40, part: 0.14, haut: 16 },
+    { id: 'tente-chef', nom: 'Tente du chef', x: -30, y: 16, part: 0.4, coeur: true, haut: 34, r: 2.9 },
+    { id: 'tente-o', nom: 'Tente de peaux', x: -92, y: 4, part: 0.16, haut: 30, r: 1.7 },
+    { id: 'tente-e', nom: 'Tente de peaux', x: 38, y: 2, part: 0.14, haut: 27, r: 1.7 },
+    { id: 'tente-ne', nom: 'Tente de peaux', x: 96, y: 18, part: 0.16, haut: 31, r: 1.8 },
+    { id: 'butin', nom: 'Tas de butin', x: 4, y: 40, part: 0.14, haut: 16, r: 1.0 },
   ],
   hameau: [
-    { id: 'grande-hutte', nom: 'Grande hutte', x: -12, y: 20, part: 0.4, coeur: true, haut: 40 },
-    { id: 'hutte-o', nom: 'Hutte de torchis', x: -86, y: 4, part: 0.2, haut: 33 },
-    { id: 'hutte-e', nom: 'Hutte de torchis', x: 74, y: 2, part: 0.18, haut: 30 },
-    { id: 'enclos', nom: 'Enclos à chèvres', x: 124, y: 36, part: 0.1, haut: 10 },
-    { id: 'butin', nom: 'Réserve de grain', x: 30, y: 44, part: 0.12, haut: 16 },
+    { id: 'grande-hutte', nom: 'Grande hutte', x: -12, y: 20, part: 0.4, coeur: true, haut: 40, r: 3.5 },
+    { id: 'hutte-o', nom: 'Hutte de torchis', x: -86, y: 4, part: 0.2, haut: 33, r: 2.4 },
+    { id: 'hutte-e', nom: 'Hutte de torchis', x: 74, y: 2, part: 0.18, haut: 30, r: 2.5 },
+    { id: 'enclos', nom: 'Enclos à chèvres', x: 124, y: 36, part: 0.1, haut: 10, r: 2.3 },
+    { id: 'butin', nom: 'Réserve de grain', x: 30, y: 44, part: 0.12, haut: 16, r: 1.0 },
   ],
   comptoir: [
-    { id: 'entrepot', nom: 'Entrepôt', x: -52, y: 16, part: 0.42, coeur: true, haut: 46 },
-    { id: 'amphores-h', nom: 'Amphores d’huile', x: 62, y: 16, part: 0.18, haut: 20 },
-    { id: 'amphores-v', nom: 'Amphores de vin', x: 70, y: 34, part: 0.16, haut: 18 },
-    { id: 'balance', nom: 'Balance du changeur', x: -6, y: 42, part: 0.1, haut: 24 },
-    { id: 'butin', nom: 'Caisses cerclées', x: -118, y: 40, part: 0.14, haut: 16 },
+    { id: 'entrepot', nom: 'Entrepôt', x: -52, y: 16, part: 0.42, coeur: true, haut: 46, r: 4.6 },
+    { id: 'amphores-h', nom: 'Amphores d’huile', x: 62, y: 16, part: 0.18, haut: 20, r: 1.5 },
+    { id: 'amphores-v', nom: 'Amphores de vin', x: 70, y: 34, part: 0.16, haut: 18, r: 1.5 },
+    { id: 'balance', nom: 'Balance du changeur', x: -6, y: 42, part: 0.1, haut: 24, r: 1.2 },
+    { id: 'butin', nom: 'Caisses cerclées', x: -118, y: 40, part: 0.14, haut: 16, r: 1.3 },
   ],
   village: [
-    { id: 'grande-maison', nom: 'Grande maison', x: -24, y: 22, part: 0.34, coeur: true, haut: 47 },
-    { id: 'maison-o', nom: 'Maison à tuiles', x: -96, y: 2, part: 0.17, haut: 38 },
-    { id: 'maison-e', nom: 'Maison à tuiles', x: 56, y: 4, part: 0.16, haut: 36 },
-    { id: 'maison-ne', nom: 'Maison basse', x: 112, y: 26, part: 0.13, haut: 30 },
-    { id: 'puits', nom: 'Puits de la place', x: 4, y: 46, part: 0.08, haut: 20 },
-    { id: 'butin', nom: 'Réserves', x: 78, y: 46, part: 0.12, haut: 16 },
+    { id: 'grande-maison', nom: 'Grande maison', x: -24, y: 22, part: 0.34, coeur: true, haut: 47, r: 3.7 },
+    { id: 'maison-o', nom: 'Maison à tuiles', x: -96, y: 2, part: 0.17, haut: 38, r: 2.6 },
+    { id: 'maison-e', nom: 'Maison à tuiles', x: 56, y: 4, part: 0.16, haut: 36, r: 2.5 },
+    { id: 'maison-ne', nom: 'Maison basse', x: 112, y: 26, part: 0.13, haut: 30, r: 2.4 },
+    { id: 'puits', nom: 'Puits de la place', x: 4, y: 46, part: 0.08, haut: 20, r: 1.3 },
+    { id: 'butin', nom: 'Réserves', x: 78, y: 46, part: 0.12, haut: 16, r: 1.0 },
   ],
   fort: [
-    { id: 'tour-guet', nom: 'Tour de guet', x: 112, y: 4, part: 0.34, coeur: true, haut: 50 },
-    { id: 'baraque-o', nom: 'Baraquements', x: -70, y: 14, part: 0.26, haut: 34 },
-    { id: 'baraque-e', nom: 'Baraquements', x: 48, y: 26, part: 0.22, haut: 31 },
-    { id: 'ratelier', nom: 'Râtelier de boucliers', x: -8, y: 44, part: 0.1, haut: 12 },
-    { id: 'feu', nom: 'Feu de camp', x: -118, y: 30, part: 0.08, haut: 12 },
+    { id: 'tour-guet', nom: 'Tour de guet', x: 112, y: 4, part: 0.34, coeur: true, haut: 50, r: 2.3 },
+    { id: 'baraque-o', nom: 'Baraquements', x: -70, y: 14, part: 0.26, haut: 34, r: 3.3 },
+    { id: 'baraque-e', nom: 'Baraquements', x: 48, y: 26, part: 0.22, haut: 31, r: 3.1 },
+    { id: 'ratelier', nom: 'Râtelier de boucliers', x: -8, y: 44, part: 0.1, haut: 12, r: 1.1 },
+    { id: 'feu', nom: 'Feu de camp', x: -118, y: 30, part: 0.08, haut: 12, r: 1.2 },
   ],
   cite: [
-    { id: 'temple', nom: 'Temple de la place', x: 0, y: 0, part: 0.4, coeur: true, haut: 68 },
-    { id: 'maison-o', nom: 'Demeure à colonnade', x: -108, y: 26, part: 0.2, haut: 41 },
-    { id: 'maison-e', nom: 'Demeure à colonnade', x: 104, y: 30, part: 0.2, haut: 41 },
-    { id: 'butin', nom: 'Offrandes', x: 0, y: 50, part: 0.2, haut: 16 },
+    { id: 'temple', nom: 'Temple de la place', x: 0, y: 0, part: 0.4, coeur: true, haut: 68, r: 5.8 },
+    { id: 'maison-o', nom: 'Demeure à colonnade', x: -108, y: 26, part: 0.2, haut: 41, r: 3.5 },
+    { id: 'maison-e', nom: 'Demeure à colonnade', x: 104, y: 30, part: 0.2, haut: 41, r: 3.5 },
+    { id: 'butin', nom: 'Offrandes', x: 0, y: 50, part: 0.2, haut: 16, r: 1.3 },
   ],
   citadelle: [
-    { id: 'donjon', nom: 'Donjon', x: -14, y: 4, part: 0.46, coeur: true, haut: 74 },
-    { id: 'greniers', nom: 'Greniers voûtés', x: 94, y: 26, part: 0.22, haut: 28 },
-    { id: 'etendard', nom: 'Mât de l’étendard', x: -72, y: 4, part: 0.12, haut: 34 },
-    { id: 'butin', nom: 'Trésor du rocher', x: 54, y: 44, part: 0.2, haut: 16 },
+    { id: 'donjon', nom: 'Donjon', x: -14, y: 4, part: 0.46, coeur: true, haut: 74, r: 4.3 },
+    { id: 'greniers', nom: 'Greniers voûtés', x: 94, y: 26, part: 0.22, haut: 28, r: 3.4 },
+    { id: 'etendard', nom: 'Mât de l’étendard', x: -72, y: 4, part: 0.12, haut: 34, r: 1.0 },
+    { id: 'butin', nom: 'Trésor du rocher', x: 54, y: 44, part: 0.2, haut: 16, r: 1.3 },
   ],
   forteresse: [
-    { id: 'corps-garde', nom: 'Corps de garde', x: -6, y: 10, part: 0.42, coeur: true, haut: 92 },
-    { id: 'tour-o', nom: 'Tour d’angle', x: -118, y: 22, part: 0.17, haut: 62 },
-    { id: 'tour-e', nom: 'Tour d’angle', x: 106, y: 22, part: 0.17, haut: 62 },
-    { id: 'etendard', nom: 'Étendard de guerre', x: -72, y: 0, part: 0.1, haut: 34 },
-    { id: 'butin', nom: 'Magasins', x: -6, y: 50, part: 0.14, haut: 16 },
+    { id: 'corps-garde', nom: 'Corps de garde', x: -6, y: 10, part: 0.42, coeur: true, haut: 92, r: 5.5 },
+    { id: 'tour-o', nom: 'Tour d’angle', x: -118, y: 22, part: 0.17, haut: 62, r: 2.4 },
+    { id: 'tour-e', nom: 'Tour d’angle', x: 106, y: 22, part: 0.17, haut: 62, r: 2.5 },
+    { id: 'etendard', nom: 'Étendard de guerre', x: -72, y: 0, part: 0.1, haut: 34, r: 1.0 },
+    { id: 'butin', nom: 'Magasins', x: -6, y: 50, part: 0.14, haut: 16, r: 1.2 },
   ],
 }
 
@@ -281,6 +291,8 @@ export interface Ouvrage {
   max: number
   /** hauteur du dessin au-dessus du sol, dans le repère de la scène */
   haut: number
+  /** demi-largeur de l'emprise, en mètres : on se range autour de ce rayon pour l'abattre */
+  r: number
   coeur?: boolean
 }
 
@@ -300,6 +312,7 @@ export function ouvragesDe(v: VillageCible, place: { x: number; y: number }): Ou
       hp: max,
       max,
       haut: o.haut * ECHELLE_COEUR,
+      r: o.r,
       coeur: o.coeur,
     }
   })

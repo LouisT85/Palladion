@@ -3,6 +3,7 @@ import { alleger, bords } from './allege'
 import { batir } from './cite'
 import { MAT, Maillage, orienterBois, PAS } from './maillage'
 import { pret, Reducteur, simplifier } from './simplifie'
+import { chlamyde } from './personnages'
 import { reduire } from './tailleur'
 import { maillerTerrain } from './terrain'
 
@@ -111,6 +112,26 @@ describe('le modèle de loin au plus juste', () => {
     expect(l.esquisse).toBeLessThanOrEqual(l.ombre)
     expect(l.esquisse > 0).toBe(esq > 0)
     expect(l.ombre).toBeLessThan(l.idx.length)
+  })
+
+  // la frise dorée de la cape du chef bavait en flammes orange dès quatre mètres (25 décembre 2026)
+  it('une couture entre deux teintes se garde : l’or du galon ne coule pas dans le rouge', () => {
+    const m = new Maillage()
+    chlamyde(m, { t: [150, 30, 28], galon: [214, 170, 70] })
+    for (const e of [0.005, 0.011]) {
+      const l = simplifier(m.tampon(), m.n, m.idx, e)!
+      const o = tous(m, l.sommets)
+      const ecart = (i: number, j: number) => [16, 17, 18].reduce((s, c) => s + Math.abs(o[i * PAS + c] - o[j * PAS + c]), 0)
+      const f = reel(o)
+      const long = (i: number, j: number) => Math.hypot(f[i * 8] - f[j * 8], f[i * 8 + 1] - f[j * 8 + 1], f[i * 8 + 2] - f[j * 8 + 2])
+      let melees = 0
+      for (let t = 0; t < l.idx.length; t += 3) for (let k = 0; k < 3; k++) {
+        const [i, j] = [l.idx[t + k], l.idx[t + ((k + 1) % 3)]]
+        // l'ombre d'un pli peut changer la teinte ; de l'or au rouge, il y a bien plus
+        if (long(i, j) > 0.004 && ecart(i, j) > 120) melees++
+      }
+      expect(melees, `à ${e} m`).toBe(0)
+    }
   })
 
   it('le sol perd quatre triangles sur cinq à un centimètre près, et garde son bord', () => {

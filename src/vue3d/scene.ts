@@ -1209,7 +1209,7 @@ export class Scene3D {
       .map(([x, y, z, r]) => ({ x, y, z, r, d: (x - cx) ** 2 + (z - cz) ** 2 }))
       .sort((p, q) => p.d - q.d)
       .slice(0, 24)
-    this.jauger(s, dt, w, h)
+    this.jauger(s, dt, w, h, c.oeil)
     this.m.rendre(c, this.amb, this.t)
   }
 
@@ -1234,7 +1234,7 @@ export class Scene3D {
   /** les jauges de vie : voir barres.ts */
   readonly barres: Barres
   private assautDe = 0
-  private jauger(s: Etat, dt: number, w: number, h: number): void {
+  private jauger(s: Etat, dt: number, w: number, h: number, oeil: V3): void {
     const { barres: q, regard: r } = this
     const b = s.battle
     if (b && b.startedAt !== this.assautDe) {
@@ -1245,7 +1245,8 @@ export class Scene3D {
     q.l = w
     q.h = h
     q.nuit = this.amb.nuit
-    q.pied = r.mode === 'pied'
+    // du haut de la muraille, le chef voit tout le front : les jauges de tous, comme du ciel
+    q.pied = r.mode === 'pied' && oeil[1] - T.hauteur(oeil[0], oeil[2]) < 4.5
     q.actif = !!b && r.mode !== 'portrait'
     if (!b) return
     this.compterVies(s, dt)

@@ -1083,7 +1083,7 @@ export class Bataille {
     const recul = this.peur[f.camp] * (0.35 + f.seed * 0.5)
     // un coup lui est compté : il va le porter
     const o = l.ordres[0] ?? l.ordre
-    if (o?.v && o.v.mort < 0 && !l.perche && !l.descente && l.echelle === null && (f.etat === 'melee' || f.etat === 'siege')) return this.aborder(l, o.v)
+    if (o?.v && o.v.mort < 0 && !this.separes(b, l, o.v) && !l.perche && !l.descente && l.echelle === null && (f.etat === 'melee' || f.etat === 'siege')) return this.aborder(l, o.v)
     if (l.front !== null) {
       const p = this.ligne(b, +l.front).place(f.id, f.camp, l.x, l.z, !!f.heros, f.type === 'archer' || f.type === 'frondeur')
       if (p) {
@@ -1161,6 +1161,13 @@ export class Bataille {
   /** l'ouvrage qu'il abat : celui où il doit encore un coup, sinon celui que le moteur lui montre */
   private chantier(l: Suivi): readonly [number, number] | undefined {
     return l.ordres[0]?.ou ?? (l.f.vise ? this.L.versMonde(l.f.vise.x, l.f.vise.y) : undefined)
+  }
+  /** un mur debout entre ces deux-là : on ne se bat pas au travers, on fait d'abord le tour */
+  private separes(b: BattleState, p: Duelliste, q: Duelliste): boolean {
+    const R = this.L.rayon
+    if (!this.plan.h || this.rayonDe(p.x, p.z) < R === this.rayonDe(q.x, q.z) < R) return false
+    const a = this.angleDe(p.x, p.z)
+    return !b.secteurs.some((c) => c.breche && Math.abs(ecart(a, c.angle)) * R < 4.5)
   }
   /** à portée de celui qu'il doit frapper */
   private aborder(l: Suivi, v: Duelliste): [number, number] {
@@ -1695,8 +1702,8 @@ export class Bataille {
           if (p.bloque > PATIENCE || q.bloque > PATIENCE) m = 0.5
           if (!face) {
             if (p.f.camp !== q.f.camp) m += 0.2
-            // sorti du rang pour frapper, il faut de l'air autour des coudes ; à son rang, on reste bouclier contre bouclier
-            else if (p.front === null || q.front === null || p.ordre || q.ordre || p.ordres.length || q.ordres.length) m += 0.4
+            // sorti du rang pour frapper, il faut de l'air autour des coudes ; à son rang ou en route, on reste serré
+            else if (p.direct && q.direct && (p.front === null || q.front === null || p.ordre || q.ordre || p.ordres.length || q.ordres.length)) m += 0.4
             // on fait cercle autour d'un héros qui se bat
             if ((p.f.heros && p.rival) || (q.f.heros && q.rival)) m += 0.35
           }
@@ -1931,7 +1938,7 @@ export class Bataille {
     // le moteur sait qui il fait frapper, et sur qui : c'est à celui-là qu'on fait face
     for (const l of [...A, ...D]) {
       const c = (l.ordre?.v ?? l.ordres[0]?.v ?? (l.f.cibleId ? this.suivis.get(l.f.cibleId) : undefined)) as Suivi | undefined
-      if (c && c.mort < 0 && c.vu === this.image_ && c.f.camp !== l.f.camp && !c.perche && !(duel && duel.a_(c)) && Math.hypot(c.x - l.x, c.z - l.z) < 6.5) l.rival = c
+      if (c && c.mort < 0 && c.vu === this.image_ && c.f.camp !== l.f.camp && !c.perche && !(duel && duel.a_(c)) && Math.hypot(c.x - l.x, c.z - l.z) < 6.5 && !this.separes(b, l, c)) l.rival = c
     }
   }
   /** un coup neuf du moteur : on le donne à l'homme qui l'a porté, ou au trait qui est en l'air ; ce qui n'a pas de bras frappe sur l'heure */

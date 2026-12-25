@@ -232,7 +232,7 @@ const CARRE_GENS = 6
 /** ce qu'il faut pour que l'image s'accumule : voir accumuler.ts */
 const CUMUL: readonly [nom: string, vs: string, fs: string][] = [['sonder', S.VS_PLEIN, FS_SONDER], ['elan', VS_ELAN, FS_ELAN], ['accumuler', S.VS_PLEIN, FS_ACCUMULER], ['montrer', S.VS_PLEIN, FS_MONTRER], ['averse', S.VS_METEO, S.FS_METEO_NET]]
 /** la part de l'écran que tiennent, au plus, les rectangles des gens peints à sa finesse : eux-mêmes n'en couvrent qu'un cinquième */
-const NETS = 0.4
+const NETS = 0.3
 /** et jamais plus près de l'œil que cela, en mètres : si gros, ils se lisent sans */
 const NET_PRES = 3.5
 const TOITS_U = 170
@@ -265,6 +265,8 @@ const REPOS = [
   [[3, 4, 10], [3, 5, 10]],
   [[1, 2, 4], [3, 3, 3]],
 ]
+/** au téléphone, le plus beau palier se contente de trente ombres par seconde : une sur chaque image coûtait à elle seule un douzième du temps */
+const REPOS_TEL = [[2, 3, 8], [3, 4, 9]]
 
 /** une carte qui découvre un peu le bord de ce que l'on regarde sert encore, le temps que la suivante soit prête ; en parts de son aisance */
 const TOLERANCE = 0.25
@@ -2563,7 +2565,7 @@ export class Moteur {
     // au-delà de soixante images par seconde, une image dure moins : la carte en sert un peu plus
     // pendant la mesure, les images s'enchaînent sans attendre l'écran : ce n'est pas une cadence
     const lent = this.hate || !this.sondable ? 1 : borne(16.7 / this.rythme, 1, 1.5)
-    const repos = REPOS[this.qualite][enHaut ? 1 : 0].slice(0, nb).map((n) => (n > 2 ? Math.round(n * lent) : n))
+    const repos = (this.cumule && this.qualite > 2 ? REPOS_TEL : REPOS[this.qualite])[enHaut ? 1 : 0].slice(0, nb).map((n) => (n > 2 ? Math.round(n * lent) : n))
     // une puce qui perd ce qu'on lui confie : chaque carte se peint d'un trait, et la proche, avec ses gens, une image sur deux
     const prudent = this.ombres === 'prudentes'
     if (prudent && !enHaut) repos[0] = Math.min(2, repos[0])

@@ -160,8 +160,8 @@ const COUCHES: readonly [string, readonly string[]][] = [
 ]
 /** la vue que l'on pèse : la plus chargée */
 const PESEE = 'ciel'
-/** ce qu'on dessine d'affilée pour une pesée, en ms */
-const LOT = 90
+/** ce qu'on dessine d'affilée pour une pesée, en ms, et combien de fois on pèse chaque couche : une seule laissait quinze centièmes d'erreur */
+const [LOT, PESEES] = [70, 2]
 const nommer = (i: number) => ECHELONS[i].join(' x')
 /**
  * une mesure vaut pour une image à peu près de la même taille : une barre d'adresse qui se
@@ -356,7 +356,8 @@ export class Dosage {
     let entiere = yield* lot()
     const l: Record<string, number> = { 'image entière, ms': rond(entiere) }
     const essais: [string, readonly string[], number][] = [...COUCHES.map(([nom, sans]): [string, readonly string[], number] => [nom, sans, 1]), ['tout le décor', COUCHES.flatMap(([, s]) => s), 1], ['neuf points sur dix', [], 0.3]]
-    for (const [nom, sans, k] of essais) {
+    const releves: Record<string, number[]> = {}
+    for (const [nom, sans, k] of Array.from({ length: PESEES }, () => essais).flat()) {
       m.sans = new Set(sans)
       if (k < 1) {
         this.echelle *= k
@@ -369,10 +370,11 @@ export class Dosage {
         cadrer()
       }
       const apres = yield* lot()
-      l[nom] = Math.round(100 * (1 - (2 * ms) / (entiere + apres)))
+      ;(releves[nom] ??= []).push(100 * (1 - (2 * ms) / (entiere + apres)))
       entiere = apres
     }
     m.sondable = true
+    for (const [nom, v] of Object.entries(releves)) l[nom] = Math.round(v.reduce((a, b) => a + b) / v.length)
     return l
   }
   /** à cet échelon, l'image suit-elle l'écran ? */
@@ -622,7 +624,7 @@ export class Dosage {
         if (this.calme < (this.elan ? MARCHE : this.attente * 3)) return
         this.calme = 0
         this.graduer(this.echelon - 1, 'le calme revient')
-      } else if (this.echelon > 0 && !this.charge && this.calme >= (this.enAvance() ? AISE : AUDACE) * (this.attente / PATIENCE)) {
+      } else if (this.echelon > 0 && !this.charge && this.sursis === null && this.calme >= (this.enAvance() ? AISE : AUDACE) * (this.attente / PATIENCE)) {
         this.calme = 0
         const de = this.echelon
         this.graduer(de - 1, 'essai')

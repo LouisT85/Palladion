@@ -486,6 +486,22 @@ vingt millisecondes tenait en jeu ses soixante images par seconde. D'où :
 - **les ruines d'une expédition se taillent enfin à côté** : un tirage au sort caché dans leur colis le faisait refuser par le
   navigateur, et le jeu retaillait tout lui-même en pleine bataille.
 
+**Ce qui tient deux secondes, et ce qui tient une bataille.** Une heure plus tard, le journal suivant : l'épreuve avait retenu le plus beau
+réglage, et l'expédition tombait à trente images par seconde, puis à dix-huit. Une puce de téléphone sait tout faire en pointe ; en régime, avec le
+jeu à côté et la mêlée par-dessus, la même image lui coûte près du double. Pire, le jeu descendait, ne gagnait rien parce que la bataille
+s'alourdissait en même temps, en concluait que l'image n'y était pour rien, remontait au plus beau et se bouchait les oreilles une minute et demie. D'où :
+
+- **on part avec de la réserve** : l'épreuve dit la pointe, on démarre à ce qui coûte 1,75 fois moins, et c'est la partie qui dit le reste ;
+- **on descend droit là où cela tient**, en deux secondes au lieu de quatre par marche ; et si l'on remonte faute d'y gagner, on vérifie ;
+- **ce qui a tenu en jeu se retient**, en moins bien comme en mieux ; une bataille restée calme fait partir la suivante un cran plus haut ;
+- **changer de finesse n'arrête plus l'image** : cent à deux cent quatre-vingts millisecondes au téléphone, le temps de refaire cent cinquante
+  mégaoctets de toiles. Celles du dessus et du dessous sont prêtes derrière le rideau, et l'image accumulée ne se perd plus. Sur la puce Intel,
+  le surcoût passe de 24 à 44 ms à 2 à 8 ;
+- au plus beau palier, l'ombre proche se refait trente fois par seconde et non soixante, et les hommes repeints net tiennent moins de place.
+
+`dosage-tel.test.ts` rejoue ce journal : une puce qui coûte 12 ms en pointe et de 25 à 32 en bataille. L'effet sur le vrai téléphone reste à lire
+dans son prochain journal, qui dit maintenant pourquoi la qualité change.
+
 Des photos de [Poly Haven](https://polyhaven.com/license) (CC0) ont été essayées à la place des matières peintes par le jeu : à cette
 distance, la pierre devient un fouillis, l'enduit et le bois ne changent presque pas, et les six matières pèsent une quinzaine de mégaoctets à
 télécharger, contre zéro. Non retenu.

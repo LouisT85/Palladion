@@ -715,7 +715,7 @@ void main(){
   } else if(vFil==8){ // la chair : un peu grasse, et le soleil passe où elle est mince
     float n=clamp((haut-.1)*27.,0.,1.); A*=mix(vec3(1.06,.95,.93),vec3(.95,1.03,1.04),n); rug=.56; spec=.034; trans=vC.a; pente*=1.4;
   } else if(vMat==0&&(vFil==1||vFil==2)){ // le poil : le fil du bois fait les brins ; là où il est clairsemé, les plus gros seuls restent, et la peau paraît dessous
-    float n=clamp((haut-.1)*8.,0.,1.); alpha=vC.a<.004?1.:clamp((1.6-vC.a*2.2+(n-.5)*1.5-.3)*2.5,0.,1.); if(alpha<.1) discard;
+    float n=clamp((haut-.1)*8.,0.,1.); alpha=vC.a<.004?1.:clamp((.55-vC.a*2.2+n*1.5)*2.5,0.,1.); if(alpha<.1) discard;
     tex=vec3(mix(1.,dot(tex,vec3(.42)),.85)); pente*=1.8; rug=.6; spec=.024; trans=.08;
 #endif
 #endif

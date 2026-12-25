@@ -61,7 +61,11 @@ const hasard = (n: number): number => {
   const s = sin(n * 127.1 + 11.7) * 43758.5453
   return s - floor(s)
 }
-const cloche = (x: number, l: number): number => exp(-((x / l) ** 2))
+const cloche = (x: number, l: number): number => {
+  const q = (x / l) * (x / l)
+  // loin du milieu il n'en reste rien : la plupart des appels s'épargnent l'exponentielle
+  return q > 16 ? 0 : exp(-q)
+}
 
 /** courbe douce passant par des nœuds [x, valeurs…] rangés par x croissant */
 export function courbe(n: number[][]): (x: number) => number[] {
@@ -76,8 +80,13 @@ export function courbe(n: number[][]): (x: number) => number[] {
     const [a, b] = [n[i], n[i + 1]]
     const h = b[0] - a[0]
     const t = borne((x - a[0]) / h, 0, 1)
-    const [t2, t3] = [t * t, t * t * t]
-    return Array.from({ length: d }, (_, k) => (2 * t3 - 3 * t2 + 1) * a[k + 1] + (t3 - 2 * t2 + t) * h * pente[i][k] + (3 * t2 - 2 * t3) * b[k + 1] + (t3 - t2) * h * pente[i + 1][k])
+    const t2 = t * t
+    const t3 = t2 * t
+    const [c0, c1, c2, c3] = [2 * t3 - 3 * t2 + 1, (t3 - 2 * t2 + t) * h, 3 * t2 - 2 * t3, (t3 - t2) * h]
+    // un corps la consulte des dizaines de milliers de fois : une boucle nue, trois fois plus vive qu'Array.from
+    const r = new Array<number>(d)
+    for (let k = 0; k < d; k++) r[k] = c0 * a[k + 1] + c1 * pente[i][k] + c2 * b[k + 1] + c3 * pente[i + 1][k]
+    return r
   }
 }
 
@@ -379,7 +388,7 @@ function tete(m: Maillage, v: Traits, peau: Teinte, poil: Teinte, { rase, barbe 
     const face = lisse(-0.012, 0.016, p[2])
     let c: Teinte = peau
     // le front est doré, le milieu du visage sanguin, la mâchoire d'un homme plus froide
-    c = mel(c, rouge, face * borne((homme ? 0.32 : 0.26) * cloche(s - 0.034, 0.0145) * cloche(y - 1.0955, 0.0125) + (homme ? 0.32 : 0.16) * cloche(s, 0.0115) * cloche(y - 1.09, 0.0085) + 0.12 * cloche(y - 1.095, 0.024), 0, 0.6))
+    c = mel(c, rouge, face * borne((homme ? 0.24 : 0.22) * cloche(s - 0.034, 0.0145) * cloche(y - 1.0955, 0.0125) + (homme ? 0.32 : 0.16) * cloche(s, 0.0115) * cloche(y - 1.09, 0.0085) + 0.12 * cloche(y - 1.095, 0.024), 0, 0.6))
     if (homme) c = mel(c, froid, face * 0.3 * lisse(1.09, 1.072, y))
     // le hâle : le front, les pommettes et le nez ont pris le soleil
     c = mel(c, [peau[0] * 0.93, peau[1] * 0.83, peau[2] * 0.76], face * (v.femme ? 0.12 : 0.26) * (cloche(y - 1.16, 0.016) + cloche(s - 0.038, 0.014) * cloche(y - 1.1, 0.012)))
@@ -514,6 +523,7 @@ function coiffure(m: Maillage, k: Crane, c: Coupe2, poil: Teinte, v: Traits, sou
   const tasse = sousCasque ? 0.35 : 1
   const ep = sousCasque ? 0.0062 : c === 'boucles' ? 0.0135 : c === 'chignon' ? 0.0085 : c === 'long' ? 0.011 : 0.0095
   const creux = new Map<number, number>()
+  const de = m.n
   nappe(m, NU, NV, (u, w, i, j) => {
     const a = (u * 2 - 1) * PI
     const d = abs(a) * (180 / PI)
@@ -550,6 +560,11 @@ function coiffure(m: Maillage, k: Crane, c: Coupe2, poil: Teinte, v: Traits, sou
     creux.set(j * 1000 + i, o)
     return gonfler(p, e)
   }, poils({ boucle: true, uv: [c === 'boucles' ? 0.75 : 0.95, 0.25], t: (u, w) => teinter(poil, (0.72 + 0.62 * (creux.get(round(w * NV) * 1000 + round(u * NU)) ?? 0.5)) * (w < 0.06 ? 0.9 : 1)) }, (_, w) => lisse(-0.05, 0.13, w)))
+  if (c === 'boucles') {
+    // la matière elle-même ondule : les brins serpentent d'un rang à l'autre, sans un sommet de plus
+    const f = new Float32Array(m.tampon().buffer)
+    for (let i = de; i < m.n; i++) f[i * 8 + 5] += nb(0.006, 0.009, 0.013, 0.014) * sin(f[i * 8 + 1] * 210 + 26 * f[i * 8 + 5])
+  }
   if (fin === 0) {
     if (c === 'long') tube(m, [[0, 1.13, -0.07], [0, 1.04, -0.095], [0, 0.92, -0.105]], (u) => 0.05 - 0.02 * u, 7, 3, MAT.UNI, teinter(poil, 0.85), 0.5, [0, 1, 0])
     if (c === 'chignon') m.sphere(0, 1.128, -0.103, 0.03, MAT.UNI, poil, 6)
@@ -642,7 +657,7 @@ function barbe(m: Maillage, k: Crane, longue: boolean, poil: Teinte, age: number
     return gonfler(k.sur(a, y), ecume * lisse(-0.06, 0.4, w2) * lisse(1.55, 1.15, abs(a)) * (0.8 + 0.4 * strie(a, y)))
   }, poils({ uv: [0.48, 0.13], envers: true, t: (_, w, p) => teinter(poil, (0.82 + 0.42 * strie(Math.atan2(p[0], p[2]), p[1])) * (w > 0.78 ? 0.72 : 1)) }, (u, w) => lisse(-0.06, 0.2, w) * lisse(1.1, 0.86, w) * lisse(1.02, 0.86, abs(u * 2 - 1))))
   for (const s of [-1, 1])
-    nappe(m, nb(3, 7, 10, 20), 4, (u, w) => {
+    nappe(m, nb(2, 7, 10, 20), 4, (u, w) => {
       const x = -0.0012 + 0.0252 * u
       const y = 1.0762 - 0.0008 * u - 0.0096 * u ** 2.2 + (w * 2 - 1) * 0.005 * (1 - 0.35 * u)
       return [s * x, y, k.masque(x, y) + k.traits(x, y) + 0.0004 + (0.0034 + (longue ? 0.0014 : 0)) * sin(w * PI) * (1 - 0.35 * u) + 0.0004 * sin(u * 45 + w * 5)]
@@ -815,7 +830,7 @@ const cou = (c: Chair): Relief => (a0, y) => {
     - 0.0052 * cloche(a, 0.24) * cloche(y - 0.979, 0.009) - 0.002 * cloche(a - 0.75, 0.3) * cloche(y - 0.972, 0.008) + (c.femme || c.K < 0.9 ? 0 : 0.0038 * cloche(a, 0.17) * cloche(y - 1.026, 0.0085))
 }
 /** l'écart d'un angle à un autre, au plus court */
-const ecartA = (a: number, b: number): number => Math.atan2(sin(a - b), cos(a - b))
+const ecartA = (a: number, b: number): number => a - b - TAU * round((a - b) / TAU)
 type Relief = (a: number, y: number) => number
 /** la chair d'un membre : hâlée, plus claire en dedans, sombre dans le sillon de deux muscles et vive sur leur dos */
 function carnation(peau: Teinte, relief: Relief, dehors: number, vif: number): (a: number, y: number) => Teinte {
@@ -823,7 +838,7 @@ function carnation(peau: Teinte, relief: Relief, dehors: number, vif: number): (
   const [da, dy] = [nb(0.7, 0.5, 0.36, 0.22), nb(0.03, 0.016, 0.012, 0.008)]
   return (a, y) => {
     const g = relief(a, y) - 0.25 * (relief(a - da, y) + relief(a + da, y) + relief(a, y - dy) + relief(a, y + dy))
-    return teinter(mel(peau, hale, 0.5 + 0.5 * sin(a) * dehors), 1 + borne(g * vif, -0.3, 0.12))
+    return teinter(mel(peau, hale, 0.5 + 0.5 * sin(a) * dehors), 1 + borne(g * vif, -0.34, 0.13))
   }
 }
 /** ce qu'un corps montre de ses muscles : peu chez une femme ou un enfant, beaucoup chez un homme fort */
@@ -845,7 +860,7 @@ function bras(m: Maillage, c: Chair, peau: Teinte, couvert: (s: number) => numbe
         + 0.0046 * cloche(ecartA(a, s * 0.95), 0.62) * cloche(y - 0.698, 0.028) + 0.0034 * cloche(ecartA(a, -s * 1.3), 0.7) * cloche(y - 0.684, 0.03) - 0.0022 * cloche(ecartA(a, -s * 0.1), 0.3) * cloche(y - 0.694, 0.028))
         + 0.0034 * cloche(ecartA(a, PI), 0.5) * cloche(y - 0.737, 0.011) - 0.0018 * max(0, f) ** 3 * cloche(y - 0.737, 0.012) + 0.0018 * cloche(ecartA(a, s * 2.3), 0.5) * cloche(y - 0.578, 0.007)
     }
-    const teint = carnation(peau, relief, s, 70)
+    const teint = carnation(peau, relief, s, 92)
     const rouge: Teinte = [peau[0] * 0.98, peau[1] * 0.8, peau[2] * 0.76]
     enFil(m, FIL.CHAIR, () => colonne(m, [
       l(0.538, 0.2115, 0.0715, 0.0125, 0.021, 0.02),
@@ -897,7 +912,7 @@ function poing(m: Maillage, s: number, K: number, peau: Teinte): void {
   const rouge: Teinte = [peau[0] * 0.98, peau[1] * 0.77, peau[2] * 0.72]
   const ongle: Teinte = [min(255, peau[0] * 1.08), peau[1] * 1.0, peau[2] * 1.02]
   // la jointure est rougie et plissée, l'ongle plus clair ; un doigt laisse un peu passer le soleil
-  const doigt = (p: V3[], r: number, marque = 8) => marquer(m, marque, () => tube(m, p, (u) => r * (0.6 + 0.4 * min(1, u * 4) - 0.1 * u - 0.22 * u ** 6 + 0.05 * cos(u * 14)), nb(4, 5, 6, 10), nb(2, 4, 6, 14), MAT.UNI, (_, w) => (w > 0.8 ? ongle : teinter(mel(peau, rouge, 0.3 + 0.3 * cos(w * 14)), 0.95 - 0.07 * cos(w * 14))), 1, [0, 0, 1], () => [70]))
+  const doigt = (p: V3[], r: number, marque = 8) => marquer(m, marque, () => tube(m, p, (u) => r * (0.6 + 0.4 * min(1, u * 4) - 0.1 * u - 0.22 * u ** 6 + 0.05 * cos(u * 14)), nb(4, 5, 6, 10), nb(2, 4, 6, 14), MAT.UNI, (_, w) => (w > 0.8 ? ongle : teinter(mel(peau, rouge, (0.3 + 0.3 * cos(w * 14)) * min(1, 0.2 + w * 4)), 0.95 - 0.07 * cos(w * 14) * min(1, w * 4))), 1, [0, 0, 1], () => [70]))
   if (fin === 0) return doigt([q(0.021, -0.014, 0.004), q(0.004, -0.032, 0.004), q(-0.014, -0.012, 0.004)], 0.012)
   const G = 0.0178
   for (let i = 0; i < 4; i++) {
@@ -941,7 +956,7 @@ function jambes(m: Maillage, c: Chair, peau: Teinte, haut: number, jambiere: { m
           - 0.0018 * cloche(ecartA(a, s * 1.35), 0.26) * cloche(y - 0.22, 0.05) - 0.0034 * max(0, -f) ** 3 * cloche(y - 0.336, 0.02)
           + 0.005 * cloche(ecartA(a, -s * 0.72), 0.42) * cloche(y - 0.386, 0.022) + 0.003 * cloche(ecartA(a, s * 0.95), 0.5) * cloche(y - 0.43, 0.034) - 0.002 * cloche(ecartA(a, -s * 1.5), 0.3) * cloche(y - 0.42, 0.04))
     }
-    const teint = carnation(peau, relief, s, 66)
+    const teint = carnation(peau, relief, s, 88)
     const rouge: Teinte = [peau[0] * 0.97, peau[1] * 0.78, peau[2] * 0.74]
     const n = coupes().findIndex((q) => q[0] >= haut)
     enFil(m, FIL.CHAIR, () => colonne(m, coupes().slice(0, n < 0 ? 99 : max(6, n + 1)), nb(6, 12, 15, 26), nb(7, 16, 22, 40), chair({ uv: [0.25, 0.5], t: (u, __, p) => {
@@ -1335,7 +1350,7 @@ export function habiller(al: Allure, visage?: Partial<Traits>): Maillage {
   const K = { fine: 0.93, moyenne: 1.02, forte: 1.13 }[al.carrure]
   return corps({
     mise: al.silhouette === 'drape' ? 'himation' : al.silhouette, coiffure: al.coiffure, barbe: al.barbe, parure: al.parure, peau: v(al.peau), poil: v(al.poil), cape: al.cape ? v(al.cape) : null, K,
-    traits: visage ?? { nez: 0.25, busque: 0.5, machoire: al.carrure === 'forte' ? 0.8 : 0.2, menton: 0.3, large: { fine: -0.5, moyenne: 0, forte: 0.6 }[al.carrure], arcade: 0.4, sourcils: 0.3, age: 0.4, joues: al.carrure === 'fine' ? -0.4 : 0 },
+    traits: visage ?? { nez: 0.25, busque: 0.5, machoire: al.carrure === 'forte' ? 0.8 : 0.2, menton: 0.3, large: { fine: -0.5, moyenne: 0, forte: 0.6 }[al.carrure], arcade: 0.4, sourcils: 0.3, sourire: 0.5, age: 0.4, joues: al.carrure === 'fine' ? -0.4 : 0 },
   })
 }
 const BRUN: Teinte = [58, 38, 26]

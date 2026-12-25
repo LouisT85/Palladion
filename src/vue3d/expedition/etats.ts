@@ -3,6 +3,7 @@ import { Atelier, cos, PI, sin } from '../cite/commun'
 import { abimer, appreter, aussitot, relever, RUINE, type Abime, type Assiette, type Palier, type Releve } from '../cite/degats'
 import { SUIE } from '../cite/decombres'
 import { de } from '../cite/macon'
+import type { Colis } from '../cite/relais'
 import { MAT, Maillage, PAS } from '../maillage'
 import type { V3 } from '../maths'
 import { bourgDe, type Piece } from './decor'
@@ -14,6 +15,17 @@ import * as S from './site'
  * appliquée à ce que l'on vient abattre. Tout est taillé d'avance, pendant la marche.
  */
 export type Etat = Pick<Abime, 'm' | 'feux' | 'fumees' | 'foyers' | 'impacts'>
+/** ce qu'on demande à l'ouvrier, et ce qu'il rend, état après état */
+export interface Commande {
+  village: string
+  piece: string
+  fronts?: Assiette['fronts']
+}
+export interface EtatPlie {
+  piece: string
+  n: Palier
+  e: Omit<Etat, 'm'> & { m: Colis }
+}
 /** une ruine modelée à la main dit mieux certaines choses qu'un tas : la toile couchée sur ses perches, un mât rompu */
 const A_LA_MAIN = /^(tente|butin|enclos|amphores|balance|puits|ratelier|feu|etendard|tour-guet)/
 /** ni mur ni toit : des jarres, des sacs, un râtelier, un mât. Cela ne se ronge pas : cela se renverse */
@@ -100,21 +112,8 @@ function renverser(r: Releve<string>, n: Palier): Maillage {
   for (let i = 0; i < m.n; i++) {
     const g = gestes[tete(r.de[i])]
     if (!g) continue
-    const k = i * 8
-    const [c, q] = [cos(g.a), sin(g.a)]
-    const [x, y, z] = [f[k] - g.x, f[k + 1] - g.y, f[k + 2] - g.z]
-    const u = x * g.dx + z * g.dz
-    const v = u * c + y * q - u
-    f[k] = g.x + x + g.dx * v
-    f[k + 1] = g.y + y * c - u * q
-    f[k + 2] = g.z + z + g.dz * v
-    const j = i * PAS + 12
-    const [nu, ny] = [(s[j] * g.dx + s[j + 2] * g.dz), s[j + 1]]
-    const nv = nu * c + ny * q - nu
-    s[j] += g.dx * nv
-    s[j + 1] = ny * c - nu * q
-    s[j + 2] += g.dz * nv
-    bas[tete(r.de[i])] = Math.min(bas[tete(r.de[i])], f[k + 1])
+    tourner(f, s, i, g.x, g.y, g.z, cos(g.a), sin(g.a), g.dx, g.dz)
+    bas[tete(r.de[i])] = Math.min(bas[tete(r.de[i])], f[i * 8 + 1])
   }
   const noir = [0, 0, 0.25, 0.55, 0.7][n]
   for (let i = 0; i < m.n; i++) {
@@ -134,6 +133,50 @@ function renverser(r: Releve<string>, n: Palier): Maillage {
     neuf.idx.push(m.idx[t], m.idx[t + 1], m.idx[t + 2])
   }
   return neuf
+}
+/** ce que l'on tire d'une maison avant de la quitter : des jarres couchées, une caisse, des paniers, au bord des gravats */
+function repandre(v: VillageCible, pieces: readonly Piece[], p: Piece): Maillage | null {
+  if (p.r < 2 || /^(tour|donjon|corps)/.test(p.id)) return null
+  const a = new Atelier(new Maillage(p.id.length * 3 + 90))
+  const l = assiette(v, pieces, p)
+  const porte = Math.atan2(-p.z, 26 - p.x)
+  let nb = 0
+  for (let i = 0; i < 24 && nb < 6; i++) {
+    const [t, d] = [porte + (de(i, 31) - 0.5) * 3.6, p.r + 0.2 + de(i, 32) * 1.1]
+    const [x, z] = [p.x + cos(t) * d, p.z + sin(t) * d]
+    if (l.gene(x, z, 0.4)) continue
+    const y = l.hauteur(x, z)
+    const n0 = a.m.n
+    if (nb === 2) a.caisse(x, z, 0.5, t, y)
+    else if (nb === 5) a.panier(x, z, 1, null, y)
+    else a.amphore(x, z, 0.85 + de(i, 33) * 0.4, y)
+    basculer(a.m, n0, [x, y + 0.13, z], nb === 2 ? 0.5 : 1.45, cos(t + i), sin(t + i))
+    nb++
+  }
+  return a.m
+}
+/** couche ce qui vient d'être posé, à partir du sommet `n0`, autour de ce point */
+function basculer(m: Maillage, n0: number, [x0, y0, z0]: V3, angle: number, dx: number, dz: number): void {
+  const o = m.tampon()
+  const [f, s] = [new Float32Array(o.buffer, o.byteOffset, m.n * 8), new Int8Array(o.buffer, o.byteOffset, m.n * PAS)]
+  const [c, q] = [cos(angle), sin(angle)]
+  for (let i = n0; i < m.n; i++) tourner(f, s, i, x0, y0, z0, c, q, dx, dz)
+}
+/** fait tourner le sommet `i` et sa normale autour de l'axe couché qui passe par ce point, vers (dx, dz) */
+function tourner(f: Float32Array, s: Int8Array, i: number, x0: number, y0: number, z0: number, c: number, q: number, dx: number, dz: number): void {
+  const k = i * 8
+  const y = f[k + 1] - y0
+  const u = (f[k] - x0) * dx + (f[k + 2] - z0) * dz
+  const v = u * c + y * q - u
+  f[k] += dx * v
+  f[k + 1] = y0 + y * c - u * q
+  f[k + 2] += dz * v
+  const j = i * PAS + 12
+  const [nu, ny] = [s[j] * dx + s[j + 2] * dz, s[j + 1]]
+  const nv = nu * c + ny * q - nu
+  s[j] += dx * nv
+  s[j + 1] = ny * c - nu * q
+  s[j + 2] += dz * nv
 }
 /** ajoute à un maillage ce qu'un autre contient */
 function joindre(m: Maillage, e: Maillage): void {
@@ -181,6 +224,11 @@ export function* delabrer(v: VillageCible, pieces: readonly Piece[], p: Piece, d
     } else {
       const e = yield* abimer(r, n)
       tas = e.tas
+      const reste = n === RUINE ? repandre(v, pieces, p) : null
+      if (reste) {
+        joindre(e.m, reste)
+        yield* appreter(e.m)
+      }
       rendre(n, e)
     }
     yield
@@ -189,6 +237,8 @@ export function* delabrer(v: VillageCible, pieces: readonly Piece[], p: Piece, d
   const a = modeler(p, true)
   if (menu && p.id !== 'etendard') joindre(a.m, renverser(r, RUINE))
   else if (tas) joindre(a.m, tas)
+  const reste = menu ? null : repandre(v, pieces, p)
+  if (reste) joindre(a.m, reste)
   yield
   yield* appreter(a.m)
   rendre(RUINE, { m: a.m, feux: [], fumees: [], foyers: a.feux.map(([x, y, z]) => [x, y - 0.3, z, 0.6]), impacts: [] })

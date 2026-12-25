@@ -198,6 +198,7 @@ layout(location=6) in vec4 iCol;
 layout(location=7) in vec4 iAnim;
 uniform float uT;
 uniform vec4 uMod;                 // étirement vertical, coupe, vent, chute en secondes ; négatif, -(50 + la cote sous laquelle on ne dessine plus)
+uniform vec4 uPied;                // de ce qui tombe : le milieu, la cote du sol, la demi-largeur
 void placer(out vec3 P, out vec3 N){
   vec3 p=aPos, n=aNor.xyz; int mat=int(aMat.x+.5);
   p.y*=uMod.x; p*=iCol.w; if(iAnim.y>0.){ p.xz*=iAnim.xy; n=normalize(vec3(n.x/iAnim.x,n.y,n.z/iAnim.y)); } float c=cos(iPos.w), s=sin(iPos.w); mat2 r=mat2(c,-s,s,c);
@@ -208,9 +209,11 @@ void placer(out vec3 P, out vec3 N){
     p.z+=k*sin(uT*1.3+p.z*.3+p.x*.4)*.09;
   }
   if(mat==9){ float k=aCol.a; p.z+=k*sin(uT*3.2+p.x*1.6+p.y*1.1)*.16*uMod.z; p.x+=k*sin(uT*2.6+p.y*1.5)*.06; }
-  if(uMod.w>0.){ // l'édifice s'affaisse par pans : chacun cède à son heure, et la terre l'avale
-    vec2 q=floor(aPos.xz*.5); float h=fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453), g=fract(h*17.3), t=max(0.,uMod.w-h*.45), d=4.6*t*t;
-    p.y-=d; p.xz+=(vec2(h,g)-.5)*min(d,3.)*.42;
+  if(uMod.w>0.){ // le milieu du toit cède d'abord ; des murs, les uns s'écroulent sur place, les autres basculent vers le dehors ; la terre avale le tout
+    vec2 q=floor(aPos.xz*.5), e=aPos.xz-uPied.xz; float h=fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453), g=fract(h*17.3), l=length(e), k=min(l/max(uPied.w,.5),1.2), H=max(p.y-uPied.y,0.);
+    float t=max(0.,uMod.w-h*.25-k*.38), d=4.6*t*t;
+    if(g>.45&&k>.55){ float a=min(1.5,2.6*t*t); p.y=uPied.y+H*cos(a)-max(0.,t-.85)*3.2; p.xz+=e/max(l,.01)*min(H,3.2)*sin(a)*.75; }
+    else { p.y-=d; p.xz+=(vec2(h,g)-.5)*min(d,3.)*.42; }
   }
   P=p; N=n;
 }

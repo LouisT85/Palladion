@@ -492,13 +492,13 @@ function appui(r: Releve<string>, n: number, x: number, y: number, z: number): n
 /** l'arase d'une ruine : des murs rongés, quelques pans qui résistent */
 function arase(r: Releve<string>, x: number, z: number): number {
   const g = grain(x * 0.75 + 11, r.graine, z * 0.75)
-  return 0.5 + Math.pow(g, 2.2) * borne(r.haut, 3, 7) * 0.95 + (grain(x * 2.6, 5, z * 2.6) - 0.5) * 0.5
+  return 0.5 + Math.pow(g, 2.2) * borne(r.haut, 3, 7) * (r.lieu.plaies ? 0.6 : 0.95) + (grain(x * 2.6, 5, z * 2.6) - 0.5) * 0.5
 }
 
 /** celle d'un mur de pierre : plus ample, pour qu'il descende en escalier au lieu de finir en cornes */
 function crete(r: Releve<string>, x: number, z: number): number {
   const g = grain(x * 0.34 + 11, r.graine, z * 0.34)
-  return 0.6 + Math.pow(g, 1.9) * borne(r.haut, 3, 6) * 0.95
+  return 0.6 + Math.pow(g, 1.9) * borne(r.haut, 3, 6) * (r.lieu.plaies ? 0.6 : 0.95)
 }
 
 // ── l'appareil : où passent les joints ───────────────────────────────────────

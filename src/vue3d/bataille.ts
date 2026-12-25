@@ -2,7 +2,7 @@ import { alea } from '../components/map/alea'
 import { postesArchers } from '../game/combat'
 import { HEROS } from '../game/heros'
 import type { useGame } from '../game/store'
-import type { BattleState, Fighter, HeroId, UnitId } from '../game/types'
+import type { BattleState, Coup, Fighter, HeroId, UnitId } from '../game/types'
 import { enArmes, enChute, PAR_RADIAN } from './animation'
 import { RONDE } from './cite'
 import { hauteurVolee, planDeBataille, surPasserelle, type Enceinte, type Payes } from './cite/murs'
@@ -113,6 +113,10 @@ export interface Outillage {
   defense?: Pick<Defense, 'depart' | 'belier' | 'passage' | 'payes'>
   /** où les hommes d'armes se tiennent en temps de paix : c'est là qu'ils rentrent */
   logis?: () => Logis
+  /** un coup porte à l'écran sur un ouvrage ou un pan : sa vie que l'on voit baisse à cet instant */
+  impact?: (sur: string, x: number, y: number, z: number, sorte: Coup['sorte'], part: number) => void
+  /** ce qui craque et va tomber : on s'en écarte */
+  perils?: () => readonly { x: number; z: number; r: number }[]
   /** ce point est-il sous les yeux du joueur ? Nul ne disparaît tant qu'on le regarde. */
   cadre?: (x: number, y: number, z: number) => boolean
 }
@@ -776,6 +780,7 @@ export class Bataille {
       } else if (l.descente) this.descendre(l, n, dt)
       else {
         let [gx, gz] = this.but(b, l, n)
+        for (const q of this.o.perils?.() ?? []) if (Math.hypot(gx - q.x, gz - q.z) < q.r) { const a = Math.atan2(l.z - q.z, l.x - q.x); [gx, gz] = [q.x + Math.cos(a) * q.r, q.z + Math.sin(a) * q.r] }
         const c = this.duels.champions
         if (c && !c.a_(l)) {
           // on fait cercle : nul ne se mêle du combat des chefs
@@ -1976,6 +1981,8 @@ export class Bataille {
     if (tireur && avant < impact && l.coup >= impact - 0.02) l.coup = now < f.nextHit + 900 ? impact - 0.02 : 0.87
     if (arc && avant < impact && l.coup >= impact) this.lacher(l, proie, n)
     else if (!tireur && !arc && avant < impact && l.coup >= impact && assiege) this.cogner(l, n)
+    // PROVISOIRE (destruction), en attendant les gestes : qui abat un ouvrage le touche du bout de l'arme
+    else if (!tireur && !arc && avant < impact && l.coup >= impact && !l.sur) this.o.impact?.('bat:', l.x + Math.sin(l.lacet) * 0.75, l.y + 1 + f.seed * 0.5, l.z + Math.cos(l.lacet) * 0.75, f.seed * 5 % 1 < 0.3 ? 'torche' : 'lame', 1)
     if (l.coup >= 1) l.coup = -1
   }
 
@@ -2400,14 +2407,14 @@ export class Bataille {
     }
   }
   /** un édifice s'abat sur lui-même */
-  ebouler(x: number, z: number, r: number, h: number, bois = false): void {
-    for (let i = 0; i < 26; i++) {
+  ebouler(x: number, z: number, r: number, h: number, bois = false, n = 26): void {
+    for (let i = 0; i < n; i++) {
       const a = this.R() * TAU
       const d = Math.sqrt(this.R()) * r
       const v = 0.6 + this.R() * 1.8
       this.eclats.push({ x: x + Math.cos(a) * d, y: 0.4 + this.R() * h, z: z + Math.sin(a) * d, vx: Math.cos(a) * v, vy: this.R() * 1.8, vz: Math.sin(a) * v, lacet: this.R() * TAU, roule: this.R() * 0.4, k: (0.12 + this.R() * 0.3) * Math.min(1, 0.3 + h / 6), age: this.R() * 2, bois })
     }
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < (n < 26 ? 0 : 12); i++) {
       const a = (i / 12) * TAU
       this.o.gerbe(x + Math.cos(a) * r * 0.8, 0.3 + this.R() * h * 0.6, z + Math.sin(a) * r * 0.8, 5, PLATRE, 1, 1.2, 1.8)
     }

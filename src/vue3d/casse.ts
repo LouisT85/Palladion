@@ -7,8 +7,9 @@ import { abimer, appreter, etayer, palierDe, relever, RUINE, type Abime, type Pa
 import { preparer, type Commande } from './cite/relais'
 import type { Peril } from './effroi'
 import type { File12 } from './file'
+import { embraser } from './flammes'
 import type { Maillage } from './maillage'
-import { borne, lisse } from './maths'
+import { borne } from './maths'
 import type { Moteur } from './moteur'
 import { Obstacles } from './obstacles'
 import type { Regard } from './regard'
@@ -478,16 +479,7 @@ export class Casse {
     for (const q of this.suivis.values()) {
       const a = q.montre ? q.prets.get(q.montre) : undefined
       if (!a || q.feu < 0.04 || q.chantier || q.reprise >= 0 || (q.chute >= 0 && q.chute < VOILE)) continue
-      a.foyers.forEach(([x, y, z, h], i) => {
-        const k = h * lisse(0, 0.8, q.feu) * (0.92 + 0.08 * Math.sin(this.t * 5 + i * 2))
-        brasier.mettre(x, y, z, i * 1.3, [1, 1, 1], k, i)
-        // un foyer s'étale : de petites flammes tout autour, qui montent et retombent chacune à son tour
-        for (let j = 0; j < (h > 0.8 ? 4 : 2); j++) {
-          const [a, r] = [i * 2.2 + j * 1.9, h * (0.3 + 0.13 * j)]
-          const u = 0.34 + 0.26 * Math.abs(Math.sin(this.t * (0.7 + j * 0.23) + i * 1.7 + j * 2.1))
-          brasier.mettre(x + Math.cos(a) * r, y - 0.08, z + Math.sin(a) * r, a, [1, 1, 1], k * u, i + j * 7)
-        }
-      })
+      embraser(brasier, a.foyers, q.feu, this.t)
     }
   }
 }

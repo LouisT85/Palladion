@@ -1,11 +1,11 @@
 import { Traine } from './traine'
 import { alea } from '../components/map/alea'
-import { BUILDING_IDS, BUILDINGS, DAY_MS } from '../game/data'
+import { BUILDING_IDS, BUILDINGS, DAY_MS, hpAcropole, structureMax } from '../game/data'
 import { assainirAllure, type Allure } from '../game/allure'
 import { AGE_ADULTE, AGE_ANCIEN, ageDe } from '../game/lignees'
 import { HERO_IDS, HEROS } from '../game/heros'
 import { jourDe, murMax, useGame } from '../game/store'
-import type { BuildingId, UnitId } from '../game/types'
+import type { BuildingId, Fighter, UnitId } from '../game/types'
 import { phaseJour } from '../components/map/Terrain'
 import { ambianceDe } from './ambiance'
 import { herbeDeButte } from './cite/metiers'
@@ -28,6 +28,7 @@ import { seRanger, Saluts } from './egards'
 import { LEGENDE } from './etiquettes'
 import { hex, MAT } from './maillage'
 import { borne, inverse, projeter, type V3 } from './maths'
+import { Barres } from './barres'
 import { Bataille, BLEU } from './bataille'
 import { apparent, Casse } from './casse'
 import { Effroi } from './effroi'
@@ -46,8 +47,11 @@ import { enPaix, OEUVRE, PAR_RADIAN } from './animation'
 import { cadence, foulee, modelerOutil, OUTILS, poseDe, type Tache } from './travail'
 import { Obstacles } from './obstacles'
 import { Ouverture, PATIENCE } from './ouverture'
+import { assautRetenu } from './doigts'
+import { replier, Vigie } from './vigie'
 import { auMur, promener, Regard, VUES_TYPES, type But } from './regard'
 import { Cadreur, Relief } from './suivi'
+import { Vies } from './vies'
 import * as B from './plantes'
 import * as G from './personnages'
 import * as T from './terrain'
@@ -94,6 +98,9 @@ function repere(): Maillage {
   return m
 }
 
+/** les noms des jauges, écrits une fois : on ne les recompose pas à chaque image */
+const PAN = ['pan:0', 'pan:1', 'pan:2', 'pan:3']
+const BAT = Object.fromEntries(BUILDING_IDS.map((b) => [b, `bat:${b}`])) as Record<BuildingId, string>
 const TEINTES = Object.fromEntries(BUILDING_IDS.map((b) => [b, hex(LEGENDE[b].couleur).map((v) => v / 255)])) as Record<BuildingId, number[]>
 
 export class Scene3D {
@@ -117,6 +124,8 @@ export class Scene3D {
   private creuse: Regard['pays'] | null = null
   readonly relief = new Relief()
   readonly cadreur = new Cadreur(this.relief)
+  /** le chef à son poste pendant l'assaut, et ce que l'on voit de là */
+  readonly vigie = new Vigie(this.regard)
   /** heure imposée par le joueur, ou null pour suivre celle du jeu */
   heure: number | null = null
   /** durée moyenne d'une image, en millisecondes */
@@ -172,7 +181,10 @@ export class Scene3D {
     this.dosage = new Dosage(this.m)
     this.finitions = new Finitions(this.m)
     this.regard.relief = this.relief
-    this.regard.prise = () => this.cadreur.lacher()
+    this.regard.prise = () => {
+      this.cadreur.lacher()
+      this.vigie.lacher()
+    }
     this.m.grouper('repere', repere(), false)
     this.files.repere = new File12()
     // chaque habitant est taillé deux fois : de près, et pour la foule au loin
@@ -204,8 +216,10 @@ export class Scene3D {
     this.defense = new Defense({ files: this.files, gerbe: (...a) => this.gerbe(...a), oeil: () => this.cam?.oeil ?? null })
     this.divin = new Divin(this.m)
     this.divin.installer({ rayon: T.R_MUR, hauteur: (x, z) => T.hauteur(x, z, this.regard.douve), versMonde: T.versMonde })
-    this.bataille = new Bataille({ files: this.files, defense: this.defense, divin: this.divin, foudroyer: (x, z) => this.foudroyer(x, z), gerbe: (...a) => this.gerbe(...a), temps: () => this.t, chef: () => (this.regard.mode === 'pied' ? this.regard : null), parle: () => this.parle, obstacles: () => this.regard.obstacles, oeil: () => this.cam?.oeil ?? null, logis: () => this.logis(), cadre: (x, y, z) => dansLeCadre(this.cam ?? null, x, y, z) })
-    this.casse = new Casse({ m: this.m, regard: this.regard, gerbe: (...a) => this.gerbe(...a), ebouler: (...a) => this.bataille.ebouler(...a), murs: () => this.murs(useGame.getState()) })
+    this.bataille = new Bataille({ files: this.files, defense: this.defense, divin: this.divin, foudroyer: (x, z) => this.foudroyer(x, z), gerbe: (...a) => this.gerbe(...a), temps: () => this.t, chef: () => (this.regard.mode === 'pied' ? this.regard : null), parle: () => this.parle, obstacles: () => this.regard.obstacles, oeil: () => this.cam?.oeil ?? null, logis: () => this.logis(), cadre: (x, y, z) => dansLeCadre(this.cam ?? null, x, y, z),
+      perils: () => this.casse.dangers(), impact: (sur, x, y, z, sorte, part) => this.vies.porter(this.casse.impact(sur, x, y, z, sorte, useGame.getState()) ?? sur, part || 1) })
+    this.barres = this.m.barres = new Barres(this.m.gl, { vivants: () => this.bataille.vivants(), vies: this.bataille.vies, viesOuvrages: this.vies, qui: (id) => this.bataille.qui(id) })
+    this.casse = new Casse({ m: this.m, regard: this.regard, gerbe: (...a) => this.gerbe(...a), ebouler: (...a) => this.bataille.ebouler(...a), murs: () => this.murs(useGame.getState()), vies: this.vies })
   }
 
   /** ne refait que ce qui a changé : un domaine, l'enceinte, le sol ou les plantes */
@@ -381,7 +395,7 @@ export class Scene3D {
         const br = s.battle ? s.battle.secteurs.filter((q) => q.breche).map((q) => q.angle) : s.brechesMur
         // ce que le mur a encaissé se lit sur la pierre, par douzièmes : seule la tranche touchée se refait
         const part = (hp: number, max: number) => (max > 0 ? borne(Math.round((1 - hp / max) * 12) / 12, 0, 1) : 0)
-        const usure = s.battle ? s.battle.secteurs.map((q): [number, number, number] => [q.angle, 0.75, part(q.hp, q.max)]) : [[0, 9, part(s.wallHp, murMax(s))] as [number, number, number]]
+        const usure = s.battle ? s.battle.secteurs.map((q, i): [number, number, number] => [q.angle, 0.75, part(this.vies.vue(`pan:${i}`), 1)]) : [[0, 9, part(s.wallHp, murMax(s))] as [number, number, number]]
         if (change(b, `${e.level}/${chantier}/${s.tours}/${br.join()}/${!!s.battle}/${usure.map((u) => u[2]).join()}/${JSON.stringify(s.defenses ?? {})}`)) {
           this.pans.vouloir({ n: e.level, tours: s.tours, breches: br, usure, payes: s.defenses ?? {} }, premier)
           this.decors[b] = this.pans.decor
@@ -494,21 +508,27 @@ export class Scene3D {
     const br = s.battle ? s.battle.secteurs.filter((q) => q.breche).map((q) => q.angle) : s.brechesMur
     if (change('ronde', `${n}/${s.tours}/${br.join()}/${JSON.stringify(s.defenses ?? {})}`)) {
       const r = this.regard
-      const guet = r.guet
+      const [guet, dest] = [r.guet, r.dest]
       r.ronde = n === 0 ? null : tracer(n, s.tours, br, s.defenses ?? {})
       this.relief.mur = r.ronde ? { h: r.ronde.h, guets: r.ronde.guets ?? [] } : null
       if (r.perche || r.volee || r.trajet) {
-        // le chef garde sa tour si elle est encore debout ; si le mur lui manque, il se retrouve au pied
+        // le chef garde sa tour si elle est encore debout ; si le mur lui manque, il a reculé sur ce qui tient ; sans mur, il est au pied
         const a = Math.atan2(r.pz, r.px)
         const vide = n === 0 || br.some((b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 0.18)
         const q = T.R_MUR - 3.4
-        if (vide || !r.perche) r.placer(Math.cos(a) * q, Math.sin(a) * q, r.corps)
+        if (r.ronde && r.perche && vide) {
+          const b = replier(r.ronde, a)
+          r.placer(Math.cos(b) * T.R_MUR, Math.sin(b) * T.R_MUR, r.corps, true)
+          if (!r.plan) r.voler()
+        } else if (vide || !r.perche) r.placer(Math.cos(a) * q, Math.sin(a) * q, r.corps)
         else r.placer(r.px, r.pz, r.corps, true)
         const g = !vide && guet ? r.ronde?.guets?.find((g) => g.a === guet.a) : undefined
         if (g) {
           r.guet = g
           r.py = g.y
         }
+        // un pan tombé ailleurs ne l'arrête pas en chemin
+        if (dest && n) r.aller(dest, r.court)
       }
     }
     this.casse.accorder(s, this.decors, dt, now, this.travaux, this.bataille.occupee)
@@ -937,7 +957,8 @@ export class Scene3D {
     const va = r.trajet ? { pas: r.foulee, marche: Math.max(0.3, sol.marche) } : sol
     this.cape.avancer(dt, va.marche, r.corps)
     this.m.traine = { v: this.cape.v, roulis: this.cape.roulis, phase: this.cape.phase, x: r.px, z: r.pz }
-    if (r.mode !== 'pied' || r.visible) F.chef.mettre(r.px, r.py, r.pz, r.corps, this.teinteChef, 1.06, (va.pas - t * cadence(va.marche)) % TAU, va.marche, 0, enPaix(1, this.fixer(r.corps, dt)))
+    const [cx, cy, cz, cl] = this.vigie.fantome ?? [r.px, r.py, r.pz, r.corps]
+    if (r.mode !== 'pied' || r.visible) F.chef.mettre(cx, cy, cz, cl, this.teinteChef, 1.06, (va.pas - t * cadence(va.marche)) % TAU, va.marche, 0, enPaix(1, this.fixer(r.corps, dt)))
     this.proche = this.guetter(s)
     // treuils, soufflets et charges : ils s'arrêtent avec l'ouvrage
     for (const b of ['carriere', 'scierie', 'forge'] as const) {
@@ -978,7 +999,7 @@ export class Scene3D {
     this.m.coques = coques
     this.m.quai = debout('port') > 2 ? 1 : 0
     // là où le chef se rend : un anneau de bronze, posé au sol
-    const d = r.mode === 'pied' ? r.dest : null
+    const d = r.mode === 'pied' && !r.plan ? r.dest : null
     if (d && Math.hypot(d.x - r.px, d.z - r.pz) > 0.8) {
       const y = d.ronde && r.ronde ? r.ronde.h : Math.max(T.hauteur(d.x, d.z, r.douve), r.obstacles?.sol(d.x, d.z, r.obstacles.sol(d.x, d.z, 0)) ?? -9)
       F.repere.mettre(d.x, y + 0.03, d.z, t * 0.6, [1, 1, 1], 1 + Math.sin(t * 3) * 0.07)
@@ -1044,9 +1065,10 @@ export class Scene3D {
           this.debit[k]--
           if (this.volants.length > 600) continue
           if (q > 2) {
-            // l'incendie : noire, haute, et qui s'étale
+            // l'incendie : noire, haute, et qui s'étale ; le plus grand feu dresse un panache que l'on voit de toute la plaine
             const n = 0.07 + this.R() * 0.1
-            this.volants.push({ x: x + (this.R() - 0.5) * 0.9, y, z: z + (this.R() - 0.5) * 0.9, taille: 0.4, r: n, v: n * 0.95, b: n * 0.9, a: 0, a0: 0.55, graine: this.R() + 0.01, vx: 0.3 + this.R() * 0.25, vy: 1.7 + this.R() * 0.6, vz: (this.R() - 0.5) * 0.35, vie: 0, max: 3.6 + this.R() * 2, grossit: 0.3 + q * 0.17 })
+            const haut = q > 4 ? 1 : 0
+            this.volants.push({ x: x + (this.R() - 0.5) * 0.9, y, z: z + (this.R() - 0.5) * 0.9, taille: 0.4, r: n, v: n * 0.95, b: n * 0.9, a: 0, a0: 0.55 + haut * 0.07, graine: this.R() + 0.01, vx: 0.3 + this.R() * 0.25 + haut * 0.2, vy: 1.7 + haut + this.R() * 0.6, vz: (this.R() - 0.5) * 0.35, vie: 0, max: 3.6 + haut * 3 + this.R() * 2, grossit: haut ? 0.6 : 0.3 + q * 0.17 })
             continue
           }
           const g = 0.5 + this.R() * 0.2 - (b === 'forge' ? 0.2 : 0)
@@ -1105,6 +1127,28 @@ export class Scene3D {
     }
     this.tirer(ms, w, h)
   }
+  /** la vie que l'on voit aux pans et aux édifices, pendant un assaut : `pan:0`, `bat:forge` ; tout ce qui se défait la suit */
+  readonly vies = new Vies()
+  private assaut = false
+  private compterVies(s: Etat, dt: number): void {
+    const b = s.battle
+    // on repart de ce que chacun montre ; après l'assaut les comptes restent : la vue a parfois une image de retard
+    if (b && !this.assaut) this.vies.oublier()
+    this.assaut = !!b
+    if (!b) return
+    b.secteurs.forEach((q, i) => {
+      this.vies.dire(`pan:${i}`, q.max > 0 ? q.hp / q.max : 0)
+      // le mur ouvert se voit à l'instant où l'on y passe
+      if (q.breche) this.vies.porter(`pan:${i}`)
+    })
+    for (const id of BUILDING_IDS) {
+      if (id === 'remparts') continue
+      const e = s.buildings[id]
+      const max = structureMax(id, e.level) + (id === 'agora' ? hpAcropole(s.defenses?.acropole ?? 0) : 0)
+      this.vies.dire(`bat:${id}`, e.ruine ? 0 : max > 0 ? (e.hp ?? max) / max : 1)
+    }
+    this.vies.avancer(dt)
+  }
   private essais: Generator<void, void> | null = null
   /** ce qui se passe derrière le rideau : voir ouverture.ts */
   ouverture = new Ouverture('On taille la pierre…')
@@ -1147,6 +1191,7 @@ export class Scene3D {
     if (this.horloge.tic !== s.lastSeen) this.horloge = { tic: s.lastSeen, a: ms }
     const now = s.lastSeen + Math.min(400, ms - this.horloge.a)
     this.amb = ambianceDe(this.heure ?? phaseJour(now, s.createdAt, DAY_MS), s.saison, s.meteo)
+    this.compterVies(s, dt)
     this.accorder(s, dt, now)
     const tombees = this.regard.haies?.basculer(dt, !!s.battle) ?? []
     if (tombees.length) {
@@ -1155,13 +1200,19 @@ export class Scene3D {
     }
     if (!!s.battle !== this.enBataille) {
       this.enBataille = !!s.battle
-      if (this.regard.mode === 'survol') {
+      const poste = assautRetenu()
+      // l'alarme : on monte au poste choisi ; la leçon, elle, garde sa caméra
+      if (s.battle && s.tutoriel === null && (poste === 'muraille' || this.regard.mode === 'pied')) this.vigie.sonner(poste)
+      else if (this.regard.mode === 'survol') {
         // du ciel, le cadreur prend la caméra le temps de l'assaut, et rend ensuite le cadrage d'avant
         const q = s.battle?.secteurs[0]
         this.regard.suivreAssaut(q ? [Math.cos(q.angle) * T.R_MUR, Math.sin(q.angle) * T.R_MUR] : null)
         if (q) this.cadreur.suivre()
       }
-      if (!s.battle) this.cadreur.lacher()
+      if (!s.battle) {
+        this.cadreur.lacher()
+        this.vigie.finir()
+      }
     }
     // un domaine neuf sort de terre
     for (const b of BUILDING_IDS) {
@@ -1169,7 +1220,7 @@ export class Scene3D {
       if (!o) continue
       if (this.pousse[b] !== undefined && this.pousse[b] < 1) this.pousse[b] = Math.min(1, this.pousse[b] + dt / 0.9)
       const u = this.pousse[b] ?? 1
-      o.montee = u < 1 && T.hauteur(T.LIEUX[b].x, T.LIEUX[b].z) < 0.5 ? 0.02 + 0.98 * (1 - (1 - u) ** 3) : 1
+      o.montee = u < 1 && T.hauteur(T.LIEUX[b].x, T.LIEUX[b].z) < 0.5 ? 0.02 + 0.98 * (1 - (1 - u) ** 3) : this.casse.tremble(b)
       const but = this.survol === b ? 0.55 : s.selected === b ? 0.4 : 0
       o.survol += (but - o.survol) * (1 - Math.exp(-dt * 12))
     }
@@ -1178,6 +1229,7 @@ export class Scene3D {
     this.divin.observer(s, s.battle, now, { caserne: [T.LIEUX.caserne.x + 8, 0, T.LIEUX.caserne.z - 7], autel: this.autel(), breches: s.battle ? s.battle.secteurs.filter((q) => q.breche).map((q) => q.angle) : s.brechesMur })
     // le chef marche AVANT qu'on le dessine : une image de retard sur la caméra, et il tremble dès que la cadence hésite
     const suivi = this.regard.mode === 'pied' || this.regard.mode === 'portrait'
+    this.vigie.image(s.battle, dt, (id) => this.bataille.ou(id))
     if (suivi) this.conduire(s, dt, w / h)
     this.peupler(s, dt, now)
     this.souffler(s, dt)
@@ -1203,7 +1255,36 @@ export class Scene3D {
       .map(([x, y, z, r]) => ({ x, y, z, r, d: (x - cx) ** 2 + (z - cz) ** 2 }))
       .sort((p, q) => p.d - q.d)
       .slice(0, 24)
+    this.jauger(s, dt, w, h, c.oeil)
     this.m.rendre(c, this.amb, this.t)
+  }
+
+  /** les jauges de vie : voir barres.ts */
+  readonly barres: Barres
+  private jauger(s: Etat, dt: number, w: number, h: number, oeil: V3): void {
+    const { barres: q, regard: r } = this
+    const b = s.battle
+    q.dt = dt
+    q.l = w
+    q.h = h
+    q.nuit = this.amb.nuit
+    // du haut de la muraille, le chef voit tout le front : les jauges de tous, comme du ciel
+    q.pied = r.mode === 'pied' && oeil[1] - T.hauteur(oeil[0], oeil[2]) < 4.5
+    q.actif = !!b && r.mode !== 'portrait'
+    if (!b) return
+    q.nous = b.campJoueur ?? 'defense'
+    q.secteurs = b.secteurs
+    for (let i = 0; i < b.secteurs.length; i++) {
+      const p = b.secteurs[i]
+      q.ouvrage(PAN[i] ?? `pan:${i}`, Math.cos(p.angle) * T.R_MUR, 9, Math.sin(p.angle) * T.R_MUR, true, p.max > 0 && !p.breche && !(r.plan && this.vigie.tient && this.vigie.front === i) && this.vies.vue(PAN[i] ?? `pan:${i}`) < 0.999, 'mur')
+    }
+    // les édifices ne craignent rien tant que le mur tient ; l'agora, que l'ennemi vient prendre, se montre dès qu'il est dedans
+    for (const id of BUILDING_IDS) {
+      const e = s.buildings[id]
+      if (id === 'remparts' || e.level <= 0) continue
+      const l = T.LIEUX[id]
+      q.ouvrage(BAT[id], l.x, T.hauteur(l.x, l.z) + l.h + (id === 'agora' ? 3 : 1), l.z, true, b.breche && (id === 'agora' || this.vies.vue(BAT[id]) < 0.999), id === 'agora' ? 'coeur' : '')
+    }
   }
 
   /** le lieu dont le chef a ouvert le dialogue */
@@ -1223,6 +1304,14 @@ export class Scene3D {
   /** où l'on voit un combattant, quel que soit son camp */
   ou(id: string): V3 | null {
     return this.bataille.ou(id)
+  }
+  /** la vie que l'on voit aux combattants */
+  get viesHommes(): Vies {
+    return this.bataille.vies
+  }
+  /** celui à qui on le voit se mesurer */
+  contre(id: string): Fighter | undefined {
+    return this.bataille.contre(id)
   }
   get camera(): Camera | undefined {
     return this.cam

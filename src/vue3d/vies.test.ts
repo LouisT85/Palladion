@@ -25,6 +25,15 @@ describe('la vie que l’on voit', () => {
     for (let t = 0; t < 2.5; t += 0.05) v.avancer(0.05)
     expect(v.vue('a')).toBe(0)
   })
+  it('l’affaire jouée, ce qui est dû se paie sans attendre un coup qui ne viendra plus', () => {
+    const v = new Vies()
+    v.dire('a', 1)
+    v.dire('a', 0)
+    for (let t = 0; t < 0.5; t += 0.05) v.avancer(0.05)
+    expect(v.vue('a')).toBe(1)
+    for (let t = 0; t < 1.1; t += 0.05) v.avancer(0.05, true)
+    expect(v.vue('a')).toBe(0)
+  })
   it('montre un soin tout de suite, et laisse fondre la traîne après le coup', () => {
     const v = new Vies()
     v.dire('a', 0.5)

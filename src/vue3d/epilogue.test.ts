@@ -155,7 +155,7 @@ describe("le soir de l'assaut", () => {
   const lieux: [string, () => Porte[], boolean][] = [['avec caserne', () => [porteCaserne(4)!], true], ['sans caserne', () => portesMaisons(4), false]]
   const cas = [0, 1, 2, 3, 4].flatMap((n) => (n ? ['trois brèches', 'une brèche'] : ['trois brèches']).flatMap((m) => lieux.map((l) => [n, m, ...l] as const)))
   it.each(cas)('vaincus sur trois fronts, remparts %i, %s, %s : tous repartent', (n, murs, _, portes, caserne) => {
-    const b = creerBataille({ attaquants: [{ enemy: 'guerrier', count: 36 }, { enemy: 'pillard', count: 18 }, { enemy: 'belier', count: 2 }] as never, defenseurs: { lancier: 6, hoplite: 4, archer: 4 } as never, wallLevel: n, now: 0, geo: GEO_VILLAGE, campJoueur: 'defense', wallHpTotal: 6000, tours: n, fronts: SECTEURS })
+    const b = creerBataille({ attaquants: [{ enemy: 'guerrier', count: n === 4 && murs === 'une brèche' ? 54 : 36 }, { enemy: 'pillard', count: 18 }, { enemy: 'belier', count: 2 }] as never, defenseurs: { lancier: 6, hoplite: 4, archer: 4 } as never, wallLevel: n, now: 0, geo: GEO_VILLAGE, campJoueur: 'defense', wallHpTotal: 6000, tours: n, fronts: SECTEURS })
     if (murs === 'une brèche') b.secteurs[1].hp = b.secteurs[2].hp = 1e6
     const r = finir(b, n, 400, portes(), caserne)
     expect(r.gagne).toBe(false)

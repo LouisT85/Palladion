@@ -10,6 +10,7 @@ import { MAT, PAS, type Maillage } from './maillage'
 import { Obstacles } from './obstacles'
 import { hauteur, LIEUX } from './terrain'
 import { poseDe } from './travail'
+import { Vies } from './vies'
 
 const EDIFICES = BUILDING_IDS.filter((b) => b !== 'remparts') as Parameters<typeof batir>[0][]
 const NIVEAUX = [1, 2, 3, 4]
@@ -264,7 +265,7 @@ describe('la casse', () => {
 describe('la casse, d’une image à l’autre', () => {
   type Pose = { m: Maillage; coupe: number; chute: number; survol: number; montee: number; boite: number[] }
   /** une scène sans carte graphique : on y compte ce qui part vers elle */
-  const monter = (b: Parameters<typeof batir>[0], e: Record<string, unknown>) => {
+  const monter = (b: Parameters<typeof batir>[0], e: Record<string, unknown>, vies?: Vies) => {
     const objets = new Map<string, Pose>()
     let [poses, eclats] = [0, 0]
     const poser = (k: string, m: Maillage | null) => {
@@ -288,7 +289,7 @@ describe('la casse, d’une image à l’autre', () => {
         return o
       },
     }
-    const casse = new Casse({ m, regard: { obstacles: null }, gerbe: (_x: number, _y: number, _z: number, n: number) => (eclats += n), ebouler: () => (eclats += 1000), murs: () => [] } as unknown as Prises)
+    const casse = new Casse({ m, regard: { obstacles: null }, gerbe: (_x: number, _y: number, _z: number, n: number) => (eclats += n), ebouler: () => (eclats += 1000), murs: () => [], vies } as unknown as Prises)
     const s = { buildings: Object.fromEntries(BUILDING_IDS.map((k) => [k, { level: 0 }])), defenses: { acropole: 0 }, colere: { zeus: 0, poseidon: 0, athena: 0, ares: 0 }, battle: null, saison: 'ete' } as unknown as Parameters<Casse['accorder']>[0]
     ;(s.buildings as Record<string, unknown>)[b] = e
     const decors = { [b]: batir(b, apparent(e as never)) }
@@ -380,7 +381,7 @@ describe('la casse, d’une image à l’autre', () => {
       }
       avant = h
     }
-    // la chute dure 1,7 s ; le relèvement a pris tout le reste, et n'a pas sauté d'étage
+    // la chute dure 2,1 s ; le relèvement a pris tout le reste, et n'a pas sauté d'étage
     expect(debut).toBeGreaterThan(95)
     expect(debut).toBeLessThan(140)
     expect(saut).toBeLessThan(0.6)
@@ -425,6 +426,47 @@ describe('la casse, d’une image à l’autre', () => {
     }
     return { v, combat, suivre }
   }
+
+  it('pendant l’assaut, l’édifice se défait à la vie que l’œil a vue, jamais à celle du moteur', () => {
+    const vies = new Vies()
+    const max = structureMax('forge', 4)
+    const v = monter('forge', { level: 4, hp: max }, vies)
+    ;(v.s as unknown as { battle: unknown }).battle = { breche: true }
+    let vraie = 1
+    const passer = (n: number) => {
+      for (let i = 0; i < n; i++) {
+        vies.dire('bat:forge', vraie)
+        v.image()
+      }
+    }
+    passer(60)
+    // le moteur l'abat d'un coup ; personne ne l'a encore touché
+    vraie = 0
+    Object.assign(v.e, { level: 0, ruine: true, niveauAvant: 4, hp: 0 })
+    passer(500)
+    expect(v.casse.palier('forge')).toBe(0)
+    const vus: number[] = []
+    for (let i = 0; i < 9; i++) {
+      expect(v.casse.impact('bat:', LIEUX.forge.x + 3, 1.2, LIEUX.forge.z, 'lame', v.s)).toBe('bat:forge')
+      vies.porter('bat:forge', 0.1)
+      passer(200)
+      const p = v.casse.palier('forge')
+      expect(p).toBe(palierDe(vies.vue('bat:forge')))
+      if (p !== vus[vus.length - 1]) vus.push(p)
+    }
+    expect(vus).toEqual([0, 1, 2, 3])
+    // le dernier coup : il craque d'abord, le temps que l'on s'écarte, puis il tombe
+    vies.porter('bat:forge')
+    passer(30)
+    expect(v.casse.palier('forge')).toBe(3)
+    expect(v.casse.dangers().length).toBe(1)
+    expect(v.casse.tremble('forge')).toBeLessThan(1)
+    passer(30)
+    expect(v.casse.palier('forge')).toBe(4)
+    passer(200)
+    expect(v.casse.dangers().length).toBe(0)
+    expect([...v.objets.keys()]).toEqual(['ruine-forge'])
+  }, 60_000)
 
   it('l’ennemi dans les rues, la ruine fume ; il part, on la relève en entier', () => {
     const { v, suivre } = vaincu()

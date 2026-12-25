@@ -137,7 +137,7 @@ ${PLAGE}
 ${CIEL}
 vec3 lieu(vec2 q){ vec4 p=uInv*vec4(vec3(q,textureLod(uProf,q,0.).r)*2.-1.,1.); return p.xyz/p.w; }
 void main(){
-  vec3 m=textureLod(uA,vQ,0.).rgb; o=vec4(m,1.); if(textureLod(uProf,vQ,0.).r>.99999) return;
+  vec4 m4=textureLod(uA,vQ,0.); vec3 m=m4.rgb; o=m4; if(textureLod(uProf,vQ,0.).r>.99999) return;
   vec2 t=1./vec2(textureSize(uProf,0)); vec3 P=lieu(vQ);
   vec3 a=lieu(vQ+vec2(t.x,0))-P, a2=P-lieu(vQ-vec2(t.x,0)), b=lieu(vQ+vec2(0,t.y))-P, b2=P-lieu(vQ-vec2(0,t.y));
   vec3 N=normalize(cross(dot(a,a)<dot(a2,a2)?a:a2,dot(b,b)<dot(b2,b2)?b:b2)+vec3(0.,1e-9,0.));
@@ -156,4 +156,4 @@ void main(){
   for(int i=0;i<uNbO;i++){ vec4 q=uOnde[i]; vec2 v=P.xz-q.xy; float an=atan(v.y,v.x), d=length(v)+(bruit(vec2(an*7.,q.z*.3))-.5)*q.w*1.6-q.z;
     float k=(exp(-d*d/(q.w*q.w))+smoothstep(-q.w*7.,0.,d)*step(d,0.)*.3*bruit(vec2(an*16.,length(v)*.5)))*smoothstep(5.,.3,abs(P.y))*(.35+.65*plat); c+=(A*.9+.18)*uOndeC[i].rgb*uOndeC[i].w*k; }
   if(uDomeC.y>0.){ vec3 d=(P-uDome.xyz)*vec3(1.,1./uDomeC.x,1.); float e=length(d)-uDome.w; c+=(A+.12)*vec3(1.,.74,.34)*uDomeC.y*exp(-e*e*9.)*1.5*smoothstep(4.,16.,length(uOeil-P)); }
-  o=vec4(serrer(max(c,0.)),1.); }`
+  o=vec4(serrer(max(c,0.)),m4.a); }`

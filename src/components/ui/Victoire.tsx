@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { alea } from '../map/art'
 import { useGame } from '../../game/store'
+import { CHUTE_MS, reliefVoulu, useApres } from './relief'
 
 /*
  * La salve de victoire. Elle se joue PAR-DESSUS la scène et le rapport, sans
@@ -47,14 +48,17 @@ function Laurier({ flip }: { flip?: boolean }) {
 export function AnimationVictoire() {
   const v = useGame((s) => s.victoire)
   const fermer = useGame((s) => s.fermerVictoire)
+  // en relief, la place est encore en train de s'abattre : la fanfare la laisse finir, et part avec le bilan
+  const chute = useGame((s) => !!s.expedition && s.expedition.intention !== 'secours')
+  const sonne = useApres(v, chute && v?.type === 'expedition' && reliefVoulu() ? CHUTE_MS : 0)
 
   useEffect(() => {
-    if (!v) return
+    if (!v || !sonne) return
     const id = window.setTimeout(fermer, DUREE_MS)
     return () => clearTimeout(id)
-  }, [v, fermer])
+  }, [v, sonne, fermer])
 
-  if (!v) return null
+  if (!v || !sonne) return null
 
   return (
     <div className="victoire" key={v.at}>

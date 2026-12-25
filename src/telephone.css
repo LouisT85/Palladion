@@ -770,21 +770,15 @@ body:has(.app.tel) .plan-zone-jetons {
   color: #f0e8d8;
 }
 .tel-suivi .front {
-  --ton: var(--ok);
-  position: relative;
   display: grid;
   grid-template-columns: 1fr 88px;
   align-items: center;
   height: 40px;
-  padding: 0 4px 4px 8px;
+  padding: 0 4px 0 8px;
   overflow: hidden;
   text-align: left;
 }
-.tel-suivi .front.a1 {
-  --ton: #e39a3c;
-}
 .tel-suivi .front.a2 {
-  --ton: #e4573a;
   background: #4a1a12d9;
 }
 .tel-suivi .front canvas {
@@ -808,19 +802,13 @@ body:has(.app.tel) .plan-zone-jetons {
   color: #ff8a70;
 }
 /* des aplats rognés, comme sur l'ordinateur : le premier dégradé arrondi fige l'image une fois */
-.tel-forces i::after,
-.tel-suivi .front::after {
+.tel-forces i::after {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
   background: var(--ton);
   clip-path: inset(0 calc(100% - var(--part)) 0 0);
-}
-.tel-suivi .front::after {
-  top: auto;
-  height: 3px;
-  border-radius: 0;
 }
 .tel-suivi .suivre {
   height: 34px;

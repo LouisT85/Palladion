@@ -14,6 +14,7 @@ import { Masque, Sondeur } from './masque'
 import { eprouver, type Banc, type Ombres, type Verdict } from './epreuve'
 import * as Peau from './peau'
 import type { Plein } from './pleins'
+import { FS_BARRES, VS_BARRES, type Barres } from './barres'
 import { enEntiers } from './precision'
 import * as G from './gazon'
 import * as S from './shaders'
@@ -490,6 +491,9 @@ export class Moteur {
   flash = 0
   /** ce que les murs cachent à l'œil : voir masque.ts */
   readonly masque = new Masque()
+  /** les jauges de vie, posées en dernier sur l'écran lui-même : voir barres.ts */
+  barres: Barres | null = null
+  private derriere = (b: Boite): boolean => this.masque.cache(b)
   readonly sondeur = new Sondeur()
   vp: M4 = new Float32Array(16)
   inv: M4 = new Float32Array(16)
@@ -608,6 +612,7 @@ export class Moteur {
     P('champ', S.VS_PLEIN, S.FS_CHAMP)
     P('rais', S.VS_PLEIN, S.FS_RAIS)
     P('repere', S.VS_OMBRE, S.FS_REPERE)
+    P('barres', VS_BARRES, FS_BARRES)
     P('final', S.VS_PLEIN, S.FS_FINAL)
     P('finalCerne', S.VS_PLEIN, S.FS_FINAL_CERNE)
     if (typeof devicePixelRatio === 'number' && devicePixelRatio > DENSE) P('agrandir', S.VS_PLEIN, FS_AGRANDIR)
@@ -3117,6 +3122,8 @@ export class Moteur {
       gl.uniform1f(p.u.uT, t)
       trois()
     }
+    // ── 7. Les jauges de vie, dans l'écran déjà branché et à sa définition
+    if (this.barres?.composer(this.vp, cam.fov, this.derriere)) this.barres.dessiner(this.progs.barres, this.canvas.width)
     gl.bindVertexArray(null)
     this.sonder(instant)
   }
@@ -3129,6 +3136,7 @@ export class Moteur {
     this.sondeur.fermer()
     this.aTailler = []
     this.jeterCibles()
+    this.barres?.detruire()
     for (const o of this.objets.values()) this.jeter(o)
     for (const g of this.groupes.values()) this.jeter(g)
     for (const e of this.eaux.values()) this.jeter(e)

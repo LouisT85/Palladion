@@ -409,8 +409,9 @@ habitent : le chef avait un contour en escalier, et les soldats d'un camp se res
 - **Des étoffes qui tombent** : plis taillés dans le modèle, tunique qui bouffe sur la ceinture, frises tissées case par case,
   cuir gercé, bronze martelé.
 
-Ce que cela coûte, mesuré sur la puce Intel UHD d'un PC portable au format du téléphone : une image passe d'environ 50 à 53 ms, sur
-l'agora comme pendant un assaut, et l'ouverture de 14,5 à 15,0 s (trois relevés, à une demi-seconde près). Les huit métiers de guerre
+Ce que cela coûte : sur la puce Intel UHD d'un PC portable, au format du téléphone, une image passe d'environ 50 à 53 ms, sur
+l'agora comme pendant un assaut ; sur ce même PC, avec sa carte par défaut, la première ouverture passe de 14,5 à 15,0 s (moyenne
+de trois relevés, qui varient de près d'une seconde). Les huit métiers de guerre
 pèsent 2,7 % de plus de près, et moins qu'avant au loin. **Rien de cela n'est encore mesuré sur le téléphone.** Restent
 simples : les mains vues de tout près, le bas des manteaux de dos, et un chef au nom féminin garde un corps d'homme.
 

@@ -130,13 +130,31 @@ describe('le chef à son poste', () => {
         expect(r.arrete(...c.oeil)).toBe(false)
         const l = lire(b, 0, ou)
         expect(angleVers(c, duFront(0, l.u, l.v, 0.8)), `à ${p}`).toBeLessThan(0.25)
-        // on les voit de plus près que de l'œil nu, et le chef reste au premier plan
-        expect(c.fov).toBeLessThan(0.75)
+        // au téléphone, un homme fait au moins trente points de haut ; et le chef reste au premier plan
+        const q = duFront(0, l.u, l.v, 0)
+        const loin = Math.hypot(q[0] - c.oeil[0], q[1] - c.oeil[1], q[2] - c.oeil[2])
+        expect((360 * 1.8) / loin / (2 * Math.tan(c.fov / 2)), `à ${p}`).toBeGreaterThan(30)
         expect(angleVers(c, [r.px, r.py + 1.5, r.pz])).toBeLessThan(0.45)
       }
       // sur le mur, il n'a pas changé de côté pour autant
       if (n) expect(Math.hypot(r.px - ici[0], r.pz - ici[1])).toBeLessThan(3)
     })
+
+  it('entrés, ils se séparent : on regarde la bande la plus serrée, et l’on ne saute pas de l’une à l’autre', () => {
+    const { b, ou } = assaut()
+    const l = b.fighters.map((f) => ou(f.id)!)
+    const poser = (i: number, u: number, v: number) => Object.assign(l[i], duFront(0, u, v, 0))
+    // six devant la forge, quatre devant la caserne, de l'autre côté de la rue
+    for (let i = 0; i < 10; i++) i < 6 ? poser(i, -20 + (i % 3), -15 + (i % 2)) : poser(i, 24 + (i % 2), -16 + (i % 2))
+    const q = lire(b, 0, ou)
+    expect(Math.hypot(q.u + 19, q.v + 14.5)).toBeLessThan(2)
+    // un homme passe de l'autre côté : cinq contre cinq, on reste où l'on était ; à sept contre trois, on change
+    poser(5, 24, -15)
+    expect(lire(b, 0, ou, q.chef).u).toBeLessThan(0)
+    poser(4, 25, -15)
+    poser(3, 24, -14)
+    expect(lire(b, 0, ou, q.chef).u).toBeGreaterThan(0)
+  })
 
   it('le mur relevé et la cour vide, on se remet à regarder dehors', () => {
     const { v, b, mettre, jouer } = monter(3)
@@ -279,6 +297,20 @@ describe('un autre front', () => {
     r.aller({ x: Math.cos(0.6) * R_MUR, z: Math.sin(0.6) * R_MUR, ronde: true })
     r.camera(DT, 2.1)
     expect(r.guet).toBeNull()
+  })
+  it('la route est trop longue : passé neuf secondes, l’œil y va d’un trait', () => {
+    const a = assaut([0, 1.5])
+    const { r, v, jouer } = monter(3, a)
+    a.mettre(1, 2)
+    jouer(3)
+    // il court toujours, et n'approche pas
+    r.aller = () => void (r.dest = { x: 0, z: 0 })
+    v.courir(a.b, a.ou, 1)
+    jouer(8)
+    expect(v.route).toBe(true)
+    jouer(4)
+    expect([v.route, v.tient, v.front]).toEqual([false, true, 1])
+    expect(Math.abs(deg(Math.atan2(r.pz, r.px) - 1.5))).toBeLessThan(0.3)
   })
   it('à l’alarme, on va où cela presse, et à la porte si rien ne départage', () => {
     const a = assaut([0, 1.5, -1.5])

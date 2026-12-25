@@ -40,8 +40,9 @@ export interface Cadre {
 export function oeilDe(c: Cadre, p: V3): V3 {
   if (!c.recul) return c.oeil
   const [a, b] = [plat(...c.chef), plat(p[0], p[1])]
-  const k = c.recul / (Math.hypot(a[0] - b[0], a[1] - b[1]) || 1)
-  return [...rond(a[0] + (a[0] - b[0]) * k, a[1] + (a[1] - b[1]) * k), c.oeil[2]]
+  // un peu de côté : le chef tient un tiers de l'image, pas le milieu
+  const q = Math.atan2(a[1] - b[1], a[0] - b[0]) + 0.2 * Math.sign(c.chef[0])
+  return [...rond(a[0] + Math.cos(q) * c.recul, a[1] + Math.sin(q) * c.recul), c.oeil[2]]
 }
 
 /** d'où l'on peut voir ce moment-là, le meilleur d'abord ; `cote` 1 : à droite de la porte */
@@ -49,7 +50,7 @@ export function cadresDe(m: Moment, ronde: Ronde | null, a: number): Cadre[] {
   const l: Cadre[] = []
   if (m === 'fond') {
     // ils sont loin dans les rues : par-dessus l'épaule du chef, et plus haut si un toit les cache
-    for (const h of [3.3, 5.4, 8]) for (const s of [1, -1]) l.push({ chef: ronde ? [6.9 * s, ronde.r1 - R_MUR] : [5 * s, -7], oeil: [8 * s, 5, (ronde?.h ?? 1.2) + h], cible: [0, -22, 0.8], recul: ronde ? 4.4 : 6 })
+    for (const h of [3.4, 5.6, 8, 11]) for (const s of [1, -1]) l.push({ chef: ronde ? [6.9 * s, ronde.r1 - R_MUR] : [5 * s, -7], oeil: [8 * s, 5, (ronde?.h ?? 1.2) + h], cible: [0, -22, 0.8], recul: (ronde ? 5 : 6) + (h - 3.4) * 0.5 })
     return l
   }
   if (!ronde) {
@@ -67,7 +68,7 @@ export function cadresDe(m: Moment, ronde: Ronde | null, a: number): Cadre[] {
     }
   for (const s of [1, -1])
     if (m === 'loin') l.push({ chef: [4.4 * s, bord], oeil: [5.2 * s, -4, H + 2.4], cible: [0.6 * s, 12, 0] }, { chef: [6.2 * s, bord], oeil: [7.6 * s, -3, H + 2.4], cible: [s, 12, 0] })
-    else if (m === 'mur') l.push({ chef: [6.9 * s, bord], oeil: [10.4 * s, 2.9, H + 3.1], cible: [0.5 * s, 3, 0.5] }, { chef: [6.9 * s, bord], oeil: [9.4 * s, 1.6, H + 3.4], cible: [1.2 * s, 4, 0.5] })
+    else if (m === 'mur') l.push({ chef: [6.9 * s, bord], oeil: [10.4 * s, bord + 2.5, H + 3.1], cible: [0.5 * s, 3, 0.5] }, { chef: [6.9 * s, bord], oeil: [9.4 * s, bord + 1.2, H + 3.4], cible: [1.2 * s, 4, 0.5] })
     else l.push({ chef: [6.9 * s, bord], oeil: [9.6 * s, 1.4, H + 3.4], cible: [0, -3, 0.6] }, { chef: [6.9 * s, bord], oeil: [9.8 * s, -1.5, H + 3.8], cible: [0, -4, 0.6] })
   return l
 }
@@ -79,30 +80,47 @@ export interface Lecture {
   proche: number
   u: number
   v: number
+  /** dans la ville, celui autour de qui ils sont le plus serrés */
+  chef: string
 }
-export function lire(b: BattleState, i: number, ou: Ou): Lecture {
+/** `garde` : le meneur d'avant ; on ne saute pas d'une bande à l'autre pour un homme de plus */
+export function lire(b: BattleState, i: number, ou: Ou, garde = ''): Lecture {
   const a = b.secteurs[i].angle
-  const l: [number, number, number][] = []
+  const l: [number, number, number, string][] = []
   let proche = Infinity
   for (const f of b.fighters) {
     if (f.camp !== 'attaque' || f.secteur !== i || f.etat === 'mort' || f.etat === 'fuite') continue
     const p = ou(f.id)
     if (!p) continue
     const v = Math.hypot(p[0], p[2]) - R_MUR
-    l.push([tour(Math.atan2(p[2], p[0]) - a) * R_MUR, v, f.etat === 'siege' || f.etat === 'melee' ? 2.5 : 1])
+    l.push([tour(Math.atan2(p[2], p[0]) - a) * R_MUR, v, f.etat === 'siege' || f.etat === 'melee' ? 2.5 : 1, f.id])
     proche = Math.min(proche, v)
   }
   // le gros de la troupe : les plus avancés pèsent, les traînards non
   let [x, z, k] = [0, 0, 0]
-  for (const [u, v, p] of l) {
-    const w = p / (1 + Math.max(0, v - proche) / 5) ** 2
+  const dans = l.filter((q) => q[1] < -1.8)
+  // entrés, ils se séparent : la moyenne des bandes tombe entre elles, on regarde donc la plus serrée
+  const m = dans.length > 1 ? bande(dans, garde) : null
+  for (const [u, v, p] of m?.l ?? l) {
+    const w = m ? 1 : p / (1 + Math.max(0, v - proche) / 5) ** 2
     const q = plat(u, v)
     x += q[0] * w
     z += q[1] * w
     k += w
   }
   const [u, v] = k ? rond(x / k, z / k) : [0, 0]
-  return { n: l.length, dedans: l.filter((q) => q[1] < -1.8).length, proche, u, v }
+  return { n: l.length, dedans: dans.length, proche, u, v, chef: m?.id ?? '' }
+}
+function bande<T extends [number, number, number, string]>(l: T[], garde: string): { id: string; l: T[] } {
+  const p = l.map((q) => plat(q[0], q[1]))
+  const pres = (i: number) => l.filter((_, j) => Math.hypot(p[i][0] - p[j][0], p[i][1] - p[j][1]) < 6)
+  let [m, note, mieux] = ['', -1, [] as T[]]
+  l.forEach((q, i) => {
+    const v = pres(i)
+    const n = v.reduce((s, o) => s + o[2], 0) * (q[3] === garde ? 1.6 : 1)
+    if (n > note) [m, note, mieux] = [q[3], n, v]
+  })
+  return { id: m, l: mieux }
 }
 
 /** où monter quand l'alarme sonne : sur le mur, ou plus haut encore */
@@ -147,7 +165,7 @@ export class Vigie {
   private touche = false
   private cadre: Cadre | null = null
   private angle = 0
-  private vu: Lecture = { n: 0, dedans: 0, proche: 99, u: 0, v: 20 }
+  private vu: Lecture = { n: 0, dedans: 0, proche: 99, u: 0, v: 20, chef: '' }
   private point: V3 = [0, 16, 0.5]
   /** l'œil en chemin d'une place à l'autre, dans le repère du front */
   private de: V3 | null = null
@@ -157,6 +175,7 @@ export class Vigie {
   private halte = 0
   private relances = 0
   private ecart = 0
+  private course = 0
   private vide = 0
   private fini = -1
 
@@ -217,7 +236,7 @@ export class Vigie {
     this.cadre = this.choisir(this.moment, false)
     r.rendre(true)
     this.tient = this.route = true
-    this.halte = this.relances = 0
+    this.halte = this.relances = this.course = 0
     r.aller(this.but(this.cadre), true, !r.perche)
   }
   /** le joueur a pris la main */
@@ -322,7 +341,7 @@ export class Vigie {
       for (let i = 1; i < n; i++) if (r.arrete(mix(o[0], p[0], (i * d) / n / l), mix(o[1], p[1], (i * d) / n / l), mix(o[2], p[2], (i * d) / n / l))) k++
       g += (k / n) * poids
     }
-    for (const e of [-1.8, 0, 1.8]) sonder(duFront(this.angle, cible[0] + e, cible[1], cible[2] + 0.4), 1, 18)
+    for (const e of [-1.8, 0, 1.8]) sonder(duFront(this.angle, cible[0] + e, cible[1], cible[2] + 0.4), 1, c.recul ? 60 : 18)
     const [cx, , cz] = duFront(this.angle, c.chef[0], c.chef[1], 0)
     sonder([cx, (c.guet?.y ?? r.ronde?.h ?? 0) + 1.3, cz], 0.5, 9)
     return g
@@ -361,9 +380,9 @@ export class Vigie {
     const [dx, dy, dz] = [cible[0] - oeil[0], cible[1] - oeil[1], cible[2] - oeil[2]]
     const d = Math.hypot(dx, dz)
     // loin, le champ se resserre : on les compte ; tout près, il s'ouvre. Dans la cour, ce sont des hommes que l'on veut voir
-    const fov = this.moment === 'fond' ? mix(0.8, 0.52, lisse(12, 30, d)) : this.moment === 'cour' ? mix(0.88, 0.66, lisse(9, 22, d)) : mix(0.95, 0.74, lisse(16, 38, d))
+    const fov = this.moment === 'fond' ? mix(0.82, 0.44, lisse(12, 34, d)) : this.moment === 'cour' ? mix(0.88, 0.66, lisse(9, 22, d)) : mix(0.95, 0.74, lisse(16, 38, d))
     // jamais si haut que le chef sorte par le bas : d'une tour il est juste sous l'œil, ailleurs un peu plus loin
-    const y = Math.min(dy, -d * (c.guet ? 0.2 : c.recul ? 0.25 : 0.3))
+    const y = Math.min(dy, -d * (c.guet ? 0.2 : c.recul ? 0.18 : 0.3))
     const plan: Plan = this.r.plan ?? { oeil, cible, fov, pas: 0.4 }
     plan.oeil = oeil
     plan.cible = [cible[0], oeil[1] + y, cible[2]]
@@ -381,7 +400,7 @@ export class Vigie {
     this.examen += dt
     if (b && this.examen > 0.25) {
       const q = b.secteurs[this.front] ?? b.secteurs[0]
-      this.vu = lire(b, this.front, ou)
+      this.vu = lire(b, this.front, ou, this.vu.chef)
       this.vide = q.breche || this.vu.dedans ? 0 : this.vide + this.examen
       const m = this.juger(b, this.moment)
       if (m !== this.moment) this.passer(m)
@@ -397,6 +416,9 @@ export class Vigie {
       // arrêté en chemin, ce peut être le temps d'un fondu ; au-delà, une brèche a refait la ronde sous ses pas ou coupé
       // sa route : il repart, et s'il n'y a plus de passage l'œil y va d'un trait. Le joueur, lui, l'arrête par `prise`.
       this.halte = r.enMarche || !loin ? 0 : this.halte + dt
+      this.course += dt
+      // les brèches l'obligent au tour de la ville : pendant ce temps on ne verrait rien de ce que l'on a demandé
+      if (b && loin && this.course > 9) return this.prendre(b, ou, true, this.front)
       if (this.halte > 0.8) {
         this.halte = 0
         if (!b) return this.lacher()

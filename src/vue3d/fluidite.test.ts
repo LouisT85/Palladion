@@ -28,6 +28,13 @@ describe('le journal de fluidité', () => {
     expect(s.machine.carte).toBe('Carte d’essai')
     expect(s.resume[0]).toMatchObject({ situation: 'chef, clair, ete', ips: 62.5 })
   })
+  it('dit ce que l’épreuve du lancement a pensé des ombres', () => {
+    jouer(3)
+    expect(lire()[0].machine).not.toHaveProperty('ombres')
+    src.m.verdict = { ombres: 'saines', recopie: 'couche 0' }
+    jouer(3)
+    expect(lire()[0].machine).toMatchObject({ carte: 'Carte d’essai', ombres: 'saines', recopie: 'couche 0' })
+  })
   it('retient un gros à-coup, même au-delà de 250 ms, et ce qui le précède', () => {
     jouer(50)
     jouer(1, 16, { ...calme, chantiers: 1 })

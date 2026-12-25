@@ -713,10 +713,10 @@ void main(){
   } else if(vMat==14){ tex=vec3(1); A=vec3(.03,.026,.022); rug=.35; spec=.05; emis=uNuit*(.7+.3*sin(uT*3.+vP.x*5.+vP.z));
 #ifndef SOLIDE
   } else if(vFil==8){ // la chair : un peu grasse, et le soleil passe où elle est mince
-    rug=.56; spec=.034; trans=vC.a; pente*=1.4;
+    float n=clamp((haut-.1)*27.,0.,1.); A*=mix(vec3(1.06,.95,.93),vec3(.95,1.03,1.04),n); rug=.56; spec=.034; trans=vC.a; pente*=1.4;
   } else if(vMat==0&&(vFil==1||vFil==2)){ // le poil : le fil du bois fait les brins ; là où il est clairsemé, les plus gros seuls restent, et la peau paraît dessous
     float n=clamp((haut-.1)*8.,0.,1.); alpha=vC.a<.004?1.:clamp((1.6-vC.a*2.2+(n-.5)*1.5-.3)*2.5,0.,1.); if(alpha<.1) discard;
-    tex=mix(vec3(1.),tex*1.25,.85); pente*=2.2; rug=.5; spec=.045; trans=.08;
+    tex=vec3(mix(1.,dot(tex,vec3(.42)),.85)); pente*=2.2; rug=.5; spec=.045; trans=.08;
 #endif
 #endif
   }
@@ -757,7 +757,7 @@ void main(){
   vec3 col=A*(1.-metal)*(dir*dif+ambiante(N)*ao);
 #ifndef SOLIDE
   // sous la peau la lumière se diffuse : l'ombre y tourne au rouge avant de tourner au noir, et le contour se voile d'un duvet
-  if(vFil==8){ float q=1.-clamp(nl,0.,1.), v=1.-max(dot(N,V),0.); col+=A*(dir*dif*q*vec3(.62,.12,-.02)+ambiante(N)*ao*(vec3(.1,-.02,-.05)+.4*v*v*v)); }
+  if(vFil==8){ float q=1.-clamp(nl,0.,1.), v=1.-max(dot(N,V),0.); col+=A*(dir*dif*q*vec3(.36,.07,0.)+ambiante(N)*ao*(vec3(.1,-.02,-.05)+.4*v*v*v)); }
 #endif
   if(dedans) col+=A*(1.-metal)*rebond(vP,N,pied)*mix(1.,creux,.7);
   col+=A*(vFil==8?vec3(2.6,.75,.45):vec3(1.))*dir*trans*(vMat==9?max(-dot(N,L),0.)*1.1:max(dot(-V,L)*.5+.3,0.)*(1.-dif)*.6);

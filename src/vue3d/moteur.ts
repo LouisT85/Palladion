@@ -433,6 +433,8 @@ export class Moteur {
   private hasard: WebGLTexture
   private ms: { fb: WebGLFramebuffer; c: WebGLRenderbuffer; d: WebGLRenderbuffer } | null = null
   private hdr: (Cible & { prof: WebGLTexture }) | null = null
+  /** quand l'image s'accumule, la profondeur d'avant sert encore : deux qui se relaient, sous la même couleur */
+  private hdrs: (Cible & { prof: WebGLTexture })[] = []
   private ao: Cible[] = []
   private halo: Cible[] = []
   /** les nuages, à demi-définition */
@@ -493,7 +495,7 @@ export class Moteur {
     return Math.sqrt(this.fin)
   }
   /** ce qu'on a gardé, à la taille de l'écran : deux toiles qui se relaient, d'où l'on regardait, si elles valent encore, et combien d'images s'y sont suivies */
-  private garde: { c: [Cible, Cible]; vp: M4; bon: boolean; n: number } | null = null
+  private garde: { c: [Cible, Cible]; vp: M4; bon: boolean; n: number; gigue: readonly [number, number] } | null = null
   /** ce que l'on suit des yeux et le rayon à dégager devant lui : voir `Regard.sujet` */
   sujet: [number, number, number, number] = [0, 0, 0, 0]
   /** plus près de l'œil que cela, un passant s'efface ; par les yeux du chef, on tolère les visages */
@@ -1374,6 +1376,12 @@ export class Moteur {
       gl.deleteRenderbuffer(this.ms.d)
     }
     if (this.hdr) gl.deleteTexture(this.hdr.prof)
+    for (const c of this.hdrs)
+      if (c !== this.hdr) {
+        gl.deleteTexture(c.prof)
+        gl.deleteFramebuffer(c.fb)
+      }
+    this.hdrs = []
     if (this.corps) gl.deleteTexture(this.corps.prof)
     for (const c of [this.hdr, this.corps, this.apres, this.nuees, this.petite, ...this.ao, ...this.halo])
       if (c) {
@@ -1432,7 +1440,13 @@ export class Moteur {
     this.ao = [0, 1].map(() => this.cible(m(w, 1), m(h, 1), gl.RG16F))
     this.halo = [2, 2, 4, 4, 2, 2, 2, 2].map((k) => this.cible(m(w, k), m(h, k)))
     this.nuees = this.cible(m(w, 1), m(h, 1))
-    if (this.cumule) return
+    if (this.cumule) {
+      const fb = gl.createFramebuffer()!
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, hdr.tex, 0)
+      this.hdrs = [this.hdr, this.creuser({ ...hdr, fb })]
+      return
+    }
     const n = Math.min(PALIERS[this.qualite].echantillons, this.echantillonsMax)
     const c = gl.createRenderbuffer()!
     gl.bindRenderbuffer(gl.RENDERBUFFER, c)
@@ -3018,7 +3032,8 @@ export class Moteur {
       if (!this.progs.accumuler || !this.progs.montrer) return false
     }
     const { width: w, height: h } = this.canvas
-    this.garde ??= { c: [this.cible(w, h), this.cible(w, h)], vp: this.vp, bon: false, n: 0 }
+    this.garde ??= { c: [this.cible(w, h), this.cible(w, h)], vp: this.vp, bon: false, n: 0, gigue: [0, 0] }
+    this.hdr = this.hdrs[this.garde.n & 1]
     return true
   }
 
@@ -3033,8 +3048,10 @@ export class Moteur {
     this.lier(0, petite.tex, p.u.uA)
     this.lier(1, this.hdr!.prof, p.u.uProf)
     this.lier(2, avant.tex, p.u.uAvant)
+    this.lier(3, this.hdrs[1 - (g.n & 1)].prof, p.u.uProfAvant)
+    gl.uniform2f(p.u.uPlans, PRES, LOIN)
     gl.uniformMatrix4fv(p.u.uPasse, false, produit(g.vp, inverse(droit)))
-    gl.uniform2f(p.u.uGigue, x, y)
+    gl.uniform4f(p.u.uGigue, x, y, ...g.gigue)
     gl.uniform2f(p.u.uPose, pose ? 1 : 0, g.bon ? 1 : 0)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     p = this.progs.montrer
@@ -3043,6 +3060,7 @@ export class Moteur {
     gl.uniform1f(p.u.uT, t)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     g.vp = droit
+    g.gigue = [x, y]
     g.bon = true
     g.n++
   }

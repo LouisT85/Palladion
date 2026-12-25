@@ -7,9 +7,10 @@ import type { Moteur } from './moteur'
  * pardonne pas l'herbe qui disparaît.
  */
 const dense = typeof devicePixelRatio === 'number' && devicePixelRatio > DENSE
-export const ECHELONS: readonly [palier: number, echelle: number][] = [[3, 1.5], [3, 1.25],
-  // sur un écran de téléphone, un pixel de plus se voit mieux qu'un brin d'herbe de plus
-  dense ? [2, 1.25] : [3, 1], [2, 1], [2, 0.85], [1, 1], [1, 0.85], [1, 0.7], [0, 0.85], [0, 0.7], [0, 0.55]]
+export const ECHELONS: readonly [palier: number, echelle: number][] = dense
+  // au téléphone l'image s'accumule (voir accumuler.ts) : la finesse se rattrape d'une image sur l'autre, l'herbe et les ombres non. On garde donc le palier et l'on rogne les points
+  ? [[3, 1.25], [3, 1], [3, 0.85], [3, 0.7], [2, 0.7], [2, 0.6], [1, 0.7], [1, 0.6], [0, 0.7], [0, 0.6], [0, 0.5]]
+  : [[3, 1.5], [3, 1.25], [3, 1], [2, 1], [2, 0.85], [1, 1], [1, 0.85], [1, 0.7], [0, 0.85], [0, 0.7], [0, 0.55]]
 /** le calme qu'il faut avant de retenter l'échelon qui a échoué, en secondes ; il double à chaque échec */
 const PATIENCE = 20
 /** descendre d'autant d'échelons divise le travail par deux au moins : si la cadence n'a pas bougé, la carte n'y est pour rien */

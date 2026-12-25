@@ -443,6 +443,20 @@ describe('le mur qui s’effondre', () => {
 })
 
 describe('les cadres', () => {
+  it('aucun feu entre l’œil et le chef : au pied du mur, les flammes lui mangeaient les jambes', () => {
+    for (const n of [1, 2, 3, 4]) {
+      const plan = tracer(n, 9, [])
+      const feux = plan.garnitures.filter((g) => g.quoi === 'brasero')
+      expect(feux.length).toBeGreaterThan(0)
+      for (const a of [0, 1.5, -1.5])
+        for (const c of cadresDe('mur', plan, a)) for (const g of feux) {
+          const u = Math.atan2(Math.sin(g.a - a), Math.cos(g.a - a)) * R_MUR
+          // 0 : au chef, 1 : à l’œil
+          const t = (u - c.chef[0]) / (c.oeil[0] - c.chef[0])
+          expect(t < -0.17 || t > 1).toBe(true)
+        }
+    }
+  })
   it('au droit de chaque front, avec ou sans tours, il y a une vue franche', () => {
     for (const n of [1, 2, 3, 4])
       for (const tours of [0, 4])

@@ -1,11 +1,11 @@
 import { Traine } from './traine'
 import { alea } from '../components/map/alea'
-import { BUILDING_IDS, BUILDINGS, DAY_MS } from '../game/data'
+import { BUILDING_IDS, BUILDINGS, DAY_MS, hpAcropole, structureMax } from '../game/data'
 import { assainirAllure, type Allure } from '../game/allure'
 import { AGE_ADULTE, AGE_ANCIEN, ageDe } from '../game/lignees'
 import { HERO_IDS, HEROS } from '../game/heros'
 import { jourDe, murMax, useGame } from '../game/store'
-import type { BuildingId, UnitId } from '../game/types'
+import type { BuildingId, Fighter, UnitId } from '../game/types'
 import { phaseJour } from '../components/map/Terrain'
 import { ambianceDe } from './ambiance'
 import { herbeDeButte } from './cite/metiers'
@@ -28,6 +28,7 @@ import { seRanger, Saluts } from './egards'
 import { LEGENDE } from './etiquettes'
 import { hex, MAT } from './maillage'
 import { borne, inverse, projeter, type V3 } from './maths'
+import { Barres } from './barres'
 import { Bataille, BLEU } from './bataille'
 import { apparent, Casse } from './casse'
 import { Effroi } from './effroi'
@@ -48,6 +49,7 @@ import { Obstacles } from './obstacles'
 import { Ouverture, PATIENCE } from './ouverture'
 import { auMur, promener, Regard, VUES_TYPES, type But } from './regard'
 import { Cadreur, Relief } from './suivi'
+import { Vies } from './vies'
 import * as B from './plantes'
 import * as G from './personnages'
 import * as T from './terrain'
@@ -94,6 +96,9 @@ function repere(): Maillage {
   return m
 }
 
+/** les noms des jauges, écrits une fois : on ne les recompose pas à chaque image */
+const PAN = ['pan:0', 'pan:1', 'pan:2', 'pan:3']
+const BAT = Object.fromEntries(BUILDING_IDS.map((b) => [b, `bat:${b}`])) as Record<BuildingId, string>
 const TEINTES = Object.fromEntries(BUILDING_IDS.map((b) => [b, hex(LEGENDE[b].couleur).map((v) => v / 255)])) as Record<BuildingId, number[]>
 
 export class Scene3D {
@@ -205,6 +210,7 @@ export class Scene3D {
     this.divin = new Divin(this.m)
     this.divin.installer({ rayon: T.R_MUR, hauteur: (x, z) => T.hauteur(x, z, this.regard.douve), versMonde: T.versMonde })
     this.bataille = new Bataille({ files: this.files, defense: this.defense, divin: this.divin, foudroyer: (x, z) => this.foudroyer(x, z), gerbe: (...a) => this.gerbe(...a), temps: () => this.t, chef: () => (this.regard.mode === 'pied' ? this.regard : null), parle: () => this.parle, obstacles: () => this.regard.obstacles, oeil: () => this.cam?.oeil ?? null, logis: () => this.logis(), cadre: (x, y, z) => dansLeCadre(this.cam ?? null, x, y, z) })
+    this.barres = this.m.barres = new Barres(this.m.gl, { vivants: () => this.bataille.vivants(), vies: this.bataille.vies, viesOuvrages: this.vies, qui: (id) => this.bataille.qui(id) })
     this.casse = new Casse({ m: this.m, regard: this.regard, gerbe: (...a) => this.gerbe(...a), ebouler: (...a) => this.bataille.ebouler(...a), murs: () => this.murs(useGame.getState()) })
   }
 
@@ -1203,7 +1209,59 @@ export class Scene3D {
       .map(([x, y, z, r]) => ({ x, y, z, r, d: (x - cx) ** 2 + (z - cz) ** 2 }))
       .sort((p, q) => p.d - q.d)
       .slice(0, 24)
+    this.jauger(s, dt, w, h)
     this.m.rendre(c, this.amb, this.t)
+  }
+
+  // ═══ JAUGES, VERSION MINIMALE : la vie que l'on voit aux murs et aux édifices, à remplacer par celle de l'agent « destruction » ═══
+  /** `pan:0`, `bat:forge`… ; ici chaque dégât se montre dès que le moteur le compte */
+  readonly vies = new Vies()
+  private compterVies(s: Etat, dt: number): void {
+    const dire = (id: string, part: number) => {
+      this.vies.dire(id, part)
+      if (this.vies.doit(id) > 0) this.vies.porter(id)
+    }
+    s.battle?.secteurs.forEach((q, i) => dire(`pan:${i}`, q.max > 0 ? q.hp / q.max : 0))
+    for (const b of BUILDING_IDS) {
+      const e = s.buildings[b]
+      const max = structureMax(b, e.level) + (b === 'agora' ? hpAcropole(s.defenses?.acropole ?? 0) : 0)
+      if (max > 0) dire(`bat:${b}`, e.ruine ? 0 : (e.hp ?? max) / max)
+    }
+    this.vies.avancer(dt)
+  }
+  // ═══ fin de la version minimale ═══
+
+  /** les jauges de vie : voir barres.ts */
+  readonly barres: Barres
+  private assautDe = 0
+  private jauger(s: Etat, dt: number, w: number, h: number): void {
+    const { barres: q, regard: r } = this
+    const b = s.battle
+    if (b && b.startedAt !== this.assautDe) {
+      this.assautDe = b.startedAt
+      this.vies.oublier()
+    }
+    q.dt = dt
+    q.l = w
+    q.h = h
+    q.nuit = this.amb.nuit
+    q.pied = r.mode === 'pied'
+    q.actif = !!b && r.mode !== 'portrait'
+    if (!b) return
+    this.compterVies(s, dt)
+    q.nous = b.campJoueur ?? 'defense'
+    q.secteurs = b.secteurs
+    for (let i = 0; i < b.secteurs.length; i++) {
+      const p = b.secteurs[i]
+      q.ouvrage(PAN[i] ?? `pan:${i}`, Math.cos(p.angle) * T.R_MUR, 9, Math.sin(p.angle) * T.R_MUR, true, p.max > 0 && !p.breche && this.vies.vue(PAN[i] ?? `pan:${i}`) < 0.999, 'mur')
+    }
+    // les édifices ne craignent rien tant que le mur tient ; l'agora, que l'ennemi vient prendre, se montre dès qu'il est dedans
+    for (const id of BUILDING_IDS) {
+      const e = s.buildings[id]
+      if (id === 'remparts' || e.level <= 0) continue
+      const l = T.LIEUX[id]
+      q.ouvrage(BAT[id], l.x, T.hauteur(l.x, l.z) + l.h + (id === 'agora' ? 3 : 1), l.z, true, b.breche && (id === 'agora' || this.vies.vue(BAT[id]) < 0.999), id === 'agora' ? 'coeur' : '')
+    }
   }
 
   /** le lieu dont le chef a ouvert le dialogue */
@@ -1223,6 +1281,14 @@ export class Scene3D {
   /** où l'on voit un combattant, quel que soit son camp */
   ou(id: string): V3 | null {
     return this.bataille.ou(id)
+  }
+  /** la vie que l'on voit aux combattants */
+  get viesHommes(): Vies {
+    return this.bataille.vies
+  }
+  /** celui à qui on le voit se mesurer */
+  contre(id: string): Fighter | undefined {
+    return this.bataille.contre(id)
   }
   get camera(): Camera | undefined {
     return this.cam

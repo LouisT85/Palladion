@@ -5,9 +5,10 @@ import { assainirAllure } from '../../game/allure'
 import { DAY_MS } from '../../game/data'
 import { VILLAGES_PAR_ID } from '../../game/expeditions'
 import { useGame, type ExpeditionEnCours } from '../../game/store'
-import type { HeroId, UnitId } from '../../game/types'
+import type { Fighter, HeroId, UnitId } from '../../game/types'
 import { border } from '../abords'
 import { ambianceDe } from '../ambiance'
+import { Barres } from '../barres'
 import { Bataille, type Lieu } from '../bataille'
 import { enMer, navire, RONDE, type Decor } from '../cite'
 import { Atelier } from '../cite/commun'
@@ -30,8 +31,9 @@ import { Ouverture, PATIENCE } from '../ouverture'
 import { promener, Regard, type Mode, type Pose } from '../regard'
 import { CARREAUX, daller } from '../rues'
 import { maillerDouve, R_MUR, SOL_PX, Y_DOUVE, Y_EAU } from '../terrain'
+import { Vies } from '../vies'
 import { Haies, pave, VARIANTES } from '../voirie'
-import { bourgDe, camper, navires, type Bourg, type Piece } from './decor'
+import { bourgDe, camper, hauteurPiece, navires, type Bourg, type Piece } from './decor'
 import { peindrePays } from './campagne'
 import { Effets, foyers } from './effets'
 import { Escorte, type Homme } from './escorte'
@@ -143,6 +145,8 @@ export class SceneExpedition {
       { files: this.files, divin: this.divin, foudroyer: (x, z) => this.divin.foudroyer(x, z), gerbe: this.effets.gerbe, temps: () => this.t, chef: () => (r.mode === 'pied' ? r : null), parle: () => this.parle, obstacles: () => r.obstacles, oeil: () => this.oeil },
       lieu,
     )
+    this.barres = m.barres = new Barres(m.gl, { vivants: () => this.bataille.vivants(), vies: this.bataille.vies, viesOuvrages: this.vies, qui: (id) => this.bataille.qui(id) })
+    this.barres.nous = 'attaque'
     // ce côté-ci du mur, ou l'autre une fois la porte tombée
     const dedans = (x: number, z: number) => v.mur > 0 && Math.hypot(x, z) < R_MUR
     const seuil = v.mur >= 3 ? 41 : R_MUR + 3.5
@@ -621,7 +625,57 @@ export class SceneExpedition {
     this.m.feux = foyers(lumieres, cam.oeil[0] * 0.35 + cam.cible[0] * 0.65, cam.oeil[2] * 0.35 + cam.cible[2] * 0.65)
     this.m.pied = this.regard.mode === 'pied' ? [this.regard.px, this.regard.py, this.regard.pz] : [0, -99, 0]
     this.prise = { cam, t }
+    this.jauger(exp, dt, w, h)
     this.m.rendre(cam, this.amb, t)
+  }
+
+  // ═══ JAUGES, VERSION MINIMALE : la vie que l'on voit au mur et aux ouvrages, à remplacer par celle de l'agent « destruction » ═══
+  /** `pan:0`, `bat:donjon`… ; ici chaque dégât se montre dès que le moteur le compte */
+  readonly vies = new Vies()
+  private compterVies(exp: ExpeditionEnCours, dt: number): void {
+    const dire = (id: string, part: number) => {
+      this.vies.dire(id, part)
+      if (this.vies.doit(id) > 0) this.vies.porter(id)
+    }
+    exp.battle.secteurs.forEach((q, i) => dire(`pan:${i}`, q.max > 0 ? q.hp / q.max : 0))
+    for (const o of exp.ouvrages ?? []) dire(`bat:${o.id}`, o.max > 0 ? o.hp / o.max : 0)
+    this.vies.avancer(dt)
+  }
+  // ═══ fin de la version minimale ═══
+
+  /** les jauges de vie : voir barres.ts */
+  readonly barres: Barres
+  private reperes = new Map<string, { cle: string; p: Piece }>()
+  private jauger(exp: ExpeditionEnCours, dt: number, w: number, h: number): void {
+    const { barres: b, regard: r, v } = this
+    this.compterVies(exp, dt)
+    b.dt = dt
+    b.l = w
+    b.h = h
+    b.nuit = this.amb.nuit
+    b.pied = r.mode === 'pied'
+    b.actif = !exp.result
+    b.secteurs = exp.battle.secteurs
+    // qui vient délivrer une place trouve son mur debout, et n'y touche pas
+    b.ouvrage('pan:0', R_MUR + 1, 9, 0, false, v.mur > 0 && exp.intention !== 'secours' && !exp.battle.breche, 'mur')
+    const entre = exp.battle.breche || v.mur === 0 || exp.wallHp <= 0
+    for (const o of exp.ouvrages ?? []) {
+      let q = this.reperes.get(o.id)
+      if (!q) {
+        const p = this.bourg.pieces.find((k) => k.id === o.id)
+        if (!p) continue
+        this.reperes.set(o.id, (q = { cle: `bat:${o.id}`, p }))
+      }
+      const { p } = q
+      b.ouvrage(q.cle, p.x, hauteurPiece(p), p.z, false, entre && (!!o.coeur || o.hp < o.max), o.coeur ? 'coeur' : '')
+    }
+  }
+  /** la vie que l'on voit aux combattants, et celui à qui on voit l'un d'eux se mesurer */
+  get viesHommes(): Vies {
+    return this.bataille.vies
+  }
+  contre(id: string): Fighter | undefined {
+    return this.bataille.contre(id)
   }
 
   projeter(p: V3): [number, number, number, number] {

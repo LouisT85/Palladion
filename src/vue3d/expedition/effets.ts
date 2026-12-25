@@ -23,6 +23,8 @@ export class Effets {
   /** ce qui tombe chasse la poussière au ras du sol, puis elle monte, s'étale et retombe : `n` bouffées sur un disque de rayon `r` */
   nuage = (x: number, y: number, z: number, r: number, h: number, n: number, c: number[]): void => {
     const { R } = this
+    // d'un donjon il sort des nuées, d'un étal une bouffée
+    const gros = 0.8 + Math.min(1, r * 0.2)
     for (let i = 0; i < n && this.volants.length < 640; i++) {
       const a = R() * 6.28
       const d = Math.sqrt(R()) * r
@@ -30,7 +32,7 @@ export class Effets {
       const k = 0.75 + R() * 0.4
       const bas = R() < 0.6
       const vif = bas ? 1.4 + R() * 1.8 : 0.4 + R() * 0.7
-      this.volants.push({ x: x + u * d, y: y + (bas ? 0.3 + R() * 0.5 : R() * h), z: z + v * d, taille: 0.7 + R() * 0.7, r: c[0] * k, v: c[1] * k, b: c[2] * k, a: 0, a0: bas ? 0.62 : 0.5, graine: R() + 0.01, vx: u * vif, vy: bas ? 0.5 + R() * 0.7 : 1 + R() * 1.2, vz: v * vif, vie: 0, max: 2.6 + R() * 2.6, grossit: 0.55 + R() * 0.35, lourd: 0.5 })
+      this.volants.push({ x: x + u * d, y: y + (bas ? 0.3 + R() * 0.5 : R() * h), z: z + v * d, taille: (0.7 + R() * 0.7) * gros, r: c[0] * k, v: c[1] * k, b: c[2] * k, a: 0, a0: bas ? 0.62 : 0.5, graine: R() + 0.01, vx: u * vif, vy: bas ? 0.5 + R() * 0.7 : 1 + R() * 1.2, vz: v * vif, vie: 0, max: 2.6 + R() * 2.6, grossit: (0.55 + R() * 0.35) * gros, lourd: 0.5 })
     }
   }
 

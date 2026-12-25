@@ -273,7 +273,7 @@ export class Demolition {
     const c = dur ? POUSSIERE : CENDRE
     if (passe(0)) {
       ebouler(p.x, p.z, p.r * 0.8, p.h, !dur)
-      nuage(p.x, 0, p.z, p.r * 0.7, p.h * 0.8, 10, c)
+      nuage(p.x, 0, p.z, p.r * 0.7, p.h * 0.8, Math.round(8 + p.h), c)
     }
     // le gros de la poussière part quand la masse touche terre
     if (passe(0.3)) nuage(p.x, 0, p.z, p.r * 0.9, p.h * 0.5, Math.round(12 + p.r * 3), c)

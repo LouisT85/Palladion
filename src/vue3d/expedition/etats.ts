@@ -1,4 +1,5 @@
 import type { VillageCible } from '../../game/expeditions'
+import { concasser } from '../cite/blocs'
 import { Atelier, cos, PI, sin } from '../cite/commun'
 import { abimer, appreter, aussitot, relever, RUINE, type Abime, type Assiette, type Palier, type Releve } from '../cite/degats'
 import { SUIE } from '../cite/decombres'
@@ -188,6 +189,33 @@ function joindre(m: Maillage, e: Maillage): void {
   for (const i of e.idx) m.idx.push(i + d)
 }
 
+/** le feu gagne la paille, la toile et les chevrons : il court au bord des trous, et monte. Rend tous les foyers, ceux du pied d'abord */
+function gagner(e: Abime, p: Piece, n: Palier): Etat['foyers'] {
+  const l = e.foyers.slice(0, n === 2 ? 1 : 3)
+  const o = e.m.tampon()
+  const f = new Float32Array(o.buffer, o.byteOffset, e.m.n * (PAS / 4))
+  const c: V3[] = []
+  for (let i = 0; i < e.m.n; i += 2) {
+    const k = i * PAS
+    const mat = o[k + 28]
+    if (mat !== MAT.CHAUME && mat !== MAT.TISSU && mat !== MAT.BOIS) continue
+    const [x, y, z] = [f[i * 8], f[i * 8 + 1], f[i * 8 + 2]]
+    // de la suie, au-dessus de la tête, au bord d'une plaie
+    if (y < Math.max(1, p.h * 0.3) || o[k + 16] + o[k + 17] + o[k + 18] > 200) continue
+    if (e.impacts.some((q) => Math.hypot(q[0] - x, q[1] - y, q[2] - z) < q[3] * 1.25 + 0.2)) c.push([x, y, z])
+  }
+  for (let i = 0; i < (n === 2 ? 2 : 4); i++) {
+    let [mieux, d]: [V3 | null, number] = [null, 0.8]
+    for (const q of c) {
+      const u = l.reduce((m, h) => Math.min(m, Math.hypot(h[0] - q[0], h[1] - q[1], h[2] - q[2])), 9)
+      if (u > d) [mieux, d] = [q, u]
+    }
+    if (!mieux) break
+    l.push([mieux[0], mieux[1] - 0.12, mieux[2], n === 2 ? 0.7 : 1.05 + de(i, 31) * 0.5])
+  }
+  return l
+}
+
 /** le sol, les voisins et ceux qui vont frapper */
 export function assiette(v: VillageCible, pieces: readonly Piece[], p: Piece, fronts?: Assiette['fronts']): Assiette {
   const autres = pieces.filter((q) => q !== p)
@@ -218,12 +246,14 @@ export function* delabrer(v: VillageCible, pieces: readonly Piece[], p: Piece, d
   for (const n of [1, 2, 3, ...(main ? [] : [RUINE])] as Palier[]) {
     if (menu) {
       const m = renverser(r, n)
+      if (n === 3) yield* concasser(m)
       yield* appreter(m)
       const [x, z] = [p.x, p.z]
       rendre(n, { m, feux: n < 2 ? debout.feux : [], fumees: n < 2 ? debout.fumees : [], foyers: n < 2 ? [] : [[x + 0.3, 0.1, z - 0.2, 0.3 + n * 0.16]], impacts: [[x, Math.min(1, p.h * 0.4), z, 0.5]] })
     } else {
       const e = yield* abimer(r, n)
       tas = e.tas
+      if ((n === 2 || n === 3) && brule(p.id) > 0.6) e.foyers = gagner(e, p, n)
       const reste = n === RUINE ? repandre(v, pieces, p) : null
       if (reste) {
         joindre(e.m, reste)

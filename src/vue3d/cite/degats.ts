@@ -20,6 +20,7 @@ import { C, MAT, Maillage, PAS, type Teinte } from '../maillage'
 import { borne, lisse, type V3 } from '../maths'
 import { hauteur, LIEUX, ROUTES } from '../terrain'
 import type { Tache } from '../travail'
+import { concasser } from './blocs'
 import { cos, nuancer, P, PI, sin, type Decor } from './commun'
 import { caillou, chevron, eclat, SUIE, tambour, tesson } from './decombres'
 import { de } from './macon'
@@ -489,16 +490,18 @@ function appui(r: Releve<string>, n: number, x: number, y: number, z: number): n
   return bas
 }
 
+/** de ce que l'on a pris d'assaut, il reste peu de chose ; d'un donjon, un moignon plus haut que les maisons */
+const moignon = (r: Releve<string>): number => Math.max(borne(r.haut, 3, 6) * 0.6, r.haut * 0.42)
 /** l'arase d'une ruine : des murs rongés, quelques pans qui résistent */
 function arase(r: Releve<string>, x: number, z: number): number {
   const g = grain(x * 0.75 + 11, r.graine, z * 0.75)
-  return 0.5 + Math.pow(g, 2.2) * borne(r.haut, 3, 7) * (r.lieu.plaies ? 0.6 : 0.95) + (grain(x * 2.6, 5, z * 2.6) - 0.5) * 0.5
+  return 0.5 + Math.pow(g, 2.2) * (r.lieu.plaies ? moignon(r) : borne(r.haut, 3, 7) * 0.95) + (grain(x * 2.6, 5, z * 2.6) - 0.5) * 0.5
 }
 
 /** celle d'un mur de pierre : plus ample, pour qu'il descende en escalier au lieu de finir en cornes */
 function crete(r: Releve<string>, x: number, z: number): number {
   const g = grain(x * 0.34 + 11, r.graine, z * 0.34)
-  return 0.6 + Math.pow(g, 1.9) * borne(r.haut, 3, 6) * (r.lieu.plaies ? 0.6 : 0.95)
+  return 0.6 + Math.pow(g, 1.9) * (r.lieu.plaies ? moignon(r) : borne(r.haut, 3, 6) * 0.95)
 }
 
 // ── l'appareil : où passent les joints ───────────────────────────────────────
@@ -1026,6 +1029,8 @@ export function* abimer(r: Releve<string>, n: Palier): Generator<void, Abime> {
     yield
   }
   neuf.oriente = true
+  // la prochaine étape est la chute : il se brisera en blocs
+  if (n === 3) yield* concasser(neuf)
   yield* appreter(neuf)
   const sert = n < 2
   return { palier: n, m: neuf, tas, feux: sert ? decor.feux : [], fumees: sert ? decor.fumees : [], foyers, impacts }

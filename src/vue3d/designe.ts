@@ -34,7 +34,7 @@ function occupation(f: Fighter, b: BattleState, contre: Fighter | undefined): st
   if (f.etat === 'fuite') return 'en fuite'
   if (contre && f.etat === 'melee') return `contre ${b.champion?.fighterId === contre.id || contre.heros ? nomDe(contre, b) : `un ${metier(contre).toLowerCase()}`}`
   if (f.etat === 'siege') return f.camp === 'attaque' ? 'à l’assaut du mur' : 'tient le rempart'
-  return f.etat === 'melee' ? 'cherche un adversaire' : f.camp === 'attaque' ? 'en marche' : 'attend l’ennemi'
+  return f.etat === 'melee' ? (f.camp === 'attaque' ? 'saccage la place' : 'cherche un adversaire') : f.camp === 'attaque' ? 'en marche' : 'attend l’ennemi'
 }
 
 /** l'étiquette de ce que l'on a touché ; null quand il n'y a plus rien à en dire */

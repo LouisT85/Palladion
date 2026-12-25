@@ -52,7 +52,7 @@ export function choisirJauges(q: Montre): void {
 const HOMME = 1.3
 const VIDE = 0.12
 /** à l'écran, un homme plus petit que le premier se compte dans sa troupe ; plus grand que le second, il a sa barre à lui */
-const PLI = [11, 18] as const
+const PLI = [12, 15] as const
 /** largeur d'une barre, en mètres, et ses bornes à l'écran */
 const LARGE = { homme: 0.62, chef: 0.95, char: 1.5, belier: 1.9, ouvrage: 3.2 }
 const [ETROITE, AMPLE] = [11, 27]
@@ -194,6 +194,8 @@ export interface Troupe {
   neuf: boolean
 }
 
+/** les étages, dans l'ordre où on les essaie : vers le haut, ou un coup en haut, un coup en bas */
+const cran = (k: number, deux: boolean): number => (!deux ? k : k & 1 ? (k + 1) / 2 : -k / 2)
 const parPrio = (a: Jauge, b: Jauge): number => b.prio - a.prio
 const PLACES = 12
 /**
@@ -202,7 +204,7 @@ const PLACES = 12
  * épars : ce serait en pleine ville. Au-delà de ces mètres, on ne pèse plus guère.
  */
 const GROS = 7
-const DEVANT = 10
+const DEVANT = 16
 const proche = (d2: number, r: number): number => 1 / (1 + (d2 / (r * r)) ** 2)
 
 export class Barres {
@@ -423,7 +425,8 @@ export class Barres {
     }
   }
   private auxPrises(t: Jauge): boolean {
-    return t.f?.etat === 'melee' || t.touche < PRISES
+    // dans la mêlée, mais face à quelqu'un : qui cherche encore un adversaire n'est pas aux prises
+    return (t.f?.etat === 'melee' && !!t.f.cibleId) || t.touche < PRISES
   }
   /** qui a quitté la scène s'efface, puis on l'oublie */
   private oublier(): void {
@@ -486,6 +489,7 @@ export class Barres {
       }
       g.dehors = w <= 0.4 || g.px < 20 || g.px > this.l - 20 || g.py < this.marge + 4 || g.py > this.h - 4
       if (g.dehors || g.vus < 0.12 * g.s) veut = 0
+      const nait = g.a === 0
       g.a = this.vers(g.a, veut, 7)
       const but = indemne && !g.prises ? 0 : 1
       g.ouvert = g.a < 0.02 ? but : this.vers(g.ouvert, but, 7)
@@ -494,8 +498,10 @@ export class Barres {
         g.a = 0
         continue
       }
-      g.etage = this.loger(g.px, g.py, g.l, TROUPE.h + 1, g.etage, 5)
-      g.leve = this.vers(g.leve, Math.max(0, g.etage) * (TROUPE.h + 2), 8)
+      g.etage = this.loger(g.px, g.py, g.l, TROUPE.h + 1, g.etage, 15, true)
+      const leve = cran(Math.max(0, g.etage), true) * (TROUPE.h + 2)
+      // elle naît à sa place ; ensuite seulement, elle s'y déplace
+      g.leve = nait ? leve : this.vers(g.leve, leve, 8)
       this.inscrire(g)
     }
   }
@@ -545,7 +551,7 @@ export class Barres {
     for (let i = 0; i < file.length; i++) {
       const t = file[i]
       const g = t.troupe
-      const h = borne(2.7 + 0.034 * t.pm, 3.3, 4.6) + (t.chef ? 1 : 0)
+      const h = this.epais(t)
       const l = borne(t.large * t.pm, t.seul ? 18 : ETROITE, t.seul ? 44 : AMPLE)
       t.ouvert = this.vers(t.ouvert, t.ouvre, 9)
       t.dl = mix(h, l, t.ouvert) * (0.45 + 0.55 * t.depli)
@@ -555,25 +561,30 @@ export class Barres {
       let veut = t.veut
       if (veut > 0 && reste-- <= 0) veut = 0
       if (veut > 0) {
-        t.etage = this.loger(t.dx, y, t.dl + 1, h + 1, t.etage, ETAGES)
+        // une barre s'étage ; un point qui ne trouve pas sa place s'efface, il ne dit rien d'urgent
+        t.etage = this.loger(t.dx, y, t.dl + 1, h + 1, t.etage, t.ouvre || t.seul ? ETAGES : 1)
         if (t.etage < 0) veut = 0
       }
-      t.leve = this.vers(t.leve, Math.max(0, t.etage) * (h + 1.2), 10)
+      const leve = Math.max(0, t.etage) * (h + 1.2)
+      t.leve = t.a === 0 ? leve : this.vers(t.leve, leve, 10)
       t.dy = y - h / 2 - t.leve
       t.a = this.vers(t.a, veut, t.mort > 0 ? 4 : 8)
     }
     // les plus proches en dernier : ils passent devant
     for (let i = file.length - 1; i >= 0; i--) {
       const t = file[i]
-      // une vie entière se dit à mi-voix : ce sont les blessés que l'œil doit trouver
-      const a = t.a * lisse(0, 0.7, t.depli) * (t.chef ? 1 : (0.75 + 0.25 * t.ouvert) * (1 - 0.3 * lisse(0.96, 1, t.traine)))
+      const a = t.a * lisse(0, 0.7, t.depli) * (0.8 + 0.2 * t.ouvert)
       if (a < 0.02) continue
-      const h = borne(2.7 + 0.034 * t.pm, 3.3, 4.6) + (t.chef ? 1 : 0)
+      // une vie entière se dit d'un trait plus fin : ce sont les blessés que l'œil doit trouver
+      const h = this.epais(t) * (t.chef ? 1 : 1 - 0.24 * t.ouvert * lisse(0.96, 1, t.traine))
       this.ecrire(t.dx, t.dy, t.dl, h, this.mince(t.part), t.traine, t.eclat, a, t.teinte, t.forme)
     }
   }
 
   // ── les outils ──
+  private epais(t: Jauge): number {
+    return borne(2.7 + 0.034 * t.pm, 3.3, 4.6) + (t.chef ? 1 : 0)
+  }
   private vers(a: number, b: number, k: number): number {
     const v = a + (b - a) * (1 - Math.exp(-this.dt * k))
     return Math.abs(b - v) < 0.004 ? b : v
@@ -595,11 +606,11 @@ export class Barres {
     for (let i = 0; i < this.nbPris * 4; i += 4) if (Math.abs(p[i] - x) < p[i + 2] + l && Math.abs(p[i + 1] - y) < p[i + 3] + h) return false
     return true
   }
-  /** l'étage où elle tient sans en couvrir une autre, celui d'avant d'abord ; -1 s'il n'y en a pas */
-  private loger(x: number, y: number, l: number, h: number, avant: number, etages: number): number {
-    for (let k = avant >= 0 ? -1 : 0; k < etages; k++) {
+  /** l'étage où elle tient sans en couvrir une autre, celui d'avant d'abord ; -1 s'il n'y en a pas. `deux` : elle peut aussi descendre */
+  private loger(x: number, y: number, l: number, h: number, avant: number, etages: number, deux = false): number {
+    for (let k = avant >= 0 && avant < etages ? -1 : 0; k < etages; k++) {
       const e = k < 0 ? avant : k
-      const v = y - e * (h + 1)
+      const v = y - cran(e, deux) * (h + 1)
       if (!this.libre(x, v, l / 2, h / 2)) continue
       this.prendre(x, v, l, h)
       return e

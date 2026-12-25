@@ -61,15 +61,20 @@ describe('le réglage', () => {
     expect(['toutes', 'blesses', 'aucune']).toContain(MONTRE_DEFAUT)
   })
   it('toutes : l’indemne n’a qu’un point, l’homme aux prises une barre', () => {
-    const { image } = scene([homme('a', 'attaque', -3, 0), homme('b', 'attaque', 3, 0, { etat: 'melee' })])
+    const { image } = scene([homme('a', 'attaque', -3, 0), homme('b', 'attaque', 3, 0, { etat: 'melee', cibleId: 'x' })])
     const l = barres(image(60)).sort((p, q) => p.x - q.x)
     expect(l).toHaveLength(2)
     expect(l[0].l).toBeCloseTo(l[0].h, 1)
     expect(l[1].l).toBeGreaterThan(l[1].h * 3)
   })
+  it('dans la mêlée mais sans adversaire, l’indemne se tait encore', () => {
+    const { image } = scene([homme('a', 'attaque', 0, 0, { etat: 'melee' })])
+    const [q] = barres(image(60))
+    expect(q.l).toBeCloseTo(q.h, 1)
+  })
   it('blessés seulement : l’indemne n’a rien, même aux prises', () => {
     choisirJauges('blesses')
-    const { image } = scene([homme('a', 'attaque', -3, 0, { etat: 'melee' }), homme('b', 'attaque', 3, 0, { hp: 20 })])
+    const { image } = scene([homme('a', 'attaque', -3, 0, { etat: 'melee', cibleId: 'x' }), homme('b', 'attaque', 3, 0, { hp: 20 })])
     const l = barres(image(60))
     expect(l).toHaveLength(1)
     expect(l[0].part).toBeCloseTo(0.5, 2)
@@ -105,14 +110,14 @@ describe('la place des jauges', () => {
     expect(q.y).toBeGreaterThan(j.sy - 6)
   })
   it('vingt hommes serrés : aucune barre n’en couvre une autre', () => {
-    const foule = Array.from({ length: 20 }, (_, i) => homme(`h${i}`, i % 2 ? 'attaque' : 'defense', (i % 10) * 0.5 - 2.5, Math.floor(i / 10) * 0.6, { hp: 30, etat: 'melee' }))
+    const foule = Array.from({ length: 20 }, (_, i) => homme(`h${i}`, i % 2 ? 'attaque' : 'defense', (i % 10) * 0.5 - 2.5, Math.floor(i / 10) * 0.6, { hp: 30, etat: 'melee', cibleId: 'x' }))
     const { image } = scene(foule, [0, 7, 14])
     const l = barres(image(120))
     expect(l.length).toBeGreaterThan(9)
     for (const [i, p] of l.entries()) for (const q of l.slice(i + 1)) expect(Math.abs(p.x - q.x) < (p.l + q.l) / 2 - 0.5 && Math.abs(p.y - q.y) < (p.h + q.h) / 2 - 0.5, `${p.x},${p.y} et ${q.x},${q.y}`).toBe(false)
   })
   it('serrées ou non, elles ne changent pas d’étage à chaque image', () => {
-    const foule = Array.from({ length: 16 }, (_, i) => homme(`h${i}`, 'attaque', (i % 8) * 0.45, Math.floor(i / 8) * 0.5, { hp: 30, etat: 'melee' }))
+    const foule = Array.from({ length: 16 }, (_, i) => homme(`h${i}`, 'attaque', (i % 8) * 0.45, Math.floor(i / 8) * 0.5, { hp: 30, etat: 'melee', cibleId: 'x' }))
     const { b, image, cam } = scene(foule, [0, 7, 14])
     image(90)
     const avant = foule.map((h) => b.jauge(h.id)!.etage)
@@ -154,8 +159,8 @@ describe('la place des jauges', () => {
 
 describe('de loin', () => {
   const troupe = () => [
-    ...Array.from({ length: 9 }, (_, i) => homme(`g${i}`, 'attaque', i - 4, 0, { etat: 'melee', secteur: 0 })),
-    ...Array.from({ length: 5 }, (_, i) => homme(`p${i}`, 'attaque', i - 2, 4, { type: 'pillard', etat: 'melee', secteur: 0 })),
+    ...Array.from({ length: 9 }, (_, i) => homme(`g${i}`, 'attaque', i - 4, 0, { etat: 'melee', cibleId: 'x', secteur: 0 })),
+    ...Array.from({ length: 5 }, (_, i) => homme(`p${i}`, 'attaque', i - 2, 4, { type: 'pillard', etat: 'melee', cibleId: 'x', secteur: 0 })),
     homme('seul', 'attaque', 8, 8, { type: 'mercenaire', hp: 20, secteur: 0 }),
   ]
   it('une jauge par arme, avec son compte ; l’homme seul garde la sienne', () => {
@@ -216,6 +221,17 @@ describe('de loin', () => {
     expect(pastilles(l)).toHaveLength(0)
     expect(barres(l).length).toBeGreaterThan(12)
   })
+  it('sept troupes au même endroit : aucune pastille n’en couvre une autre', () => {
+    const armes = ['guerrier', 'pillard', 'mercenaire', 'archer', 'hoplite', 'lancier', 'frondeur'] as const
+    const { b, image } = scene(armes.flatMap((type, k) => Array.from({ length: 3 }, (_, i) => homme(`${type}${i}`, k % 2 ? 'attaque' : 'defense', i + k * 0.1, k * 0.2, { type, hp: 20 }))), [0, 60, 90])
+    for (let i = 0; i < 120; i++) {
+      b.ouvrage('pan:0', 0, 1, 0, true, true, 'mur')
+      image()
+    }
+    const l = pastilles(lire(b))
+    expect(l).toHaveLength(8)
+    for (const [i, p] of l.entries()) for (const q of l.slice(i + 1)) expect(Math.abs(p.x - q.x) < (p.l + q.l) / 2 - 0.5 && Math.abs(p.y - q.y) < (p.h + q.h) / 2 - 0.5, `${p.x},${p.y} et ${q.x},${q.y}`).toBe(false)
+  })
   it('une troupe entière derrière un mur se tait aussi', () => {
     const { image } = scene(troupe(), [0, 60, 90])
     // seul le mercenaire est de ce côté-ci
@@ -232,7 +248,7 @@ describe('de loin', () => {
 
 describe('le coup', () => {
   it('la barre baisse quand il porte, et sa traîne reste un instant', () => {
-    const { vies, image } = scene([homme('a', 'attaque', 0, 0, { etat: 'melee' })])
+    const { vies, image } = scene([homme('a', 'attaque', 0, 0, { etat: 'melee', cibleId: 'x' })])
     image(30)
     vies.dire('a', 0.4)
     expect(barres(image(2))[0].part).toBeCloseTo(1, 2)
@@ -243,7 +259,7 @@ describe('le coup', () => {
     expect(barres(image(150))[0].traine).toBeCloseTo(0.4, 2)
   })
   it('trois éclats par seconde au plus, tous ensemble', () => {
-    const foule = Array.from({ length: 30 }, (_, i) => homme(`h${i}`, 'attaque', (i % 10) * 1.3 - 6, Math.floor(i / 10) * 2, { etat: 'melee' }))
+    const foule = Array.from({ length: 30 }, (_, i) => homme(`h${i}`, 'attaque', (i % 10) * 1.3 - 6, Math.floor(i / 10) * 2, { etat: 'melee', cibleId: 'x' }))
     const { b, vies, image } = scene(foule)
     let eclats = 0
     const avant = foule.map(() => 0)

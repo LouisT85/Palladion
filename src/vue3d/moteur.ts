@@ -488,6 +488,10 @@ export class Moteur {
   /** le tour de l'image dans son cycle, zéro quand elle ne s'accumule pas ; la finesse où se lisent les matières */
   private fuse = 0
   private fin = 1
+  /** le sol se contente de moins : un cran de finesse demande quatre fois plus de carreaux à peindre */
+  private get finDuSol(): number {
+    return Math.sqrt(this.fin)
+  }
   /** ce qu'on a gardé, à la taille de l'écran : deux toiles qui se relaient, d'où l'on regardait, si elles valent encore, et combien d'images s'y sont suivies */
   private garde: { c: [Cible, Cible]; vp: M4; bon: boolean; n: number } | null = null
   /** ce que l'on suit des yeux et le rayon à dégager devant lui : voir `Regard.sujet` */
@@ -1492,7 +1496,7 @@ export class Moteur {
     f1('uPlage', a.plage ?? 0)
     f1('uT', t)
     if (u.uFuse) gl.uniform2f(u.uFuse, this.fuse, 1)
-    f1('uFin', this.fin)
+    f1('uFin', u.uTable ? this.finDuSol : this.fin)
     this.lierTraine(p)
     f1('uEclair', this.flash)
     // les mêmes nuages qu'au-dessus : voir FS_CIEL
@@ -1649,7 +1653,7 @@ export class Moteur {
     // ── ce que l'on voit, un peu plus large que l'image : en tournant la tête, le bord est déjà peint
     const avant = norm(sub(cam.cible, cam.oeil))
     const vu = voit(produit(perspective(cam.fov * 1.12, this.W / this.H, PRES, LOIN), regarder(cam.oeil, cam.cible)))
-    const viser = () => Peau.viser(this.releve!, { oeil: cam.oeil, avant, finesse: this.parMetre * q.grain * v.large, lectures: q.lectures }, vu)
+    const viser = () => Peau.viser(this.releve!, { oeil: cam.oeil, avant, finesse: this.parMetre * q.grain * v.large * this.finDuSol, lectures: q.lectures }, vu)
     let voulus = viser()
     // s'il en faut plus qu'on n'en peut garder, tous un peu plus larges ; et l'on y revient quand la place se libère
     while (voulus.length > registre.places && v.large < 8) {

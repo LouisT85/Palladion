@@ -417,6 +417,14 @@ vec3 brin(vec3 A, vec3 N, vec3 V, float s, float h, float pied, float petale){
 `
 
 /**
+ * Ce qu'un point de l'écran prend d'un point calculé : quand l'image s'accumule, la matière se lit et les joints se
+ * tracent à la finesse de l'écran, non à celle d'une image ; c'est le cumul qui les adoucit.
+ */
+const FIN = /* glsl */ `uniform float uFin;
+vec2 enX(vec2 v){ return dFdx(v)*uFin; } vec3 enX(vec3 v){ return dFdx(v)*uFin; }
+vec2 enY(vec2 v){ return dFdy(v)*uFin; } vec3 enY(vec3 v){ return dFdy(v)*uFin; }`
+
+/**
  * Deux programmes d’un même texte. SOLIDE ne peint que ce qui n'a ni trou ni fondu et n'a pas un seul
  * « discard » : dès qu'il s'en trouve un, même jamais atteint, les puces de téléphone renoncent à
  * écarter d'avance ce qui est caché, et peignent la rue autant de fois qu'elle a de murs.
@@ -434,7 +442,7 @@ out vec4 o;
 uniform vec3 uOeil; uniform vec2 uBeni; // l'égide et l'ardeur, tant qu'elles durent
 uniform vec4 uMod; uniform float uPlage;
 uniform vec2 uFuse; // le tour de l'image quand elle s'accumule, zéro sinon ; ce que l'on écrit dans la transparence (voir accumuler.ts)
-uniform float uFin; // ce qu'un point de l'écran prend d'un point calculé : la matière se lit à la finesse de l'écran
+${FIN}
 uniform float uNeige, uMouille, uBrume, uSurvol, uGraine;
 uniform vec4 uSujet; // ce que l'on suit des yeux, et le rayon à dégager devant lui ; négatif : la distance où un passant s'efface
 uniform sampler2DArray uMatA, uMatN;
@@ -476,14 +484,14 @@ void main(){
 #endif
   // une face vue de dos se retourne ; une face enroulée à l'envers mais tournée vers l'œil garde sa normale (les yeux des gens en luisaient)
   vec3 Ng=normalize(vN); float sens=gl_FrontFacing||dot(Ng,V)>0.?1.:-1.; vec3 N=vMat==7||vMat==18?Ng:Ng*sens;
-  vec3 dPx=dFdx(vP), dPy=dFdy(vP);
+  vec3 dPx=enX(vP), dPy=enY(vP);
   // ── les rives : à quelle distance finit la face, combien elle mesure, de quel côté est le vide (voir RIVE dans maillage.ts)
-  vec3 r1=cross(dPy,N), r2=cross(N,dPx); vec4 dr=vec4(dFdx(vRive),dFdy(vRive)); float det=max(abs(dot(dPx,r1)),1e-12); vec3 Rx=(r1*dr.x+r2*dr.z)/det, Ry=(r1*dr.y+r2*dr.w)/det;
+  vec3 r1=cross(dPy,N), r2=cross(N,dPx); vec4 dr=vec4(enX(vRive),enY(vRive)); float det=max(abs(dot(dPx,r1)),1e-12); vec3 Rx=(r1*dr.x+r2*dr.z)/det, Ry=(r1*dr.y+r2*dr.w)/det;
   vec2 ech=1./max(vec2(length(Rx),length(Ry)),1e-5), pu=vec2(length(dr.xz),length(dr.yw))*ech, bord=min(clamp(min(vRive,1.-vRive),0.,1.)*ech,vec2(9.));
   // ── une seule paire de lectures pour toutes les matières, hors de toute branche
   // vFil, posé par moteur.ts sur le bois rond : 1 et 2, fil selon u ou v ; 3 et 4, de même sous l'écorce ; sur la pierre, 5 dit un seul bloc et 6 de petites pierres ; sur l'enduit, 7 dit torchis (voir calibrer)
   vec3 K=vFil==5?COUCHE[17]:vFil==6?vec3(COUCHE[3].xy*1.8,C_MOELLON):vFil==7?vec3(${f1(ETENDUE.TORCHIS[0])},${f1(ETENDUE.TORCHIS[1])},C_TORCHIS):vFil==0?COUCHE[vMat]:vFil<3?vec3(${f1(ETENDUE.FIL[0])},${f1(ETENDUE.FIL[1])},C_FIL):vec3(${f1(ETENDUE.ECORCE[0])},${f1(ETENDUE.ECORCE[1])},C_ECORCE);
-  vec2 uv=(vFil==2||vFil==4?vUv.yx:vUv)*K.xy, gx=dFdx(uv)*uFin, gy=dFdy(uv)*uFin;
+  vec2 uv=(vFil==2||vFil==4?vUv.yx:vUv)*K.xy, gx=enX(uv), gy=enY(uv);
 #ifndef SOLIDE
   vec2 tige=rang(vUv);
   if(vMat==7){ // au-delà du cinquième niveau, les cases de l'herbier se mêleraient : on s'arrête avant
@@ -509,7 +517,7 @@ void main(){
     uv+=pas*(t-clamp(h/max(h-av,1e-4),0.,1.)/6.); }
 #endif
   vec4 ta=textureGrad(uMatA,vec3(uv,K.z),gx,gy), tn=textureGrad(uMatN,vec3(uv,K.z),gx,gy);
-  float bordF=max(fwidth(ta.a),.001);
+  float bordF=max(fwidth(ta.a)*uFin,.001);
   // au bord d'une pierre plus petite qu'un point d'écran, la teinte s'extrapole sous zéro : sa puissance n'existe pas, et le point sort noir
   vec3 A=pow(max(vC.rgb,0.),vec3(2.2)); if(vMat==15&&vC.a<.39) A=pow(vTeinte,vec3(2.2))*(vC.a>.002?mix(.2,1.17,smoothstep(.18,.86,vC.r)):.72+.45*vC.r);
   vec3 tex=ta.rgb*2.; vec2 pente=tn.xy*2.-1.; float rug=tn.z, creux=tn.w, haut=ta.a; if(vMat==2&&K.z==C_GALET){ tex=mix(textureLod(uMatA,vec3(uv,K.z),12.).rgb*2.,tex,.4); pente*=.55; }
@@ -893,10 +901,11 @@ ${LUMIERE}
 ${REBOND}
 ${MOUILLURE}
 ${BRIN}
+${FIN}
 ${PEAU}
 void main(){
   vec3 V=uOeil-vP; float dist=length(V); V/=dist; vec2 W=vP.xz; vec3 Ng=normalize(vN);
-  bool temps=uNeige>0.||uMouille>0.; vec4 a,b,c; peau(W,dFdx(W),dFdy(W),temps,a,b,c);
+  bool temps=uNeige>0.||uMouille>0.; vec4 a,b,c; peau(W,enX(W),enY(W),temps,a,b,c);
   vec3 A=a.rgb*a.rgb*1.5; vec2 pente=(b.xy-.5)*3.2; float creux=a.a, rug=b.z, pre=b.w, lo=vC.a, cav=mix(.5,vC.r,lo), cote=vP.y-uPlage;
   bool dedans=max(abs(W.x),abs(W.y))<TOITS_U*.49; float abri=dedans&&temps?textureLod(uToits,enToits(W),0.).r-vP.y:-1.;
   float fond=smoothstep(-.45,-1.,cote)*step(39.,length(W)); /* le fond de la mer : le jour y arrive de partout, un quai n'y fait ni pénombre ni ombre nette */

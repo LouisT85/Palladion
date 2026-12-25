@@ -61,7 +61,7 @@ void main(){
   // les neuf voisins : ce qu'ils montrent, leur étendue, le plus proche de l'œil
   vec3 m1=vec3(0.), m2=m1, net=m1, mou=m1, bas=vec3(9.), haut=vec3(-9.); float wn=0., wm=0., pic=0., z=1., vif=1.; ivec2 zc=c;
   for(int i=0;i<9;i++){ ivec2 q=clamp(c+ivec2(i%3-1,i/3-1),ivec2(0),fin); vec4 s=texelFetch(uA,q,0); float d=texelFetch(uProf,q,0).r; vec3 t=teindre(s.rgb);
-    vec2 e=vec2(q)+.5-p; float r=dot(e,e), k=exp(-2.3*r), f=exp(-.9*dot(e*g,e*g));
+    vec2 e=vec2(q)+.5-p; float r=dot(e,e), k=exp(-2.3*r), f=exp(-1.6*dot(e*g,e*g));
     m1+=t; m2+=t*t; bas=min(bas,t); haut=max(haut,t); net+=t*f; wn+=f; mou+=t*k; wm+=k; pic=max(pic,f); if(d<z){ z=d; zc=q; } if(r<1.2) vif=min(vif,s.a); }
   m1/=9.; m2=sqrt(max(m2/9.-m1*m1,0.));
   // d'où vient ce point ? ce qui suit le chef est resté au même endroit de l'écran
@@ -70,8 +70,7 @@ void main(){
   vec4 h=!la?vec4(0.):uPose.x>.5?texelFetch(uAvant,ivec2(gl_FragCoord.xy),0):relire(q);
   float foi=h.a*64.; vec3 passe=teindre(h.rgb);
   // le passé reste dans ce que montrent les voisins ; immobile, on leur laisse plus de jeu : une tuile fine n'est pas dans toutes les images
-  float jeu=mix(1.1,2.2,uPose.x*step(.9,vif)); vec3 b0=max(m1-m2*jeu,bas), b1=min(m1+m2*jeu,haut);
-  if(uPose.x>.5&&vif>.9){ b0=min(b0,bas); b1=max(b1,haut); }
+  vec3 marge=(haut-bas)*(uPose.x>.5&&vif>.9?.3:0.), b0=bas-marge, b1=haut+marge;
   vec3 tenu=clamp(passe,b0,b1); float ecart=length(tenu-passe)/(length(m2)+.02); foi*=1.-smoothstep(.1,2.5,ecart)*.8; foi=min(foi,mix(3.,${MARCHE.toFixed(1)},vif)+uPose.x*vif*${(POSE - MARCHE).toFixed(1)});
   // sans passé, on se contente d'une image adoucie ; avec, seul compte l'échantillon tombé juste ici
   vec3 ici=mix(mou/wm,net/max(wn,1e-4),smoothstep(1.,4.,foi)*smoothstep(0.,.05,wn)); float poids=mix(1.,pic,smoothstep(1.,4.,foi));

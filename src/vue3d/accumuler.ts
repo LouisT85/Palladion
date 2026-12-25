@@ -42,7 +42,7 @@ export function decaler(proj: M4, x: number, y: number, w: number, h: number): M
 }
 
 /** au-delà de tant d'images, le passé ne pèse pas davantage : immobile, puis en marche */
-const [POSE, MARCHE] = [24, 10]
+const [POSE, MARCHE] = [24, 7]
 
 export const FS_ACCUMULER = /* glsl */ `#version 300 es
 precision highp float; in vec2 vQ; out vec4 o;
@@ -73,9 +73,11 @@ void main(){
   // un mur que le pilier cachait à l'image d'avant n'a pas de passé : ce qu'on trouverait là, c'est le pilier
   if(la&&uPose.x<.5&&!chef){ vec4 w=uPasse*vec4(vQ*2.-1.,texelFetch(uProf,clamp(c,ivec2(0),fin),0).r*2.-1.,1.); w.xyz=w.xyz/w.w*.5+.5; vec2 a=w.xy*n+uGigue.zw-.5; float d=0.;
     for(int i=0;i<4;i++) d=max(d,texelFetch(uProfAvant,clamp(ivec2(floor(a))+ivec2(i&1,i>>1),ivec2(0),fin),0).r);
-    if(loin(d)<loin(w.z)*.96-.02) foi=0.; }
+    if(loin(d)<loin(w.z)*.96-.02) foi=0.;
+    // au ras d'un pilier, le mur prend le mouvement du pilier : c'est bon pour le bord, mais ce qu'il en garde ne vaut rien
+    foi=min(foi,mix(12.,1.,smoothstep(.4,2.,length((q-w.xy)*vec2(textureSize(uAvant,0)))))); }
   // le passé reste dans ce que montrent les voisins ; immobile, on leur laisse plus de jeu : une tuile fine n'est pas dans toutes les images
-  vec3 marge=(haut-bas)*(uPose.x>.5&&vif>.9?.6:.25), b0=bas-marge, b1=haut+marge;
+  vec3 marge=(haut-bas)*(uPose.x>.5&&vif>.9?.6:0.), b0=bas-marge, b1=haut+marge;
   vec3 tenu=clamp(passe,b0,b1); float ecart=length(tenu-passe)/(length(m2)+.02); foi*=1.-smoothstep(.1,1.5,ecart)*mix(1.,.7,uPose.x); foi=min(foi,mix(3.,${MARCHE.toFixed(1)},vif)+uPose.x*vif*${(POSE - MARCHE).toFixed(1)});
   // sans passé, on se contente d'une image adoucie ; avec, seul compte l'échantillon tombé juste ici
   pic=max(pic,.12*(1.-uPose.x)); // en marche, nul point n'attend trop longtemps le sien

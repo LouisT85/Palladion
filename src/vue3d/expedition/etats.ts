@@ -4,7 +4,7 @@ import { Atelier, cos, PI, sin } from '../cite/commun'
 import { abimer, appreter, aussitot, relever, RUINE, type Abime, type Assiette, type Palier, type Releve } from '../cite/degats'
 import { SUIE } from '../cite/decombres'
 import { de } from '../cite/macon'
-import type { Colis } from '../cite/relais'
+import { emballer, type Colis } from '../cite/relais'
 import { MAT, Maillage, PAS } from '../maillage'
 import type { V3 } from '../maths'
 import { bourgDe, type Piece } from './decor'
@@ -27,6 +27,8 @@ export interface EtatPlie {
   n: Palier
   e: Omit<Etat, 'm'> & { m: Colis }
 }
+/** rien que ce qui se montre : les décombres seuls, qui servent à tailler la suite, portent un tirage au sort, et une fonction ne passe pas d'un fil à l'autre */
+export const plier = (piece: string, n: Palier, { m, feux, fumees, foyers, impacts }: Etat): EtatPlie => ({ piece, n, e: { m: emballer(m, true), feux, fumees, foyers, impacts } })
 /** une ruine modelée à la main dit mieux certaines choses qu'un tas : la toile couchée sur ses perches, un mât rompu */
 const A_LA_MAIN = /^(tente|butin|enclos|amphores|balance|puits|ratelier|feu|etendard|tour-guet)/
 /** ni mur ni toit : des jarres, des sacs, un râtelier, un mât. Cela ne se ronge pas : cela se renverse */

@@ -541,7 +541,11 @@ export class SceneExpedition {
       if (prets.includes(false)) return this.ouverture.chantier(ms)
       if (!this.etalonner(ms, w, h, exp)) return
       this.tirer(ms, w, h, exp)
-      if (this.prise) this.m.repeter(this.prise.cam, this.amb, this.prise.t)
+      const { prise } = this
+      if (prise) {
+        this.m.repeter(prise.cam, this.amb, prise.t)
+        this.dosage.devancer(() => this.m.dimensionner(...tailler(w, h, this.dosage.echelle, devicePixelRatio)), () => this.m.rendre(prise.cam, this.amb, prise.t), () => this.m.finir())
+      }
       this.pret = true
       this.dernier = 0
     }
@@ -584,6 +588,8 @@ export class SceneExpedition {
     this.dernier = ms
     const dt = borne(brut / 1000, 0, 0.06)
     this.t += dt
+    // tant qu'on se bat, on ne tente pas plus beau : changer de palier arrête l'image un instant, et c'était au milieu de la mêlée
+    this.dosage.charge = !exp.result
     this.dosage.doser(brut)
     this.m.dimensionner(...tailler(w, h, this.dosage.echelle, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1))
     // le store bat à 4 Hz : on prolonge son horloge entre deux battements

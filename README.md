@@ -313,7 +313,7 @@ pas encore la météo, mais la mesure sur une puce Intel ne laisse guère de dou
 « minimale » sous la pluie. Deux raisons, une fois la pluie corrigée :
 
 - **la mesure du départ était pessimiste** : prise sur une puce encore endormie, toutes les ombres refaites à chaque image, elle
-  servait ensuite de plafond pour toujours. Elle réveille désormais la puce, fait marcher la caméra, et ce n'est plus qu'un point
+  servait ensuite de plafond pour toujours. Elle a changé de méthode depuis (plus bas), et ce n'est plus qu'un point
   de départ : après douze secondes à l'aise, le jeu essaie un cran plus beau, juge en deux secondes, et retient ce qui tient
   (`dosage.ts`) ;
 - **une image coûtait trop cher**. Mesuré sur la puce Intel UHD d'un PC portable, au niveau 3, en 1560 × 720, caméra en marche :
@@ -459,10 +459,10 @@ avant cette version peut être refusé après.
 
 **Une image nette, même en « minimale ».** Quatre changements dans la façon de peindre, pour le téléphone :
 
-- **les ombres ne sautent plus.** Une recopie d'ombres écrivait dans la mauvaise carte : très probablement le défaut du pilote
-  [signalé chez Mozilla](https://bugzilla.mozilla.org/show_bug.cgi?id=1505508) sur des puces de la même famille que celle du
-  téléphone. Le jeu ne recopie plus rien de cette façon ; une épreuve au lancement vérifie ses cartes d'ombre, et le journal de
-  fluidité garde sa réponse (`epreuve.ts`) ;
+- **les ombres ne sautent plus.** Une recopie d'ombres écrivait dans la mauvaise carte : le défaut du pilote
+  [signalé chez Mozilla](https://bugzilla.mozilla.org/show_bug.cgi?id=1505508) sur d'autres puces de la même famille. Le journal du
+  téléphone l'a confirmé le jour même : la recopie y écrit bien dans la première couche. Le jeu ne recopie plus rien de cette façon ;
+  une épreuve au lancement vérifie ses cartes d'ombre (`epreuve.ts`) ;
 - **l'image s'affine en s'accumulant** : chaque image n'en calcule qu'une part, décalée d'une fraction de point, et la précédente
   complète, y compris quand la caméra marche (`accumuler.ts`) ;
 - **les gens en mouvement ne bavent pas** : l'image sait d'où vient chacun (`mouvement.ts`), et les plus proches se repeignent à la
@@ -470,6 +470,25 @@ avant cette version peut être refusé après.
 - **la posture se calcule une fois par homme**, et non plus à chacun de ses quatre mille sommets, dans l'image, son ombre et la passe
   nette (`postures.ts`) : sur la puce Intel, une image de mêlée à 56 hommes passe de 56 à 50 ms, sans différence visible, et
   l'ouverture du jeu reste à son niveau d'avant.
+
+**Demander à l'écran, pas au chronomètre.** Le même journal montrait une mesure de départ qui se contredisait : sur la même image,
+9,3 ms, puis 16,8 quelques secondes plus tard, parce qu'une puce de téléphone change de régime sans cesse. Et l'échelon à qui l'on prêtait
+vingt millisecondes tenait en jeu ses soixante images par seconde. D'où :
+
+- **une épreuve au rythme de l'écran** : à chaque échelon, quarante images derrière le rideau, et une seule question, en manque-t-il ?
+  Un raté s'éprouve deux fois, et l'on garde le plus bel échelon qui tient (`dosage.ts`) ;
+- **le palier suivant se prépare d'avance** : tenter mieux en pleine partie arrêtait l'image un tiers de seconde, la première fois ; et
+  pendant un combat, on ne tente plus rien ;
+- **deux fois moins d'ordres à la carte**, de 3 190 à 1 610 par image au niveau 4 : ce qu'elle sait déjà ne se redit plus
+  (`redites.ts`), et les postures partent d'un seul envoi. Sur PC, le processus graphique du navigateur y gagne 10 % ; au téléphone,
+  cela reste à mesurer ;
+- **le journal pèse l'image** : ce que chaque couche coûte sur cette puce-là, entre deux images témoins ;
+- **les ruines d'une expédition se taillent enfin à côté** : un tirage au sort caché dans leur colis le faisait refuser par le
+  navigateur, et le jeu retaillait tout lui-même en pleine bataille.
+
+Des photos de [Poly Haven](https://polyhaven.com/license) (CC0) ont été essayées à la place des matières peintes par le jeu : à cette
+distance, la pierre devient un fouillis, l'enduit et le bois ne changent presque pas, et les six matières pèsent une quinzaine de mégaoctets à
+télécharger, contre zéro. Non retenu.
 
 ### Chaque habitant a un nom, un métier, un âge - et une famille
 

@@ -6,7 +6,7 @@ import type { Moteur } from '../moteur'
 import { Vies } from '../vies'
 import { bourgDe } from './decor'
 import { CHUTE, CRAQUE, Demolition } from './demolition'
-import { etatsDe, modeler } from './etats'
+import { etatsDe, modeler, plier } from './etats'
 
 const PALIERS = [1, 2, 3, 4] as Palier[]
 
@@ -36,6 +36,25 @@ function scene(village: string, ids: string[]) {
   }
   return { d, vies, objets, tombes, image, pieces: l }
 }
+
+describe('ce que l’ouvrier rend au fil de l’image', () => {
+  // une fonction dans le colis, et le navigateur le refuse en entier : le jeu retaillait alors tout lui-même, en pleine bataille
+  it.each(VILLAGES_CIBLES.map((v) => v.id))('%s : chaque état de chaque sorte d’ouvrage passe d’un fil à l’autre', (id) => {
+    const v = VILLAGES_CIBLES.find((e) => e.id === id)!
+    const vues = new Set<string>()
+    for (const p of bourgDe(v).pieces) {
+      const sorte = p.id.replace(/-.*/, '')
+      if (vues.has(sorte)) continue
+      vues.add(sorte)
+      for (const [n, e] of etatsDe(v, p.id).etats) {
+        const o = structuredClone(plier(p.id, n, e))
+        expect(o.n).toBe(n)
+        expect(o.e.m.n, `${p.id} ${n}`).toBe(e.m.n)
+        expect(o.e.foyers).toEqual(e.foyers)
+      }
+    }
+  }, 60000)
+})
 
 describe('les états d’un ouvrage que l’on vient abattre', () => {
   for (const v of VILLAGES_CIBLES)

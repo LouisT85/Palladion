@@ -23,6 +23,7 @@ import { FS_ELAN, Mouvements, PAR_HOMME, VS_ELAN, type Troupe } from './mouvemen
 import { DENSE, FS_AGRANDIR, PIQUE } from './agrandir'
 import { FS_POSTURES, VS_POSTURES } from './animation'
 import { Postures } from './postures'
+import { taire } from './redites'
 import * as D from './shaders-divins'
 
 /*
@@ -166,8 +167,9 @@ interface Groupe {
   pave?: boolean
   /** le premier exemplaire que lisent ses attributs : on ne les rebranche que s'il change */
   de?: number
-  /** la ligne où se lit la posture du premier d'entre eux : voir postures.ts */
+  /** la ligne où se lit la posture du premier d'entre eux, et ce que chacun a de propre : voir postures.ts */
   rang: number
+  hommes?: Float32Array
   /** ils ne bougent pas : des arbres, des pierres */
   fixe?: boolean
   /** pour ceux qui bougent : la place de chacun, dans l'ordre où la carte les lit, et jusqu'où va le plus grand */
@@ -529,7 +531,7 @@ export class Moteur {
   champ = 0
   /** embrasement du ciel par la foudre, 0..1 */
   flash = 0
-  /** les couches dont on se passe, le temps de peser les autres : voir `Dosage.etalonner` */
+  /** les couches dont on se passe, le temps de peser les autres : voir `Dosage.peser` */
   sans: ReadonlySet<string> = new Set()
   /** ce que les murs cachent à l'œil : voir masque.ts */
   readonly masque = new Masque()
@@ -546,6 +548,8 @@ export class Moteur {
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float'))
       throw new Error('rendu HDR indisponible')
     this.gl = gl
+    taire(gl)
+    this.multi = gl.getExtension('WEBGL_multi_draw')
     // à demander avant toute compilation : voir la fin de ce constructeur
     const e = gl.getExtension('WEBGL_debug_renderer_info')
     this.puce = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
@@ -1399,6 +1403,25 @@ export class Moteur {
     }
     return recoller(l)
   }
+  /** plusieurs morceaux d'un même modèle d'un seul ordre, quand la carte le permet ; `l` : le début et la fin de chacun, en indices de `mot` octets */
+  private tirer(l: readonly number[], type: number, mot: number): void {
+    const { gl, multi } = this
+    const n = l.length >> 1
+    if (!multi || n < 2) {
+      for (let i = 0; i < n; i++) gl.drawElements(gl.TRIANGLES, l[i * 2 + 1] - l[i * 2], type, l[i * 2] * mot)
+      return
+    }
+    if (this.combien.length < n) [this.combien, this.debuts] = [new Int32Array(n * 2), new Int32Array(n * 2)]
+    const { combien, debuts } = this
+    for (let i = 0; i < n; i++) {
+      combien[i] = l[i * 2 + 1] - l[i * 2]
+      debuts[i] = l[i * 2] * mot
+    }
+    multi.multiDrawElementsWEBGL(gl.TRIANGLES, combien, 0, type, debuts, 0, n)
+  }
+  private multi: WEBGL_multi_draw | null = null
+  private combien = new Int32Array(64)
+  private debuts = new Int32Array(64)
   /** autour de quoi tombe ce qui tombe : voir POSER_FIXE */
   private pietiner(u: WebGLUniformLocation | undefined, b: Boite): void {
     if (u) this.gl.uniform4f(u, (b[0] + b[3]) / 2, Math.max(0, b[1]), (b[2] + b[5]) / 2, Math.max(b[3] - b[0], b[5] - b[2]) / 2)
@@ -1427,7 +1450,7 @@ export class Moteur {
     gl.bindVertexArray(o.vao)
     this.exemplaires(inst)
     gl.bindVertexArray(null)
-    const g: Groupe = { ...o, arbre: 'arbre' in o && o.arbre === true, pave: 'pave' in o && o.pave === true, genre: genre ?? o.genre, inst, nb: ancien?.nb ?? 0, rang: 0, ombre, bande, carres: ancien?.carres ?? [], ou: ancien?.ou, fixe: ancien?.fixe, places: ancien?.places, menu: Math.max(...[0, 1, 2].map((c) => o.boite[c + 3] - o.boite[c])) < 5,
+    const g: Groupe = { ...o, arbre: 'arbre' in o && o.arbre === true, pave: 'pave' in o && o.pave === true, genre: genre ?? o.genre, inst, nb: ancien?.nb ?? 0, rang: 0, hommes: ancien?.hommes, ombre, bande, carres: ancien?.carres ?? [], ou: ancien?.ou, fixe: ancien?.fixe, places: ancien?.places, menu: Math.max(...[0, 1, 2].map((c) => o.boite[c + 3] - o.boite[c])) < 5,
       // l'ombre d'un pavé ou d'une herbe haute ne se lit qu'aux pieds du chef : ailleurs, elle coûtait autant que celle des maisons
       traits: { haute: /^haute~?$/.test(cle), touffe: cle.startsWith('touffe'), menue: /^(haute|pave|dalles|galets)/.test(cle), de: cle.endsWith('~') ? cle.slice(0, -1) : null } }
     this.groupes.set(cle, g)
@@ -1443,6 +1466,7 @@ export class Moteur {
     if (!fixe && g.genre === 'bati') g.genre = 'gens'
     if (!nb) return
     const v = this.ranger(g, d, nb)
+    if (g.genre === 'gens') g.hommes = v
     if (g.bande?.[2]) g.ou = v
     this.gl.bindBuffer(this.gl.ARRAY_BUFFER, g.inst)
     this.gl.bufferData(this.gl.ARRAY_BUFFER, v, fixe ? this.gl.STATIC_DRAW : this.gl.DYNAMIC_DRAW)
@@ -2028,7 +2052,7 @@ export class Moteur {
       if (p.u.uSurvol) gl.uniform1f(p.u.uSurvol, o.survol)
       if (p.u.uGraine) gl.uniform1f(p.u.uGraine, (cle.charCodeAt(0) * 7 + cle.length * 13) % 11)
       gl.bindVertexArray(o.vao)
-      for (let i = 0; i < l.length; i += 2) gl.drawElements(gl.TRIANGLES, l[i + 1] - l[i], gl.UNSIGNED_INT, l[i] * 4)
+      this.tirer(l, gl.UNSIGNED_INT, 4)
     }
     gl.uniform4f(p.u.uMod, 1, 1e4, a.vent, 0)
     if (fond) return
@@ -2766,9 +2790,9 @@ export class Moteur {
           else q.de = de
         }
         if (p.u.uRang) gl.uniform1i(p.u.uRang, 'nb' in q ? q.rang + de : 0)
-        for (let i = 0; i < s.length; i += 2)
-          if (nb) gl.drawElementsInstanced(gl.TRIANGLES, s[i + 1] - s[i], type, s[i] * mot, nb)
-          else gl.drawElements(gl.TRIANGLES, s[i + 1] - s[i], type, s[i] * mot)
+        if (!nb) this.tirer(s, type, mot)
+        else for (let i = 0; i < s.length; i += 2)
+          gl.drawElementsInstanced(gl.TRIANGLES, s[i + 1] - s[i], type, s[i] * mot, nb)
       }
     }
   }

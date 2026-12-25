@@ -50,6 +50,15 @@ describe('l’image qui s’accumule', () => {
     expect(moteur).toMatch(/if \(!cumule && \(passe === 'reste'/)
     expect(moteur).toMatch(/return this\.accumule && this\.agrandit/)
   })
+  it('les gens peints à la finesse de l’écran se tirent comme le reste, et s’arrêtent où la petite image dit qu’on les cache', () => {
+    const f = SHADERS.FS_GENS_NET
+    expect(f).not.toContain('alpha=uFuse.y')
+    expect(f).not.toMatch(/o=vec4\(serrer\(/)
+    for (const [k, n] of [['pellicule(', 2], ['etalonner(', 2]] as const) expect(f.split(k).length - 1, k).toBeGreaterThan(n)
+    for (const s of [SHADERS.FS_FINAL, f]) expect(s).toMatch(/vec3 etalonner\(vec3 c, vec2 q\)/)
+    // un rejet solitaire priverait son voisin de quoi choisir la finesse d'une texture
+    expect(f).toMatch(/cache>\.5&&abs\(dFdx\(cache\)\)\+abs\(dFdy\(cache\)\)<\.5\) discard/)
+  })
   it('le peintre du bâti plein n’a toujours pas un seul rejet', () => {
     expect(SHADERS.FS_SOLIDE.replace(/#ifndef SOLIDE[\s\S]*?#endif/g, '')).not.toMatch(/uFuse\.x>0\.\)\{ if/)
   })

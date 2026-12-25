@@ -43,6 +43,15 @@ const PELLICULE = /* glsl */ `
 vec3 film(vec3 x){ return (x*(.22*x+.03)+.002)/(x*(.22*x+.3)+.06)-.0333; }
 // les couches de la pellicule bavent l'une sur l'autre : une lumière forte blanchit au lieu de saturer, un ocre au soleil va vers la crème et non vers la moutarde
 vec3 pellicule(vec3 c){ c=c*.87+vec3(c.r*.03+c.g*.07+c.b*.03,c.r*.05+c.g*.05+c.b*.03,c.r*.03+c.g*.06+c.b*.04); return pow(clamp(film(c)/film(vec3(8.5)),0.,1.),vec3(1./2.2)); }`
+/** la fin du tirage : l'étalonnage et le coin sombre de l'objectif */
+const ETALONNER = /* glsl */ `
+vec3 etalonner(vec3 c, vec2 q){
+  // étalonnage : ombres un peu froides, lumières de crème
+  float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,mix(1.3-.3*smoothstep(.6,1.,l),1.04,uNuit));
+  // sous la lune l'œil ne voit plus le vert : l'ombre tire au bleu, les braises gardent leur feu
+  c=mix(c,l*vec3(.8,.97,1.28),uNuit*.38*(1.-smoothstep(.2,.7,l))*smoothstep(.12,-.06,c.r-max(c.g,c.b)));
+  c+=(vec3(-.006,.002,.012)*(1.-smoothstep(0.,.45,l))+vec3(.012,.004,-.012)*smoothstep(.4,.95,l))*(1.-uNuit);
+  vec2 v=q-.5; return c*(1.-dot(v,v)*.38); }`
 
 /** ciel analytique, partagé par le fond, la brume et les reflets de l'eau */
 export const CIEL = /* glsl */ `
@@ -783,6 +792,24 @@ export const FS_SCENE = fsScene()
 /** ce qui marche, vole ou navigue : ni feuille, ni fleur, ni brin, ni pavé, ni terre */
 export const MATS_GENS: readonly number[] = Object.values(MAT).filter((m) => ![MAT.FEUILLE, MAT.PETALE, MAT.HERBE, MAT.PAVE, MAT.SOL].some((n) => n === m))
 export const FS_GENS = restreindre(FS_SCENE, MATS_GENS, FILS)
+/**
+ * Les mêmes, peints une seconde fois sur l'image finie, à la finesse de l'écran : voir `detailler` dans moteur.ts. Un mur
+ * les cache d'après la profondeur de la petite image, où ils sont aussi ; la fumée qui passe devant, d'après ce qu'elle a
+ * laissé de transparence. Les tirer comme le reste de l'image, sans quoi un liseré de l'autre teinte les cernerait.
+ */
+export const FS_GENS_NET = FS_GENS.replace('void main(){', `
+uniform sampler2D uLoin, uVoile; uniform vec4 uTirage; uniform vec2 uPlans; // la profondeur et l'image de la petite scène ; l'écran, l'exposition, les rais dorés
+float plan(float z){ return uPlans.x*uPlans.y/(uPlans.y-z*(uPlans.y-uPlans.x)); }
+${PELLICULE}
+${ETALONNER}
+void main(){ vec2 ici=gl_FragCoord.xy/uTirage.xy; float d=plan(gl_FragCoord.z), cache=step(plan(textureLod(uLoin,ici,0.).r)+.06+d*.004,d);
+  // le dos, et celui qui est derrière : la petite image sait déjà qu'on ne les verra pas. On ne s'arrête que si les voisins
+  // s'arrêtent aussi : ils se servent les uns des autres pour choisir la finesse de leurs textures
+  if(cache>.5&&abs(dFdx(cache))+abs(dFdy(cache))<.5) discard;`)
+  .replaceAll('if(uFuse.x>0.){ if(alpha<=trame()) discard; alpha=uFuse.y; }', `vec2 pt=.5/vec2(textureSize(uVoile,0));
+  if(alpha<.5||cache>.5) discard;
+  alpha=clamp(3.*min(min(textureLod(uVoile,ici+pt,0.).a,textureLod(uVoile,ici-pt,0.).a),min(textureLod(uVoile,ici+vec2(pt.x,-pt.y),0.).a,textureLod(uVoile,ici+vec2(-pt.x,pt.y),0.).a)),0.,1.);`)
+  .replaceAll(/o=vec4\(serrer\((c|voiler\(col,V,dist,uBrume\))\),alpha\)/g, 'o=vec4(etalonner(pellicule($1*uTirage.z*mix(vec3(1.),vec3(1.05,1.,.86),uTirage.w)),ici),alpha)')
 export const FS_ARBRE = restreindre(fsScene('ARBRE'), [MAT.FEUILLE, MAT.BOIS], FILS.slice(0, 5))
 export const FS_SOLIDE = restreindre(fsScene('SOLIDE'), MATS_SOLIDE, FILS)
 export const FS_SOLIDE_LOIN = restreindre(fsScene('SOLIDE', 'LOIN'), MATS_SOLIDE, FILS)
@@ -1430,6 +1457,7 @@ float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fra
 ${NETTETE}
 ${cerne ? CERNE : ''}
 ${PELLICULE}
+${ETALONNER}
 void main(){
   // un soupçon de piqué, borné par les voisins : la netteté sans liseré
   vec2 t=1./vec2(textureSize(uA,0)); vec4 m4=texture(uA,vQ); vec3 m=m4.rgb;
@@ -1450,12 +1478,7 @@ void main(){
   // les rais emplissent l'air : plus il y en a jusqu'à la chose, plus ils se voient
   c+=uTeinte*texture(uRais,vQ).r*uRayons*mix(.25,1.,smoothstep(2.,35.,zl));
   c=pellicule(c*uExpo*2.6*mix(vec3(1.),vec3(1.05,1.,.86),uChamp.y));
-  // étalonnage : ombres un peu froides, lumières de crème
-  float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,mix(1.3-.3*smoothstep(.6,1.,l),1.04,uNuit));
-  // sous la lune l'œil ne voit plus le vert : l'ombre tire au bleu, les braises gardent leur feu
-  c=mix(c,l*vec3(.8,.97,1.28),uNuit*.38*(1.-smoothstep(.2,.7,l))*smoothstep(.12,-.06,c.r-max(c.g,c.b)));
-  c+=(vec3(-.006,.002,.012)*(1.-smoothstep(0.,.45,l))+vec3(.012,.004,-.012)*smoothstep(.4,.95,l))*(1.-uNuit);
-  vec2 v=vQ-.5; c*=1.-dot(v,v)*.38;
+  c=etalonner(c,vQ);
   ${cerne ? 'c=cerne(c,zl);' : ''}
   if(uGrain>0.) c+=(h21(gl_FragCoord.xy+fract(uT)*61.)-.5)/200.; // une image à agrandir reçoit son grain ensuite
   o=vec4(c,uGrain>0.?1.:m4.a);

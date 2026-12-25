@@ -19,6 +19,7 @@ import { enEntiers } from './precision'
 import * as G from './gazon'
 import * as S from './shaders'
 import { cycle, decaler, FS_ACCUMULER, FS_MONTRER, FS_SONDER, gigue, VIF } from './accumuler'
+import { FS_ELAN, Mouvements, PAR_HOMME, VS_ELAN, type Troupe } from './mouvement'
 import { DENSE, FS_AGRANDIR, PIQUE } from './agrandir'
 import * as D from './shaders-divins'
 
@@ -167,6 +168,8 @@ interface Groupe {
   fixe?: boolean
   /** pour ceux qui bougent : la place de chacun, dans l'ordre où la carte les lit, et jusqu'où va le plus grand */
   places?: { v: Float32Array; large: number }
+  /** à la taille d'un homme : ce qui se peint une seconde fois à la finesse de l'écran, voir `detailler` */
+  menu?: boolean
   mort?: boolean
   d: Decoupe
   legers?: Leger[]
@@ -175,7 +178,7 @@ interface Groupe {
   traits: { haute: boolean; touffe: boolean; menue: boolean; de: string | null }
 }
 /** ce qu'une passe dessine : les pleins, avec le programme qui ne troue jamais ; le reste ; ou tout d'un trait */
-type Passe = 'solide' | 'reste' | 'arbre' | 'pave' | 'chef' | 'foule' | 'tout'
+type Passe = 'solide' | 'reste' | 'arbre' | 'pave' | 'chef' | 'foule' | 'net' | 'tout'
 /** les pleins se partagent entre deux programmes, selon leur distance ; sans zone, tous */
 type Zone = 'pres' | 'loin' | undefined
 export interface Feu {
@@ -220,6 +223,10 @@ const LOIN = 1400
 const CARRE = 18
 /** ceux qui marchent : de plus petits carrés, pour que chacun ait le modèle de sa distance */
 const CARRE_GENS = 6
+/** la part de l'écran que tiennent, au plus, les rectangles des gens peints à sa finesse : eux-mêmes n'en couvrent qu'un cinquième */
+const NETS = 0.4
+/** et jamais plus près de l'œil que cela, en mètres : si gros, ils se lisent sans */
+const NET_PRES = 3.5
 const TOITS_U = 170
 const TOITS_PX = 2048
 const REBOND_PX = 256
@@ -502,7 +509,10 @@ export class Moteur {
     return Math.sqrt(this.fin)
   }
   /** ce qu'on a gardé, à la taille de l'écran : deux toiles qui se relaient, d'où l'on regardait, si elles valent encore, et combien d'images s'y sont suivies */
-  private garde: { c: [Cible, Cible]; sondes: [Sonde, Sonde]; vp: M4; bon: boolean; n: number; gigue: readonly [number, number] } | null = null
+  private garde: { c: [Cible, Cible]; sondes: [Sonde, Sonde]; elan: Cible; vp: M4; bon: boolean; n: number; gigue: readonly [number, number] } | null = null
+  /** d'où vient chaque homme, un rectangle par personne ; et de quoi les tracer */
+  private mouvements = new Mouvements()
+  private elans: { vao: WebGLVertexArrayObject; buf: WebGLBuffer } | null = null
   /** ce que l'on suit des yeux et le rayon à dégager devant lui : voir `Regard.sujet` */
   sujet: [number, number, number, number] = [0, 0, 0, 0]
   /** plus près de l'œil que cela, un passant s'efface ; par les yeux du chef, on tolère les visages */
@@ -1403,7 +1413,7 @@ export class Moteur {
     gl.bindVertexArray(o.vao)
     this.exemplaires(inst)
     gl.bindVertexArray(null)
-    const g: Groupe = { ...o, arbre: 'arbre' in o && o.arbre === true, pave: 'pave' in o && o.pave === true, genre: genre ?? o.genre, inst, nb: ancien?.nb ?? 0, ombre, bande, carres: ancien?.carres ?? [], ou: ancien?.ou, fixe: ancien?.fixe, places: ancien?.places,
+    const g: Groupe = { ...o, arbre: 'arbre' in o && o.arbre === true, pave: 'pave' in o && o.pave === true, genre: genre ?? o.genre, inst, nb: ancien?.nb ?? 0, ombre, bande, carres: ancien?.carres ?? [], ou: ancien?.ou, fixe: ancien?.fixe, places: ancien?.places, menu: Math.max(...[0, 1, 2].map((c) => o.boite[c + 3] - o.boite[c])) < 5,
       // l'ombre d'un pavé ou d'une herbe haute ne se lit qu'aux pieds du chef : ailleurs, elle coûtait autant que celle des maisons
       traits: { haute: /^haute~?$/.test(cle), touffe: cle.startsWith('touffe'), menue: /^(haute|pave|dalles|galets)/.test(cle), de: cle.endsWith('~') ? cle.slice(0, -1) : null } }
     this.groupes.set(cle, g)
@@ -1523,7 +1533,7 @@ export class Moteur {
       gl.deleteRenderbuffer(this.silhouettes.d)
       gl.deleteFramebuffer(this.silhouettes.fb)
     }
-    for (const c of this.garde ? [...this.garde.c, ...this.garde.sondes.flatMap((s) => [s, { ...s, tex: s.bas }, { ...s, tex: s.haut }])] : []) {
+    for (const c of this.garde ? [...this.garde.c, this.garde.elan, ...this.garde.sondes.flatMap((s) => [s, { ...s, tex: s.bas }, { ...s, tex: s.haut }])] : []) {
       gl.deleteTexture(c.tex)
       gl.deleteFramebuffer(c.fb)
     }
@@ -1979,7 +1989,7 @@ export class Moteur {
     const { sujet } = this
     const nette = ombre || !(sujet[3] > 0) || genre !== 'bati' ? () => true : (b: Boite) => !frole(b, yeux, sujet, sujet[3] + 0.05)
     const etal: [string, Objet][] = []
-    if (passe !== 'arbre' && passe !== 'pave' && passe !== 'chef')
+    if (passe !== 'arbre' && passe !== 'pave' && passe !== 'chef' && passe !== 'net')
       for (const g of ombre && genre === 'bati' ? (['bati', 'herbe'] as const) : [genre]) for (const q of this.etals.get(g) ?? []) if ((q[1].chute ? dans : vu)(q[1].boite)) etal.push(q)
     // du plus proche au plus lointain : ce que l'on peint d'abord cache le reste ; à égalité, le plus petit, qui est devant
     if (!ombre && etal.length > 1) {
@@ -2015,7 +2025,7 @@ export class Moteur {
       // 0 et 1 : ses pleins seulement, ou ce qui troue ; 2 : le groupe entier
       let part = 2
       if (genre === 'gens') {
-        if (passe !== 'tout' && (passe === 'chef') !== (cle === 'chef')) continue
+        if (passe === 'net' ? !g.menu || (cle === 'chef' && sujet[3] > 0) : passe !== 'tout' && (passe === 'chef') !== (cle === 'chef')) continue
       } else if (passe !== 'tout' && !(ombre && g.flux)) {
         const [pleins, l] = g.d.base
         const troue = l[0][0] < l[3][1]
@@ -2087,8 +2097,8 @@ export class Moteur {
         modele = l
       }
       for (const c of g.carres) {
-        if ((zone && ecart(c.boite) > LOIN_BATI[this.qualite] !== (zone === 'loin')) || !vu(c.boite)) {
-          trou += zone ? 1e9 : c.nb
+        if ((zone && ecart(c.boite) > LOIN_BATI[this.qualite] !== (zone === 'loin')) || !vu(c.boite) || (passe === 'net' && auMilieu(c.boite, yeux) < this.netDes)) {
+          trou += zone || passe === 'net' ? 1e9 : c.nb
           continue
         }
         let n = c.nb
@@ -3172,7 +3182,10 @@ export class Moteur {
     gl.uniform1f(p.u.uNuit, a.nuit)
     gl.uniform1f(p.u.uT, t)
     trois()
-    if (petite && cumule) this.fondre(petite, droit, decale, t)
+    if (petite && cumule) {
+      this.fondre(petite, droit, decale, t)
+      this.detailler(droit, a, cam, t)
+    }
     else if (petite) {
       p = this.progs.agrandir
       this.plein(p, null)
@@ -3213,14 +3226,78 @@ export class Moteur {
 
   /** de quoi garder l'image d'avant ; faux tant que les programmes ne sont pas arrivés */
   private accumuler(): boolean {
-    const manque = () => !this.progs.sonder || !this.progs.accumuler || !this.progs.montrer || !this.progs.averse
+    const manque = () => !this.progs.sonder || !this.progs.elan || !this.progs.accumuler || !this.progs.montrer || !this.progs.averse
     if (manque()) {
-      for (const [nom, vs, fs] of [['sonder', S.VS_PLEIN, FS_SONDER], ['accumuler', S.VS_PLEIN, FS_ACCUMULER], ['montrer', S.VS_PLEIN, FS_MONTRER], ['averse', S.VS_METEO, S.FS_METEO_NET]]) if (!this.progs[nom] && !this.enCours.some((e) => e.nom === nom)) this.lancer(nom, vs, fs)
+      for (const [nom, vs, fs] of [['sonder', S.VS_PLEIN, FS_SONDER], ['elan', VS_ELAN, FS_ELAN], ['accumuler', S.VS_PLEIN, FS_ACCUMULER], ['montrer', S.VS_PLEIN, FS_MONTRER], ['averse', S.VS_METEO, S.FS_METEO_NET], ['gensNet', S.VS_GENS, S.FS_GENS_NET]]) if (!this.progs[nom] && !this.enCours.some((e) => e.nom === nom)) this.lancer(nom, vs, fs)
       this.relier()
       if (manque()) return false
     }
+    // les gens nets n'arrivent pas toujours avec les autres : on n'attend pas après eux
+    this.relier()
     const { width: w, height: h } = this.canvas
-    this.garde ??= { c: [this.cible(w, h), this.cible(w, h)], sondes: [this.creuset(), this.creuset()], vp: this.vp, bon: false, n: 0, gigue: [0, 0] }
+    this.garde ??= { c: [this.cible(w, h), this.cible(w, h)], sondes: [this.creuset(), this.creuset()], elan: this.cible(this.W, this.H), vp: this.vp, bon: false, n: 0, gigue: [0, 0] }
+    return true
+  }
+
+  /** de près, un homme couvre trop de points pour être peint deux fois : au-delà de cette distance seulement, en mètres. Voir NETS */
+  private netDes = 8
+  /**
+   * Les gens, une seconde fois, à la finesse de l'écran. L'image qui s'accumule ne sait garder que ce qui tient en place ;
+   * un homme qui court y reste flou, et dans une bataille c'est lui que l'on regarde. Une troupe entière couvre deux ou
+   * trois centièmes de l'écran : la peindre net coûte moins que d'affiner toute l'image pour elle.
+   */
+  private detailler(droit: M4, a: Ambiance, cam: Camera, t: number): void {
+    const p = this.progs.gensNet
+    if (!p || this.sans.has('gens')) return
+    const gl = this.gl
+    gl.clear(gl.DEPTH_BUFFER_BIT)
+    gl.enable(gl.DEPTH_TEST)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+    gl.useProgram(p.p)
+    const { fin } = this
+    this.fin = 1
+    this.communs(p, a, cam, t)
+    gl.uniformMatrix4fv(p.u.uVP, false, droit)
+    this.lier(11, this.hdr!.prof, p.u.uLoin)
+    this.lier(12, this.hdr!.tex, p.u.uVoile)
+    gl.uniform2f(p.u.uPlans, PRES, LOIN)
+    gl.uniform4f(p.u.uTirage, this.canvas.width, this.canvas.height, a.expo * 2.6, a.dor ?? 0)
+    // le modèle que la petite image a choisi : un plus léger mêle au bouclier ce qu'il a derrière
+    this.dessiner(p, a, 'gens', droit, false, 0, false, 'net')
+    this.fin = fin
+    gl.disable(gl.BLEND)
+    gl.disable(gl.DEPTH_TEST)
+  }
+
+  /** où était chacun une image plus tôt : un rectangle par personne ; faux s'il n'y a personne à l'écran */
+  private elancer(sonde: Cible, droit: M4): boolean {
+    const gl = this.gl
+    const g = this.garde!
+    const troupes = [...this.groupes].flatMap(([k, o]): [string, Troupe][] => (o.genre === 'gens' && o.places && o.nb && !(k === 'chef' && this.sujet[3] > 0) ? [[k, { v: o.places.v, nb: o.nb, boite: o.boite, menu: o.menu }]] : []))
+    const d = this.mouvements.suivre(troupes, droit, g.vp)
+    // la foule arrive : on y renonce aussitôt pour les plus proches ; elle s'éloigne : on y revient peu à peu, sans clignoter
+    this.netDes = Math.max(NET_PRES, this.mouvements.des(NETS), this.netDes - 0.08)
+    if (!g.bon || !d.length) return false
+    if (!this.elans) {
+      const [vao, buf] = [gl.createVertexArray()!, gl.createBuffer()!]
+      gl.bindVertexArray(vao)
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+      for (const i of [0, 1]) {
+        gl.enableVertexAttribArray(i)
+        gl.vertexAttribPointer(i, 4, gl.FLOAT, false, PAR_HOMME * 4, i * 16)
+        gl.vertexAttribDivisor(i, 1)
+      }
+      this.elans = { vao, buf }
+    }
+    const p = this.progs.elan
+    this.plein(p, g.elan)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    this.lier(0, sonde.tex, p.u.uFond)
+    gl.bindVertexArray(this.elans.vao)
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.elans.buf)
+    gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW)
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, d.length / PAR_HOMME)
     return true
   }
 
@@ -3237,6 +3314,7 @@ export class Moteur {
     this.lier(1, this.hdr!.prof, p.u.uProf)
     gl.uniform2f(p.u.uPlans, PRES, LOIN)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+    const hommes = this.elancer(sonde, droit)
     p = this.progs.accumuler
     this.plein(p, apres)
     this.lier(0, petite.tex, p.u.uA)
@@ -3245,10 +3323,11 @@ export class Moteur {
     this.lier(3, sonde.tex, p.u.uFond)
     this.lier(4, avant.tex, p.u.uAvant)
     this.lier(5, dAvant.tex, p.u.uFondAvant)
+    this.lier(6, g.elan.tex, p.u.uElan)
     gl.uniform2f(p.u.uPlans, PRES, LOIN)
     gl.uniformMatrix4fv(p.u.uPasse, false, produit(g.vp, inverse(droit)))
     gl.uniform4f(p.u.uGigue, x, y, ...g.gigue)
-    gl.uniform2f(p.u.uPose, pose ? 1 : 0, g.bon ? 1 : 0)
+    gl.uniform3f(p.u.uPose, pose ? 1 : 0, g.bon ? 1 : 0, hommes ? 1 : 0)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     p = this.progs.montrer
     this.plein(p, null)

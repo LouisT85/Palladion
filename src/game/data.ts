@@ -61,6 +61,27 @@ export function structureMax(id: BuildingId, level: number): number {
   return 65 * level
 }
 
+/**
+ * Demi-largeur de l'emprise de chaque édifice, en mètres de terrain : à quelle distance
+ * du centre un assaillant bute sur un mur, en moyenne sur le tour et sur les niveaux.
+ * RELEVÉE sur les maillages de la vue 3D, et non recopiée du `r` de `LIEUX`
+ * (vue3d/terrain.ts), qui mesure la cour autant que la bâtisse ; `emprises.test.ts` tient
+ * l'une à portée de l'autre. On se range autour pour l'abattre : voir `places.ts`.
+ */
+export const EMPRISES: Record<BuildingId, number> = {
+  agora: 5.5,
+  remparts: 0,
+  maisons: 6.2,
+  ferme: 5.4,
+  scierie: 5.2,
+  carriere: 6.4,
+  forge: 3.6,
+  caserne: 5.6,
+  temple: 5.4,
+  port: 6.2,
+  redoute: 3.6,
+}
+
 /** dégâts qu'un assaillant porte à un bâtiment, par seconde */
 export const DPS_BATIMENT = 9
 

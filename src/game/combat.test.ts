@@ -532,9 +532,10 @@ describe('tickBataille', () => {
     // un seul coup de hache suffit à faire tomber ce pan de quatre points
     siegeur(b)
     expect(avancer(b, { now: 1000, dt: 0, wallLevel: 2 }).brecheOuverte).toBe(true)
-    // plus de créneau : l'archer rejoint la ligne et tire de moins bon cœur
+    // plus de créneau : l'archer rejoint la ligne et tire de moins bon cœur. Quatre dixièmes,
+    // et non plus six : on le rejoint au pas d'un homme, il a deux fois plus de temps pour tirer
     expect(archer.etat).toBe('melee')
-    expect(archer.atk).toBeCloseTo(UNITS.archer.atk * 0.6, 6)
+    expect(archer.atk).toBeCloseTo(UNITS.archer.atk * 0.4, 6)
 
     /** replace les deux hommes à `ecart` l'un de l'autre et compte les flèches parties */
     const tirer = (ecart: number, now: number): number => {
@@ -684,12 +685,11 @@ describe('capacités résolues sur le champ de bataille', () => {
       expect(out.wallHp).toBe(0)
     }
     /*
-     * Dette connue (rapport : combat.ts:611) : rien ne borne `sect.hp` tant que le
-     * pan est bouché, donc les dix coups s'accumulent en négatif. Le store n'en voit
-     * rien (clamp de sortie) mais la jauge du secteur et `secteurChaud` s'en
-     * nourrissent. On verrouille la valeur ACTUELLE pour qu'un correctif se voie ici.
+     * Dette soldée : les coups portés dans un pan déjà crevé s'accumulaient en négatif
+     * (dix coups, quarante points sous zéro), et la jauge du secteur comme `secteurChaud`
+     * s'en nourrissaient. On ne frappe plus un mur qui n'est plus là, et rien n'est noté.
      */
-    expect(sect.hp).toBeCloseTo(-10 * ENEMIES.pillard.wallDps, 6)
+    expect(sect.hp).toBe(0)
 
     // le héros lâche prise : la brèche redevient une brèche et la colonne entre
     now = 40_000

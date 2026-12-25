@@ -137,14 +137,19 @@ describe('les héros marchent VRAIMENT avec la colonne', () => {
     }
   }
 
-  it('deux héros de plus, et la colonne cesse de rompre sans avoir frappé', () => {
+  it('deux héros de plus, et la colonne cesse de rompre sans avoir entamé personne', () => {
     /*
      * MESURÉ, à graine égale, sur la forteresse mysienne (garnison 8/6/6, mur 4)
      * avec 6 lanciers + 4 hoplites + 3 archers :
      *
-     *                       combattants   dégâts portés   debout à t = 200
-     *   sans héros                   13               0                  0
-     *   Hector 5 + Achille 3         15             179                  8
+     *                       combattants   dégâts portés   debout à t = 240
+     *   sans héros                   13               7                  0
+     *   Hector 5 + Achille 3         15             291                 11
+     *
+     * Ces sept points sont des flèches : les archers d'une colonne visent désormais qui se
+     * montre au créneau, où l'on est bien couvert. Personne n'en meurt, la mêlée n'a pas
+     * eu lieu. Et l'on rompt un peu plus tard qu'avant (t = 240 et non 200) : les hommes
+     * ne courent plus que ce que des jambes savent courir.
      *
      * Le panneau annonçait 226 dans les DEUX cas. La participation n'était donc
      * pas le défaut : elle décide de l'issue à elle seule.
@@ -159,17 +164,17 @@ describe('les héros marchent VRAIMENT avec la colonne', () => {
     )
     expect(sans.combattants).toBe(13)
     expect(avec.combattants).toBe(15)
-    expect(sans.degats).toBe(0)
+    expect(sans.degats).toBeLessThan(15)
     expect(avec.degats).toBeGreaterThan(150)
     // et à mi-course, la colonne héroïque est encore debout quand l'autre a rompu
-    expect(raid([], 200).deboutApres).toBe(0)
+    expect(raid([], 240).deboutApres).toBe(0)
     expect(
       raid(
         [
           { id: 'hector', niveau: 5 },
           { id: 'achille', niveau: 3 },
         ],
-        200,
+        240,
       ).deboutApres,
     ).toBeGreaterThan(0)
   })

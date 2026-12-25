@@ -13,6 +13,7 @@ import {
   BUILDINGS,
   BUILDING_IDS,
   DEFENSES_DEFS,
+  EMPRISES,
   hpAcropole,
   REDOUTE_MAX,
   structureMax,
@@ -3131,7 +3132,7 @@ function ciblesBatiments(s: GameState): CibleBatiment[] {
     if (max <= 0) continue
     if (b.hp === undefined) b.hp = max
     if (b.hp <= 0) continue
-    out.push({ id, x: BUILDINGS[id].pos.x, y: BUILDINGS[id].pos.y, hp: b.hp, coeur: id === 'agora' })
+    out.push({ id, x: BUILDINGS[id].pos.x, y: BUILDINGS[id].pos.y, r: EMPRISES[id], hp: b.hp, coeur: id === 'agora' })
   }
   return out
 }
@@ -4837,7 +4838,7 @@ if (s.blocus) {
           const ouvrages = s.expedition.ouvrages
           const dansLaPlace = ouvrages && (b.breche || v.mur === 0 || s.expedition.wallHp <= 0)
           const cibles = dansLaPlace
-            ? ouvrages.filter((o) => o.hp > 0).map((o) => ({ id: o.id, x: o.x, y: o.y, hp: o.hp, coeur: o.coeur }))
+            ? ouvrages.filter((o) => o.hp > 0).map((o) => ({ id: o.id, x: o.x, y: o.y, r: o.r, hp: o.hp, coeur: o.coeur }))
             : undefined
           const out = tickBataille(b, {
             now,

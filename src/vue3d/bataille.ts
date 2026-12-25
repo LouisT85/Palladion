@@ -1667,6 +1667,7 @@ export class Bataille {
     const ch = this.chemins!
     const { L } = this
     const duel = this.duels.champions
+    const sortie = b.ordres?.ligne === 'charge'
     this.coucher()
     // l'affût est long : quatre disques le bornent, épave comprise
     const { affuts } = this
@@ -1692,8 +1693,8 @@ export class Bataille {
           if (p.bloque > PATIENCE || q.bloque > PATIENCE) m = 0.5
           if (!face) {
             if (p.f.camp !== q.f.camp) m += 0.2
-            // sorti du rang pour frapper, il faut de l'air autour des coudes ; à son rang, on reste bouclier contre bouclier
-            else if (p.front === null || q.front === null || p.ordre || q.ordre || p.ordres.length || q.ordres.length) m += 0.4
+            // sorti du rang pour frapper, il faut de l'air autour des coudes ; à son rang, en route ou à la poterne, on reste serré
+            else if (p.direct && q.direct && !(sortie && p.f.camp === 'defense') && (p.front === null || q.front === null || p.ordre || q.ordre || p.ordres.length || q.ordres.length)) m += 0.4
             // on fait cercle autour d'un héros qui se bat
             if ((p.f.heros && p.rival) || (q.f.heros && q.rival)) m += 0.35
           }
